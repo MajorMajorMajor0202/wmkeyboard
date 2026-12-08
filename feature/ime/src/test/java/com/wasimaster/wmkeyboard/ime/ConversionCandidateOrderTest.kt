@@ -16,6 +16,17 @@ class ConversionCandidateOrderTest {
         assertEquals(listOf(0, 1, -1, 2, -1, 3, 4, -1, -1, 5, 6), expected.indices.map(order::composerIndex))
     }
 
+    @Test fun strongCompleteCorrectionFollowsTheLeaderEvenWithSeveralFullCandidates() {
+        val candidates = listOf("尾身呢", "维深呢", "维深暖", "秋深呢")
+        val word = "为什么"
+        val anchor = ConversionCandidateOrder.compactRepairAnchor(true, candidates.size, candidates.size)
+        val order = ConversionCandidateOrder(emptyList(), setOf(word), listOf(anchor to listOf(word)))
+
+        assertEquals(listOf("尾身呢", word, "维深呢", "维深暖", "秋深呢"), order.into(candidates))
+        assertEquals(listOf(0, -1, 1, 2, 3), (0..4).map(order::composerIndex))
+        assertEquals(2, ConversionCandidateOrder.compactRepairAnchor(false, candidates.size, candidates.size))
+    }
+
     @Test fun movingAnExistingCorrectionPreservesTheOtherCandidateIndices() {
         val order = ConversionCandidateOrder(
             moved = listOf(2), movedWords = setOf("修正"),

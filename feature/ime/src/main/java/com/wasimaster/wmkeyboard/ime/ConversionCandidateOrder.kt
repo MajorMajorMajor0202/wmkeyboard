@@ -6,6 +6,11 @@ internal class ConversionCandidateOrder(
     private val movedWords: Set<String>,
     insertions: List<Pair<Int, List<String>>>,
 ) {
+    companion object {
+        fun compactRepairAnchor(complete: Boolean, fullCandidates: Int, candidateCount: Int): Int =
+            minOf(if (complete) 1 else fullCandidates.coerceIn(1, 2), candidateCount)
+    }
+
     private val placement = insertions.filter { (_, words) -> words.isNotEmpty() }
         .sortedBy { (index, _) -> index }
         .map { (index, words) -> index - moved.count { it < index } to words }

@@ -30768,11 +30768,29 @@ open class WMKeyboardService : InputMethodService() {
                 tap != null && center != null -> {
                     val width = if (compact) pos?.width?.coerceAtLeast(1.0) ?: 1.0 else 1.0
                     val d = kotlin.math.hypot((tap.x - center.x) / width, (tap.y - center.y).toDouble())
-                    val pressed = group.asSequence().mapNotNull { touchCenters[it.code] }.minOfOrNull {
-                        kotlin.math.hypot((tap.x - it.x) / width, (tap.y - it.y).toDouble())
+                    val pressedKey = group.firstNotNullOfOrNull { positions[it] }
+                    val pressedCenter = group.firstNotNullOfOrNull { touchCenters[it.code] }
+                    if (compact && pos != null && pressedKey != null && pressedCenter != null &&
+                        pos.y == pressedKey.y &&
+                        kotlin.math.abs(kotlin.math.abs(pos.x - pressedKey.x) - (pos.width + pressedKey.width) / 2) < 0.01 &&
+                        center.x != pressedCenter.x
+                    ) {
+                        // Between two keys of different widths, the boundary is not the midpoint.
+                        val pressedHalfWidth = (center.x - pressedCenter.x) * pressedKey.width / (pos.width + pressedKey.width)
+                        val boundary = pressedCenter.x + pressedHalfWidth
+                        val edgeDistance = kotlin.math.abs(tap.x - boundary) / kotlin.math.abs(pressedHalfWidth)
+                        val vertical = kotlin.math.abs(tap.y - center.y).toDouble()
+                        val weight = (1.0 - 2.0 * edgeDistance).coerceIn(0.0, 1.0) *
+                            (1.0 - vertical).coerceIn(0.0, 1.0)
+                        val centerCost = 1.0 + 2.0 * d * d
+                        centerCost + (minOf(centerCost, 0.85) - centerCost) * weight
+                    } else {
+                        val pressed = pressedCenter?.let {
+                            kotlin.math.hypot((tap.x - it.x) / width, (tap.y - it.y).toDouble())
+                        }
+                        val nearBoundary = pressed != null && pressed >= 0.28 && d <= 0.75 && d <= pressed + 0.18
+                        (if (nearBoundary) 0.4 else 1.0) + 2.0 * d * d
                     }
-                    val nearBoundary = pressed != null && pressed >= 0.28 && d <= 0.75 && d <= pressed + 0.18
-                    (if (nearBoundary) 0.4 else 1.0) + 2.0 * d * d
                 }
                 else -> {
                     val d = group.mapNotNull { positions[it] }.minOfOrNull {
@@ -30818,15 +30836,17 @@ open class WMKeyboardService : InputMethodService() {
 
     private fun rimeTapRepairs(
         composer: Composer, buffer: String, table: DoublePinyin.Table?, compact: Boolean,
-        context: String?, keyCosts: (Int, String, Char) -> Double,
+        context: String?, keyCosts: (Int, String, Char) -> Double, maxCost: Double = PinyinCorrection.MAX_WORD_COST,
     ): PinyinCorrection.TapRepairs? {
+        val spellings = PinyinCorrection.tapSpellings(buffer, table, compact, keyCosts).filter { it.cost <= maxCost }
+        if (spellings.isEmpty()) return null
         val existing = composer.candidates(buffer, CANDIDATE_GRID_LIMIT)
         val leader = existing.firstOrNull()?.takeIf {
             CjkContext.hanTail(it) == it && composer.consumedForIndex(buffer, 0) == buffer.length
         }
         val knownLeader = leader != null && CjkDictionaries.pinyinNgrams.unigram(leader) > 0
         val choices = try {
-            PinyinCorrection.tapSpellings(buffer, table, compact, keyCosts).flatMap { spelling ->
+            spellings.flatMap { spelling ->
                 composer.candidates(spelling.buffer, 3).mapIndexedNotNull { index, word ->
                     if (word in existing || word.codePointCount(0, word.length) != spelling.syllables ||
                         CjkContext.hanTail(word) != word ||
@@ -30856,11 +30876,20 @@ open class WMKeyboardService : InputMethodService() {
         context: String?, keyCosts: (Int, String, Char) -> Double,
     ): PinyinCorrection.TapRepairs? {
         val dictionary = CjkDictionaries.pinyin
-        return if (dictionary.isEmpty && composer !== pinyinBase(composer)) {
-            rimeTapRepairs(composer, buffer, table, compact, context, keyCosts)
-        } else {
-            PinyinCorrection.tapRepairs(buffer, table, compact, dictionary, CjkDictionaries.pinyinNgrams, context, keyCosts)
+        val decoded = PinyinCorrection.tapRepairs(
+            buffer, table, compact, dictionary, CjkDictionaries.pinyinNgrams, context, keyCosts,
+        )
+        if (composer === pinyinBase(composer) || decoded?.choices.orEmpty().any { it.complete && it.hasStrongEvidence }) {
+            return decoded
         }
+        if (dictionary.isEmpty) return rimeTapRepairs(composer, buffer, table, compact, context, keyCosts)
+        if (!compact || table == null || decoded?.choices.orEmpty().any { !it.complete }) return decoded
+
+        // The active Rime schema can know words absent from the built-in pack.
+        val recalled = rimeTapRepairs(composer, buffer, table, compact, context, keyCosts, maxCost = 2.5) ?: return decoded
+        val (strong, ordinary) = recalled.choices.partition { it.hasStrongEvidence }
+        val choices = (strong + decoded?.choices.orEmpty() + ordinary).distinctBy { it.text }.take(3)
+        return PinyinCorrection.TapRepairs(choices, recalled.automatic)
     }
 
     private fun pendingPinyinTapRepair(state: KeyboardUiState, buffer: String): PinyinCorrection.TapRepair? {
@@ -31027,7 +31056,7 @@ open class WMKeyboardService : InputMethodService() {
             var unfinishedRepairs = emptySet<String>()
             var automaticRepair: PinyinCorrection.TapRepair? = null
             var rankedTapRepairs = false
-            var strongTapRepairs = emptyList<String>()
+            var strongTapRepairs = emptyList<PinyinCorrection.TapRepair>()
             var promotedRepair: String? = null
             var promotedRepairAt = 0
             var movedRepairs = emptyList<Int>()
@@ -31114,7 +31143,7 @@ open class WMKeyboardService : InputMethodService() {
                         repairs = choices.filter { it.text != cands.firstOrNull() }.associate { it.text to it.buffer }
                         rankedTapRepairs = repairs.isNotEmpty()
                         unfinishedRepairs = choices.filterNot { it.complete }.mapTo(HashSet()) { it.text }
-                        if (compactTap) strongTapRepairs = choices.filter { it.hasStrongEvidence }.map { it.text }
+                        if (compactTap) strongTapRepairs = choices.filter { it.hasStrongEvidence }
                     }
                     if (automaticRepair == null && repairs.size < 3 && suggestions.isNotEmpty()) {
                         val existing = if (table != null && !compactTap) cands.take(2).toHashSet()
@@ -31194,8 +31223,13 @@ open class WMKeyboardService : InputMethodService() {
                                     composer.consumedForIndex(typed, index) == typed.length
                             }.size
                             repairAt = minOf(maxOf(3, full), cands.size)
-                            promotedRepair = strongTapRepairs.firstOrNull { it in repairs }
-                            promotedRepairAt = minOf(full.coerceIn(1, 2), cands.size)
+                            val strongRepair = strongTapRepairs.firstOrNull { it.text in repairs }
+                            if (strongRepair != null) {
+                                promotedRepair = strongRepair.text
+                                promotedRepairAt = ConversionCandidateOrder.compactRepairAnchor(
+                                    strongRepair.complete, full, cands.size,
+                                )
+                            }
                         }
                     } else {
                         repairAt = minOf(when {
