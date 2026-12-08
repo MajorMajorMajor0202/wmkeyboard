@@ -6,6 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PinyinCorrectionTest {
+    @Test fun substitutionCostFavorsNearbyCentersThatCompeteWithThePressedKey() {
+        val betweenKeys = PinyinCorrection.touchSubstitutionCost(0.75, 0.75)
+        assertEquals(0.9625, betweenKeys, 0.0001)
+        assertTrue(PinyinCorrection.touchSubstitutionCost(0.9, 0.6) < betweenKeys)
+        assertTrue(PinyinCorrection.touchSubstitutionCost(0.0, 1.5) > 2.5)
+        assertTrue(PinyinCorrection.touchSubstitutionCost(3.0, 3.0) > PinyinCorrection.MAX_WORD_COST)
+    }
+
     @Test fun shortFullPinyinOffersAnEarlyMistakeAndAnInteriorTransposition() {
         val previous = PinyinSyllables.valid
         try {

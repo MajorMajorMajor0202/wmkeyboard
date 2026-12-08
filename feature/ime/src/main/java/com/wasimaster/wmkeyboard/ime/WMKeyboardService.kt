@@ -30759,49 +30759,28 @@ open class WMKeyboardService : InputMethodService() {
                 x += key.width
             }
         }
-        return { index, group, c ->
+        return cost@{ index, group, c ->
+            if (c in group) return@cost 0.0
             val tap = taps?.getOrNull(index)
             val center = touchCenters[c.code]
-            val pos = positions[c]
-            when {
-                c in group -> 0.0
-                tap != null && center != null -> {
-                    val width = if (compact) pos?.width?.coerceAtLeast(1.0) ?: 1.0 else 1.0
-                    val d = kotlin.math.hypot((tap.x - center.x) / width, (tap.y - center.y).toDouble())
-                    val pressedKey = group.firstNotNullOfOrNull { positions[it] }
-                    val pressedCenter = group.firstNotNullOfOrNull { touchCenters[it.code] }
-                    if (compact && pos != null && pressedKey != null && pressedCenter != null &&
-                        pos.y == pressedKey.y &&
-                        kotlin.math.abs(kotlin.math.abs(pos.x - pressedKey.x) - (pos.width + pressedKey.width) / 2) < 0.01 &&
-                        center.x != pressedCenter.x
-                    ) {
-                        // Between two keys of different widths, the boundary is not the midpoint.
-                        val pressedHalfWidth = (center.x - pressedCenter.x) * pressedKey.width / (pos.width + pressedKey.width)
-                        val boundary = pressedCenter.x + pressedHalfWidth
-                        val edgeDistance = kotlin.math.abs(tap.x - boundary) / kotlin.math.abs(pressedHalfWidth)
-                        val vertical = kotlin.math.abs(tap.y - center.y).toDouble()
-                        val weight = (1.0 - 2.0 * edgeDistance).coerceIn(0.0, 1.0) *
-                            (1.0 - vertical).coerceIn(0.0, 1.0)
-                        val centerCost = 1.0 + 2.0 * d * d
-                        centerCost + (minOf(centerCost, 0.85) - centerCost) * weight
-                    } else {
-                        val pressed = pressedCenter?.let {
-                            kotlin.math.hypot((tap.x - it.x) / width, (tap.y - it.y).toDouble())
-                        }
-                        val nearBoundary = pressed != null && pressed >= 0.28 && d <= 0.75 && d <= pressed + 0.18
-                        (if (nearBoundary) 0.4 else 1.0) + 2.0 * d * d
-                    }
+            if (tap != null && center != null) {
+                // Both axes use the same live keyboard scale.
+                val pressedDistance = group.mapNotNull { touchCenters[it.code] }.minOfOrNull {
+                    kotlin.math.hypot((tap.x - it.x).toDouble(), (tap.y - it.y).toDouble())
                 }
-                else -> {
-                    val d = group.mapNotNull { positions[it] }.minOfOrNull {
-                        if (pos == null) 4.0 else {
-                            val width = if (compact) ((it.width + pos.width) / 2).coerceAtLeast(1.0) else 1.0
-                            kotlin.math.hypot((it.x - pos.x) / width, it.y - pos.y)
-                        }
-                    } ?: 4.0
-                    1.5 + d * d * 2.0
+                if (pressedDistance != null) {
+                    val targetDistance = kotlin.math.hypot((tap.x - center.x).toDouble(), (tap.y - center.y).toDouble())
+                    return@cost PinyinCorrection.touchSubstitutionCost(pressedDistance, targetDistance)
                 }
             }
+            val pos = positions[c]
+            val d = group.mapNotNull { positions[it] }.minOfOrNull {
+                if (pos == null) 4.0 else {
+                    val width = if (compact) ((it.width + pos.width) / 2).coerceAtLeast(1.0) else 1.0
+                    kotlin.math.hypot((it.x - pos.x) / width, it.y - pos.y)
+                }
+            } ?: 4.0
+            1.5 + d * d * 2.0
         }
     }
 

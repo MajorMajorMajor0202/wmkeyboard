@@ -25,6 +25,13 @@ object PinyinCorrection {
 
     const val MAX_WORD_COST = 6.0
 
+    /** Distances from the tap to the pressed and candidate key centers, in keyboard key widths. */
+    fun touchSubstitutionCost(pressedDistance: Double, targetDistance: Double): Double {
+        // Absolute distance limits reach. Extra distance beyond the pressed key lowers confidence.
+        val extraDistance = (targetDistance - pressedDistance).coerceAtLeast(0.0)
+        return 0.4 + targetDistance * targetDistance + 1.25 * extraDistance * extraDistance
+    }
+
     private val runs = Regex("[^']+")
 
     private data class Scheme(val table: DoublePinyin.Table, val valid: Set<String>, val codes: Map<String, List<String>>)
