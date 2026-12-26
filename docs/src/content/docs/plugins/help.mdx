@@ -27,14 +27,16 @@ No. The plugin editor runs on the phone, and in any browser at
 A small interpreter built into the keyboard, close to Python 3. Most everyday
 Python works: functions, classes, decorators, `with`, comprehensions,
 f-strings, and modules such as `json`, `re`, `datetime` and `collections`.
-Generators (`yield`), `async`, `match`, `eval` and `open` are not there. The
+Generators, `match`, metaclasses, `async` and `eval` are there too; `open` is
+not. The
 [full list](/plugins/wm-package/#the-python-you-get) is in the reference.
 
 ### Can I use a package from PyPI?
 
-No. A plugin can import the bundled modules, the `wm` package, and its own
-`.py` files. To use a small pure-Python library, copy its source into your
-plugin as a module, if its licence allows.
+A pure-Python one, often. `wmpy pip install` or **Packages** in the web
+editor copies it into your plugin after checking that it runs in the
+keyboard, as [Python packages](/plugins/guides/python-packages/) explains.
+Packages with compiled code, such as `numpy`, cannot run.
 
 ### API 4 or API 5?
 
@@ -92,6 +94,14 @@ the user presses something in its panel, and never in a password field.
   Data saver is on. The editors treat permissions as allowed; a real install
   does not.
 
+### wmpy check calls my working code an error
+
+A name check fails for certain when the line runs, so it is an error. When
+the name does exist, because your code makes it at run time, put
+`# wmpy: ignore[undefined_name]` at the end of the line, or add the code to
+`ignore` in [wmpy.toml](/plugins/wmpy/#wmpytoml). `wmpy explain <code>`
+says what a code means; see [Silence a problem](/plugins/wmpy/#silence-a-problem).
+
 ## Error messages
 
 | Message | What to do |
@@ -110,7 +120,7 @@ the user presses something in its panel, and never in a password field.
 | `NotImplementedError: “…” is not available in the web preview` | The web editor has no answer for that call. Install the plugin to try it. |
 | This plugin did too much work at one time. The app stopped it. | A loop ran too long. See [Reading an error](/plugins/guides/testing/#reading-an-error). |
 | This plugin took too long. The app stopped it. | The same, measured in time. |
-| This plugin called itself too many times. The app stopped it. | A function calls itself without end. The limit is 300 calls deep. |
+| This plugin called itself too many times. The app stopped it. | A function calls itself without end. The limit is 1,000 calls deep. |
 
 The install screen refuses a plugin for these:
 

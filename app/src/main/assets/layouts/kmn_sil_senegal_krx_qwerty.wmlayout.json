@@ -3,7 +3,7 @@
   "version": 1,
   "layout": {
     "id": "asset_kmn_sil_senegal_krx_qwerty",
-    "name": "sil_senegal_krx_qwerty",
+    "name": "Karon QWERTY (SIL Senegal)",
     "langId": "krx",
     "layers": {
       "letters": {
@@ -347,7 +347,28 @@
               "action": {
                 "type": "space"
               },
-              "width": 3.9
+              "width": 3.9,
+              "actionAlternates": [
+                {
+                  "action": {
+                    "type": "keyman_key",
+                    "vkey": 32,
+                    "modifiers": 96,
+                    "nextLayer": "letters",
+                    "text": " "
+                  },
+                  "label": "⍽"
+                },
+                {
+                  "action": {
+                    "type": "keyman_key",
+                    "vkey": 32,
+                    "modifiers": 112,
+                    "nextLayer": "letters"
+                  },
+                  "label": "NNBSP"
+                }
+              ]
             },
             {
               "label": "cv",
@@ -1029,7 +1050,26 @@
               "action": {
                 "type": "space"
               },
-              "width": 3.9
+              "width": 3.9,
+              "actionAlternates": [
+                {
+                  "action": {
+                    "type": "keyman_key",
+                    "vkey": 32,
+                    "modifiers": 96,
+                    "text": " "
+                  },
+                  "label": "⍽"
+                },
+                {
+                  "action": {
+                    "type": "keyman_key",
+                    "vkey": 32,
+                    "modifiers": 112
+                  },
+                  "label": "NNBSP"
+                }
+              ]
             },
             {
               "label": "cv",

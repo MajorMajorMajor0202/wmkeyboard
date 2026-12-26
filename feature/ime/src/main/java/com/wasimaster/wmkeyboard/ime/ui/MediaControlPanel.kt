@@ -55,7 +55,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +65,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wasimaster.wmkeyboard.core.media.MediaSnapshot
 import com.wasimaster.wmkeyboard.core.media.hasNotificationAccess
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.FocusRegion
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
@@ -352,27 +352,31 @@ private fun SeekBar(kb: KbTheme, track: MediaSnapshot, onSeek: (Long) -> Unit, s
     val shown = if (scrubbing) scrubFraction else playedFraction
 
     Column(Modifier.fillMaxWidth()) {
-        Slider(
-            value = shown,
-            onValueChange = { scrubbing = true; scrubFraction = it },
-            onValueChangeFinished = {
-                onSeek((scrubFraction * track.durationMs).toLong())
-                scrubbing = false
-            },
-            enabled = track.canSeek,
-            colors = SliderDefaults.colors(
-                thumbColor = kb.accent,
-                activeTrackColor = kb.accent,
-                inactiveTrackColor = kb.divider,
-                disabledThumbColor = kb.secondaryText,
-                disabledActiveTrackColor = kb.secondaryText,
-                disabledInactiveTrackColor = kb.divider,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(24.dp)
-                .onSizeChanged { barWidthPx = it.width },
-        )
+        // Held while greyed out, says why: the playing app turned seeking off.
+        val seekReason = DisabledReason(stringResource(R.string.ime_disabled_media_seek)).takeUnless { track.canSeek }
+        IconHint(null, Modifier.fillMaxWidth(), disabledReason = seekReason) {
+            Slider(
+                value = shown,
+                onValueChange = { scrubbing = true; scrubFraction = it },
+                onValueChangeFinished = {
+                    onSeek((scrubFraction * track.durationMs).toLong())
+                    scrubbing = false
+                },
+                enabled = track.canSeek,
+                colors = SliderDefaults.colors(
+                    thumbColor = kb.accent,
+                    activeTrackColor = kb.accent,
+                    inactiveTrackColor = kb.divider,
+                    disabledThumbColor = kb.secondaryText,
+                    disabledActiveTrackColor = kb.secondaryText,
+                    disabledInactiveTrackColor = kb.divider,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(24.dp)
+                    .onSizeChanged { barWidthPx = it.width },
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -428,7 +432,11 @@ private fun MediaButton(
                 .clickable(enabled = enabled) { onClick() },
             contentAlignment = Alignment.Center,
         ) {
-            val tint = if (accent) kb.toolCircleActiveIcon else kb.toolbarIcon
+            // On the accent, black or white by the accent's own lightness: the
+            // active-tool icon colour is made for the active tool's circle, and
+            // on a pale accent it left a pale glyph on a pale circle (Telegram,
+            // the KDE Connect player).
+            val tint = if (accent) maxContrastOn(kb.accent) else kb.toolbarIcon
             if (LocalKbTheme.current.motion.any) {
                 // Play turning into pause shrinks one glyph out as the other grows
                 // in; the button itself, and its tap, never move.
@@ -486,7 +494,7 @@ private fun AccessPrompt(kb: KbTheme, onRequestAccess: () -> Unit, focused: Bool
         ) {
             Text(
                 stringResource(R.string.ime_media_control_access_action),
-                color = kb.toolCircleActiveIcon,
+                color = maxContrastOn(kb.accent),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
             )

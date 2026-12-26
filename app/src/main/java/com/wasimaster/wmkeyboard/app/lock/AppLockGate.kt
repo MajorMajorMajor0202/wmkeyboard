@@ -20,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,6 +28,7 @@ import com.wasimaster.wmkeyboard.app.WmIconTile
 import com.wasimaster.wmkeyboard.app.routeAccent
 import com.wasimaster.wmkeyboard.core.settings.AppLockMethod
 import com.wasimaster.wmkeyboard.core.settings.AppLockRelock
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 
 /**
  * Draws [content], or the lock in front of it.
@@ -52,23 +52,24 @@ internal fun LockedRoute(
     onCancel: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val target = AppLockTargets.screen(route)
-    val locked = if (target == null) false else rememberLockedState(target, route)
-    if (target != null && locked) {
-        LockGate(target = target, onCancel = onCancel)
+    val shut = rememberShutTarget(route)
+    if (shut != null) {
+        LockGate(target = shut, onCancel = onCancel)
     } else {
         content()
     }
 }
 
 /**
- * Whether [target] is shut right now, kept live.
+ * What [route] is shut by right now, kept live: its own target, or the lock on
+ * the whole app (#1884), or null when it may open.
  *
- * Split out so that the fifty-odd routes with nothing to guard never reach the
- * two flow subscriptions, and so that [LockedRoute] has one `content()` call.
+ * Every route reads the lock, since "The whole app" covers screens that have
+ * no target of their own. It is two flow subscriptions a screen, and
+ * [LockedRoute] still has one `content()` call.
  */
 @Composable
-private fun rememberLockedState(target: LockTarget, route: String): Boolean {
+private fun rememberShutTarget(route: String): LockTarget? {
     val lock = LocalAppLock.current
     // Subscribed to, not merely read: [AppLock.isLocked] answers off these two
     // StateFlows, and reading `.value` inside composition would not bring the
@@ -76,8 +77,12 @@ private fun rememberLockedState(target: LockTarget, route: String): Boolean {
     // enrols a fingerprint on a system screen. The values are otherwise unused.
     val config by lock.config.collectAsStateWithLifecycle()
     lock.status.collectAsStateWithLifecycle()
-    val locked = lock.isLocked(target)
-    if (target === AppLockTargets.SELF) {
+    val own = AppLockTargets.screen(route)
+    val whole = AppLockTargets.WHOLE_APP
+    // The configurator keeps its own check, which the whole app's does not open.
+    val wholeTicked = own !== AppLockTargets.SELF && config?.lockedTargets?.contains(whole.id) == true
+    val shut = own?.takeIf { lock.isLocked(it) } ?: whole.takeIf { wholeTicked && lock.isLocked(it) }
+    if (own === AppLockTargets.SELF) {
         // The configurator's grant lasts exactly one visit, whatever the
         // relock setting says: this is the screen with the off switch on it.
         // Dropped on the way out, like the IMMEDIATE policy below and at the
@@ -86,11 +91,13 @@ private fun rememberLockedState(target: LockTarget, route: String): Boolean {
     }
     // IMMEDIATE means the grant lasts exactly as long as the screen it was
     // given for, so it is dropped on the way out rather than waiting for the
-    // app to stop.
-    if (!locked && config?.relock == AppLockRelock.IMMEDIATE) {
+    // app to stop. Not with the whole app locked: every screen would then ask
+    // again on the way to the next one, so that grant lasts until the app is
+    // left, which ends it under IMMEDIATE too.
+    if (own != null && shut == null && !wholeTicked && config?.relock == AppLockRelock.IMMEDIATE) {
         DisposableEffect(route) { onDispose { AppLockSession.clear() } }
     }
-    return locked
+    return shut
 }
 
 /**

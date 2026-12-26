@@ -4,6 +4,7 @@ import com.wasimaster.wmkeyboard.core.endpoints.GitForge
 import com.wasimaster.wmkeyboard.core.endpoints.ServiceEndpoints
 import com.wasimaster.wmkeyboard.core.endpoints.ServiceRepo
 import java.io.File
+import com.wasimaster.wmkeyboard.core.modules.GoogleLibraries
 
 /**
  * The files behind search by meaning: Google's EmbeddingGemma 2
@@ -26,9 +27,11 @@ object SemanticModels {
 
     /**
      * Whether this build can run the model at all. F-Droid's build has no
-     * LiteRT interpreter, so it never offers a download it could not use.
+     * LiteRT interpreter, so it never offers a download it could not use, and
+     * neither does a build whose Google libraries are switched off.
      */
-    val SUPPORTED: Boolean = com.wasimaster.wmkeyboard.config.BuildConfig.GOOGLE_SDKS
+    val SUPPORTED: Boolean
+        get() = com.wasimaster.wmkeyboard.config.BuildConfig.GOOGLE_SDKS && GoogleLibraries.usable
 
     enum class Pack { TEXT, PICTURES }
 
@@ -88,9 +91,10 @@ object SemanticModels {
     fun isDownloaded(noBackupFilesDir: File, part: Part): Boolean =
         file(noBackupFilesDir, part).let { it.isFile && it.length() == part.bytes }
 
-    /** Every byte of both packs on disk now, for the storage screen. */
+    /** Every byte of both packs on disk now, and of the NPU encoder ([SemanticNpu]), for the storage screen. */
     fun bytesOnDisk(noBackupFilesDir: File): Long =
-        Part.entries.sumOf { file(noBackupFilesDir, it).takeIf(File::isFile)?.length() ?: 0L }
+        Part.entries.sumOf { file(noBackupFilesDir, it).takeIf(File::isFile)?.length() ?: 0L } +
+            SemanticNpu.bytesOnDisk(noBackupFilesDir)
 
     /** The release asset for [part], or null when the data repository is not on GitHub. */
     fun url(part: Part): String? {

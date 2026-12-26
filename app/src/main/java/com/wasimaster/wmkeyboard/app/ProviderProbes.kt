@@ -10,6 +10,7 @@ import com.wasimaster.wmkeyboard.core.settings.AiSettings
 import com.wasimaster.wmkeyboard.core.settings.ResolvedProvider
 import com.wasimaster.wmkeyboard.core.settings.through
 import com.wasimaster.wmkeyboard.core.tools.AiClient
+import com.wasimaster.wmkeyboard.core.tools.GeminiTranscribe
 import com.wasimaster.wmkeyboard.core.tools.TranscriptionClient
 import com.wasimaster.wmkeyboard.core.grammar.GrammarProviders
 import com.wasimaster.wmkeyboard.core.grammar.LanguageToolClient
@@ -20,7 +21,11 @@ import com.wasimaster.wmkeyboard.core.providers.ProviderType
 import com.wasimaster.wmkeyboard.core.providers.ProviderTypes
 import com.wasimaster.wmkeyboard.core.settings.GifContentFilter
 import com.wasimaster.wmkeyboard.core.tools.BraveSearchClient
+import com.wasimaster.wmkeyboard.core.tools.MarginaliaSearchClient
+import com.wasimaster.wmkeyboard.core.tools.MetaSearchClient
 import com.wasimaster.wmkeyboard.core.tools.MwmblSearchClient
+import com.wasimaster.wmkeyboard.core.tools.WibySearchClient
+import com.wasimaster.wmkeyboard.core.tools.WikipediaSearchClient
 import com.wasimaster.wmkeyboard.core.tools.CommonsClient
 import com.wasimaster.wmkeyboard.core.tools.PhotoQuery
 import com.wasimaster.wmkeyboard.core.tools.PhotoSearchClient
@@ -89,6 +94,23 @@ internal object ProviderProbes {
                             ProviderEntry(type.id, credential.id), type, credential,
                             apiKey = asked, url = credential.url, model = credential.model, problem = null,
                         ),
+                    )
+                }
+            }
+        }
+        // Gemini voice typing: a second of silence sent the way dictation sends a clip.
+        // It transcribes to nothing, so an answer at all proves the key and the model.
+        if (type === ProviderTypes.GEMINI_TRANSCRIBE) {
+            return {
+                withContext(Dispatchers.IO) {
+                    // A blank key borrows the one typed for Gemini on the AI list, as dictation would.
+                    val asked = key.ifBlank {
+                        type.keyFrom?.let { from ->
+                            SettingsRepository(context.applicationContext).settings.first().providerCredential(from)?.apiKey?.trim()
+                        }.orEmpty()
+                    }
+                    GeminiTranscribe.transcribe(
+                        asked, credential.model, FloatArray(WhisperMel.SAMPLE_RATE), GeminiTranscribe.Request(),
                     )
                 }
             }
@@ -171,7 +193,7 @@ internal object ProviderProbes {
                 }
             }
             ProviderTypes.SEARXNG.id -> {
-                { SearxClient.webSearch(PROBE_WORD, credential.url, 1, true) }
+                { SearxClient.webSearch(PROBE_WORD, credential.url, 1, true, key = key) }
             }
             ProviderTypes.TAVILY.id -> {
                 { TavilySearchClient.webSearch(PROBE_WORD, key, 1, true) }
@@ -181,6 +203,18 @@ internal object ProviderProbes {
             }
             ProviderTypes.MWMBL.id -> {
                 { MwmblSearchClient.webSearch(PROBE_WORD, 1) }
+            }
+            ProviderTypes.WIBY.id -> {
+                { WibySearchClient.webSearch(PROBE_WORD, 1) }
+            }
+            ProviderTypes.MARGINALIA.id -> {
+                { MarginaliaSearchClient.webSearch(PROBE_WORD, key, 1, true) }
+            }
+            ProviderTypes.WIKIPEDIA_SEARCH.id -> {
+                { WikipediaSearchClient.webSearch(PROBE_WORD, "en", 1) }
+            }
+            ProviderTypes.METASEARCH.id -> {
+                { MetaSearchClient.webSearch(PROBE_WORD, 1, true) }
             }
             // One second of silence: it transcribes to nothing, so an answer at all is the pass.
             // Sent as dictation sends a clip, so a server that cannot read Opus is found out here.

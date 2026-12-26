@@ -1,9 +1,14 @@
 package com.wasimaster.wmkeyboard.app
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.annotation.StringRes
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import com.wasimaster.wmkeyboard.core.snippets.GboardDictionary
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,13 +32,23 @@ import com.wasimaster.wmkeyboard.app.lock.AppLockTargets
 import com.wasimaster.wmkeyboard.core.clipboard.PhoneFormats
 import com.wasimaster.wmkeyboard.core.clipboard.ClipCopyRule
 import com.wasimaster.wmkeyboard.core.clipboard.ClipCopyRules
+import com.wasimaster.wmkeyboard.core.clipboard.ClipDetect
+import com.wasimaster.wmkeyboard.core.clipboard.ClipDetects
+import com.wasimaster.wmkeyboard.core.clipboard.ClipEntities
+import com.wasimaster.wmkeyboard.core.clipboard.ClipEntityKind
+import com.wasimaster.wmkeyboard.core.clipboard.ClipPatternGuard
+import com.wasimaster.wmkeyboard.core.clipboard.CopyTidy
+import com.wasimaster.wmkeyboard.core.selection.LinkCleaning
+import com.wasimaster.wmkeyboard.core.selection.LinkRewrite
 import com.wasimaster.wmkeyboard.core.selection.SelectionMacros
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.Rule
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Edit
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Language
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Remove
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ExpandMore
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Phone
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Tag
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Search
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SwapVert
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Add
@@ -43,28 +58,43 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.ui.text.font.FontFamily
 import com.wasimaster.wmkeyboard.core.util.readTextCapped
 import kotlinx.coroutines.withContext
@@ -90,7 +120,9 @@ import com.wasimaster.wmkeyboard.core.prediction.BlacklistPatterns
 import com.wasimaster.wmkeyboard.core.prediction.CorrectionMemory
 import com.wasimaster.wmkeyboard.core.prediction.CorrectionStats
 import com.wasimaster.wmkeyboard.core.prediction.UndoMemory
+import com.wasimaster.wmkeyboard.core.input.composer.ConversionWordLists
 import com.wasimaster.wmkeyboard.core.prediction.CustomDictionaries
+import com.wasimaster.wmkeyboard.core.prediction.LearnedStores
 import com.wasimaster.wmkeyboard.core.prediction.MappedTrie
 import com.wasimaster.wmkeyboard.core.prediction.WordSource
 import com.wasimaster.wmkeyboard.core.prediction.PendingLearn
@@ -112,7 +144,84 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 private const val DICTIONARY_SEARCH_THRESHOLD = 12
 /** Rows the word lists draw per page; the next page is a tap away. */
 private const val WORD_LIST_PAGE = 100
+
+/**
+ * Rows a search draws first. Every result is a new list, composed in one go on
+ * the thread the keyboard types on, and more than a screenful of it is not
+ * looked at before the next letter narrows it.
+ */
+private const val WORD_SEARCH_PAGE = 25
+
+/** How long the typing rests before a word list is searched again. */
+private const val WORD_SEARCH_REST_MS = 200L
 /** The "Show N more" row at the foot of a paged word list. */
+/**
+ * The shortcuts given to personal-dictionary words (#1343), by the word they
+ * offer: the snippets in [com.wasimaster.wmkeyboard.core.snippets.DictionaryShortcuts]'s
+ * folder, keyed in lower case. Empty when there is none, or the snippets
+ * cannot be read.
+ */
+private fun dictionaryShortcuts(context: android.content.Context): Map<String, List<String>> = runCatching {
+    val store = com.wasimaster.wmkeyboard.core.snippets.SnippetStore(
+        java.io.File(context.filesDir, "snippets/snippets.json"),
+    )
+    val folder = store.folders()
+        .firstOrNull { it.name == com.wasimaster.wmkeyboard.core.snippets.DictionaryShortcuts.FOLDER_NAME }
+        ?: return@runCatching emptyMap()
+    store.items()
+        .filter { it.folderId == folder.id && !it.trigger.isNullOrBlank() }
+        .groupBy({ it.text.trim().lowercase() }, { it.trigger.orEmpty() })
+}.getOrDefault(emptyMap())
+
+/**
+ * The shortcuts in Android's own personal dictionary (#1706), as shortcut to
+ * word sorted by shortcut, leaving out any that only repeat one of [own] (the
+ * app's shortcuts, by word). Empty when Android will not share the list, which
+ * it does only while this is the keyboard in use.
+ */
+private fun androidDictionaryShortcuts(
+    context: android.content.Context,
+    own: Map<String, List<String>>,
+): List<Pair<String, String>> {
+    if (!SystemUserDictionary.available(context)) return emptyList()
+    return SystemUserDictionary.shortcuts(context).entries
+        .filterNot { (cut, word) -> own[word.trim().lowercase()].orEmpty().any { it.equals(cut, ignoreCase = true) } }
+        .map { it.key to it.value }
+        .sortedBy { it.first }
+}
+
+/** Android's own personal dictionary screen, where its rows are edited. */
+private fun openAndroidDictionary(context: android.content.Context) {
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.provider.Settings.ACTION_USER_DICTIONARY_SETTINGS)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }.onFailure {
+        Toast.makeText(context, R.string.backup_android_dictionary_missing, Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** Removes the shortcuts that offered [words], deleted from the personal dictionary. */
+private fun dropDictionaryShortcuts(context: android.content.Context, words: Set<String>) {
+    runCatching {
+        val store = com.wasimaster.wmkeyboard.core.snippets.SnippetStore(
+            java.io.File(context.filesDir, "snippets/snippets.json"),
+        )
+        if (com.wasimaster.wmkeyboard.core.snippets.DictionaryShortcuts.removeFor(store, words) > 0) store.save()
+    }
+}
+
+/** Points the shortcuts that offered [from] at [to], its new spelling. */
+private fun respellDictionaryShortcuts(context: android.content.Context, from: String, to: String) {
+    runCatching {
+        val store = com.wasimaster.wmkeyboard.core.snippets.SnippetStore(
+            java.io.File(context.filesDir, "snippets/snippets.json"),
+        )
+        if (com.wasimaster.wmkeyboard.core.snippets.DictionaryShortcuts.respell(store, from, to) > 0) store.save()
+    }
+}
+
 @Composable
 private fun ShowMoreWordsRow(remaining: Int, onClick: () -> Unit) {
     WmRow(
@@ -161,6 +270,12 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
     // Picking words to delete together (#1134): the list as searched and
     // filtered below, ticked one by one or all at once.
     var showPick by remember { mutableStateOf(false) }
+    // The same list ticked to file under another language instead (Telegram:
+    // German and English words learned under the language that happened to
+    // be on), and the words on their way there, one from a row's swipe or
+    // every ticked one.
+    var showPickMove by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf<List<String>?>(null) }
     // The row being edited (#47): its spelling and weight, as they are now.
     var editing by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var androidPicker by remember { mutableStateOf<AndroidWordPicker?>(null) }
@@ -194,7 +309,7 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
             val message = if (written == null) {
                 context.getString(R.string.backup_dictionary_export_failed)
             } else {
-                context.resources.getQuantityString(R.plurals.backup_dictionary_export_done, written, written)
+                context.resources.safeQuantityString(R.plurals.backup_dictionary_export_done, written, written)
             }
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
@@ -231,42 +346,70 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
         langs = read.langs
     }
 
-    LaunchedEffect(loads) {
+    // The copies above are only as new as the write they were read after
+    // (#1359). The lock keeps a re-read from swapping them under an edit.
+    val copies = remember { DictionaryCopies() }
+
+    // Reads both files again if either was written since the last read. An
+    // equal list is no change to the state, so nothing is drawn again for it.
+    suspend fun catchUp() {
+        // Taken before the read: a write that lands during it is read next.
+        val writes = LearnedStores.words.value
+        if (copies.readAt == writes) return
         val (lex, read) = withContext(Dispatchers.IO) { UserLexicon(file).let { it to readOf(it) } }
         show(read)
         lexicon = lex
         val adjustments = withContext(Dispatchers.IO) { WordRanks(ranksFile) }
         rankEntries = adjustments.all()
         ranks = adjustments
+        copies.readAt = writes
     }
 
-    fun resetRank(word: String) {
-        val adjustments = ranks ?: return
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                adjustments.remove(word)
-                adjustments.save()
-            }
-            rankEntries = adjustments.all()
-            repository.bumpLexiconVersion()
+    // Only while the page is on screen: coming back to it catches up.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(loads, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            LearnedStores.words.collect { copies.lock.withLock { catchUp() } }
         }
     }
 
-    fun setRank(word: String, steps: Int) {
-        val adjustments = ranks ?: return
+    // One edit of either file, on copies the keyboard has not written past: an
+    // older one would save back a word the keyboard had just forgotten. Runs to
+    // the end even if the page is left meanwhile, or the edit could be lost.
+    fun edit(save: suspend () -> Unit) {
+        if (lexicon == null) return
         scope.launch {
-            withContext(Dispatchers.IO) {
-                adjustments.set(word, steps)
-                adjustments.save()
+            withContext(NonCancellable) {
+                copies.lock.withLock {
+                    catchUp()
+                    val before = LearnedStores.words.value
+                    save()
+                    // This page's own write needs no read. Two writes mean the
+                    // keyboard's was one of them, and that one does.
+                    val after = LearnedStores.words.value
+                    if (after - before <= 1) copies.readAt = after
+                }
+                repository.bumpLexiconVersion()
             }
-            rankEntries = adjustments.all()
-            repository.bumpLexiconVersion()
         }
     }
+
+    fun editRanks(change: (WordRanks) -> Unit) = edit {
+        val adjustments = ranks ?: return@edit
+        withContext(Dispatchers.IO) {
+            change(adjustments)
+            adjustments.save()
+        }
+        rankEntries = adjustments.all()
+    }
+
+    fun resetRank(word: String) = editRanks { it.remove(word) }
+
+    fun setRank(word: String, steps: Int) = editRanks { it.set(word, steps) }
 
     fun persist(mutate: (UserLexicon) -> Unit) {
-        val lex = lexicon ?: return
-        scope.launch {
+        edit {
+            val lex = lexicon ?: return@edit
             val read = withContext(Dispatchers.IO) {
                 val before = lex.allWords().mapTo(HashSet()) { it.first }
                 mutate(lex)
@@ -280,11 +423,13 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
                         for (word in gone) forget(word)
                         save()
                     }
+                    // And its shortcut, which lived on as a snippet offering
+                    // a word that was no longer there (Telegram 15231).
+                    dropDictionaryShortcuts(context, gone)
                 }
                 readOf(lex)
             }
             show(read)
-            repository.bumpLexiconVersion()
         }
     }
 
@@ -330,7 +475,10 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
         val ids = enabledLanguages.map { it.id }
         val candidates = words.map { it.first }
         listed = withContext(Dispatchers.IO) {
-            wordsTheListsHold(context, candidates, langs, ids, pinned, listCapitals) { it !in importedOnly }
+            wordsTheListsHold(context, candidates, langs, ids, pinned, listCapitals) {
+                // A language set to its lists with none to read keeps its own (#28).
+                !CustomDictionaries.readsImportedOnly(context.filesDir, it, importedOnly)
+            }
         }
     }
     RegisterAddFab(stringResource(R.string.backup_add_word_action)) { showAdd = true }
@@ -351,6 +499,9 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
         if (words.size > 1) {
             OutlinedButton(onClick = { showPick = true }) {
                 Text(stringResource(R.string.backup_pick_words_action))
+            }
+            OutlinedButton(onClick = { showPickMove = true }) {
+                Text(stringResource(R.string.backup_move_words_action))
             }
         }
     }
@@ -399,28 +550,30 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
     // The lexicon holds up to 10,000 words and used to render as one flat
     // count-sorted list, which made finding a single word to delete a scroll
     // through everything the keyboard has ever learned.
-    var query by remember { mutableStateOf("") }
-    if (words.size > DICTIONARY_SEARCH_THRESHOLD || query.isNotEmpty()) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            label = { Text(stringResource(CommonR.string.common_search)) },
-            singleLine = true,
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(
-                            Icons.Outlined.Close,
-                            contentDescription = stringResource(CommonR.string.common_clear),
-                        )
-                    }
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-        )
+    val box = rememberWordListSearch()
+    val search = box.settled
+    // The shortcuts given to words (#1343), which live in the snippets'
+    // "Personal dictionary" folder: read back here so a word can be found by
+    // its shortcut, and the words that have one listed on their own. Read
+    // again whenever the words change, which an add with a shortcut does.
+    val shortcuts by produceState(emptyMap<String, List<String>>(), words) {
+        value = withContext(Dispatchers.IO) { dictionaryShortcuts(context) }
+    }
+    // And the ones kept in Android's own personal dictionary (#1706), which
+    // the keyboard offers too (Expand Android dictionary shortcuts) but which
+    // are not words of this list: counted on the chip and listed under it, so
+    // the number is every shortcut the strip knows, and Android's screen,
+    // which has no search, is not the only place to find one. Read again
+    // each time the page comes back, as an edit there is made off this page.
+    var androidShortcuts by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
+    LaunchedEffect(lifecycle, shortcuts) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            androidShortcuts = withContext(Dispatchers.IO) { androidDictionaryShortcuts(context, shortcuts) }
+        }
+    }
+    var onlyShortcuts by remember { mutableStateOf(false) }
+    if (words.size > DICTIONARY_SEARCH_THRESHOLD || box.typed || shortcuts.isNotEmpty() || androidShortcuts.isNotEmpty()) {
+        WordSearchField(box)
     }
     // The list's order (#194): a key, and under it a button that names the
     // direction and reverses it. The direction is not a second press on the
@@ -461,17 +614,28 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
     LaunchedEffect(groups) {
         if (filter != null && groups.none { it.languageId == filter?.languageId }) filter = null
     }
-    if (groups.size > 1) {
+    val withShortcut = remember(words, shortcuts, androidShortcuts) {
+        words.count { shortcuts.containsKey(it.first.lowercase()) } + androidShortcuts.size
+    }
+    if (onlyShortcuts && withShortcut == 0) onlyShortcuts = false
+    if (groups.size > 1 || withShortcut > 0) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         ) {
             FilterChip(
-                selected = filter == null,
-                onClick = { filter = null },
+                selected = filter == null && !onlyShortcuts,
+                onClick = { filter = null; onlyShortcuts = false },
                 label = { Text(stringResource(R.string.backup_dictionary_filter_everything)) },
             )
-            for (group in groups) {
+            if (withShortcut > 0) {
+                FilterChip(
+                    selected = onlyShortcuts,
+                    onClick = { onlyShortcuts = !onlyShortcuts },
+                    label = { Text(stringResource(R.string.backup_dictionary_filter_shortcuts, withShortcut)) },
+                )
+            }
+            for (group in groups.takeIf { it.size > 1 }.orEmpty()) {
                 FilterChip(
                     selected = filter == LanguageFilter(group.languageId),
                     onClick = { filter = LanguageFilter(group.languageId) },
@@ -499,23 +663,40 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
         sortedFrom = list to withContext(Dispatchers.Default) { sortDictionaryWords(list, sort, born) }
     }
     val sorted = sortedFrom?.second.orEmpty()
-    val sortedNow = sortedFrom?.first === words
-    val shown = remember(sorted, query, filter, langs) {
-        val needle = query.trim().lowercase()
-        val inLanguage = filter?.let { f -> sorted.filter { langs[it.first] == f.languageId } } ?: sorted
-        if (needle.isEmpty()) inLanguage else inLanguage.filter { needle in it.first.lowercase() }
+    // Searched and filtered off the main thread for the same reason, and
+    // another: the keyboard types on it too, so the pass over every word was
+    // a stall in the typing that asked for it (#1595). What was found stays up
+    // while the next search runs.
+    val asked = remember(sorted, search, filter, langs, shortcuts, onlyShortcuts) { Any() }
+    var found by remember { mutableStateOf<FoundWords?>(null) }
+    LaunchedEffect(asked) {
+        val language = filter
+        val matches = withContext(Dispatchers.Default) {
+            findDictionaryWords(sorted, search, language, langs, shortcuts, onlyShortcuts)
+        }
+        found = FoundWords(asked, Triple(search, sort, language), matches)
     }
-    if (words.isEmpty()) {
+    val shown = found?.words.orEmpty()
+    // Android's shortcuts, under the chip and the search box like the words
+    // above them; a language chip is about this list's words alone.
+    val androidShown = remember(androidShortcuts, onlyShortcuts, filter, search) {
+        if (!onlyShortcuts || filter != null) {
+            emptyList()
+        } else {
+            androidShortcuts.filter { (cut, word) -> search.matches(cut) || search.matches(word) }
+        }
+    }
+    if (words.isEmpty() && androidShown.isEmpty()) {
         CaptionText(stringResource(R.string.backup_dictionary_empty))
-    } else if (shown.isEmpty() && sortedNow) {
-        CaptionText(stringResource(R.string.backup_dictionary_no_matches, query))
+    } else if (shown.isEmpty() && androidShown.isEmpty() && sortedFrom?.first === words && found?.asked === asked) {
+        CaptionText(stringResource(R.string.backup_dictionary_no_matches, search.query))
     }
     // Drawn in pages. The screen is not a lazy list (see WmScreen), so every
     // row here is composed at once, and a dictionary of thousands of words
-    // ran the app out of memory on the way in (#75). Keyed on the query and
+    // ran the app out of memory on the way in (#75). Keyed on the search and
     // not on the list: a new search starts over at page one, but deleting or
     // respelling a word must not fold everything the user had expanded (#85).
-    var visible by remember(query, sort, filter) { mutableIntStateOf(WORD_LIST_PAGE) }
+    var visible by remember(found?.view) { mutableIntStateOf(found?.view?.first?.firstPage ?: WORD_LIST_PAGE) }
     SettingsGroup {
         for ((word, count) in shown.take(visible)) {
             // Keyed on the spelling, so a word deleted or added opens and
@@ -529,11 +710,14 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
                 } else {
                     seen
                 }
-                val kept = if (word in pinned) {
+                val pinnedOrNot = if (word in pinned) {
                     stringResource(R.string.backup_dictionary_pinned_subtitle, standing)
                 } else {
                     standing
                 }
+                val kept = shortcuts[word.lowercase()]?.let {
+                    stringResource(R.string.backup_dictionary_shortcut_subtitle, pinnedOrNot, it.joinToString(", "))
+                } ?: pinnedOrNot
                 WmRow(
                     title = word,
                     // The language leads (#930), so a list mixing them reads
@@ -543,7 +727,12 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
                         dictionaryLanguageName(langs[word]),
                         kept,
                     ),
+                    // Moving it to a language is also in the dialog a tap opens.
                     swipeActions = listOf(
+                        SwipeAction(
+                            Icons.Outlined.Language,
+                            stringResource(R.string.backup_move_word_desc, word),
+                        ) { moving = listOf(word) },
                         deleteSwipeAction(stringResource(R.string.backup_delete_word_desc, word)) {
                             persist { it.forget(word) }
                         },
@@ -564,13 +753,35 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
             item { ShowMoreWordsRow(shown.size - visible) { visible += WORD_LIST_PAGE } }
         }
     }
+    val androidExpands = settings.watch { it.suggestionStrip.expandUserDictShortcuts }
+    if (androidShown.isNotEmpty()) {
+        Spacer(Modifier.height(12.dp))
+        SettingsGroup(title = stringResource(R.string.backup_android_shortcuts_title)) {
+            for ((cut, word) in androidShown) {
+                item(key = "android:$cut") {
+                    WmRow(
+                        title = word,
+                        subtitle = stringResource(R.string.backup_android_shortcut_subtitle, cut),
+                        // Changed or deleted where it is kept, on Android's
+                        // own personal dictionary screen.
+                        onClick = { openAndroidDictionary(context) },
+                    )
+                }
+            }
+        }
+        if (!androidExpands) CaptionText(stringResource(R.string.backup_android_shortcuts_off))
+    }
 
     editing?.let { (word, count) ->
-        val language = langs[word]
+        // As they were when the dialog opened: the dialog starts its switch and
+        // its language over when these change, and the list can now change
+        // under it.
+        val language = remember(word, count) { langs[word] }
+        val keptCase = remember(word, count) { word in pinned }
         EditWordDialog(
             word = word,
             weight = count,
-            pinned = word in pinned,
+            pinned = keptCase,
             language = language,
             languages = languageChoices(enabledLanguages.map { it.id }, language),
             onDismiss = { editing = null },
@@ -581,6 +792,8 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
                     // ends at the typed weight rather than the sum, which is
                     // the number the dialog showed as the outcome.
                     val target = if (lex.rename(word, newWord)) newWord else word
+                    // Its shortcut follows the new spelling (Telegram 15231).
+                    if (target != word) respellDictionaryShortcuts(context, word, target)
                     lex.setCount(target, newWeight)
                     // Last: a respelling pins on its own, and the switch is
                     // the user's final word on that (#100).
@@ -715,7 +928,7 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
                         val written = withContext(Dispatchers.IO) { SystemUserDictionary.addAll(context, chosen) }
                         Toast.makeText(
                             context,
-                            context.resources.getQuantityString(R.plurals.backup_android_exported_toast, written, written),
+                            context.resources.safeQuantityString(R.plurals.backup_android_exported_toast, written, written),
                             Toast.LENGTH_SHORT,
                         ).show()
                     }
@@ -753,6 +966,7 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
             uri = uri,
             onClose = {
                 gboardFile = null
+                copies.readAt = null
                 loads++
             },
         )
@@ -798,6 +1012,36 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
         }
     }
 
+    if (showPickMove) {
+        PickWordsDialog(
+            words = shown.map { it.first },
+            listed = listed.toSet(),
+            move = true,
+            onDismiss = { showPickMove = false },
+        ) { picked ->
+            showPickMove = false
+            moving = picked
+        }
+    }
+
+    moving?.let { picked ->
+        // The language they share, so the dialog can mark it; none when
+        // they are filed apart.
+        val current = remember(picked) { picked.map { langs[it] }.distinct().singleOrNull() }
+        MoveToLanguageDialog(
+            words = picked,
+            current = current,
+            languages = languageChoices(enabledLanguages.map { it.id }, current),
+            onDismiss = { moving = null },
+        ) { language ->
+            moving = null
+            // Filed by hand, so the choice is pinned: typing a word under
+            // another language later does not move it back (#930). The
+            // count, capitals and shortcut stay as they were.
+            persist { lex -> for (word in picked) lex.setLanguage(word, language) }
+        }
+    }
+
     if (showTrimListed) {
         AlertDialog(
             onDismissRequest = { showTrimListed = false },
@@ -826,6 +1070,47 @@ internal fun DictionarySettings(repository: SettingsRepository, settings: LiveSe
                 }
             },
         )
+    }
+}
+
+/**
+ * How new the personal dictionary page's copies are: [readAt] is the count of
+ * [LearnedStores.words] they were read at, null before the first read. The
+ * copies and [readAt] change only under [lock], apart from a null that asks for
+ * a read whatever the count says.
+ */
+private class DictionaryCopies {
+    val lock = Mutex()
+    var readAt: Int? = null
+}
+
+/**
+ * The words a search of the personal dictionary shows. [asked] is the question
+ * they answer, so "no matches" is only said about the one on screen, and
+ * [view] is the part of it that starts the list over at its first page.
+ */
+private class FoundWords(
+    val asked: Any,
+    val view: Triple<WordSearch, DictionarySort, LanguageFilter?>,
+    val words: List<Pair<String, Int>>,
+)
+
+/** [sorted] as the search box and the chips narrow it. A pass over every word: not for the main thread. */
+private fun findDictionaryWords(
+    sorted: List<Pair<String, Int>>,
+    search: WordSearch,
+    language: LanguageFilter?,
+    langs: Map<String, String>,
+    shortcuts: Map<String, List<String>>,
+    onlyShortcuts: Boolean,
+): List<Pair<String, Int>> {
+    val inLanguage = if (language == null) sorted else sorted.filter { langs[it.first] == language.languageId }
+    val inShortcuts = if (onlyShortcuts) inLanguage.filter { shortcuts.containsKey(it.first.lowercase()) } else inLanguage
+    if (search.empty) return inShortcuts
+    // A search finds a word by its shortcut too (#1343).
+    return inShortcuts.filter { (word, _) ->
+        search.matches(word) ||
+            (shortcuts.isNotEmpty() && shortcuts[word.lowercase()].orEmpty().any { search.matches(it) })
     }
 }
 
@@ -860,6 +1145,13 @@ private fun wordsTheListsHold(
     val sources = HashMap<String, List<WordSource>>()
     fun sourcesOf(langId: String): List<WordSource> = sources.getOrPut(langId) {
         buildList {
+            // Lists too big to build are left out, which only keeps more
+            // words (#693). Loaded first: what came of them is part of
+            // whether the language's own list is read (#1630). A converting
+            // language's are not word lists at all, here or in the keyboard.
+            if (ConversionWordLists.readingFor(langId) == null) {
+                runCatching { CustomDictionaries.trie(filesDir, langId) }.getOrNull()?.let(::add)
+            }
             if (shipped(langId)) {
                 val own = MappedTrie.open(DictionaryStore.downloadedFile(filesDir, langId))
                     ?: if (langId in bundled) {
@@ -869,9 +1161,6 @@ private fun wordsTheListsHold(
                     }
                 own?.let(::add)
             }
-            // Catches an OutOfMemoryError too: lists too big to build are
-            // left out, which only keeps more words (#693).
-            runCatching { CustomDictionaries.trie(filesDir, langId) }.getOrNull()?.let(::add)
         }
     }
     val capitals = HashMap<String, List<WordSource>>()
@@ -889,10 +1178,12 @@ private fun wordsTheListsHold(
     // What the keyboard would write once the copy is gone: as listSpelling
     // reads it, the downloaded list's capital, then the bundled one's.
     fun writtenAs(langId: String, key: String): String =
-        if (!listCapitals || !shipped(langId)) {
+        if (!listCapitals || !shipped(langId) || DictionaryCapitals.writtenLowerCase(langId, key)) {
             key
         } else {
-            capitalsOf(langId).firstNotNullOfOrNull { DictionaryCapitals.spelling(it, key) } ?: key
+            capitalsOf(langId).firstNotNullOfOrNull {
+                DictionaryCapitals.spelling(it, key, com.wasimaster.wmkeyboard.core.prediction.TurkicCase.applies(langId))
+            } ?: key
         }
     return words.filter { word ->
         val key = WordKey.of(word)
@@ -908,14 +1199,17 @@ private fun wordsTheListsHold(
  * all, then untick the keepers, or tick a few. Only words no list has narrows
  * it to the words the keyboard knows only from here: the slips and misglides
  * it learned, mostly. The Delete button is the confirmation, and names how
- * many go.
+ * many go. With [move] the ticked words go on to [MoveToLanguageDialog]
+ * instead, to be filed under another language.
  */
 @Composable
 private fun PickWordsDialog(
     words: List<String>,
     listed: Set<String>,
+    /** Pick words to move to a language rather than to delete. */
+    move: Boolean = false,
     onDismiss: () -> Unit,
-    onDelete: (List<String>) -> Unit,
+    onConfirm: (List<String>) -> Unit,
 ) {
     var onlyUnlisted by remember { mutableStateOf(false) }
     val offered = remember(words, listed, onlyUnlisted) {
@@ -927,7 +1221,9 @@ private fun PickWordsDialog(
     val rail = rememberScrollRailState(list)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.backup_pick_words_title)) },
+        title = {
+            Text(stringResource(if (move) R.string.backup_move_words_title else R.string.backup_pick_words_title))
+        },
         text = {
             Column {
                 FilterChip(
@@ -962,13 +1258,124 @@ private fun PickWordsDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = chosen.isNotEmpty(), onClick = { onDelete(chosen) }) {
-                Text(pluralStringResource(R.plurals.backup_pick_words_delete, chosen.size, chosen.size))
+            TextButton(enabled = chosen.isNotEmpty(), onClick = { onConfirm(chosen) }) {
+                Text(
+                    pluralStringResource(
+                        if (move) R.plurals.backup_move_words_next else R.plurals.backup_pick_words_delete,
+                        chosen.size,
+                        chosen.size,
+                    ),
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(CommonR.string.common_cancel)) }
         },
+    )
+}
+
+/**
+ * A word list's search (#1343): the text anywhere in the word, any case, or
+ * with [regex] a regular expression, also any case, so `^i$` finds the one
+ * lone "i" in a list of thousands. A pattern that does not parse matches
+ * nothing, and [invalid] says so under the box.
+ */
+private class WordSearch(val query: String, val regex: Boolean) {
+    private val needle = query.trim()
+    private val lower = needle.lowercase()
+    private val pattern: Regex? =
+        if (regex && needle.isNotEmpty()) runCatching { Regex(needle, RegexOption.IGNORE_CASE) }.getOrNull() else null
+
+    val empty: Boolean = needle.isEmpty()
+    val invalid: Boolean = regex && needle.isNotEmpty() && pattern == null
+
+    fun matches(text: String): Boolean = when {
+        empty -> true
+        regex -> pattern?.containsMatchIn(text) == true
+        else -> lower in text.lowercase()
+    }
+
+    /** Rows the list opens on under this search. */
+    val firstPage: Int get() = if (empty) WORD_LIST_PAGE else WORD_SEARCH_PAGE
+}
+
+/**
+ * A word list's search box, and the search the list under it is drawn for.
+ *
+ * The two are apart because the keyboard types on the thread these rows are
+ * composed on, and the rows are not lazy (see [WmScreen]). A list that
+ * followed the box letter by letter recomposed every row on screen, or swapped
+ * all of them for others, between one key and the next, and the keyboard
+ * missed its frames and buzzed late (#1595). So only [WordSearchField] reads
+ * [query], and the list reads [settled], which follows once the typing rests.
+ */
+@Stable
+private class WordListSearch(regexOn: MutableState<Boolean>) {
+    var query by mutableStateOf("")
+    var regex by regexOn
+
+    /** What the list shows. An emptied box is followed at once. */
+    var settled by mutableStateOf(WordSearch("", regexOn.value))
+
+    /** Whether anything is typed, for whoever only needs to know that much. */
+    val typed by derivedStateOf { query.isNotEmpty() }
+}
+
+@Composable
+private fun rememberWordListSearch(): WordListSearch {
+    val regexOn = rememberSaveable { mutableStateOf(false) }
+    val box = remember(regexOn) { WordListSearch(regexOn) }
+    LaunchedEffect(box) {
+        snapshotFlow { box.query to box.regex }.collectLatest { (query, regex) ->
+            if (query == box.settled.query && regex == box.settled.regex) return@collectLatest
+            if (query.isNotBlank()) delay(WORD_SEARCH_REST_MS)
+            box.settled = WordSearch(query, regex)
+        }
+    }
+    return box
+}
+
+/** The search box over a word list, with its regular-expression switch (#1343). */
+@Composable
+private fun WordSearchField(box: WordListSearch) {
+    val query = box.query
+    val regex = box.regex
+    val onQuery: (String) -> Unit = { box.query = it }
+    val onRegex: (Boolean) -> Unit = { box.regex = it }
+    val invalid = remember(query, regex) { WordSearch(query, regex).invalid }
+    val regexDesc = stringResource(R.string.backup_dictionary_search_regex_desc)
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQuery,
+        label = { Text(stringResource(CommonR.string.common_search)) },
+        singleLine = true,
+        isError = invalid,
+        supportingText = if (invalid) ({ Text(stringResource(R.string.backup_dictionary_search_regex_invalid)) }) else null,
+        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+        trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconToggleButton(
+                    checked = regex,
+                    onCheckedChange = onRegex,
+                    modifier = Modifier.semantics { contentDescription = regexDesc },
+                ) {
+                    Text(
+                        ".*",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        color = if (regex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQuery("") }) {
+                        Icon(Icons.Outlined.Close, contentDescription = stringResource(CommonR.string.common_clear))
+                    }
+                }
+            }
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
     )
 }
 
@@ -1162,6 +1569,57 @@ private fun ExportChoice(label: String, count: Int, onClick: () -> Unit) {
     Text(
         pluralStringResource(R.plurals.backup_dictionary_export_choice, count, label, count),
         style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
+    )
+}
+
+/**
+ * Where to file [words]: one of [languages] or every language. [current] is
+ * marked when the words all sit in one language now (null when they sit apart
+ * or under every language). A tap on a choice moves them; nothing else about
+ * the words changes.
+ */
+@Composable
+private fun MoveToLanguageDialog(
+    words: List<String>,
+    current: String?,
+    languages: List<String>,
+    onDismiss: () -> Unit,
+    onMove: (String?) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                words.singleOrNull()?.let { stringResource(R.string.backup_move_word_title, it) }
+                    ?: pluralStringResource(R.plurals.backup_move_words_dialog_title, words.size, words.size),
+            )
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    stringResource(R.string.backup_move_words_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                for (id in languages) {
+                    MoveChoice(dictionaryLanguageName(id), selected = id == current) { onMove(id) }
+                }
+                MoveChoice(dictionaryLanguageName(null), selected = false) { onMove(null) }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CommonR.string.common_cancel)) } },
+    )
+}
+
+@Composable
+private fun MoveChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        style = MaterialTheme.typography.titleMedium,
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
     )
 }
@@ -1426,10 +1884,10 @@ internal fun BlacklistSettings(repository: SettingsRepository, settings: LiveSet
             val already = parsed.entries.size - added + parsed.duplicates
             val res = context.resources
             val message = buildList {
-                add(res.getQuantityString(R.plurals.backup_blacklist_import_added_toast, added, added))
-                if (already > 0) add(res.getQuantityString(R.plurals.backup_blacklist_import_duplicates_toast, already, already))
+                add(res.safeQuantityString(R.plurals.backup_blacklist_import_added_toast, added, added))
+                if (already > 0) add(res.safeQuantityString(R.plurals.backup_blacklist_import_duplicates_toast, already, already))
                 val refused = parsed.rejected.size
-                if (refused > 0) add(res.getQuantityString(R.plurals.backup_blacklist_import_refused_toast, refused, refused))
+                if (refused > 0) add(res.safeQuantityString(R.plurals.backup_blacklist_import_refused_toast, refused, refused))
             }.joinToString(" ")
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
@@ -1509,39 +1967,20 @@ internal fun BlacklistSettings(repository: SettingsRepository, settings: LiveSet
     // list is long enough to need one, and pages rather than every row at
     // once — hundreds of blacklisted words composed in one go ran the app
     // out of memory (#75).
-    var query by remember { mutableStateOf("") }
-    if (entries.size > DICTIONARY_SEARCH_THRESHOLD || query.isNotEmpty()) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            label = { Text(stringResource(CommonR.string.common_search)) },
-            singleLine = true,
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(
-                            Icons.Outlined.Close,
-                            contentDescription = stringResource(CommonR.string.common_clear),
-                        )
-                    }
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-        )
+    val box = rememberWordListSearch()
+    val search = box.settled
+    if (entries.size > DICTIONARY_SEARCH_THRESHOLD || box.typed) {
+        WordSearchField(box)
     }
-    val shown = remember(entries, query) {
-        val needle = query.trim().lowercase()
-        if (needle.isEmpty()) entries else entries.filter { needle in it.word }
+    val shown = remember(entries, search) {
+        if (search.empty) entries else entries.filter { search.matches(it.word) }
     }
-    // Keyed on the query, not the list, so a deletion keeps the pages open (#85).
-    var visible by remember(query) { mutableIntStateOf(WORD_LIST_PAGE) }
+    // Keyed on the search, not the list, so a deletion keeps the pages open (#85).
+    var visible by remember(search) { mutableIntStateOf(search.firstPage) }
     if (entries.isEmpty()) {
         CaptionText(stringResource(R.string.backup_blacklist_empty))
     } else if (shown.isEmpty()) {
-        CaptionText(stringResource(R.string.backup_blacklist_no_matches, query))
+        CaptionText(stringResource(R.string.backup_blacklist_no_matches, search.query))
     } else {
         // Per-row deletion is the only other way out of here, and the list is
         // DataStore-backed so the Storage screen has nothing to offer either.
@@ -1882,6 +2321,7 @@ internal fun CopyRuleSettings(repository: SettingsRepository, settings: LiveSett
     var reordering by remember { mutableStateOf(false) }
     val save: (List<ClipCopyRule>) -> Unit = { next -> scope.launch { repository.setClipboardCopyRules(next) } }
     val plainLetters = settings.watch { it.clipboard.plainLetters }
+    val copyTidy = settings.watch { it.clipboard.copyTidy }
     val cleanLinks = settings.watch { it.clipboard.cleanCopiedLinks }
     val extraTrackers = settings.watch { it.clipboard.extraTrackers }
     var editingTrackers by remember { mutableStateOf(false) }
@@ -1906,6 +2346,26 @@ internal fun CopyRuleSettings(repository: SettingsRepository, settings: LiveSett
                 default = SettingsDefaults.clipboard.plainLetters,
             ) { scope.launch { repository.setClipboardPlainLetters(it) } }
         }
+        item(visible = plainLetters, level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.clipboard_old_italic_title,
+                stringResource(R.string.clipboard_old_italic_subtitle),
+                CopyTidy.OLD_ITALIC in copyTidy,
+                info = stringResource(R.string.clipboard_old_italic_info),
+                default = CopyTidy.OLD_ITALIC in SettingsDefaults.clipboard.copyTidy,
+            ) { on -> scope.launch { repository.setClipboardCopyTidy(CopyTidy.OLD_ITALIC, on) } }
+        }
+        // The history never keeps the spaces around a copy; this takes them
+        // off the system clipboard as well (#1647).
+        item(level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.clipboard_trim_copies_title,
+                stringResource(R.string.clipboard_trim_copies_subtitle),
+                CopyTidy.TRIM_ENDS in copyTidy,
+                info = stringResource(R.string.clipboard_trim_copies_info),
+                default = CopyTidy.TRIM_ENDS in SettingsDefaults.clipboard.copyTidy,
+            ) { on -> scope.launch { repository.setClipboardCopyTidy(CopyTidy.TRIM_ENDS, on) } }
+        }
         // Links lose their trackers on the way in (#665), with the same list
         // the selection bar's Remove trackers uses, the user's own names too.
         item {
@@ -1926,6 +2386,22 @@ internal fun CopyRuleSettings(repository: SettingsRepository, settings: LiveSett
                 icon = Icons.AutoMirrored.Outlined.Rule,
                 onClick = { editingTrackers = true },
             )
+        }
+    }
+    // Link Cleaner's ideas, each a choice (linkcleaner.app): by default only
+    // known trackers come off, because dropping anything else can break a link.
+    val linkRewrites = settings.watch { it.clipboard.linkRewrites }
+    SettingsGroup(stringResource(R.string.clipboard_link_rewrites_group)) {
+        for (row in LinkRewriteRows) {
+            item(key = row.rewrite, level = row.level) {
+                ToggleSetting(
+                    row.title,
+                    stringResource(row.subtitle),
+                    row.rewrite in linkRewrites,
+                    info = row.info?.let { stringResource(it) },
+                    default = row.rewrite in SettingsDefaults.clipboard.linkRewrites,
+                ) { on -> scope.launch { repository.setClipboardLinkRewrite(row.rewrite, on) } }
+            }
         }
     }
     if (rules.isEmpty()) {
@@ -2005,9 +2481,10 @@ internal fun CopyRuleSettings(repository: SettingsRepository, settings: LiveSett
             .padding(horizontal = 16.dp, vertical = 8.dp),
     )
     if (sample.isNotBlank()) {
-        val kept = remember(sample, rules, cleanLinks, extraTrackers) {
+        val kept = remember(sample, rules, cleanLinks, extraTrackers, linkRewrites) {
             val tidied = ClipCopyRules.apply(sample, rules)
-            if (cleanLinks) SelectionMacros.stripTrackersInText(tidied, extraTrackers) ?: tidied else tidied
+            val links = LinkCleaning(extraTrackers, linkRewrites)
+            if (cleanLinks) SelectionMacros.stripTrackersInText(tidied, links) ?: tidied else tidied
         }
         Text(
             if (kept == sample) {
@@ -2028,7 +2505,10 @@ internal fun CopyRuleSettings(repository: SettingsRepository, settings: LiveSett
             onDismissRequest = { editingTrackers = false },
             title = { Text(stringResource(R.string.clipboard_extra_trackers_title)) },
             text = {
-                Column {
+                // Above the keys rather than panned behind them, or the box
+                // jumped with every letter typed (#612).
+                DialogResizesForKeyboard()
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
                         stringResource(R.string.clipboard_extra_trackers_body),
                         style = MaterialTheme.typography.bodyMedium,
@@ -2046,10 +2526,7 @@ internal fun CopyRuleSettings(repository: SettingsRepository, settings: LiveSett
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val names = input.split('\n', ',', ' ')
-                            .map { it.trim().removePrefix("?").removePrefix("&").substringBefore('=') }
-                            .filter { it.isNotEmpty() }
-                            .distinct()
+                        val names = LinkCleaning.parseExtra(input)
                         scope.launch { repository.setClipboardExtraTrackers(names) }
                         editingTrackers = false
                     },
@@ -2105,6 +2582,171 @@ internal fun CopyRuleSettings(repository: SettingsRepository, settings: LiveSett
                     onClick = {
                         val rule = ClipCopyRule(pattern, replacement, existing?.enabled ?: true)
                         save(if (existing == null) rules + rule else rules.mapIndexed { i, r -> if (i == index) rule else r })
+                        editing = null
+                    },
+                ) { Text(stringResource(if (existing == null) CommonR.string.common_add else CommonR.string.common_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editing = null }) {
+                    Text(stringResource(CommonR.string.common_cancel))
+                }
+            },
+        )
+    }
+}
+
+// ---- clipboard detects ----
+
+/**
+ * The user's own detects (#612): a name and a pattern, whose matches the
+ * clipboard offers as parts of a clip, the way it offers the links in one.
+ * `#\d+` turns `active issues: #612 #1354 #1099` into three. A detect can be
+ * switched off without losing it, and the box at the bottom shows what a
+ * sample clip would offer.
+ */
+@Composable
+internal fun ClipDetectSettings(repository: SettingsRepository, settings: LiveSettings) {
+    val scope = rememberCoroutineScope()
+    val detects = settings.watch { it.clipboard.detects }
+    // The detect being edited by its index, or -1 for a new one; null while no dialog is up.
+    var editing by remember { mutableStateOf<Int?>(null) }
+    var sample by remember { mutableStateOf("") }
+    val save: (List<ClipDetect>) -> Unit = { next -> scope.launch { repository.setClipboardDetects(next) } }
+    // What the detects find in the sample, read off the main thread, since a
+    // slow pattern is waited for. Null while there is no sample.
+    val found by produceState<List<String>?>(null, sample, detects) {
+        value = if (sample.isBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                ClipEntities.extract(sample, detects = ClipDetects.compileAll(detects), wordEndings = true)
+                    .filter { it.kind == ClipEntityKind.CUSTOM }
+                    .map { "${it.label.orEmpty()}: ${it.value}" }
+            }
+        }
+    }
+    // The ones found too slow, here or in the clipboard, once the sample has been read.
+    val slow = remember(detects, found) { detects.map { it.pattern }.filterTo(HashSet(), ClipPatternGuard::isSlow) }
+
+    RegisterAddFab(stringResource(R.string.clip_detects_add_action)) { editing = -1 }
+    if (detects.isEmpty()) {
+        CaptionText(stringResource(R.string.clip_detects_empty))
+    }
+    SettingsGroup {
+        for ((index, detect) in detects.withIndex()) {
+            item(key = "detect-$index-${detect.pattern}") {
+                val broken = ClipDetects.compile(detect) == null
+                WmRow(
+                    title = detect.name.ifBlank { detect.pattern },
+                    subtitle = when {
+                        broken -> stringResource(R.string.copy_rules_bad_pattern)
+                        detect.enabled && detect.pattern in slow -> stringResource(R.string.clip_detects_slow)
+                        else -> detect.pattern
+                    },
+                    icon = Icons.Outlined.Tag,
+                    onClick = { editing = index },
+                    swipeActions = listOf(
+                        SwipeAction(Icons.Outlined.Edit, stringResource(CommonR.string.common_edit)) {
+                            editing = index
+                        },
+                        deleteSwipeAction(stringResource(R.string.clip_detects_delete_desc, detect.name.ifBlank { detect.pattern })) {
+                            save(detects.filterIndexed { i, _ -> i != index })
+                        },
+                    ),
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(
+                                checked = detect.enabled,
+                                onCheckedChange = { on ->
+                                    if (on) ClipPatternGuard.forget(detect.pattern)
+                                    save(detects.mapIndexed { i, d -> if (i == index) d.copy(enabled = on) else d })
+                                },
+                            )
+                            IconButton(onClick = { save(detects.filterIndexed { i, _ -> i != index }) }) {
+                                Icon(
+                                    Icons.Outlined.Delete,
+                                    contentDescription = stringResource(
+                                        R.string.clip_detects_delete_desc,
+                                        detect.name.ifBlank { detect.pattern },
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+    // As the copy rules do: a sample clip in, and what the detects find in it.
+    Text(
+        stringResource(R.string.clip_detects_test_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp),
+    )
+    OutlinedTextField(
+        value = sample,
+        onValueChange = { sample = it },
+        label = { Text(stringResource(R.string.clip_detects_test_field_label)) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+    found?.takeIf { sample.isNotBlank() }?.let { parts ->
+        Text(
+            if (parts.isEmpty()) {
+                stringResource(R.string.clip_detects_test_none)
+            } else {
+                stringResource(R.string.clip_detects_test_result, parts.joinToString("\n"))
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+    }
+    Spacer(Modifier.height(16.dp))
+
+    editing?.let { index ->
+        val existing = detects.getOrNull(index)
+        var name by remember(index) { mutableStateOf(existing?.name.orEmpty()) }
+        var pattern by remember(index) { mutableStateOf(existing?.pattern.orEmpty()) }
+        val valid = pattern.isNotEmpty() && ClipDetects.compile(ClipDetect(name, pattern)) != null
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = {
+                Text(stringResource(if (existing == null) R.string.clip_detects_add_title else R.string.clip_detects_edit_title))
+            },
+            text = {
+                Column {
+                    Text(
+                        stringResource(R.string.clip_detects_add_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text(stringResource(R.string.clip_detects_name_label)) },
+                        singleLine = true,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = pattern,
+                        onValueChange = { pattern = it },
+                        label = { Text(stringResource(R.string.copy_rules_pattern_label)) },
+                        singleLine = true,
+                        isError = pattern.isNotEmpty() && !valid,
+                        supportingText = if (pattern.isNotEmpty() && !valid) {
+                            { Text(stringResource(R.string.copy_rules_bad_pattern)) }
+                        } else null,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = valid,
+                    onClick = {
+                        val detect = ClipDetect(name.trim(), pattern, existing?.enabled ?: true)
+                        save(if (existing == null) detects + detect else detects.mapIndexed { i, d -> if (i == index) detect else d })
                         editing = null
                     },
                 ) { Text(stringResource(if (existing == null) CommonR.string.common_add else CommonR.string.common_save)) }
@@ -2215,9 +2857,16 @@ internal fun LearnedCorrectionsSettings(repository: SettingsRepository, settings
     var editingFix by remember { mutableStateOf<FixEdit?>(null) }
     var editingHabit by remember { mutableStateOf<Pair<String, CorrectionMemory.Habit>?>(null) }
     var editingUndone by remember { mutableStateOf<UndoneEdit?>(null) }
-    // Re-read whenever the keyboard or this screen changes the files.
-    LaunchedEffect(settings.watch { it.suggestionStrip.correctionsVersion }, undoMemory) {
-        view = withContext(Dispatchers.IO) { readLearned(file, statsFile, undoMemory) }
+    // Re-read whenever the keyboard or this screen changes the files. The
+    // version covers the files being deleted, [LearnedStores] their writes,
+    // the keyboard's included (#1359), followed while the page is on screen.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(settings.watch { it.suggestionStrip.correctionsVersion }, undoMemory, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            LearnedStores.corrections.collect {
+                view = withContext(Dispatchers.IO) { readLearned(file, statsFile, undoMemory) }
+            }
+        }
     }
     fun persist(edit: (CorrectionMemory, CorrectionStats) -> Unit) {
         scope.launch {
@@ -2237,40 +2886,21 @@ internal fun LearnedCorrectionsSettings(repository: SettingsRepository, settings
     val habits = learned.habits
     val undone = learned.undone
 
-    var query by remember { mutableStateOf("") }
-    if (pairs.size + undone.size > DICTIONARY_SEARCH_THRESHOLD || query.isNotEmpty()) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            label = { Text(stringResource(CommonR.string.common_search)) },
-            singleLine = true,
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(
-                            Icons.Outlined.Close,
-                            contentDescription = stringResource(CommonR.string.common_clear),
-                        )
-                    }
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-        )
+    val box = rememberWordListSearch()
+    val search = box.settled
+    if (pairs.size + undone.size > DICTIONARY_SEARCH_THRESHOLD || box.typed) {
+        WordSearchField(box)
     }
-    val needle = query.trim().lowercase()
-    val shown = remember(pairs, needle) {
-        if (needle.isEmpty()) pairs else pairs.filter { needle in it.first || needle in it.second.fixed }
+    val shown = remember(pairs, search) {
+        if (search.empty) pairs else pairs.filter { search.matches(it.first) || search.matches(it.second.fixed) }
     }
-    val shownUndone = remember(undone, needle) {
-        if (needle.isEmpty()) undone else undone.filter { needle in it.typed || needle in it.fixed }
+    val shownUndone = remember(undone, search) {
+        if (search.empty) undone else undone.filter { search.matches(it.typed) || search.matches(it.fixed) }
     }
-    // Keyed on the query, not the list, so a deletion keeps the pages open (#85).
-    var visible by remember(query) { mutableIntStateOf(WORD_LIST_PAGE) }
+    // Keyed on the search, not the list, so a deletion keeps the pages open (#85).
+    var visible by remember(search) { mutableIntStateOf(search.firstPage) }
     var visibleHabits by remember { mutableIntStateOf(WORD_LIST_PAGE) }
-    var visibleUndone by remember(query) { mutableIntStateOf(WORD_LIST_PAGE) }
+    var visibleUndone by remember(search) { mutableIntStateOf(search.firstPage) }
     if (pairs.isEmpty() && habits.isEmpty() && undone.isEmpty()) {
         CaptionText(stringResource(R.string.typing_learned_corrections_empty))
     }
@@ -2291,8 +2921,8 @@ internal fun LearnedCorrectionsSettings(repository: SettingsRepository, settings
             }
         }
     }
-    if (shown.isEmpty() && shownUndone.isEmpty() && query.isNotEmpty()) {
-        CaptionText(stringResource(R.string.typing_learned_corrections_no_matches, query))
+    if (shown.isEmpty() && shownUndone.isEmpty() && !search.empty) {
+        CaptionText(stringResource(R.string.typing_learned_corrections_no_matches, search.query))
     }
     if (shown.isNotEmpty()) {
         SettingsGroup(stringResource(R.string.typing_learned_corrections_pairs_title)) {
@@ -2332,12 +2962,12 @@ internal fun LearnedCorrectionsSettings(repository: SettingsRepository, settings
             }
         }
     }
-    if (query.isEmpty() || shownUndone.isNotEmpty()) {
+    if (search.empty || shownUndone.isNotEmpty()) {
         SettingsGroup(
             stringResource(R.string.typing_undone_title),
             info = stringResource(R.string.typing_undone_info),
         ) {
-            if (query.isEmpty()) {
+            if (search.empty) {
                 item {
                     WmRow(
                         title = stringResource(R.string.typing_undone_add),
@@ -2381,7 +3011,7 @@ internal fun LearnedCorrectionsSettings(repository: SettingsRepository, settings
             CaptionText(stringResource(R.string.typing_undone_memory_off))
         }
     }
-    if (habits.isNotEmpty() && query.isEmpty()) {
+    if (habits.isNotEmpty() && search.empty) {
         val displayNames = settings.watch { it.layoutDisplayNames }
         val customLayouts = settings.watch { it.customLayouts }
         val layoutNames = remember(habits, displayNames, customLayouts) {
@@ -2709,3 +3339,37 @@ internal fun habitLabel(habit: CorrectionMemory.Habit): String {
         CorrectionMemory.HabitKind.MISSED_SPACE -> stringResource(R.string.typing_habit_missed_space)
     }
 }
+
+/** One switch of the Cleaning links further group. */
+private class LinkRewriteRow(
+    val rewrite: LinkRewrite,
+    @StringRes val title: Int,
+    @StringRes val subtitle: Int,
+    @StringRes val info: Int? = null,
+    val level: SettingLevel = SettingLevel.STANDARD,
+)
+
+/** The group in screen order: what changes the link least first. */
+private val LinkRewriteRows = listOf(
+    LinkRewriteRow(LinkRewrite.YOUTUBE_SHORT, R.string.clipboard_link_youtube_short_title, R.string.clipboard_link_youtube_short_subtitle),
+    LinkRewriteRow(LinkRewrite.YOUTUBE_SHORTS_AS_VIDEOS, R.string.clipboard_link_shorts_title, R.string.clipboard_link_shorts_subtitle),
+    LinkRewriteRow(LinkRewrite.YOUTUBE_MUSIC_AS_YOUTUBE, R.string.clipboard_link_music_title, R.string.clipboard_link_music_subtitle),
+    LinkRewriteRow(LinkRewrite.TWITTER_EMBEDS, R.string.clipboard_link_twitter_title, R.string.clipboard_link_twitter_subtitle),
+    LinkRewriteRow(LinkRewrite.BLUESKY_EMBEDS, R.string.clipboard_link_bluesky_title, R.string.clipboard_link_bluesky_subtitle),
+    LinkRewriteRow(
+        LinkRewrite.READABLE, R.string.clipboard_link_readable_title, R.string.clipboard_link_readable_subtitle,
+        R.string.clipboard_link_readable_info,
+    ),
+    LinkRewriteRow(
+        LinkRewrite.FRAGMENT_TRACKERS, R.string.clipboard_link_fragment_title, R.string.clipboard_link_fragment_subtitle,
+        R.string.clipboard_link_fragment_info, SettingLevel.ADVANCED,
+    ),
+    LinkRewriteRow(
+        LinkRewrite.KNOWN_PAGES, R.string.clipboard_link_known_pages_title, R.string.clipboard_link_known_pages_subtitle,
+        R.string.clipboard_link_known_pages_info,
+    ),
+    LinkRewriteRow(
+        LinkRewrite.STRICT, R.string.clipboard_link_strict_title, R.string.clipboard_link_strict_subtitle,
+        R.string.clipboard_link_strict_info, SettingLevel.ADVANCED,
+    ),
+)

@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -50,7 +52,6 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.ime.AiChatAction
 import com.wasimaster.wmkeyboard.ime.CaptureSelectionAction
@@ -147,12 +149,25 @@ internal class SelectionOverlayState {
     internal var chrome: List<Rect> = emptyList()
     internal var textBounds: Rect? = null
 
+    /**
+     * An end of the selection is being dragged, by its handle or by a finger
+     * on the text (#612). The handles and the highlight then follow it at
+     * once instead of easing after it, and the bar stays out of the way until
+     * the finger lifts, the way a real field's do: eased, every character the
+     * drag crossed set the handle gliding after the finger, and the drag felt
+     * like pulling something through mud.
+     */
+    var dragging by mutableStateOf(false)
+
     fun show(session: SelectionSession) {
         this.session = session
     }
 
     fun clear(owner: Any) {
-        if (session?.owner === owner) session = null
+        if (session?.owner === owner) {
+            session = null
+            dragging = false
+        }
     }
 
     fun moved(owner: Any) {
@@ -211,14 +226,14 @@ internal fun SelectionOverlay(overlay: SelectionOverlayState, modifier: Modifier
     // outright. The ease starts at 0 in the composition that sees the span,
     // so no frame shows them already at the far end.
     val glide = remember(overlay) { HandleGlide() }
-    val token = glide.observe(session, LocalKbTheme.current.motion.selection)
+    val token = glide.observe(session, LocalKbTheme.current.motion.selection && !overlay.dragging)
     val ease = remember(token) { Animatable(if (glide.animate) 0f else 1f) }
     LaunchedEffect(ease) { ease.animateTo(1f, tween(SelectionEaseMs, easing = FastOutSlowInEasing)) }
     Layout(
         modifier = modifier,
         content = {
-            SelectionHandle(session, start = true)
-            SelectionHandle(session, start = false)
+            SelectionHandle(session, overlay, start = true)
+            SelectionHandle(session, overlay, start = false)
             SelectionBar(session)
         },
     ) { measurables, constraints ->
@@ -259,6 +274,14 @@ internal fun SelectionOverlay(overlay: SelectionOverlayState, modifier: Modifier
                 val y = at.y
                 placeables[index].place(x, y)
                 rects += Rect(x.toFloat(), y.toFloat(), (x + handleBox).toFloat(), (y + handleBox).toFloat())
+            }
+            // Not while an end is being dragged: it would ride over the text
+            // the finger is reading, as no field's bar does.
+            if (overlay.dragging) {
+                glide.forget(BarSlot)
+                overlay.chrome = rects
+                overlay.textBounds = visible
+                return@layout
             }
             // The bar over the selection's first line, or under its handles
             // when there is no room above, and always inside the body.
@@ -415,10 +438,13 @@ private fun caretGeometry(own: LayoutCoordinates, text: LayoutCoordinates, sessi
  * the finger is below the line, where it does not hide the text.
  */
 @Composable
-private fun SelectionHandle(session: SelectionSession, start: Boolean) {
+private fun SelectionHandle(session: SelectionSession, overlay: SelectionOverlayState, start: Boolean) {
     val kb = LocalKbTheme.current
+    val haptic = LocalHapticFeedback.current
     val current by rememberUpdatedState(session)
     val holder = remember { SelectionAnchor() }
+    // A handle taken off screen mid-drag never hears the drag end.
+    DisposableEffect(overlay) { onDispose { overlay.dragging = false } }
     Box(
         modifier = Modifier
             .size(HandleTouch)
@@ -437,7 +463,10 @@ private fun SelectionHandle(session: SelectionSession, start: Boolean) {
                             grab = text.localPositionOf(handle, finger) - point
                         }
                         lastOffset = -1
+                        overlay.dragging = true
                     },
+                    onDragEnd = { overlay.dragging = false },
+                    onDragCancel = { overlay.dragging = false },
                 ) { change, _ ->
                     change.consume()
                     val s = current
@@ -457,12 +486,20 @@ private fun SelectionHandle(session: SelectionSession, start: Boolean) {
                     lastOffset = offset
                     // A handle never crosses the other one: at least one
                     // character stays selected.
+                    // The tick a real field's handle gives for each character it
+                    // crosses, so the end is felt landing.
                     if (start) {
                         val next = offset.coerceAtMost(s.end - 1).coerceAtLeast(0)
-                        if (next != s.start) s.onChange(next, s.end, true)
+                        if (next != s.start) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            s.onChange(next, s.end, true)
+                        }
                     } else {
                         val next = offset.coerceAtLeast(s.start + 1).coerceAtMost(length)
-                        if (next != s.end) s.onChange(s.start, next, false)
+                        if (next != s.end) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            s.onChange(s.start, next, false)
+                        }
                     }
                 }
             },
@@ -504,7 +541,12 @@ private fun SelectionBar(session: SelectionSession) {
     val shape = kb.chipShape()
     Row(
         modifier = Modifier
-            .shadow(kb.popupElevation.coerceAtLeast(2.dp), shape)
+            // Through elevationFor like every other raised surface (#1327): a
+            // scalloped chip shape (Sakura breeze) is concave, and Skia's
+            // concave shadow never finishes on its rim of bumps. The bar went
+            // up on the first selection in a tool's field or text, the
+            // RenderThread spun, and Android offered to close the keyboard.
+            .shadow(elevationFor(kb.chipShapeKind, kb.popupElevation.coerceAtLeast(2.dp)), shape)
             .clip(shape)
             .background(kb.popup)
             .padding(horizontal = 2.dp),
@@ -604,7 +646,8 @@ private class SelectionHighlightNode(
         val sameText = text == this.text
         val moved = from != oldFrom || to != oldTo || !sameText
         val ease = moved && sameText && oldFrom < oldTo && from < to &&
-            isAttached && currentValueOf(LocalKbTheme).motion.selection
+            isAttached && currentValueOf(LocalKbTheme).motion.selection &&
+            currentValueOf(LocalSelectionOverlay)?.dragging != true
         this.text = text
         this.from = from
         this.to = to
@@ -656,7 +699,13 @@ private class SelectionHighlightNode(
  * [ask] names where the text came from for Ask AI, which is offered only
  * with one, and the whole of [text] travels with the selection as its
  * paragraph. [onTap] is the text's own tap, which a selection being up takes
- * instead, to let go of it.
+ * instead, to let go of it. [onWordTap], when given, takes the tap in its
+ * place with the word under the finger (#1085: a word in a definition looks
+ * that word up); a tap on no word still goes to [onTap].
+ *
+ * [onShowWhole] is for text that is only part of something longer (a long
+ * note not shown to its end): Select all calls it to have the rest shown,
+ * and selects all of that (#1588).
  */
 @Composable
 internal fun SelectableText(
@@ -675,8 +724,12 @@ internal fun SelectableText(
      */
     quote: ((String) -> String)? = null,
     onTap: (() -> Unit)? = null,
+    onWordTap: ((String) -> Unit)? = null,
+    onShowWhole: (() -> Unit)? = null,
 ) = SelectableText(
     AnnotatedString(text), color, fontSize, modifier, lineHeight, fontWeight, fontStyle, fontFamily, ask, quote, onTap,
+    onWordTap = onWordTap,
+    onShowWhole = onShowWhole,
 )
 
 /**
@@ -699,6 +752,15 @@ internal fun SelectableText(
     onTap: (() -> Unit)? = null,
     /** Inline formulas (#811) drawn in the text's placeholders; a selection takes their plain text. */
     inlineContent: Map<String, InlineTextContent> = emptyMap(),
+    onWordTap: ((String) -> Unit)? = null,
+    /**
+     * Drawn behind the text from its layout: a note's wavy, dotted, dashed or
+     * double underlines (#1586), which no span style can draw.
+     */
+    decorations: (androidx.compose.ui.graphics.drawscope.DrawScope.(TextLayoutResult) -> Unit)? = null,
+    onShowWhole: (() -> Unit)? = null,
+    /** Whether the bar offers Insert. Off for a file's path, which is never typed into a password box. */
+    insert: Boolean = true,
 ) {
     val text = styled.text
     val kb = LocalKbTheme.current
@@ -707,10 +769,18 @@ internal fun SelectableText(
     val haptic = LocalHapticFeedback.current
     val owner = remember { SelectionAnchor() }
     val layoutState = remember { mutableStateOf<TextLayoutResult?>(null) }
+    // Set by a Select all on part of a text, for the whole text it asked for.
+    val selectWhole = remember { BooleanArray(1) }
     // Start and end, or null. Forgotten with the text: a new article is not
     // the one the selection was made in.
-    var selection by remember(text) { mutableStateOf<IntRange?>(null) }
+    var selection by remember(text) {
+        val whole = selectWhole[0]
+        selectWhole[0] = false
+        mutableStateOf<IntRange?>(if (whole) text.indices else null)
+    }
+    val showWhole by rememberUpdatedState(onShowWhole)
     val tapAction by rememberUpdatedState(onTap)
+    val wordTapAction by rememberUpdatedState(onWordTap)
     val layoutOf = remember(text) { { layoutState.value?.takeIf { it.layoutInput.text.text == text } } }
     val current = selection
     val start = current?.first ?: 0
@@ -734,6 +804,13 @@ internal fun SelectableText(
                 overlay?.moved(owner)
             }
             .selectionHighlight(text, start, end, kb.accent.copy(alpha = HighlightAlpha)) { layoutState.value }
+            .then(
+                if (decorations == null) {
+                    Modifier
+                } else {
+                    Modifier.drawBehind { layoutOf()?.let { decorations(this, it) } }
+                },
+            )
             .pointerInput(text) {
                 detectTapGestures(
                     onLongPress = { position ->
@@ -744,8 +821,21 @@ internal fun SelectableText(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         selection = span
                     },
-                    onTap = {
-                        if (selection != null) selection = null else tapAction?.invoke()
+                    onTap = { position ->
+                        val wordTap = wordTapAction
+                        val word = if (selection == null && wordTap != null) {
+                            layoutState.value?.takeIf { it.layoutInput.text.text == text }?.let { layout ->
+                                val offset = layout.getOffsetForPosition(position).coerceIn(0, text.length)
+                                CaretText.wordSpanAt(text, offset)?.let { text.substring(it.first, it.last + 1) }
+                            }
+                        } else {
+                            null
+                        }
+                        when {
+                            selection != null -> selection = null
+                            word != null -> wordTap?.invoke(word)
+                            else -> tapAction?.invoke()
+                        }
                     },
                 )
             },
@@ -756,7 +846,8 @@ internal fun SelectableText(
     val insertLabel = stringResource(R.string.ime_ai_insert)
     val allLabel = stringResource(CommonR.string.common_select_all)
     val quoteLabel = stringResource(R.string.ime_selection_quote)
-    val actions = remember(selected, tools, ask, text, quote) {
+    val partial = onShowWhole != null
+    val actions = remember(selected, tools, ask, text, quote, partial, insert) {
         if (selected.isEmpty()) return@remember emptyList()
         buildList {
             if (tools.askAi && ask != null) {
@@ -774,12 +865,24 @@ internal fun SelectableText(
                 )
             }
             add(SelectionBarAction(copyLabel) { selection = null; tools.onAiChat(AiChatAction.Copy(selected)) })
-            add(SelectionBarAction(insertLabel) { selection = null; tools.onAiChat(AiChatAction.Insert(selected, raw = true)) })
+            if (insert) {
+                add(SelectionBarAction(insertLabel) { selection = null; tools.onAiChat(AiChatAction.Insert(selected, raw = true)) })
+            }
             if (quote != null) {
                 add(SelectionBarAction(quoteLabel) { selection = null; tools.onAiChat(AiChatAction.Insert(quote(selected), raw = true)) })
             }
-            if (selected.length < text.length) {
-                add(SelectionBarAction(allLabel) { selection = text.indices })
+            if (selected.length < text.length || partial) {
+                add(
+                    SelectionBarAction(allLabel) {
+                        val more = showWhole
+                        if (more == null) {
+                            selection = text.indices
+                        } else {
+                            selectWhole[0] = true
+                            more()
+                        }
+                    },
+                )
             }
         }
     }
@@ -881,6 +984,236 @@ internal fun fieldLongPress(text: String, layout: TextLayoutResult?, position: O
     }
     return span != null
 }
+
+/**
+ * Everything a finger does on a keyboard-owned field's text, the way a real
+ * text field answers it (#612):
+ *
+ * - a tap puts the caret under the finger at once. `detectTapGestures` with a
+ *   double tap held every single tap back for the double-tap timeout, which
+ *   is what made placing the caret feel laboured;
+ * - a second tap soon after, near the first, selects the word;
+ * - a press and hold selects the word, and the finger, still down, stretches
+ *   the selection a word at a time;
+ * - a drag that starts on either end of a selection moves that end. The
+ *   overlay's handles hang under the line and are small, so a finger aimed
+ *   at one often landed on the text instead, where the hold selected the
+ *   word under it: the selection jumped to another word instead of growing;
+ * - any other drag is left alone, for the field's scroll.
+ *
+ * Positions are in the text's own space, so this goes on the box the text is
+ * laid out at the top left of. [belowText] says a press under the last line
+ * is a press on the field's empty end: the caret goes to the end, and a hold
+ * there offers Paste.
+ */
+internal fun Modifier.fieldTextGestures(
+    key: Any?,
+    text: () -> String,
+    layout: () -> TextLayoutResult?,
+    handle: () -> CaptureCaretHandle,
+    setCaretBar: (Boolean) -> Unit,
+    onHold: () -> Unit = {},
+    belowText: Boolean = false,
+    /** The body's overlay, told while an end is dragged here so it stops easing after it. */
+    overlay: SelectionOverlayState? = null,
+): Modifier = pointerInput(key) {
+    val slop = viewConfiguration.touchSlop
+    val holdMs = viewConfiguration.longPressTimeoutMillis
+    val doubleMs = viewConfiguration.doubleTapTimeoutMillis
+    val reach = FieldHandleReach.toPx()
+    val drop = FieldHandleDrop.toPx()
+    val doubleSlop = FieldDoubleTapSlop.toPx()
+    var lastUp = 0L
+    var lastAt = Offset.Zero
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        val first = text()
+        fun current(): TextLayoutResult? = layout()?.takeIf { it.layoutInput.text.text == text() }
+        val startLayout = current()
+        val held = handle()
+        // Which end of the selection the finger is on, if either.
+        val grabbed = startLayout?.takeIf { held.hasSelection && held.selectionEnd <= first.length }
+            ?.let { selectionEndUnder(it, held, down.position, reach, drop) }
+        // Wait for the finger to lift, move off, or stay: a tap, a drag, a hold.
+        var outcome = FieldTouch.HOLD
+        var upTime = 0L
+        withTimeoutOrNull(holdMs) {
+            var done = false
+            while (!done) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id }
+                when {
+                    change == null -> { outcome = FieldTouch.GONE; done = true }
+                    change.changedToUp() -> {
+                        outcome = if (change.isConsumed) FieldTouch.GONE else FieldTouch.TAP
+                        upTime = change.uptimeMillis
+                        if (!change.isConsumed) change.consume()
+                        done = true
+                    }
+                    change.isConsumed -> { outcome = FieldTouch.GONE; done = true }
+                    (change.position - down.position).getDistance() > slop -> {
+                        outcome = if (grabbed != null) FieldTouch.DRAG_END else FieldTouch.GONE
+                        if (grabbed != null) change.consume()
+                        done = true
+                    }
+                }
+            }
+        }
+        when (outcome) {
+            FieldTouch.GONE -> Unit
+            FieldTouch.TAP -> {
+                val result = current() ?: return@awaitEachGesture
+                val now = handle()
+                val double = down.uptimeMillis - lastUp <= doubleMs && (down.position - lastAt).getDistance() <= doubleSlop
+                if (double) {
+                    lastUp = 0L
+                    setCaretBar(!fieldLongPress(text(), result, down.position, now))
+                    return@awaitEachGesture
+                }
+                lastUp = upTime
+                lastAt = down.position
+                setCaretBar(false)
+                val length = result.layoutInput.text.length
+                val offset = if (belowText && down.position.y > result.size.height) {
+                    length
+                } else {
+                    result.getOffsetForPosition(down.position).coerceIn(0, length)
+                }
+                now.onCaretTap(offset)
+            }
+            FieldTouch.DRAG_END -> {
+                val end = grabbed ?: return@awaitEachGesture
+                val result = startLayout ?: return@awaitEachGesture
+                // Where the finger is from the middle of the end's line, so the
+                // end follows the finger and not the point under it.
+                val grab = down.position - end.lineMiddle
+                val fixed = if (end.start) held.selectionEnd else held.selectionStart
+                var last = -1
+                overlay?.dragging = true
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        change.consume()
+                        val now = current() ?: result
+                        val length = now.layoutInput.text.length
+                        if (length == 0) continue
+                        val point = change.position - grab
+                        val line = now.getLineForVerticalPosition(point.y)
+                        val probe = Offset(point.x, (now.getLineTop(line) + now.getLineBottom(line)) / 2f)
+                        val offset = now.getOffsetForPosition(probe).coerceIn(0, length)
+                        // An end never crosses the other: one character stays selected.
+                        val moved = if (end.start) {
+                            offset.coerceAtMost(fixed - 1).coerceAtLeast(0)
+                        } else {
+                            offset.coerceAtLeast(fixed + 1).coerceAtMost(length)
+                        }
+                        if (moved == last) continue
+                        last = moved
+                        handle().onSelect(fixed, moved)
+                    }
+                } finally {
+                    overlay?.dragging = false
+                }
+            }
+            FieldTouch.HOLD -> {
+                val result = current()
+                val now = handle()
+                onHold()
+                if (result == null || (belowText && down.position.y > result.size.height)) {
+                    now.onCaretTap(text().length)
+                    setCaretBar(true)
+                    return@awaitEachGesture
+                }
+                val shown = text()
+                val length = result.layoutInput.text.length
+                val offset = result.getOffsetForPosition(down.position).coerceIn(0, length)
+                val span = CaretText.wordSpanAt(shown, offset)
+                if (span == null) {
+                    now.onCaretTap(offset)
+                    setCaretBar(true)
+                    return@awaitEachGesture
+                }
+                setCaretBar(false)
+                now.onSelect(span.first, span.last + 1)
+                // Still down: the selection stretches a word at a time.
+                var last = span.last + 1
+                overlay?.dragging = true
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        change.consume()
+                        val live = current() ?: continue
+                        val at = live.getOffsetForPosition(change.position).coerceIn(0, live.layoutInput.text.length)
+                        val word = CaretText.wordSpanAt(text(), at)
+                        val (anchor, caret) = if (at >= span.first) {
+                            span.first to maxOf(span.last + 1, word?.let { it.last + 1 } ?: at)
+                        } else {
+                            (span.last + 1) to (word?.first ?: at)
+                        }
+                        if (caret == last) continue
+                        last = caret
+                        handle().onSelect(anchor, caret)
+                    }
+                } finally {
+                    overlay?.dragging = false
+                }
+            }
+        }
+    }
+}
+
+/** What a finger on a field's text turned out to be; see [fieldTextGestures]. */
+private enum class FieldTouch { TAP, HOLD, DRAG_END, GONE }
+
+/** One end of a selection a finger landed on: which, and the middle of its line. */
+private class SelectionEndTouch(val start: Boolean, val lineMiddle: Offset)
+
+/**
+ * The end of [handle]'s selection [position] is on, or null: within [reach]
+ * of it across, and from the top of its line to [drop] under the line, where
+ * the handle hangs. The nearer end wins where both are in reach.
+ */
+private fun selectionEndUnder(
+    layout: TextLayoutResult,
+    handle: CaptureCaretHandle,
+    position: Offset,
+    reach: Float,
+    drop: Float,
+): SelectionEndTouch? {
+    val length = layout.layoutInput.text.length
+    var best: SelectionEndTouch? = null
+    var bestDistance = Float.MAX_VALUE
+    for (start in listOf(true, false)) {
+        val offset = (if (start) handle.selectionStart else handle.selectionEnd).coerceIn(0, length)
+        val rect = layout.getCursorRect(offset)
+        val dx = kotlin.math.abs(position.x - rect.left)
+        if (dx > reach || position.y < rect.top || position.y > rect.bottom + drop) continue
+        val middle = Offset(rect.left, (rect.top + rect.bottom) / 2f)
+        val distance = (position - Offset(rect.left, rect.bottom)).getDistance()
+        if (distance < bestDistance) {
+            bestDistance = distance
+            best = SelectionEndTouch(start, middle)
+        }
+    }
+    return best
+}
+
+/** How far across from a selection's end a drag still takes that end, and how far under its line. */
+private val FieldHandleReach: Dp = 22.dp
+private val FieldHandleDrop: Dp = 40.dp
+
+/** How near the first tap a second one has to land to be a double tap. */
+private val FieldDoubleTapSlop: Dp = 40.dp
 
 /** Touch box around one handle; the drop drawn in it is [HandleDrop] across. */
 private val HandleTouch: Dp = 36.dp

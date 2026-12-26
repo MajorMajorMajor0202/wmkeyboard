@@ -2,6 +2,7 @@ package com.wasimaster.wmkeyboard.core.settings
 
 import android.os.Build
 import com.wasimaster.wmkeyboard.config.BuildConfig
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 
 // Extracted from SettingsRepository.kt so the low-level modules (icons, tools,
 // media) can reference these types without depending on the settings module —
@@ -95,6 +96,9 @@ enum class ToolbarTool {
     // A shortcut to the settings app's Statistics screen: the level, the
     // achievements and the tap heatmap, one tap from the keys (issue #390).
     STATISTICS,
+    // A shortcut to the settings app's Resources screen (#1380): the memory,
+    // processor time and models the keyboard holds, and a way to unload them.
+    RESOURCES,
     // Find and replace over the field (#627): the panel the selection bar's
     // Replace chip opens, reachable with nothing selected first.
     FIND_REPLACE,
@@ -171,6 +175,11 @@ enum class ToolbarTool {
     // search key). Action-only, like [CLIPBOARD_SEARCH]: meant for a key on
     // a CJK layout, a flick or a hold.
     HOMOPHONES,
+    // The clipboard typed out as key presses rather than pasted (#1314), for
+    // a field that refuses a paste. The text-editing panel's action of the
+    // same name, as a tool so a toolbar hold can run it. Action-only, like
+    // [CLIPBOARD_SEARCH].
+    TYPE_CLIPBOARD,
     // A to-do list with steps under each task (#920), kept in the app's files
     // and shared with the settings app's list. Can sync with a CalDAV task
     // list through DAVx5's task app when the user sets that up. Reads
@@ -215,7 +224,65 @@ enum class ToolbarTool {
     // insert sheet is set to (competitor gap list item 6, HeliBoard's
     // timestamp key). The first Backspace after it takes it back whole.
     TIMESTAMP,
+    // Android's own Back, Home and Recent apps buttons as tools (#1521), the
+    // floating button's system buttons on the toolbar, a key or a gesture.
+    // Pressed through SystemButtonsService like SCREENSHOT; not in the Play build.
+    SYSTEM_BACK,
+    SYSTEM_HOME,
+    SYSTEM_RECENTS,
+    // The notification shade and quick settings pulled down (#1694), the
+    // floating button's two other system buttons, pressed the same way.
+    SYSTEM_NOTIFICATIONS,
+    SYSTEM_QUICK_SETTINGS,
+    // Palettes, recent colours and a pick from the screen from the separate WM
+    // Chroma app, typed into the field. The colours and the colour maths stay in
+    // that app; the keyboard only asks.
+    WM_CHROMA,
+    // The phone as a TV remote (#1576): infrared on phones with an emitter,
+    // and Android TV, Google TV, Samsung, LG and Roku over the local network.
+    // Remotes are added and paired on the tool's page; the panel is the pad.
+    REMOTE,
+    // Treats the field as a password field, whatever its app says it is, and
+    // asks the phone's password manager for a login there (#1627): Android's
+    // own autofill request, and the strip's button that opens the manager for
+    // the apps that ignore one. A second tap ends it. Needs Android 8.
+    PASSWORD_MANAGER,
+    // Puts the suggestion bar up where it is hidden, or takes it down where it
+    // is up, in the field or tool in use (#413). A second press goes back to
+    // what the settings say. Nothing is stored.
+    SUGGESTION_BAR,
+    // Web pages in the keyboard (#1783), on Android's WebView: an address bar,
+    // tabs, bookmarks and history, with the keys typing into the page. Web
+    // search lists results; this opens them.
+    BROWSER,
+    // Five actions for a flick, a key or a hold (#1907), none of them a tile:
+    // the keys go between a tool's box and the app's field; the clip row
+    // opens to write a clip (#1339); the word before the caret goes; the
+    // newest clip starts or stops collecting copies (#1312); the selection
+    // is decoded, percent-encoding or else Base64.
+    FOCUS_SWITCH,
+    WRITE_CLIP,
+    DELETE_WORD,
+    CLIP_COLLECT,
+    DECODE_SELECTION,
+    // The next layout of the language being typed, QWERTY to Thumb-Key and
+    // back (Telegram, 2026-12-19): the other half of a 🌐 key that steps
+    // languages, not layouts.
+    LANGUAGE_LAYOUT,
+    // The emoji panel opened straight on its Kaomoji tab (Telegram,
+    // 2026-12-20): a button like the emoji one for the faces. The tab shows
+    // while the panel is open from here even with the Kaomoji tab setting off.
+    KAOMOJI,
 }
+
+/** The tools that press one of Android's own buttons (#1521), each with its button. */
+val SystemButtonTools: Map<ToolbarTool, SystemButton> = mapOf(
+    ToolbarTool.SYSTEM_BACK to SystemButton.BACK,
+    ToolbarTool.SYSTEM_HOME to SystemButton.HOME,
+    ToolbarTool.SYSTEM_RECENTS to SystemButton.RECENTS,
+    ToolbarTool.SYSTEM_NOTIFICATIONS to SystemButton.NOTIFICATIONS,
+    ToolbarTool.SYSTEM_QUICK_SETTINGS to SystemButton.QUICK_SETTINGS,
+)
 
 /** The cursor tools, in the order they read on the toolbar. */
 val CursorTools: List<ToolbarTool> = listOf(
@@ -300,13 +367,15 @@ fun isDirectBootSafeTool(tool: ToolbarTool): Boolean = when (tool) {
     // unlock the button would be there and do nothing.
     ToolbarTool.COPY, ToolbarTool.CUT,
     // Languages are settings, mirrored into the pre-unlock store.
-    ToolbarTool.LANGUAGE,
+    ToolbarTool.LANGUAGE, ToolbarTool.LANGUAGE_LAYOUT,
     // A switch over a setting, drawn in the keyboard's window.
     ToolbarTool.PRIVACY_SHADE,
     // Only touches the field the user is already typing in.
     ToolbarTool.CLEAR_FIELD,
     // Reads the clock's format from device-protected preferences.
     ToolbarTool.TIMESTAMP,
+    // Only changes what the keyboard shows, until it closes.
+    ToolbarTool.SUGGESTION_BAR,
     -> true
     // The cursor moves only touch the input connection.
     else -> tool in CursorTools
@@ -331,14 +400,35 @@ fun toolOpensScreen(tool: ToolbarTool): Boolean = when (tool) {
     ToolbarTool.FLASHLIGHT, ToolbarTool.UNDO, ToolbarTool.REDO,
     ToolbarTool.INCOGNITO, ToolbarTool.POWER_SAVING, ToolbarTool.AUTOCORRECT,
     ToolbarTool.FANCY, ToolbarTool.CUSTOM_LAYOUT, ToolbarTool.HIDE_KEYBOARD, ToolbarTool.LEAVE_FIELD,
-    ToolbarTool.SELECTION_ACTIONS, ToolbarTool.PHONETIC_ENGLISH, ToolbarTool.LANGUAGE,
+    ToolbarTool.SELECTION_ACTIONS, ToolbarTool.PHONETIC_ENGLISH, ToolbarTool.LANGUAGE, ToolbarTool.LANGUAGE_LAYOUT,
     ToolbarTool.RECENT_COPIES, ToolbarTool.READ_BACK, ToolbarTool.SCREENSHOT, ToolbarTool.PRIVACY_SHADE,
-    ToolbarTool.CLEAR_FIELD, ToolbarTool.TIMESTAMP, ToolbarTool.HOMOPHONES,
+    ToolbarTool.CLEAR_FIELD, ToolbarTool.TIMESTAMP, ToolbarTool.HOMOPHONES, ToolbarTool.TYPE_CLIPBOARD,
+    ToolbarTool.SYSTEM_BACK, ToolbarTool.SYSTEM_HOME, ToolbarTool.SYSTEM_RECENTS,
+    ToolbarTool.SYSTEM_NOTIFICATIONS, ToolbarTool.SYSTEM_QUICK_SETTINGS,
+    ToolbarTool.PASSWORD_MANAGER, ToolbarTool.SUGGESTION_BAR,
+    ToolbarTool.FOCUS_SWITCH, ToolbarTool.DELETE_WORD, ToolbarTool.CLIP_COLLECT, ToolbarTool.DECODE_SELECTION,
     -> false
     // The cursor moves nudge the caret and nothing else, and the clipboard trio
     // acts on the selection in place.
     else -> tool !in CursorTools && tool !in ClipboardTools
 }
+
+/**
+ * Tools that do nothing without a connection, left out of the offline build
+ * entirely ([isSupportedTool]): no tile, no page, no search result, no chip.
+ * Without the internet permission Android refuses every socket, the local
+ * network's too, so the servers on the user's own Wi-Fi (Home Assistant, KDE
+ * Connect, a nearby phone) are as far off as the web.
+ *
+ * Tools with an offline half stay: translate, the dictionary and Wikipedia
+ * read imported files, the AI tools run a local model, GIFs read offline packs,
+ * and the currency converter takes rates copied in a browser (#1590).
+ */
+val NetworkOnlyTools: Set<ToolbarTool> = setOf(
+    ToolbarTool.WEATHER, ToolbarTool.WEB_SEARCH, ToolbarTool.IMAGE_SEARCH,
+    ToolbarTool.HOME_ASSISTANT, ToolbarTool.KDE_CONNECT, ToolbarTool.SEND_FILES,
+    ToolbarTool.MUSIC_ID, ToolbarTool.SPEED_TEST, ToolbarTool.BROWSER,
+)
 
 // Handwriting is in every build: where ML Kit's recogniser is not
 // (F-Droid's), zinnia still reads Chinese and Japanese, and the panel says
@@ -346,11 +436,17 @@ fun toolOpensScreen(tool: ToolbarTool): Boolean = when (tool) {
 // zxing-cpp where ML Kit's barcode reader is not, and text scan, which reads
 // with PaddleOCR on MNN where neither ML Kit nor LiteRT is.
 fun isSupportedTool(tool: ToolbarTool): Boolean = when {
+    // Nothing but a connection to offer, so not in the offline build (#292).
+    OfflineBuild.isThisBuild && tool in NetworkOnlyTools -> false
     !BuildConfig.ENABLE_GRAMMAR && tool == ToolbarTool.GRAMMAR -> false
     // An accessibility service's action (#1148): not in the Play build, and
     // Android has no screenshot action to press before 9.
     tool == ToolbarTool.SCREENSHOT ->
         com.wasimaster.wmkeyboard.app.ChannelFeatures.SYSTEM_BUTTONS && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+    // Back, Home and Recent apps (#1521): the same service, which Android has had since 4.1.
+    tool in SystemButtonTools -> com.wasimaster.wmkeyboard.app.ChannelFeatures.SYSTEM_BUTTONS
+    // Android has had an autofill service to ask since 8 (#1627).
+    tool == ToolbarTool.PASSWORD_MANAGER -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
     // The document scanner is offered everywhere: Google's (an activity
     // inside Play services) where it can run, the built-in OpenCV one
     // everywhere else, F-Droid's build and phones without Play services.
@@ -362,9 +458,13 @@ fun isSupportedTool(tool: ToolbarTool): Boolean = when {
  * Tools no preset turns on, not even "Everything" or the all-on default a
  * fresh install starts from: the user switches them on by hand or not at all.
  * Learn from text reads a whole pasted document into the dictionary, which is
- * a thing to go looking for, not a tile to trip over.
+ * a thing to go looking for, not a tile to trip over. Show or hide suggestions
+ * takes away the bar its own button may be on (#413), so it is only there for
+ * someone who put it there. Next layout does nothing for anyone with one
+ * layout per language, which is nearly everyone.
  */
-val OptInOnlyTools: Set<ToolbarTool> = setOf(ToolbarTool.LEARN_FROM_TEXT)
+val OptInOnlyTools: Set<ToolbarTool> =
+    setOf(ToolbarTool.LEARN_FROM_TEXT, ToolbarTool.SUGGESTION_BAR, ToolbarTool.LANGUAGE_LAYOUT)
 
 /**
  * Tools that are only ever something a gesture does: a flick arm, a key or its
@@ -377,7 +477,9 @@ val OptInOnlyTools: Set<ToolbarTool> = setOf(ToolbarTool.LEARN_FROM_TEXT)
 val ActionOnlyTools: Set<ToolbarTool> =
     setOf(
         ToolbarTool.CLIPBOARD_SEARCH, ToolbarTool.RECENT_COPIES, ToolbarTool.LEAVE_FIELD, ToolbarTool.QUICK_NOTE,
-        ToolbarTool.DEBUG_INFO, ToolbarTool.HOMOPHONES,
+        ToolbarTool.DEBUG_INFO, ToolbarTool.HOMOPHONES, ToolbarTool.TYPE_CLIPBOARD,
+        ToolbarTool.FOCUS_SWITCH, ToolbarTool.WRITE_CLIP, ToolbarTool.DELETE_WORD, ToolbarTool.CLIP_COLLECT,
+        ToolbarTool.DECODE_SELECTION,
     )
 
 /**
@@ -450,14 +552,17 @@ val ToolTopUps: Set<ToolbarTool> = setOf(ToolbarTool.WIKIPEDIA, ToolbarTool.POWE
  * and the sensors.
  */
 private val RestOfToolOrder: List<ToolbarTool> = listOf(
-    ToolbarTool.WEB_SEARCH, ToolbarTool.IMAGE_SEARCH, ToolbarTool.AI_REPLY,
-    ToolbarTool.LEARN_FROM_TEXT, ToolbarTool.FIND_REPLACE, ToolbarTool.TYPING_TEST, ToolbarTool.SPEED_TEST, ToolbarTool.STATISTICS, ToolbarTool.PLUGINS,
-    ToolbarTool.CUSTOM_LAYOUT, ToolbarTool.LANGUAGE,
+    ToolbarTool.WEB_SEARCH, ToolbarTool.IMAGE_SEARCH, ToolbarTool.BROWSER, ToolbarTool.AI_REPLY,
+    ToolbarTool.LEARN_FROM_TEXT, ToolbarTool.FIND_REPLACE, ToolbarTool.TYPING_TEST, ToolbarTool.SPEED_TEST, ToolbarTool.STATISTICS, ToolbarTool.RESOURCES, ToolbarTool.PLUGINS,
+    ToolbarTool.CUSTOM_LAYOUT, ToolbarTool.LANGUAGE, ToolbarTool.LANGUAGE_LAYOUT,
     ToolbarTool.FLOATING, ToolbarTool.PERSISTENT, ToolbarTool.RESIZE, ToolbarTool.INCOGNITO, ToolbarTool.PRIVACY_SHADE,
     ToolbarTool.SELECTION_ACTIONS, ToolbarTool.PHONETIC_ENGLISH, ToolbarTool.SOUND_HAPTICS,
-    ToolbarTool.EMOJI_MIX, ToolbarTool.MUSIC_ID, ToolbarTool.FILES, ToolbarTool.TIMESTAMP,
+    ToolbarTool.EMOJI_MIX, ToolbarTool.KAOMOJI, ToolbarTool.MUSIC_ID, ToolbarTool.FILES, ToolbarTool.WM_CHROMA, ToolbarTool.REMOTE, ToolbarTool.TIMESTAMP, ToolbarTool.PASSWORD_MANAGER,
+    ToolbarTool.SUGGESTION_BAR,
     ToolbarTool.QR_SCAN, ToolbarTool.QR_GEN, ToolbarTool.TEXT_REPEAT, ToolbarTool.READ_BACK, ToolbarTool.DOC_SCAN, ToolbarTool.CAMERA,
     ToolbarTool.FLASHLIGHT, ToolbarTool.SCREENSHOT, ToolbarTool.COMPASS, ToolbarTool.LEVEL, ToolbarTool.MOON_PHASE,
+    ToolbarTool.SYSTEM_BACK, ToolbarTool.SYSTEM_HOME, ToolbarTool.SYSTEM_RECENTS,
+    ToolbarTool.SYSTEM_NOTIFICATIONS, ToolbarTool.SYSTEM_QUICK_SETTINGS,
     // The one-tap cursor moves last: useful, but they would otherwise push
     // every other tool a full row down in the toolbox.
     ToolbarTool.CURSOR_LEFT, ToolbarTool.CURSOR_RIGHT,
@@ -468,7 +573,9 @@ private val RestOfToolOrder: List<ToolbarTool> = listOf(
     ToolbarTool.SELECT_MODE,
     ToolbarTool.COPY, ToolbarTool.CUT, ToolbarTool.PASTE, ToolbarTool.CLEAR_FIELD,
     ToolbarTool.CLIPBOARD_SEARCH, ToolbarTool.RECENT_COPIES, ToolbarTool.LEAVE_FIELD,
-    ToolbarTool.QUICK_NOTE, ToolbarTool.DEBUG_INFO, ToolbarTool.HOMOPHONES,
+    ToolbarTool.QUICK_NOTE, ToolbarTool.DEBUG_INFO, ToolbarTool.HOMOPHONES, ToolbarTool.TYPE_CLIPBOARD,
+    ToolbarTool.FOCUS_SWITCH, ToolbarTool.WRITE_CLIP, ToolbarTool.DELETE_WORD, ToolbarTool.CLIP_COLLECT,
+    ToolbarTool.DECODE_SELECTION,
 )
 
 /**

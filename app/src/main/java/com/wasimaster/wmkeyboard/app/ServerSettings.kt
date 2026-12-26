@@ -14,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.BuildConfig
 import com.wasimaster.wmkeyboard.R
@@ -25,6 +24,7 @@ import com.wasimaster.wmkeyboard.core.endpoints.ServiceEndpoints
 import com.wasimaster.wmkeyboard.core.endpoints.ServiceGroup
 import com.wasimaster.wmkeyboard.core.endpoints.ServiceRepo
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import kotlinx.coroutines.launch
 
 /**
@@ -123,6 +123,7 @@ private fun EndpointField(endpoint: ServiceEndpoint, repository: SettingsReposit
     val hint = when {
         !usable -> stringResource(R.string.servers_endpoint_invalid, endpoint.default)
         endpoint == ServiceEndpoint.WIKIPEDIA -> stringResource(R.string.servers_wikipedia_hint, endpoint.default)
+        endpoint == ServiceEndpoint.WIKIPEDIA_FEED -> stringResource(R.string.servers_wikipedia_feed_hint, endpoint.default)
         else -> stringResource(R.string.servers_endpoint_hint, endpoint.default)
     }
     TextFieldSetting(
@@ -162,6 +163,7 @@ private fun RepoLocationRows(repo: ServiceRepo, repository: SettingsRepository, 
             options = GitForge.entries.map { it to stringResource(it.labelRes) },
             selected = shown.forge,
             default = repo.default.forge,
+            info = stringResource(R.string.servers_repo_forge_info),
         ) { forge ->
             if (forge != shown.forge) replace(RepoLocation(forge, forge.defaultHost, shown.owner, shown.repo))
         }
@@ -271,6 +273,9 @@ internal val ServiceEndpoint.labelRes: Int
         ServiceEndpoint.BRAVE_SEARCH -> R.string.servers_brave_search
         ServiceEndpoint.TAVILY -> R.string.servers_tavily
         ServiceEndpoint.MWMBL -> R.string.servers_mwmbl
+        ServiceEndpoint.WIBY -> R.string.servers_wiby
+        ServiceEndpoint.MARGINALIA -> R.string.servers_marginalia
+        ServiceEndpoint.OPENVERSE -> R.string.servers_openverse
         ServiceEndpoint.KLIPY -> R.string.servers_klipy
         ServiceEndpoint.GIPHY -> R.string.servers_giphy
         ServiceEndpoint.GIFCITIES -> R.string.servers_gifcities
@@ -280,6 +285,7 @@ internal val ServiceEndpoint.labelRes: Int
         ServiceEndpoint.UNSPLASH -> R.string.servers_unsplash
         ServiceEndpoint.PEXELS -> R.string.servers_pexels
         ServiceEndpoint.WIKIPEDIA -> R.string.servers_wikipedia
+        ServiceEndpoint.WIKIPEDIA_FEED -> R.string.servers_wikipedia_feed
         ServiceEndpoint.DICTIONARY_API -> R.string.servers_dictionary_api
         ServiceEndpoint.URBAN_DICTIONARY -> R.string.servers_urban_dictionary
         ServiceEndpoint.DATAMUSE -> R.string.servers_datamuse
@@ -287,6 +293,7 @@ internal val ServiceEndpoint.labelRes: Int
         ServiceEndpoint.WIKTIONARY -> R.string.servers_wiktionary
         ServiceEndpoint.OPEN_METEO -> R.string.servers_open_meteo
         ServiceEndpoint.OPEN_METEO_GEOCODING -> R.string.servers_open_meteo_geocoding
+        ServiceEndpoint.OPEN_METEO_AIR_QUALITY -> R.string.servers_open_meteo_air_quality
         ServiceEndpoint.NOMINATIM -> R.string.servers_nominatim
         ServiceEndpoint.AUDD -> R.string.servers_audd
         ServiceEndpoint.AUDIOTAG -> R.string.servers_audiotag

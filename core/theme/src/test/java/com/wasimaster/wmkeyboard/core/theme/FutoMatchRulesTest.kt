@@ -100,6 +100,31 @@ class FutoMatchRulesTest {
     }
 
     @Test
+    fun anAssetEntryThatSaysNothingTakesFutosDefaults() {
+        // `functional.png` has no entry: FUTO draws its label in grey.
+        assertEquals(0xFF777777L, read().converted.theme.modifierKeyText)
+        // An entry that names no density was drawn for 640 dpi.
+        val text = GALLERY.replace("target_density = 320\n", "")
+        val action = read(text).converted.theme.textureSlices.getValue(ASSET_KEY_TEXTURE_ENTER)
+        assertEquals(32f, action.widthDp!!, 0.001f)
+    }
+
+    @Test
+    fun aPicturedKeyKeepsThePicturesLabelAndShape() {
+        val theme = read().converted.theme
+        // The hint on a picture is the picture's label colour at 80%.
+        assertEquals(0xCCFBF1C7L, theme.hintText)
+        // Enter wears its picture rather than FUTO's pill, and its label
+        // holds its colour when pressed.
+        assertNull(theme.keyOverrides["ENTER"]?.shape)
+        assertEquals(0xFF282828L, theme.pressedEnterKeyText)
+        assertNull(theme.pressedKeyText)
+        // The space bar's own face gives way to its picture.
+        assertEquals(0L, theme.keyOverrides["SPACE"]?.background)
+        assertNull(theme.keyOverrides["SPACE"]?.pressedBackground)
+    }
+
+    @Test
     fun iconRulesFillTheIconSlots() {
         val images = read().converted.images
         assertArrayEquals(pictures["shift.png"], images[ASSET_KEY_ICON_PREFIX + "key.shift"])
@@ -120,11 +145,26 @@ class FutoMatchRulesTest {
     }
 
     @Test
-    fun withBordersOffThePicturesAreDroppedAndNamed() {
+    fun withBordersOffThePicturesStillDraw() {
+        // FUTO draws a matchrules picture with its own key borders off too
+        // (the windows95 theme is all pictures and `auto_borders = false`).
         val result = read(GALLERY.replace("auto_borders = true", "auto_borders = false"))
-        assertEquals(KeyShapeKind.NONE, result.converted.theme.keyShape)
-        assertNull(result.converted.images[ASSET_KEY_TEXTURE])
-        assertTrue(FutoThemeUnsupported.KEY_PICTURES in result.dropped)
+        val theme = result.converted.theme
+        assertEquals(KeyShapeKind.ROUNDED, theme.keyShape)
+        assertArrayEquals(pictures["normal.png"], result.converted.images[ASSET_KEY_TEXTURE])
+        assertEquals(0L, theme.keyBackground)
+        assertEquals(0xFFFBF1C7L, theme.keyText)
+        assertFalse(FutoThemeUnsupported.KEY_PICTURES in result.dropped)
+    }
+
+    @Test
+    fun withBordersOffAKeyWithNoPictureHasNoFace() {
+        val text = GALLERY.replace("auto_borders = true", "auto_borders = false")
+            .replace("selector = \"functional\"\n", "selector = \"functional sparkle\"\n")
+        val theme = read(text).converted.theme
+        assertNull(read(text).converted.images[ASSET_KEY_TEXTURE_MODIFIER])
+        assertEquals(0L, theme.modifierKeyBackground)
+        assertEquals(KeyShapeKind.ROUNDED, theme.keyShape)
     }
 
     @Test

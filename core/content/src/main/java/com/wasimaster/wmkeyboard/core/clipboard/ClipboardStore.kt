@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.core.clipboard
 
+import com.wasimaster.wmkeyboard.core.engine.SearchStems
 import com.wasimaster.wmkeyboard.core.util.SnapshotFile
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -102,7 +103,64 @@ data class ClipItem(
      * Kept as typed, without a leading `#`, each one at most once.
      */
     val tags: List<String> = emptyList(),
+    /**
+     * The user asked for this clip's whole text on its card (#612), from its
+     * hold popup, rather than the few lines the preview setting gives every
+     * clip. Kept with the clip, so it stays open across panel opens and
+     * restarts until it is asked back.
+     */
+    val expanded: Boolean = false,
+    /**
+     * Which of the user's named clipboards holds this clip (#1542), by its
+     * id; empty for the main one, which is where every copy lands. A clip in
+     * a named clipboard was put there on purpose, so like a pinned one it
+     * never expires and never counts towards the history's caps. Left out
+     * of the file while empty, so a history that never had a second
+     * clipboard is written exactly as before.
+     */
+    val shelf: String = "",
+    /**
+     * What the user calls this clip, or empty: a title on its card, which its
+     * search finds. Only ever what they typed, made one line by
+     * [parseClipName], never filled in from the clip, and never pasted in its
+     * place. Show it through [shownName].
+     */
+    val name: String = "",
 )
+
+/** [raw], a clip's name as typed, as the clip keeps it: one line, cut to [CLIP_NAME_MAX_LENGTH]. */
+fun parseClipName(raw: String): String {
+    val line = StringBuilder()
+    for (c in raw) {
+        val blank = c.isWhitespace() || c.isISOControl()
+        if (!blank) line.append(c) else if (line.isNotEmpty() && line.last() != ' ') line.append(' ')
+        // Past the cut already: a bundle's name can be any length.
+        if (line.length > CLIP_NAME_MAX_LENGTH) break
+    }
+    return capClipText(line.toString(), CLIP_NAME_MAX_LENGTH).trimEnd()
+}
+
+/** The longest a clip's name may be: one line on its card. */
+const val CLIP_NAME_MAX_LENGTH = 80
+
+/**
+ * The [ClipItem.name] as it may be shown. Empty for a hidden clip whose name
+ * holds its text, spaces and case aside: named before it was marked
+ * sensitive, it would otherwise show what the mask hides.
+ */
+val ClipItem.shownName: String
+    get() = if (sensitive && text.isNotBlank() && name.squeezed().contains(text.squeezed(), ignoreCase = true)) "" else name
+
+private fun String.squeezed(): String = filterNot { it.isWhitespace() }
+
+/**
+ * The clipboard [this] clip is shown in (#1542): its own named one when
+ * [known] still lists it, else the main one (""). A clip whose clipboard is
+ * not known here, restored from a backup without its settings for one, is
+ * not lost: it shows with the main clipboard's clips until its name is back.
+ */
+fun ClipItem.shelfAmong(known: Collection<String>): String =
+    if (shelf.isEmpty() || shelf in known) shelf else ""
 
 /**
  * [raw], a list of tags as typed (#612), made into the list a clip keeps:
@@ -141,6 +199,7 @@ fun ClipItem.searchHaystack(): String = searchParts().joinToString(" ")
  */
 private fun ClipItem.searchParts(): List<String> = buildList {
     add(text)
+    if (name.isNotEmpty()) add(name)
     fileName?.let(::add)
     linkPreview?.let { preview ->
         if (!preview.failed) {
@@ -182,19 +241,70 @@ fun ClipItem.matchesQuery(query: String): Boolean = clipQueryMatcher(query, rege
  * compiled once rather than once per clip.
  *
  * With [regex] on (#414) the query is a case-insensitive regular expression,
- * found anywhere in any one of a clip's [searchParts]. A pattern that does not
- * compile, which is what one is halfway through being typed (`(htt`, `[0-9`),
- * searches as plain text instead, so the list never blanks out mid-word.
+ * looked for in what the clip says: its text, its name, a file's name, a
+ * link's fetched title, its tags. Not in the words for its kind and format (#612):
+ * every text clip carries "text" and "plain" there, so `^\w+$` and
+ * `^\w{1,5}$` matched all of them and a pattern seemed to do nothing.
+ * With [whole] the pattern must match the whole of one of those rather than
+ * a part, so `\w+ \w+` finds the clips of exactly two words and `.{1,20}`
+ * the short ones. A pattern that does not compile, which is what one is
+ * halfway through being typed (`(htt`, `[0-9`), searches as plain text
+ * instead, so the list never blanks out mid-word.
  */
-fun clipQueryMatcher(query: String, regex: Boolean): (ClipItem) -> Boolean {
+fun clipQueryMatcher(query: String, regex: Boolean, whole: Boolean = false): (ClipItem) -> Boolean {
     val trimmed = query.trim()
     if (trimmed.isEmpty()) return { true }
-    val pattern = if (regex) runCatching { Regex(trimmed, RegexOption.IGNORE_CASE) }.getOrNull() else null
+    val pattern = if (regex) clipPattern(trimmed) else null
     return if (pattern != null) {
-        { item -> item.searchParts().any { pattern.containsMatchIn(it) } }
+        if (whole) {
+            { item -> item.patternParts().any { pattern.matches(it) } }
+        } else {
+            { item -> item.patternParts().any { pattern.containsMatchIn(it) } }
+        }
     } else {
         { item -> item.searchHaystack().contains(trimmed, ignoreCase = true) }
     }
+}
+
+/**
+ * The second half of a plain-text clipboard search: clips holding another
+ * form of [query]'s words, "meetings" finding "meeting at 5", stemmed in
+ * [languageTag] ([SearchStems]). The panel lists them after the clips
+ * [clipQueryMatcher] finds, which hold the query as typed. Null for a regex
+ * search, which means exactly what it says, and for a blank query.
+ */
+fun clipStemMatcher(query: String, regex: Boolean, languageTag: String?): ((ClipItem) -> Boolean)? =
+    if (regex) null else SearchStems.matcher(languageTag, query) { it.searchHaystack() }
+
+/**
+ * [pattern] compiled the way the clipboard's search reads patterns (#612):
+ * case folded, `.` across line breaks, and a count written with a space in it,
+ * `\w{2, 5}`, read as `\w{2,5}` rather than refused, which sent it to the
+ * plain-text search and found nothing. Null when it does not compile.
+ */
+fun clipPattern(pattern: String, ignoreCase: Boolean = true, dotAll: Boolean = true): Regex? {
+    val tidy = CountWithSpaces.replace(pattern) { "{" + it.groupValues[1] + "," + it.groupValues[2] + "}" }
+    val options = buildSet {
+        if (dotAll) add(RegexOption.DOT_MATCHES_ALL)
+        if (ignoreCase) add(RegexOption.IGNORE_CASE)
+    }
+    return runCatching { Regex(tidy, options) }.getOrNull()
+}
+
+private val CountWithSpaces = Regex("""\{\s*(\d+)\s*,\s*(\d*)\s*\}""")
+
+/** What a pattern is tried against (#612): what the clip says, never the words for its kind. */
+private fun ClipItem.patternParts(): List<String> = buildList {
+    add(text)
+    if (name.isNotEmpty()) add(name)
+    fileName?.let(::add)
+    linkPreview?.let { preview ->
+        if (!preview.failed) {
+            add(preview.title)
+            add(preview.description)
+        }
+    }
+    addAll(tags)
 }
 
 /**
@@ -207,32 +317,138 @@ val ClipItem.clipEditable: Boolean get() = kind.isTextual && !sensitive
 object ClipLinks {
 
     /**
-     * The endings a web address written without `https://` or `www.` is
-     * recognised by (#612): `x.com`, `youtu.be`, `wmkeyboard.pages.dev`. A
-     * list rather than any two letters, so `notes.txt`, `main.py`, `e.g.` and
-     * `Node.js` stay words and file names.
+     * The endings a web address written without `https://` or `www.` was
+     * first recognised by (#612): `x.com`, `youtu.be`, `wmkeyboard.pages.dev`.
+     * Always a link, whatever follows. Every other real ending ([ClipTlds])
+     * counts too, but see [FILE_ENDINGS] and [WORD_ENDINGS].
      */
-    internal const val BARE_TLDS =
+    internal val BARE_TLDS: Set<String> = (
         "com|net|org|io|dev|app|co|me|tv|be|ly|gg|xyz|info|edu|gov|mil|int|biz|ai|cc|ws|" +
             "uk|us|ca|de|fr|es|it|nl|se|no|fi|dk|pl|ru|ua|jp|cn|kr|tw|hk|sg|au|nz|br|mx|ar|cl|za|ng|ke|" +
             "eg|tr|ir|pk|bd|lk|np|id|my|ph|th|vn|ch|at|ie|pt|gr|cz|hu|ro|il|sa|ae|eu|asia|in|" +
             "news|blog|site|online|store|shop|tech|page|link|club|live|wiki|social|art|design|cloud|" +
             "email|space|zone|top|fun|one|pro|fm"
+        ).split('|').toHashSet()
 
-    /** A host made of labels ending in one of [BARE_TLDS], with an optional port. */
-    internal const val BARE_HOST = """(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:$BARE_TLDS)(?::\d{1,5})?"""
+    /**
+     * Real endings that are as often a file's (#612): `main.py`,
+     * `install.sh`, `notes.md`. A bare address ending in one is a link only
+     * with a path, a query or a fragment after it, `bun.sh/docs`, unless
+     * [fileEndingsAreLinks].
+     */
+    internal val FILE_ENDINGS: Set<String> = setOf(
+        "py", "md", "rs", "sh", "zip", "mov", "ps", "gd", "pm", "ml", "mk", "mo",
+    )
+
+    /**
+     * Real endings that are as often a word's, or a name's in code: `such.as`
+     * with its space missed, `item.name`. They need something after them too,
+     * unless [fileEndingsAreLinks] is on, the caller asks for them, and the
+     * address doesn't read as either ([readsAsAddress]).
+     */
+    internal val WORD_ENDINGS: Set<String> = setOf(
+        "so", "name", "ms", "is", "as", "am", "do", "by", "sb",
+    )
+
+    /**
+     * Everyday words that end a sentence, or start a name in code. One of
+     * these before one of [WORD_ENDINGS] is two words with the space missed
+     * (`it.is`, `such.as`) or code (`this.name`).
+     */
+    private val WORDS_BEFORE: Set<String> = setOf(
+        "he", "she", "it", "we", "you", "they", "me", "him", "her", "us", "them",
+        "this", "that", "these", "those", "such", "same", "self",
+        "who", "what", "which", "where", "when", "why", "how", "here", "there",
+        "be", "is", "are", "am", "was", "were", "do", "does", "did", "done", "can", "will",
+        "as", "by", "in", "on", "to", "up", "out", "so", "not", "no", "yes", "ok", "okay",
+        "now", "then", "too", "well", "else", "etc",
+    )
+
+    /**
+     * Whether an address ending in one of [FILE_ENDINGS] is a link on its
+     * own, so `bun.sh` is one, and `notes.md` too (#612). One ending in one of
+     * [WORD_ENDINGS], such as `notion.so`, is a link then too, but only to a
+     * caller that asks for those. The user's setting, given by whoever reads
+     * it, as the code words of [ClipEntities] are.
+     */
+    @Volatile
+    var fileEndingsAreLinks: Boolean = false
+
+    /**
+     * A host made of labels ending in two or more letters (or an `xn--`
+     * label), with an optional port. Only a shape: whether it is an address
+     * is [isBareHost]'s to say.
+     */
+    internal const val BARE_HOST = """(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,24}|xn--[a-z0-9-]{1,59})(?::\d{1,5})?"""
+
+    /**
+     * Whether [host], as [BARE_HOST] matched it, ends in a real top-level
+     * domain (#612); [hasPath] says something follows it, which an ending in
+     * [FILE_ENDINGS] needs unless [fileEndingsAreLinks], and one in
+     * [WORD_ENDINGS] unless [wordEndings] is asked for as well and [host]
+     * [readsAsAddress].
+     *
+     * Ask for [wordEndings] only to offer the user a link. Being one must not
+     * let anything go unasked: a password still reads as a password
+     * ([ClipSensitivity]), and no page is fetched ([isWordLink]).
+     */
+    fun isBareHost(host: String, hasPath: Boolean, wordEndings: Boolean = false): Boolean {
+        val tld = ending(host).lowercase()
+        if (tld in BARE_TLDS) return true
+        if (tld !in ClipTlds.ALL) return false
+        if (hasPath) return true
+        if (tld in WORD_ENDINGS) return wordEndings && fileEndingsAreLinks && readsAsAddress(host)
+        return fileEndingsAreLinks || tld !in FILE_ENDINGS
+    }
+
+    /** [host]'s last label, as written, without its port. */
+    private fun ending(host: String): String = host.substringBefore(':').substringAfterLast('.')
+
+    /**
+     * Whether [host], ending in one of [WORD_ENDINGS], reads as an address
+     * rather than as two words with the space missed, or as code. A sentence
+     * starts with a capital (`it.Is`), a single letter is an initial or a
+     * variable (`e.g.as`, `a.name`), and a number is a time (`10.am`). Then
+     * come [WORDS_BEFORE]. A space missed after any other word, with no
+     * capital, looks just like an address and is taken for one.
+     */
+    private fun readsAsAddress(host: String): Boolean {
+        val ending = ending(host)
+        if (ending.any { it.isUpperCase() }) return false
+        val before = host.substringBefore(':').dropLast(ending.length + 1).substringAfterLast('.')
+        return before.length > 1 && before.any { it.isLetter() } && before.lowercase() !in WORDS_BEFORE
+    }
 
     private val URL_REGEX = Regex(
-        """^(?:(?:https?://|www\.)[^\s<>"']+|$BARE_HOST(?:[/?#][^\s<>"']*)?)$""",
+        """^(?:(?:https?://|www\.)[^\s<>"']+|($BARE_HOST)([/?#][^\s<>"']*)?)$""",
         RegexOption.IGNORE_CASE,
     )
 
-    /** The clip text as a URL, or null when it isn't a single bare link. */
-    fun asUrl(text: String): String? {
+    /**
+     * The clip text as a URL, or null when it isn't a single bare link. See
+     * [isBareHost] for [wordEndings].
+     */
+    fun asUrl(text: String, wordEndings: Boolean = false): String? {
         val trimmed = text.trim()
-        if (trimmed.length > 2048 || !URL_REGEX.matches(trimmed)) return null
+        if (trimmed.length > 2048) return null
+        val match = URL_REGEX.matchEntire(trimmed) ?: return null
+        val host = match.groups[1]?.value
+        if (host != null && !isBareHost(host, match.groups[2] != null, wordEndings)) return null
         val schemed = trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)
         return if (schemed) trimmed else "https://$trimmed"
+    }
+
+    /**
+     * Whether [text] is just an address ending in one of [WORD_ENDINGS],
+     * whatever [fileEndingsAreLinks] says: one [asUrl] takes only when asked
+     * for those. It can still be two words, so its page is never fetched.
+     */
+    fun isWordLink(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.length > 2048) return false
+        val match = URL_REGEX.matchEntire(trimmed) ?: return false
+        val host = match.groups[1]?.value ?: return false
+        return match.groups[2] == null && ending(host).lowercase() in WORD_ENDINGS
     }
 
     /** Host without a leading `www.`, for the site label on a link card. */
@@ -359,10 +575,22 @@ class ClipboardStore(
         const val HARD_MAX_IMAGE_BYTES = 32L * 1024 * 1024
 
         /**
-         * How far past the clock [move] puts a clip dragged to the top of its
-         * group: about three centuries, so no copy made later sorts above it.
+         * The most characters of text and markup the unpinned clips hold
+         * together (#1215), about 16 MB in memory. With no item cap ([maxItems]
+         * 0) and no expiry the history had no bound at all, and all of it is
+         * held in memory and written on every save. Past it the oldest
+         * unpinned clips go first, as they do under the item cap; a pinned
+         * clip is never removed for it.
          */
-        private const val STICKY_TOP_MILLIS = 1.0e13
+        const val HARD_MAX_HISTORY_CHARS = 8_000_000L
+
+        /**
+         * How far past the clock 0.6.8 and 0.6.9 put a clip moved to the top
+         * of its group, so no later copy sorted above it. That made every
+         * such clip a pin no Move to top could get past (#612), and [restore]
+         * takes the offset back off a stored clip that still has it.
+         */
+        private const val LEGACY_STICKY_MILLIS = 1.0e13
     }
 
     init {
@@ -382,12 +610,23 @@ class ClipboardStore(
         // A save drawn before this describes the list being thrown away; it
         // must not land over whatever the settings app left in the file.
         snapshotFile?.supersede()
+        // The secrets [memoryOnlySensitive] keeps out of the file are not in
+        // it to come back from. Read again on every open of the panel, it
+        // dropped each password the moment the user went to paste it
+        // (Telegram 17407). They stay, unless the file itself is gone: that
+        // is the settings app wiping the history, which takes them too.
+        val unsaved = if (memoryOnlySensitive && storageFile?.exists() == true) {
+            items.filter { it.sensitive && !it.pinned }
+        } else {
+            emptyList()
+        }
         items.clear()
         nextId = 1L
-        restore()
+        restore(unsaved)
     }
 
-    private fun restore() {
+    /** Reads the file, then puts back [unsaved], the clips held in memory only. */
+    private fun restore(unsaved: List<ClipItem> = emptyList()) {
         storageFile?.takeIf { it.exists() }?.let { file ->
             runCatching {
                 val snapshot = json.decodeFromString<Snapshot>(file.readText())
@@ -398,9 +637,24 @@ class ClipboardStore(
                             it.kind.isUriBacked -> it.uriString != null
                             else -> true
                         }
-                    }
+                    }.map { clip ->
+                        // A clip moved to the top by 0.6.8 or 0.6.9 sat centuries ahead of
+                        // the clock (#612); back to the time it was moved, as [move] puts one now.
+                        val at = clip.position
+                        if (at != null && at >= LEGACY_STICKY_MILLIS) clip.copy(position = at % LEGACY_STICKY_MILLIS) else clip
+                    },
                 )
             }
+        }
+        if (unsaved.isNotEmpty()) {
+            // One the file has after all (pinned, then saved) is not doubled.
+            // One whose id a clip from the file took gets a fresh one.
+            var free = ((items + detached).maxOfOrNull { it.id } ?: 0L) + 1
+            val taken = (items + detached).mapTo(HashSet()) { it.id }
+            val back = unsaved
+                .filterNot { clip -> items.any { it.id == clip.id && it.timestamp == clip.timestamp } }
+                .map { clip -> if (clip.id in taken) clip.copy(id = free++) else clip }
+            items.addAll(0, back)
         }
         // A clip waiting on its Undo still owns its id, or a new clip could
         // take it and Undo would put back two clips with one id.
@@ -486,7 +740,7 @@ class ClipboardStore(
     ): ClipItem? {
         if (uriString.isBlank()) return null
         // Re-copying the same file moves it to the top instead of duplicating.
-        items.firstOrNull { it.uriString == uriString }?.let { existing ->
+        items.firstOrNull { it.uriString == uriString && it.shelf.isEmpty() }?.let { existing ->
             items.remove(existing)
             val refreshed = existing.copy(
                 timestamp = now,
@@ -535,9 +789,12 @@ class ClipboardStore(
         // and none at all when the user has asked for plain text (#414), or
         // when it is past the hard cap (#1215).
         val html = html?.takeIf { keepRichText && trimmed.length == whole.length && it.fitsHtmlCap() }
-        val isLink = html == null && ClipLinks.asUrl(trimmed) != null
+        // Not a secret for the looser endings: nothing new is made of one.
+        val isLink = html == null && ClipLinks.asUrl(trimmed, wordEndings = !sensitive) != null
         // Re-copying an existing item moves it to the top instead of duplicating.
-        val existing = items.firstOrNull { it.kind.isTextual && it.text == trimmed }
+        // Only in the main clipboard, where copies land (#1542): the same text
+        // kept in a named clipboard stays there.
+        val existing = items.firstOrNull { it.kind.isTextual && it.text == trimmed && it.shelf.isEmpty() }
         if (existing != null) {
             items.remove(existing)
             val refreshed = existing.copy(
@@ -597,16 +854,18 @@ class ClipboardStore(
      * the order [items] lists them (#612), so the panel keeps it there.
      *
      * The clip gets a [ClipItem.position] between its new neighbours'. Moved
-     * to the top of its group, it is put far enough above the clock that the
-     * copies made after it still land under it: a clip dragged to the top is
-     * one the user wants first, and the next copy should not take that away.
-     * Returns whether anything moved.
+     * to the top of its group, it is the newest there, as a copy made now
+     * would be, and the copies made after it go above it as usual (#612): a
+     * clip that should stay first is what a pin is for. Returns whether
+     * anything moved.
      */
     @Synchronized
     fun move(id: Long, toIndex: Int, now: Long = System.currentTimeMillis()): Boolean {
         val listed = items(now)
         val item = listed.firstOrNull { it.id == id } ?: return false
-        val group = if (pinnedInPlace) listed else listed.filter { it.pinned == item.pinned }
+        // Within the clip's own clipboard (#1542), the one the panel shows.
+        val group = (if (pinnedInPlace) listed else listed.filter { it.pinned == item.pinned })
+            .filter { it.shelf == item.shelf }
         val from = group.indexOf(item)
         val others = group - item
         val to = toIndex.coerceIn(0, others.size)
@@ -615,7 +874,7 @@ class ClipboardStore(
         val below = others.getOrNull(to)
         val key = when {
             above == null && below == null -> return false
-            above == null -> maxOf(below!!.orderKey, now.toDouble()) + STICKY_TOP_MILLIS
+            above == null -> maxOf(below!!.orderKey, now.toDouble()) + 1.0
             below == null -> above.orderKey - 1.0
             else -> (above.orderKey + below.orderKey) / 2.0
         }
@@ -629,8 +888,8 @@ class ClipboardStore(
      * drew above and below where it was dropped, newest first, so a Reorder
      * view cut down by a filter or turned oldest first still moves a clip
      * where it was put. Either may be null for the end it was dropped at; a
-     * clip put above everything stays above the copies made after it, as
-     * [move] does. Returns whether anything moved.
+     * clip put above everything is the newest, as [move] makes it. Returns
+     * whether anything moved.
      */
     @Synchronized
     fun place(id: Long, newerId: Long?, olderId: Long?, now: Long = System.currentTimeMillis()): Boolean {
@@ -640,7 +899,7 @@ class ClipboardStore(
         val older = olderId?.let { o -> items.firstOrNull { it.id == o && it.id != id } }
         val key = when {
             newer == null && older == null -> return false
-            newer == null -> maxOf(older!!.orderKey, now.toDouble()) + STICKY_TOP_MILLIS
+            newer == null -> maxOf(older!!.orderKey, now.toDouble()) + 1.0
             older == null -> newer.orderKey - 1.0
             else -> (newer.orderKey + older.orderKey) / 2.0
         }
@@ -668,10 +927,13 @@ class ClipboardStore(
     fun latestText(now: Long = System.currentTimeMillis()): String? =
         items(now).firstOrNull { it.kind.isTextual }?.text
 
-    /** Link clips still missing metadata, oldest-first in display order. */
+    /**
+     * Link clips still missing metadata, oldest-first in display order. Never
+     * one that could be two words ([ClipLinks.isWordLink]).
+     */
     @Synchronized
     fun linksNeedingPreview(now: Long = System.currentTimeMillis()): List<ClipItem> =
-        items(now).filter { it.kind == ClipKind.LINK && it.linkPreview == null }
+        items(now).filter { it.kind == ClipKind.LINK && it.linkPreview == null && !ClipLinks.isWordLink(it.text) }
 
     @Synchronized
     fun setLinkPreview(id: Long, preview: LinkPreview) {
@@ -718,6 +980,32 @@ class ClipboardStore(
         return true
     }
 
+    /**
+     * Names a clip what [name] says ([parseClipName]), or takes its name off
+     * when that is empty. Like [setTags], nothing else about it changes.
+     * Returns whether there was such a clip and its name changed.
+     */
+    @Synchronized
+    fun setName(id: Long, name: String): Boolean {
+        val parsed = parseClipName(name)
+        val index = items.indexOfFirst { it.id == id }
+        if (index < 0 || items[index].name == parsed) return false
+        items[index] = items[index].copy(name = parsed)
+        return true
+    }
+
+    /**
+     * Shows a clip's whole text on its card, or its preview again (#612; see
+     * [ClipItem.expanded]). Returns whether there was such a clip and it changed.
+     */
+    @Synchronized
+    fun setExpanded(id: Long, expanded: Boolean): Boolean {
+        val index = items.indexOfFirst { it.id == id }
+        if (index < 0 || items[index].expanded == expanded) return false
+        items[index] = items[index].copy(expanded = expanded)
+        return true
+    }
+
     @Synchronized
     fun setPinned(id: Long, pinned: Boolean) {
         val index = items.indexOfFirst { it.id == id }
@@ -756,10 +1044,10 @@ class ClipboardStore(
         if (trimmed.isEmpty()) return null
         // Saved without a change: nothing to lose, so rich text keeps its markup.
         if (trimmed == item.text) return item
-        val duplicate = items.firstOrNull { it.id != id && it.kind.isTextual && it.text == trimmed }
+        val duplicate = items.firstOrNull { it.id != id && it.kind.isTextual && it.text == trimmed && it.shelf == item.shelf }
         val edited = item.copy(
             text = trimmed,
-            kind = if (ClipLinks.asUrl(trimmed) != null) ClipKind.LINK else ClipKind.TEXT,
+            kind = if (ClipLinks.asUrl(trimmed, wordEndings = !item.sensitive) != null) ClipKind.LINK else ClipKind.TEXT,
             htmlText = null,
             mimeType = "text/plain",
             linkPreview = null,
@@ -767,6 +1055,8 @@ class ClipboardStore(
             sensitive = item.sensitive || duplicate?.sensitive == true,
             // The other clip's tags come along, as its pin does (#612).
             tags = parseClipTags((item.tags + duplicate?.tags.orEmpty()).joinToString(",")),
+            // And its name, when this clip has none.
+            name = item.name.ifEmpty { duplicate?.name.orEmpty() },
             editedAt = now,
         )
         items[index] = edited
@@ -828,7 +1118,7 @@ class ClipboardStore(
      *
      * Not when the same text or file was copied again in the meantime: that
      * copy already stands where the clip would, and copying the same thing
-     * twice never makes two entries. Expiry and the entry cap still apply, so
+     * twice never makes two entries. It takes the clip's name. Expiry and the entry cap still apply, so
      * a clip that ran out while it was away does not come back.
      *
      * Returns the clip as stored, or null when it was not put back.
@@ -837,9 +1127,16 @@ class ClipboardStore(
     fun reattach(item: ClipItem, now: Long = System.currentTimeMillis()): ClipItem? {
         val held = detached.firstOrNull { it.id == item.id } ?: return null
         detached.remove(held)
-        val copiedAgain = items.any {
-            (held.kind.isTextual && it.kind.isTextual && it.text == held.text) ||
-                (held.uriString != null && it.uriString == held.uriString)
+        val copyIndex = items.indexOfFirst {
+            it.shelf == held.shelf && (
+                (held.kind.isTextual && it.kind.isTextual && it.text == held.text) ||
+                    (held.uriString != null && it.uriString == held.uriString)
+                )
+        }
+        val copiedAgain = copyIndex >= 0
+        // The name the user gave it is theirs, so the copy standing in for it takes it over.
+        if (copiedAgain && items[copyIndex].name.isEmpty()) {
+            items[copyIndex] = items[copyIndex].copy(name = held.name)
         }
         if (copiedAgain || (held.kind == ClipKind.IMAGE && held.imagePath?.let { File(it).exists() } != true)) {
             held.imagePath?.let { File(it).delete() }
@@ -859,9 +1156,10 @@ class ClipboardStore(
         held.imagePath?.let { File(it).delete() }
     }
 
+    /** Deletes every unpinned clip [where] says, by default all of them. */
     @Synchronized
-    fun clearUnpinned() {
-        removeWhere { !it.pinned }
+    fun clearUnpinned(where: (ClipItem) -> Boolean = { true }) {
+        removeWhere { !it.pinned && where(it) }
     }
 
     /**
@@ -870,12 +1168,51 @@ class ClipboardStore(
      * [discard]. Returns them, newest first; empty when every clip is pinned.
      */
     @Synchronized
-    fun detachUnpinned(now: Long = System.currentTimeMillis()): List<ClipItem> {
+    fun detachUnpinned(
+        now: Long = System.currentTimeMillis(),
+        where: (ClipItem) -> Boolean = { true },
+    ): List<ClipItem> {
         prune(now)
-        val unpinned = items.filter { !it.pinned }.sortedByDescending { it.timestamp }
-        items.removeAll { !it.pinned }
+        val unpinned = items.filter { !it.pinned && where(it) }.sortedByDescending { it.timestamp }
+        val going = unpinned.mapTo(HashSet()) { it.id }
+        items.removeAll { it.id in going }
         detached.addAll(unpinned)
         return unpinned
+    }
+
+    /**
+     * Moves the clips [ids] into the clipboard [shelf] (#1542), "" for the
+     * main one. They go to the top of it in the order they stood, as fresh
+     * copies would: a clip moved into the main clipboard with the time it was
+     * first copied would sort under a year of others, and expire at once
+     * under a one-day history. A place one was dragged to is let go for the
+     * same reason. Pins, tags and edits stay. Returns how many moved.
+     */
+    @Synchronized
+    fun moveToShelf(ids: Collection<Long>, shelf: String, now: Long = System.currentTimeMillis()): Int {
+        val wanted = ids.toHashSet()
+        val moving = items.filter { it.id in wanted && it.shelf != shelf }.sortedBy { it.orderKey }
+        if (moving.isEmpty()) return 0
+        val stamp = moving.withIndex().associate { (index, item) -> item.id to now - (moving.size - 1 - index) }
+        for (index in items.indices) {
+            val item = items[index]
+            val time = stamp[item.id] ?: continue
+            items[index] = item.copy(shelf = shelf, timestamp = time, position = null)
+        }
+        return moving.size
+    }
+
+    /**
+     * Deletes every clip in the clipboards [shelves] (#1542), for a named
+     * clipboard the user deleted. Returns the clips that went.
+     */
+    @Synchronized
+    fun dropShelves(shelves: Set<String>): List<ClipItem> {
+        if (shelves.isEmpty()) return emptyList()
+        val going = items.filter { it.shelf.isNotEmpty() && it.shelf in shelves }
+        if (going.isEmpty()) return emptyList()
+        removeWhere { it.shelf.isNotEmpty() && it.shelf in shelves }
+        return going
     }
 
     @Synchronized
@@ -917,12 +1254,30 @@ class ClipboardStore(
             item.expiresAt(expiryMillis, sensitiveExpiryMillis)?.let { now > it } == true
         }
         // 0 is no cap (#414): the expiry above is then the only bound.
-        val cap = maxItems.takeIf { it > 0 } ?: return
-        while (items.count { !it.pinned } > cap) {
-            val oldest = items.filter { !it.pinned }.minByOrNull { it.timestamp } ?: break
+        val cap = maxItems.takeIf { it > 0 }
+        if (cap != null) {
+            while (items.count { it.capped } > cap) {
+                val oldest = items.filter { it.capped }.minByOrNull { it.timestamp } ?: break
+                removeWhere { it === oldest }
+            }
+        }
+        // And a size bound whatever the caps say (#1215).
+        var held = items.sumOf { if (it.capped) it.heldChars() else 0L }
+        while (held > HARD_MAX_HISTORY_CHARS) {
+            val oldest = items.filter { it.capped }.minByOrNull { it.timestamp } ?: break
+            held -= oldest.heldChars()
             removeWhere { it === oldest }
         }
     }
+
+    /**
+     * Whether the history's caps count this clip: an unpinned one in the main
+     * clipboard. A named clipboard's clips were put there on purpose (#1542).
+     */
+    private val ClipItem.capped: Boolean get() = !pinned && shelf.isEmpty()
+
+    /** What one clip holds in memory and in the file, in characters. */
+    private fun ClipItem.heldChars(): Long = text.length.toLong() + (htmlText?.length ?: 0)
 
     private fun removeWhere(predicate: (ClipItem) -> Boolean) {
         val removed = items.filter(predicate)
@@ -939,7 +1294,8 @@ class ClipboardStore(
  * "expires in" label reads, so the two cannot disagree.
  */
 fun ClipItem.expiresAt(expiryMillis: Long, sensitiveExpiryMillis: Long): Long? {
-    if (pinned) return null
+    // A clip in a named clipboard (#1542) is kept the way a pinned one is.
+    if (pinned || shelf.isNotEmpty()) return null
     val history = if (expiryMillis > 0) timestamp + expiryMillis else null
     val leash = if (sensitive && sensitiveExpiryMillis > 0) timestamp + sensitiveExpiryMillis else null
     return listOfNotNull(history, leash).minOrNull()

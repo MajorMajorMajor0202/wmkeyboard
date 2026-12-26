@@ -32,7 +32,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wasimaster.wmkeyboard.BuildConfig
@@ -61,6 +59,8 @@ import com.wasimaster.wmkeyboard.app.RunGlyph
 import com.wasimaster.wmkeyboard.app.RunPhase
 import com.wasimaster.wmkeyboard.app.rememberDisclosedSpecialAccess
 import com.wasimaster.wmkeyboard.app.stateSwapTransform
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.KeyboardArrowRight
 import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
@@ -545,7 +545,8 @@ internal fun UpdateSettings(settings: LiveSettings) {
     val updater = LocalAppUpdater.current
     val state by updater.state.collectAsStateWithLifecycle()
     val switching by updater.switchingToAllLanguages.collectAsStateWithLifecycle()
-    if (state is UpdateState.Unsupported) return
+    // The offline build can never reach a release page, so it has no update rows.
+    if (state is UpdateState.Unsupported || OfflineBuild.isThisBuild) return
 
     // These settings live in SharedPreferences, not in the settings DataStore,
     // so they are not snapshot state and a write would not recompose anything
@@ -562,10 +563,10 @@ internal fun UpdateSettings(settings: LiveSettings) {
         // While the move to every language runs, the state is that move's, and
         // the App language row above draws it. Drawn here too it would say
         // "Download the update" about something that is not one.
-        item(visible = !switching) { UpdateRow(state, updater, settings) }
+        item(visible = !switching, waitsOnSetting = false) { UpdateRow(state, updater, settings) }
         // Opens under the row above when a release turns up, and folds away
         // when it has been installed or the move to every language takes over.
-        item(visible = releaseUrl != null) { shownUrl[0]?.let { ReleasePageRow(it) } }
+        item(visible = releaseUrl != null, waitsOnSetting = false) { shownUrl[0]?.let { ReleasePageRow(it) } }
         item {
             ToggleSetting(
                 R.string.update_row_auto_check_title,
@@ -576,6 +577,7 @@ internal fun UpdateSettings(settings: LiveSettings) {
                     autoCheck.value = it
                     updater.autoCheck = it
                 },
+                info = stringResource(R.string.update_row_auto_check_info),
             )
         }
         item {
@@ -588,9 +590,10 @@ internal fun UpdateSettings(settings: LiveSettings) {
                     autoPrompt.value = it
                     updater.autoPrompt = it
                 },
+                info = stringResource(R.string.update_row_prompts_info),
             )
         }
-        item(visible = updater.supportsPrereleases) {
+        item(visible = updater.supportsPrereleases, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.update_row_prereleases_title,
                 stringResource(R.string.update_row_prereleases_subtitle),
@@ -600,6 +603,7 @@ internal fun UpdateSettings(settings: LiveSettings) {
                     prereleases.value = it
                     updater.includePrereleases = it
                 },
+                info = stringResource(R.string.update_row_prereleases_info),
             )
         }
     }

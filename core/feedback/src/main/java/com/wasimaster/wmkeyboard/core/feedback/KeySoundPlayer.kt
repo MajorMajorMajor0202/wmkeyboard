@@ -1,6 +1,8 @@
 package com.wasimaster.wmkeyboard.core.feedback
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Resources
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -9,10 +11,14 @@ import android.media.SoundPool
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.wasimaster.wmkeyboard.core.directboot.DirectBoot
 import com.wasimaster.wmkeyboard.core.settings.KeySoundOutput
 import com.wasimaster.wmkeyboard.core.settings.KeySoundStream
 import com.wasimaster.wmkeyboard.core.settings.KeySoundStyle
+import org.xmlpull.v1.XmlPullParser
 import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -87,6 +93,45 @@ object KeySoundPlayer {
     private var stream: KeySoundStream = KeySoundStream.SYSTEM
 
     /**
+     * How far each key's pitch may stray, as a fraction of its own: 0.05 plays
+     * every press at a speed picked between 95% and 105% (#1774). The same
+     * sound over and over is what makes a key sound tiring; a small wobble is
+     * heard as one key being hit a little differently each time.
+     *
+     * Process-wide for the same reason as [stream]: every caller plays through
+     * this one object. Set through [usePitchVariation].
+     */
+    @Volatile
+    private var pitchVariation = 0f
+
+    /** The most [usePitchVariation] takes: past a fifth either way it is no longer the same sound. */
+    const val MAX_PITCH_VARIATION = 0.2f
+
+    /**
+     * The loudest the volume can be set, twice the sound as recorded (#1774).
+     * SoundPool plays nothing louder than its file, so past 1 the player plays
+     * a copy made [BOOST_GAIN] times louder (see [boosted]) at the rest.
+     */
+    const val MAX_VOLUME = 2f
+
+    /** The quietest it can be set (#1780). */
+    const val MIN_VOLUME = 0.01f
+
+    private const val BOOST_GAIN = 2f
+
+    /** Sets [pitchVariation]; cheap, so callers can pass the setting on every press. */
+    fun usePitchVariation(value: Float) {
+        pitchVariation = value.coerceIn(0f, MAX_PITCH_VARIATION)
+    }
+
+    /** The playback rate for one press: 1, or a random step either side of it. */
+    private fun pitchRate(): Float {
+        val spread = pitchVariation
+        if (spread <= 0f) return 1f
+        return 1f + (Random.nextFloat() * 2f - 1f) * spread
+    }
+
+    /**
      * Points key sounds at another volume slider. Cheap when nothing changed,
      * so callers can hand it the setting on every settings emission.
      *
@@ -102,8 +147,12 @@ object KeySoundPlayer {
             pool = null
             soundIds.clear()
             loadedIds.clear()
+            failedIds.clear()
+            pending.clear()
             customIds.clear()
             systemIds.clear()
+            sources.clear()
+            boosted.clear()
             loadedPack = null
         }
     }
@@ -152,12 +201,61 @@ object KeySoundPlayer {
     private val soundIds = mutableMapOf<KeySoundStyle, Int>()
 
     /**
-     * The system's own click files, decoded into the pool, for when [stream]
-     * is not [KeySoundStream.SYSTEM]. Keyed by `AudioManager.FX_*`; -1 marks
-     * an effect whose file this device does not have where we look.
+     * The system's own click files, decoded into the pool. Keyed by
+     * `AudioManager.FX_*`; -1 marks an effect whose file this device does not
+     * have where we look.
      */
     private val systemIds = mutableMapOf<Int, Int>()
     private val loadedIds = mutableSetOf<Int>()
+
+    /**
+     * Samples the pool could not decode. Only these fall back to the system
+     * click: a sample still decoding is waited for instead (see [pending]).
+     */
+    private val failedIds = mutableSetOf<Int>()
+
+    /**
+     * A press that landed while its sample was still decoding, by pool id,
+     * played the moment the decode finishes if that is within [PENDING_MS].
+     *
+     * The first presses after the keyboard's process starts (after a while
+     * unused, the system has usually ended it) used to fall back to the system
+     * click while a Custom sound or a pack decoded, or say nothing at all,
+     * which read as the wrong sound (#1711). A decode takes a few tens of
+     * milliseconds, so the press is late by that much instead. One per sample:
+     * several presses into one decode play once, not as a burst.
+     */
+    private val pending = HashMap<Int, Pending>()
+
+    private class Pending(val left: Float, val right: Float, val rate: Float, val at: Long)
+
+    /** Past this a waiting press is stale: its sound would land on a later keystroke. */
+    private const val PENDING_MS = 400L
+
+    /** The file each pool id was loaded from, for [boosted] to make a louder copy of. */
+    private val sources = HashMap<Int, File>()
+
+    /**
+     * Pool id of a sample -> pool id of its copy made [BOOST_GAIN] times louder,
+     * for a volume past 100% (#1774). 0 while the copy is being made, -1 when
+     * it cannot be (the file would not decode, or the cache is not there
+     * before the first unlock); those presses play the sample at full volume.
+     */
+    private val boosted = HashMap<Int, Int>()
+
+    /**
+     * Makes the louder copies, one at a time and off the keystroke path: a
+     * decode is tens of milliseconds, and a pack asks for all of its samples
+     * at once.
+     */
+    private val boostWorker: ExecutorService by lazy {
+        Executors.newSingleThreadExecutor { task ->
+            Thread(task, "key-sound-boost").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
+        }
+    }
+
+    /** The most louder copies kept on disk; past it the oldest go. */
+    private const val MAX_BOOST_FILES = 256
 
     /**
      * Installed sounds, loaded on demand rather than up front — there can be
@@ -225,8 +323,9 @@ object KeySoundPlayer {
         // them already written.
         prepareCacheFiles(context)
         ensurePool(context)
-        // Same reason: the Click and Standard styles never touch the pool, so
-        // without this their first press is the one paying for the lookup.
+        // Same reason: Click and Standard fall back to the system's own player
+        // where their file is not found, and without this the first press there
+        // is the one paying for the lookup.
         if (audio == null) {
             audio = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         }
@@ -297,8 +396,10 @@ object KeySoundPlayer {
      * [customId] is the [SoundStore] id to play when [style] is
      * [KeySoundStyle.CUSTOM] and the [SoundPackStore] id when it is
      * [KeySoundStyle.PACK]; it is ignored otherwise. A sound that has been
-     * deleted, or is still decoding, falls back to a system effect rather than
+     * deleted, or will not decode, falls back to a system effect rather than
      * to silence — a keystroke that makes no sound reads as a missed keystroke.
+     * One still decoding is played the moment it is ready (#1711): the system
+     * click in its place was the wrong sound, which is worse than a late one.
      *
      * [target] only means anything for [KeySoundStyle.PACK], and only for a
      * pack that filled that role or named that key; everything else plays one
@@ -318,51 +419,168 @@ object KeySoundPlayer {
         target: KeySoundTarget = KeySoundTarget.DEFAULT,
         phase: KeySoundPhase = KeySoundPhase.PRESS,
     ) {
-        val vol = volume.coerceIn(0.05f, 1f)
+        val vol = volume.coerceIn(MIN_VOLUME, MAX_VOLUME)
+        val rate = pitchRate()
         if (phase == KeySoundPhase.RELEASE) {
             if (style != KeySoundStyle.PACK) return
             val shot = synchronized(this) { packShot(context, customId, target, phase) } ?: return
             val packVol = vol * shot.second
-            pool?.play(shot.first, packVol, packVol, 1, 0, 1f)
+            playOrQueue(context, shot.first, packVol, rate)
             return
         }
         when (style) {
-            KeySoundStyle.CLICK -> systemFx(context, AudioManager.FX_KEY_CLICK, vol)
-            KeySoundStyle.STANDARD -> systemFx(context, AudioManager.FX_KEYPRESS_STANDARD, vol)
+            KeySoundStyle.CLICK -> systemFx(context, AudioManager.FX_KEY_CLICK, vol, rate)
+            KeySoundStyle.STANDARD -> systemFx(context, AudioManager.FX_KEYPRESS_STANDARD, vol, rate)
             KeySoundStyle.PACK -> {
                 // Resolved and played under the lock: picking the variant reads
                 // and writes the pack's per-role cursor, so two fingers landing
                 // together must not both read the same "last played" value and
                 // both avoid it.
                 val shot = synchronized(this) { packShot(context, customId, target, phase) }
-                if (shot != null) {
-                    val packVol = vol * shot.second
-                    pool?.play(shot.first, packVol, packVol, 1, 0, 1f)
-                } else {
-                    systemFx(context, AudioManager.FX_KEY_CLICK, vol)
+                // The click only for a pack that is not there or a sample that
+                // would not decode; one still decoding is waited for.
+                if (shot == null || !playOrQueue(context, shot.first, vol * shot.second, rate)) {
+                    systemFx(context, AudioManager.FX_KEY_CLICK, vol, rate)
                 }
             }
             KeySoundStyle.CUSTOM -> {
                 val id = synchronized(this) { customSampleId(context, customId) }
-                if (id != null) {
-                    pool?.play(id, vol, vol, 1, 0, 1f)
-                } else {
-                    systemFx(context, AudioManager.FX_KEY_CLICK, vol)
+                if (id == null || !playOrQueue(context, id, vol, rate)) {
+                    systemFx(context, AudioManager.FX_KEY_CLICK, vol, rate)
                 }
             }
             else -> {
                 val id = synchronized(this) {
                     ensurePool(context)
-                    soundIds[style]?.takeIf { it in loadedIds }
+                    soundIds[style]
                 }
-                if (id != null) {
-                    pool?.play(id, vol, vol, 1, 0, 1f)
-                } else {
-                    // Still decoding (a press right after IME start): fall
-                    // back to the nearest system effect rather than silence.
-                    systemFx(context, AudioManager.FX_KEYPRESS_STANDARD, vol)
+                if (id == null || !playOrQueue(context, id, vol, rate)) {
+                    // No waveform on disk (a cache that could not be written)
+                    // or one that would not decode: the nearest system effect
+                    // rather than silence.
+                    systemFx(context, AudioManager.FX_KEYPRESS_STANDARD, vol, rate)
                 }
             }
+        }
+    }
+
+    /**
+     * Plays [sampleId] now when it is decoded, or when it finishes decoding
+     * (see [pending]). False when the pool could not decode it, which is the
+     * caller's cue to fall back.
+     *
+     * A [volume] past 1 plays the sample's louder copy ([boosted]) once there
+     * is one, and the sample itself at full volume until then.
+     */
+    private fun playOrQueue(context: Context, sampleId: Int, volume: Float, rate: Float = 1f): Boolean {
+        var playId = sampleId
+        var playVolume = volume.coerceAtMost(1f)
+        val ready = synchronized(this) {
+            // 0 is what load() hands back for a file it could not even open.
+            if (sampleId <= 0 || sampleId in failedIds) return false
+            if (volume > 1f) {
+                boostedSample(context, sampleId)?.let {
+                    playId = it
+                    playVolume = (volume / BOOST_GAIN).coerceAtMost(1f)
+                }
+            }
+            val loaded = playId in loadedIds
+            if (!loaded) pending[playId] = Pending(playVolume, playVolume, rate, SystemClock.uptimeMillis())
+            loaded
+        }
+        if (ready) pool?.play(playId, playVolume, playVolume, 1, 0, rate)
+        return true
+    }
+
+    /**
+     * The pool id of [sampleId]'s louder copy when it is decoded, else null,
+     * starting the copy the first time it is asked for. A pack's samples are
+     * all started together, so the variants after the first are not each a
+     * quiet press first. Caller holds the monitor.
+     */
+    private fun boostedSample(context: Context, sampleId: Int): Int? {
+        boosted[sampleId]?.let { return it.takeIf { id -> id > 0 && id in loadedIds } }
+        val group = loadedPack?.samples?.values?.takeIf { sampleId in it } ?: listOf(sampleId)
+        for (each in group) {
+            if (each !in boosted) startBoost(context.applicationContext, each)
+        }
+        return null
+    }
+
+    /** Queues the louder copy of [sampleId] on [boostWorker]. Caller holds the monitor. */
+    private fun startBoost(context: Context, sampleId: Int) {
+        val source = sources[sampleId]
+        val p = pool
+        if (source == null || p == null) {
+            boosted[sampleId] = -1
+            return
+        }
+        boosted[sampleId] = 0
+        boostWorker.execute {
+            val target = runCatching { boostFileFor(context, source) }.getOrNull()
+            val made = target != null &&
+                (target.exists() || SoundDecoder.toWav(source, target, BOOST_GAIN).also { if (it) trimBoostCache(target) })
+            synchronized(this) {
+                // Dropped meanwhile: the sample was unloaded, or the pool was
+                // rebuilt for another volume slider and its ids mean nothing.
+                if (pool !== p || boosted[sampleId] != 0) return@synchronized
+                boosted[sampleId] = if (made && target != null) p.load(target.path, 1) else -1
+            }
+        }
+    }
+
+    /**
+     * Where [source]'s louder copy lives: the ordinary cache, never the
+     * device-protected one, since a Custom sound or a pack is the user's own
+     * file. Before the first unlock there is no such cache, and the boost
+     * waits for it.
+     */
+    private fun boostFileFor(context: Context, source: File): File? {
+        if (!DirectBoot.isUserUnlocked(context)) return null
+        val dir = File(context.cacheDir, "keysounds_boost").apply { mkdirs() }
+        val name = "${Integer.toHexString(source.path.hashCode())}_${source.length()}_${source.lastModified()}.wav"
+        return File(dir, name)
+    }
+
+    /** Keeps the cache of louder copies to [MAX_BOOST_FILES], dropping the oldest. */
+    private fun trimBoostCache(written: File) {
+        val files = written.parentFile?.listFiles() ?: return
+        if (files.size <= MAX_BOOST_FILES) return
+        files.sortedBy { it.lastModified() }.take(files.size - MAX_BOOST_FILES).forEach { it.delete() }
+    }
+
+    /** Loads [file] into [p], remembering where each id came from for [boosted]. */
+    private fun load(p: SoundPool, file: File): Int =
+        p.load(file.path, 1).also { if (it > 0) sources[it] = file }
+
+    /** Forgets one sample and its louder copy. Caller holds the monitor. */
+    private fun drop(sampleId: Int) {
+        pool?.unload(sampleId)
+        loadedIds.remove(sampleId)
+        failedIds.remove(sampleId)
+        pending.remove(sampleId)
+        sources.remove(sampleId)
+        boosted.remove(sampleId)?.takeIf { it > 0 }?.let { copy ->
+            pool?.unload(copy)
+            loadedIds.remove(copy)
+            failedIds.remove(copy)
+            pending.remove(copy)
+        }
+    }
+
+    /**
+     * Starts decoding whatever [style] with [id] plays, so the first press
+     * finds it ready (#1711). The keyboard calls it whenever the sound it would
+     * play changes, the first time as it starts; it is cheap for anything
+     * already resident.
+     */
+    fun prepare(context: Context, style: KeySoundStyle, id: String) {
+        when (style) {
+            KeySoundStyle.CUSTOM -> synchronized(this) { customSampleId(context, id) }
+            KeySoundStyle.PACK -> preload(context, id)
+            KeySoundStyle.CLICK -> synchronized(this) { systemSampleId(context, AudioManager.FX_KEY_CLICK) }
+            KeySoundStyle.STANDARD -> synchronized(this) { systemSampleId(context, AudioManager.FX_KEYPRESS_STANDARD) }
+            else -> ensurePool(context)
         }
     }
 
@@ -421,24 +639,23 @@ object KeySoundPlayer {
 
     /**
      * The pool's sample id for an installed sound, loading it on first use.
-     * Null while it is still decoding, and on the press that triggers the load.
+     * Null only when no such sound is installed; one still decoding has its
+     * id, and [playOrQueue] waits for it.
      */
     private fun customSampleId(context: Context, soundId: String): Int? {
         val (resolvedId, file) = resolveCustom(SoundStore.get(context), soundId) ?: return null
         val key = "$resolvedId:${file.lastModified()}"
-        customIds[key]?.let { return it.takeIf { id -> id in loadedIds } }
+        customIds[key]?.let { return it }
         val p = ensurePool(context)
-        customIds[key] = p.load(file.path, 1)
-        return null
+        return load(p, file).also { customIds[key] = it }
     }
 
     /**
      * The pool id and gain for one keystroke of a pack, or null to fall back.
      *
-     * Null covers three cases that all sound the same to the user and are all
-     * temporary: the pack is not installed, it is still decoding, or the role's
-     * chosen variant failed to load. Only ever called under this object's
-     * monitor.
+     * Null when the pack is not installed or has nothing for this key and
+     * phase. A sample still decoding comes back all the same, for
+     * [playOrQueue] to wait on. Only ever called under this object's monitor.
      */
     private fun packShot(
         context: Context,
@@ -466,7 +683,6 @@ object KeySoundPlayer {
         }
 
         val sampleId = pack.samples[names[index]] ?: return null
-        if (sampleId !in loadedIds) return null
         return sampleId to pack.manifest.gainFor(target)
     }
 
@@ -514,7 +730,7 @@ object KeySoundPlayer {
         // installed at all is one this can decode whole.
         for (name in manifest.allSamples()) {
             val file = store.sampleFile(resolved, name) ?: continue
-            samples[name] = p.load(file.path, 1)
+            samples[name] = load(p, file)
         }
         if (samples.isEmpty()) return null
         return LoadedPack(resolved, manifest, samples).also { loadedPack = it }
@@ -522,10 +738,7 @@ object KeySoundPlayer {
 
     /** Releases the resident pack's samples. Caller holds the monitor. */
     private fun unloadPack() {
-        loadedPack?.samples?.values?.forEach { sampleId ->
-            pool?.unload(sampleId)
-            loadedIds.remove(sampleId)
-        }
+        loadedPack?.samples?.values?.forEach { drop(it) }
         loadedPack = null
     }
 
@@ -547,59 +760,73 @@ object KeySoundPlayer {
     fun forgetCustom(soundId: String) {
         val stale = customIds.keys.filter { it.substringBeforeLast(':') == soundId }
         for (key in stale) {
-            customIds.remove(key)?.let { sampleId ->
-                pool?.unload(sampleId)
-                loadedIds.remove(sampleId)
-            }
+            customIds.remove(key)?.let { drop(it) }
         }
     }
 
-    private fun systemFx(context: Context, effect: Int, volume: Float) {
-        // playSoundEffect always plays on the system stream, so for any other
-        // slider the same click file is played through the pool instead. A
-        // device whose file is not where AOSP keeps it (or one still decoding)
-        // falls back to the system effect: a click on the wrong slider beats
-        // a keystroke that makes no sound.
-        if (stream != KeySoundStream.SYSTEM) {
-            val id = synchronized(this) { systemSampleId(context, effect) }
-            if (id != null) {
-                pool?.play(id, volume, volume, 1, 0, 1f)
-                return
-            }
-        }
+    private fun systemFx(context: Context, effect: Int, volume: Float, rate: Float = 1f) {
+        // The system's click file through our own pool, not playSoundEffect:
+        // that one always plays on the system stream, at its own pitch and no
+        // louder than the file, and Samsung's plays every volume it is handed
+        // the same, so 5% was as loud as 100% (#1780). A device whose file
+        // cannot be found still gets the system effect: a click at the wrong
+        // volume beats a keystroke that makes no sound.
+        val id = synchronized(this) { systemSampleId(context, effect) }
+        if (id != null && playOrQueue(context, id, volume, rate)) return
         val am = audio ?: (
             context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             ).also { audio = it }
-        am.playSoundEffect(effect, volume)
+        am.playSoundEffect(effect, volume.coerceAtMost(1f))
     }
 
     /**
      * The pool id of the system's file for [effect], loading it on first use.
-     * Null while it decodes and when the device keeps no such file where AOSP
-     * puts it. Caller holds the monitor.
+     * Null only when the device keeps no such file where we look; one still
+     * decoding has its id, and [playOrQueue] waits for it. Caller holds the
+     * monitor.
      */
     private fun systemSampleId(context: Context, effect: Int): Int? {
-        systemIds[effect]?.let { return it.takeIf { id -> id in loadedIds } }
-        val name = SYSTEM_FX_FILES[effect]
-        val file = name?.let { n -> SYSTEM_UI_DIRS.map { File(it, n) }.firstOrNull { it.canRead() } }
-        if (file == null) {
-            systemIds[effect] = -1
-            return null
-        }
-        systemIds[effect] = ensurePool(context).load(file.path, 1)
-        return null
+        systemIds[effect]?.let { return it.takeIf { id -> id > 0 } }
+        val names = listOfNotNull(deviceFxFile(effect), SYSTEM_FX_FILES[effect]?.second)
+        val file = names.flatMap { name -> SYSTEM_UI_DIRS.map { File(it, name) } }.firstOrNull { it.canRead() }
+        val id = if (file == null) -1 else load(ensurePool(context), file)
+        systemIds[effect] = id
+        return id.takeIf { it > 0 }
     }
 
     /**
+     * The file this device plays for [effect], from the framework's own table
+     * of them (`res/xml/audio_assets.xml`), which a vendor may point at a
+     * sound of its own. Null when the table cannot be read or leaves it out.
+     */
+    @SuppressLint("DiscouragedApi") // The framework's own table has no public id.
+    private fun deviceFxFile(effect: Int): String? = runCatching {
+        val wanted = SYSTEM_FX_FILES[effect]?.first
+        val system = Resources.getSystem()
+        val table = system.getIdentifier("audio_assets", "xml", "android")
+        if (wanted == null || table == 0) return@runCatching null
+        system.getXml(table).use { xml ->
+            while (xml.next() != XmlPullParser.END_DOCUMENT) {
+                if (xml.eventType == XmlPullParser.START_TAG && xml.name == "asset" &&
+                    xml.getAttributeValue(null, "id") == wanted
+                ) {
+                    return@use xml.getAttributeValue(null, "file")
+                }
+            }
+            null
+        }
+    }.getOrNull()
+
+    /**
      * Where AOSP's sound-effect player finds its files: `/product` first on
-     * current releases (OEMs override there), then `/system`. Names are the
-     * defaults from `frameworks/base/core/res/res/xml/audio_assets.xml`.
+     * current releases (OEMs override there), then `/system`.
      */
     private val SYSTEM_UI_DIRS = listOf("/product/media/audio/ui", "/system/media/audio/ui")
 
+    /** Each effect's name in the framework's table, and the file AOSP's own table gives it. */
     private val SYSTEM_FX_FILES = mapOf(
-        AudioManager.FX_KEY_CLICK to "Effect_Tick.ogg",
-        AudioManager.FX_KEYPRESS_STANDARD to "KeypressStandard.ogg",
+        AudioManager.FX_KEY_CLICK to ("FX_KEY_CLICK" to "Effect_Tick.ogg"),
+        AudioManager.FX_KEYPRESS_STANDARD to ("FX_KEYPRESS_STANDARD" to "KeypressStandard.ogg"),
     )
 
     private fun usageFor(stream: KeySoundStream): Int = when (stream) {
@@ -625,14 +852,30 @@ object KeySoundPlayer {
                     .build()
             )
             .build()
-        p.setOnLoadCompleteListener { _, sampleId, status ->
-            if (status == 0) synchronized(this) { loadedIds.add(sampleId) }
+        p.setOnLoadCompleteListener { loaded, sampleId, status ->
+            val waiting = synchronized(this) {
+                if (status == 0) loadedIds.add(sampleId) else failedIds.add(sampleId)
+                pending.remove(sampleId)
+            }
+            // The press that found it still decoding (#1711), unless it has
+            // gone stale. Played on the pool that loaded it, which is this one
+            // even if [useStream] has since dropped it from [pool].
+            if (status == 0 && waiting != null && SystemClock.uptimeMillis() - waiting.at <= PENDING_MS) {
+                loaded.play(sampleId, waiting.left, waiting.right, 1, 0, waiting.rate)
+            }
         }
-        val dir = File(context.cacheDir, "keysounds").apply { mkdirs() }
-        for (style in SYNTHESIZED_STYLES) {
-            val file = cacheFileFor(dir, style)
-            if (!file.exists()) writeWav(file, synthesize(style))
-            soundIds[style] = p.load(file.path, 1)
+        // Runs on the keystroke path, so nothing here may throw: before the
+        // first unlock (direct boot) the cache directory can be missing or
+        // unwritable, and a failed write here used to take the whole IME
+        // down (#1509). A style whose file is not on disk simply gets no id,
+        // and play() already falls back to the system click for that.
+        val dir = runCatching { cacheDir(context) }.getOrNull()
+        if (dir != null) {
+            for (style in SYNTHESIZED_STYLES) {
+                val file = cacheFileFor(dir, style)
+                if (!file.exists()) runCatching { writeWav(file, synthesize(style)) }
+                if (file.exists()) soundIds[style] = load(p, file)
+            }
         }
         pool = p
         return p
@@ -642,8 +885,14 @@ object KeySoundPlayer {
     private val SYNTHESIZED_STYLES =
         listOf(KeySoundStyle.POP, KeySoundStyle.THOCK, KeySoundStyle.CHIME)
 
+    /**
+     * Device-protected, so the chosen sound plays on the lock screen too:
+     * before the first unlock the ordinary cache does not exist, and every
+     * synthesized style fell back to the system click there. Three generated
+     * waveforms, nothing of the user's, so nothing for the credential to guard.
+     */
     private fun cacheDir(context: Context): File =
-        File(context.cacheDir, "keysounds").apply { mkdirs() }
+        File(DirectBoot.deviceContext(context).cacheDir, "keysounds").apply { mkdirs() }
 
     private fun cacheFileFor(dir: File, style: KeySoundStyle): File =
         File(dir, "${style.name.lowercase()}_v$CACHE_VERSION.wav")

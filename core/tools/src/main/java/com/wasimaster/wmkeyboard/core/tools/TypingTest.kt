@@ -1,6 +1,8 @@
 package com.wasimaster.wmkeyboard.core.tools
 
 import android.content.Context
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.tools.R
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -383,11 +385,15 @@ fun buildTypingPrompt(
     return words
 }
 
-/** `0-9` respelt in [digits] (ten glyphs, `0` first); unchanged when null. */
+/**
+ * `0-9` respelt in [digits] (ten glyphs, `0` first, each one code point, so
+ * Warang Citi's two-char glyphs too); unchanged when null.
+ */
 private fun localizeDigits(numeral: String, digits: String?): String {
-    if (digits == null || digits.length != 10) return numeral
+    if (digits == null || digits.codePointCount(0, digits.length) != 10) return numeral
+    val glyphs = digits.codePoints().toArray()
     return buildString(numeral.length) {
-        for (c in numeral) append(if (c in '0'..'9') digits[c - '0'] else c)
+        for (c in numeral) if (c in '0'..'9') appendCodePoint(glyphs[c - '0']) else append(c)
     }
 }
 
@@ -592,8 +598,8 @@ fun typingConfigLabel(
     duration: Int,
     wordCount: Int,
 ): String = when (mode) {
-    TypingTestMode.TIME -> context.getString(R.string.core_tools_typing_config_seconds, duration)
-    TypingTestMode.WORDS -> context.resources.getQuantityString(
+    TypingTestMode.TIME -> context.safeString(R.string.core_tools_typing_config_seconds, duration)
+    TypingTestMode.WORDS -> context.resources.safeQuantityString(
         R.plurals.core_tools_typing_config_words,
         wordCount,
         wordCount,

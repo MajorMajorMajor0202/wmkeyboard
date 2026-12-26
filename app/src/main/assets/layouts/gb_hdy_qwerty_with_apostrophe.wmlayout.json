@@ -3,8 +3,9 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_hdy_qwerty_with_apostrophe",
-    "name": "Hadiyya (Ethiopic) QWERTY (') (Gboard)",
+    "name": "Hadiyya (Latin) QWERTY (') (Gboard)",
     "langId": "hdy",
+    "script": "LATIN",
     "version": 1,
     "layers": {
       "letters": {
@@ -580,10 +581,11 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
               "longPress": [
-                "!",
-                "?"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Comma"
             },
@@ -601,14 +603,11 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Period"
             },

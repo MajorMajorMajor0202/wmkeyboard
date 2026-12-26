@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">Votre détection</string>
+    <string name="core_content_clip_entity_custom_tag">CORRESPONDANCE</string>
     <string name="core_content_clip_entity_email_label">Adresse e-mail</string>
     <string name="core_content_clip_entity_email_tag">E-MAIL</string>
     <string name="core_content_clip_entity_otp_label">Code à usage unique</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Chasse fixe</string>
     <string name="core_content_selection_macro_chat_strike">Barré</string>
     <string name="core_content_selection_macro_colour">Couleur</string>
+    <string name="core_content_selection_macro_convert_script">Convertir le script</string>
     <string name="core_content_selection_macro_copy">Copier</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">Chiffres</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Partager</string>
     <string name="core_content_selection_macro_sms">Message</string>
     <string name="core_content_selection_macro_snippet">Extrait</string>
+    <string name="core_content_selection_macro_stats">Nombre</string>
     <string name="core_content_selection_macro_strip_trackers">Supprimer les traceurs</string>
     <string name="core_content_selection_macro_switch_script">Changer de script</string>
     <string name="core_content_selection_macro_time_zones">Fuseaux horaires</string>
@@ -207,7 +213,6 @@
         <item quantity="one">L\'application a supprimé %1$d déclencheur que le clavier ne peut pas surveiller. Son extrait reste dans la liste.</item>
         <item quantity="other">L\'application a supprimé %1$d déclencheurs que le clavier ne peut pas surveiller. Leurs extraits restent dans la liste.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">Commence par 555 mais n\'est pas une ligne de déclenchement entière 555. Pour commencer une ligne de texte avec 555, écrivez \555 à la place</string>
     <string name="core_content_snippet_text_bad_pattern">Le motif ne peut pas être utilisé : %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s ne peut pas être %2$s</string>
     <string name="core_content_snippet_text_before_header">Texte avant la première ligne de déclenchement ===. Commencez un bloc avec un seul, ou commencez la ligne par #</string>
@@ -220,7 +225,7 @@
     <string name="core_content_snippet_text_skipped_line">L\'extrait à la ligne %1$d a été ignoré car il contient une erreur</string>
     <string name="core_content_snippet_text_unknown_link">Le @link se nomme %1$s, et aucun extrait ici n\'a ce déclencheur</string>
     <string name="core_content_snippet_text_unknown_picture">Le @picture nomme %1$s, qu\'aucun extrait n\'utilise. Ajoutez des images dans l\'éditeur propre de l\'extrait</string>
-    <string name="core_content_snippet_text_unknown_setting">Le clavier ne connaît pas le paramètre %1$s. Pour commencer le texte d\'un extrait par @, écrivez \@ à la place</string>
+    <string name="core_content_snippet_text_unknown_setting">Le clavier ne connaît pas le paramètre %1$s. Pour commencer le texte d\'un extrait par @, écrivez \\@ à la place</string>
     <string name="core_content_snippet_var_app_info">Le nom de l\'application dans laquelle vous tapez</string>
     <string name="core_content_snippet_var_battery_info">La charge de la batterie, par exemple 85%</string>
     <string name="core_content_snippet_var_clip_info">La nouvelle entrée du presse-papiers</string>
@@ -256,6 +261,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">L\'application a perdu un autocollant. Le nom de l\'autocollant ne correspond à aucun fichier image.</string>
     <string name="core_content_sticker_repair_none_listed">Le fichier du pack ne liste aucun autocollant.</string>
+    <string name="core_content_sticker_repair_not_downloaded">L\'application a abandonné \"%1$s\". Impossible de le télécharger.</string>
     <string name="core_content_sticker_repair_not_saved">L\'application a abandonné \"%1$s\". L\'application ne peut pas l\'enregistrer.</string>
     <string name="core_content_todo_reminder_done">Terminé</string>
     <string name="core_content_todo_reminder_title">À faire</string>

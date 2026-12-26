@@ -12,8 +12,11 @@ import org.junit.Test
 /** Pattern entries on the suggestion blacklist and its own file (gap list L8). */
 class SuggestionBlacklistTest {
 
-    /** Optional `a`s then the same count required: fine on paper, exponential on a run of `a`s. */
-    private val runaway = "/" + "a?".repeat(16) + "a{16}b/"
+    /** Starts every lookahead afresh at every letter: one of the few things that still costs a lot. */
+    private val runaway = "/" + ".*(?!.*x)".repeat(10) + "z/"
+
+    /** Exponential in `java.util.regex`, and no work at all for the matcher that runs it now. */
+    private val exponential = "/" + "a?".repeat(16) + "a{16}b/"
 
     // ---- entries ----
 
@@ -61,6 +64,17 @@ class SuggestionBlacklistTest {
 
     @Test fun aPatternThatRunsAwayOnAProbeIsRefused() {
         assertEquals(BlacklistPatterns.Fault.RUNAWAY, BlacklistPatterns.check(runaway)?.fault)
+        assertEquals(BlacklistPatterns.Fault.RUNAWAY, BlacklistPatterns.check("/" + "x{0,250}".repeat(25) + "/")?.fault)
+    }
+
+    @Test(timeout = 5_000)
+    fun aPatternWithManyWaysThroughItIsAllowedAndWorks() {
+        assertNull(BlacklistPatterns.check(exponential))
+        assertNull(BlacklistPatterns.check("/(a|a)*b/"))
+        val matcher = BlacklistMatcher.of(setOf(exponential, "/(a|a)*c/"))
+        assertFalse(matcher.matches("a".repeat(64)))
+        assertTrue(matcher.matches("a".repeat(20) + "b"))
+        assertTrue(matcher.matches("a".repeat(63) + "c"))
     }
 
     @Test fun aPatternThatHidesEveryWordIsRefused() {
@@ -72,7 +86,7 @@ class SuggestionBlacklistTest {
     @Test fun theStepBudgetStopsARunawayMatch() {
         val pattern = GuardedRegex.compile(BlacklistPatterns.bodyOf(runaway))
         assertNull(GuardedRegex.matchesWithin(pattern, "a".repeat(32), BlacklistPatterns.MAX_STEPS))
-        assertEquals(false, GuardedRegex.matchesWithin(pattern, "zzz", BlacklistPatterns.MAX_STEPS))
+        assertEquals(false, GuardedRegex.matchesWithin(pattern, "yyy", BlacklistPatterns.MAX_STEPS))
     }
 
     // ---- matching ----
@@ -124,6 +138,25 @@ class SuggestionBlacklistTest {
         assertTrue(sources.blacklistedByPatternOnly("lool", "en"))
         assertFalse(sources.blacklistedByPatternOnly("idk", "en"))
         assertFalse(sources.blacklistedByPatternOnly("hello", "en"))
+    }
+
+    @Test fun aWordWithTwoSpellingsIsOneEntry() {
+        // পড়া with ড় as one character and as two, which look the same.
+        val one = "\u09AA\u09DC\u09BE"
+        val two = "\u09AA\u09A1\u09BC\u09BE"
+        val other = "\u09AA\u09A1\u09BE"
+        for ((entry, word) in listOf(one to two, two to one)) {
+            assertTrue(BlacklistMatcher.of(setOf(entry)).matches(word))
+            assertFalse(BlacklistMatcher.of(setOf(entry)).matches(other))
+            val sources = SuggestionSourceSettings(blacklistByLanguage = mapOf("bn" to setOf(entry)))
+            assertTrue(sources.blacklisted(word, "bn"))
+            assertFalse(sources.blacklisted(word, "en"))
+            assertTrue(sources.blacklistedAnywhere(word))
+            assertFalse(sources.blacklistedByPatternOnly(word, "bn"))
+            // Suggest again takes it off whichever way it was spelled.
+            assertEquals(setOf("idk", other), BlacklistWords.without(setOf("idk", entry, other), word))
+        }
+        assertEquals(setOf("/lo+l/"), BlacklistWords.without(setOf("idk", "/lo+l/"), "idk"))
     }
 
     // ---- the file ----

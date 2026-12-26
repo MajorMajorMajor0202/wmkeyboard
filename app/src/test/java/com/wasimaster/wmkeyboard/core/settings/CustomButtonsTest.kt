@@ -17,13 +17,28 @@ class CustomButtonsTest {
     private val numberRow = CustomButton("c2", CustomButtonKind.SETTING, CustomToggle.NUMBER_ROW.name, onToolbar = false)
     private val favourites = CustomButton("c3", CustomButtonKind.PAGE, CustomPage.FAVOURITES.name)
     private val weather = CustomButton("c5", CustomButtonKind.PLUGIN, "com.example.weather")
+    private val address = CustomButton("c6", CustomButtonKind.TEXT, "  12 Long Lane\nDhaka 1205 ", label = "Home")
 
     @Test
     fun `round trips through the stored form`() {
-        val list = listOf(shortcut, numberRow, favourites, weather)
+        val list = listOf(shortcut, numberRow, favourites, weather, address)
         assertEquals(list, decodeCustomButtons(encodeCustomButtons(list)))
+        // A text button's spaces and line break are part of what it types.
+        assertEquals("  12 Long Lane\nDhaka 1205 ", decodeCustomButtons(encodeCustomButtons(list)).last().target)
         // A plugin tile still decodes, to be migrated; it no longer draws.
         assertEquals(false, weather.usable)
+    }
+
+    @Test
+    fun `a picked icon is a glyph, an own picture or a pack's, and nothing else`() {
+        val kept = listOf("b:Star", "u:0123456789abcdef", "s:com.donnnno.arcticons/mail")
+        for (icon in kept) {
+            assertEquals(icon, decodeCustomButtons(encodeCustomButtons(listOf(shortcut.copy(icon = icon)))).single().icon)
+        }
+        // A pack's slot and a tool's second look mean nothing on a button.
+        for (icon in listOf("p:pack", "v:text", "https://example.org/a.png")) {
+            assertEquals("", decodeCustomButtons(encodeCustomButtons(listOf(shortcut.copy(icon = icon)))).single().icon)
+        }
     }
 
     @Test
@@ -40,25 +55,27 @@ class CustomButtonsTest {
     }
 
     @Test
-    fun `toolbar and toolbox split by placement and skip unknown switches`() {
+    fun `a text button keeps a text of spaces and cuts a long one`() {
+        val spaces = address.copy(target = "   ")
+        val long = address.copy(id = "c7", target = "x".repeat(CUSTOM_BUTTON_TEXT_MAX + 5))
+        val empty = address.copy(id = "c8", target = "")
+        val kept = listOf(spaces, long, empty).normalizedCustomButtons()
+        assertEquals(listOf("c6", "c7"), kept.map { it.id })
+        assertEquals("   ", kept[0].target)
+        assertEquals(CUSTOM_BUTTON_TEXT_MAX, kept[1].target.length)
+    }
+
+    @Test
+    fun `only buttons this build can run are live tools`() {
         val gone = CustomButton("c4", CustomButtonKind.SETTING, "NO_SUCH_SETTING")
-        val list = listOf(shortcut, numberRow, favourites, gone)
-        assertEquals(listOf(shortcut, favourites), list.onToolbar())
-        assertEquals(listOf(numberRow), list.inToolbox())
+        val list = listOf(shortcut, numberRow, favourites, gone, weather)
+        assertEquals(setOf("c1", "c2", "c3"), list.liveCustomToolIds())
     }
 
     @Test
     fun `next id fills the first gap`() {
         assertEquals("c4", listOf(shortcut, numberRow, favourites).nextCustomButtonId())
         assertEquals("c1", listOf(numberRow).nextCustomButtonId())
-    }
-
-    @Test
-    fun `moving clamps at the ends`() {
-        val list = listOf(shortcut, numberRow, favourites)
-        assertEquals(listOf(numberRow, shortcut, favourites), list.moved("c2", -1))
-        assertEquals(list, list.moved("c1", -1))
-        assertEquals(listOf(numberRow, favourites, shortcut), list.moved("c1", 5))
     }
 
     @Test
@@ -76,5 +93,26 @@ class CustomButtonsTest {
         val on = KeyboardSettings(numberRow = true)
         assertTrue(CustomToggle.NUMBER_ROW.isOn(on))
         assertEquals(false, CustomToggle.NUMBER_ROW.isOn(on.copy(numberRow = false)))
+    }
+
+    @Test
+    fun `Plain letters is a switch, off by default`() {
+        val off = KeyboardSettings()
+        assertEquals(false, CustomToggle.PLAIN_LETTERS.isOn(off))
+        assertTrue(CustomToggle.PLAIN_LETTERS.isOn(off.copy(clipboard = off.clipboard.copy(plainLetters = true))))
+        assertEquals(emptySet<Any>(), off.clipboard.copyTidy)
+    }
+
+    @Test
+    fun `a shell screen target names only a plain component`() {
+        assertEquals("com.example.app" to "com.example.app.Hidden\$Inner", shellActivityOf("am:com.example.app/com.example.app.Hidden\$Inner"))
+        assertEquals("com.example.app" to "com.example.app.Main", shellActivityOf("am:com.example.app/.Main"))
+        assertEquals("am:a.b/a.b.C", shellActivityTarget("a.b", "a.b.C"))
+        assertNull(shellActivityOf("intent:#Intent;end"))
+        assertNull(shellActivityOf("am:com.example.app"))
+        assertNull(shellActivityOf("am:com.example.app/a.B; reboot"))
+        assertNull(shellActivityOf("am:com.example.app/a.B' -e"))
+        assertNull(shellActivityOf("am:com.example.app/\$x"))
+        assertNull(shellActivityOf("am:nodots/a.B"))
     }
 }

@@ -9,7 +9,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -68,8 +70,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -331,7 +331,7 @@ private fun ShareSheet(
 
 /** A sheet from the bottom over a scrim that closes it, like the selection menu's sheet. */
 @Composable
-private fun SheetFrame(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun SheetFrame(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -505,7 +505,7 @@ private fun TargetCell(
 }
 
 @Composable
-private fun TargetIcon(target: ShareTarget) {
+internal fun TargetIcon(target: ShareTarget) {
     val context = LocalContext.current
     val px = with(LocalDensity.current) { ICON_DP.dp.roundToPx() }
     val icon by produceState<ImageBitmap?>(null, target.key) {

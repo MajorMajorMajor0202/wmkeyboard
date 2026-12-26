@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.core.tools
 
+import com.wasimaster.wmkeyboard.core.providers.PluginProviders
 import com.wasimaster.wmkeyboard.core.providers.ProviderRunner
 import com.wasimaster.wmkeyboard.core.providers.ProviderTool
 import com.wasimaster.wmkeyboard.core.providers.ProviderTypes
@@ -18,8 +19,9 @@ import java.io.File
  */
 object OnlineOcr {
 
+    /** The online rows alone: the list also holds the engines on the phone, which the OCR panel runs itself. */
     fun rows(settings: KeyboardSettings, pick: String? = null): List<ResolvedProvider> =
-        settings.resolveProviders(ProviderTool.OCR, pick = pick)
+        settings.resolveProviders(ProviderTool.OCR, pick = pick).filter { it.typeId !in ProviderTypes.OCR_ENGINES }
 
     fun read(settings: KeyboardSettings, jpeg: ByteArray, pick: String? = null): String =
         read(rows(settings, pick), jpeg)
@@ -30,6 +32,8 @@ object OnlineOcr {
             when (row.typeId) {
                 ProviderTypes.VISION_OCR.id -> VisionOcrClient.read(row.url, row.model, row.apiKey, jpeg)
                 ProviderTypes.RENS.id -> RensClient.readText(jpeg, row.url)
+                ProviderTypes.PLUGIN.id ->
+                    PluginReplies.text(PluginProviders.call(row.key, PluginReplies.imageRequest(jpeg))) ?: throw NoReaderException()
                 else -> throw NoReaderException()
             }
         }

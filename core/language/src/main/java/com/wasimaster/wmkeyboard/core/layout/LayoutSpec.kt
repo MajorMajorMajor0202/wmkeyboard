@@ -125,9 +125,14 @@ data class LayerSpec(
      */
     val persistent: Boolean = false,
     /**
-     * Draw this grid exactly as it is laid out here, whatever the Bottom row
-     * settings would do to it: no 🌐 key hidden, moved to its shared slot or
-     * swapped with the comma, and no key turned into the emoji key (issue #420).
+     * Keep every key of this grid where it is laid out here, whatever the
+     * Bottom row settings would do to it: no 🌐 key taken out, moved to its
+     * shared slot or swapped with the comma, and no preset row (issue #420).
+     * The settings that only change what a key is still apply, each in the
+     * key's own seat: the 🌐 or comma key as the emoji key, and a hidden 🌐
+     * key as the emoji key in its place. Those move nothing, and frozen out
+     * too they did nothing at all on a layout that had ever had a bottom-row
+     * key edited (Telegram, 2026-11-27).
      *
      * Those settings act on every layout at draw time, so the editor showed one
      * bottom row and the keyboard drew another, and a key moved in the editor
@@ -208,6 +213,30 @@ data class LayerSpec(
      * Additive and defaulted, so no format-version bump.
      */
     val grid: String? = null,
+    /**
+     * More pages for some of this layer's rows: a swipe across such a row
+     * slides the next page in where it was, and a swipe the other way goes
+     * back. A row of emoji behind the top letters, a row of symbols behind the
+     * middle ones. See [RowPage]; a row with a tall key in it has no pages.
+     *
+     * Additive and defaulted, so no format-version bump.
+     */
+    val rowPages: List<RowPages>? = null,
+    /**
+     * What this layer's corner hints do while Shift shows the same character
+     * on the key (#1591), over the layout's [LayoutSpec.shiftCornerHintMode].
+     * Null follows the layout, then the setting.
+     *
+     * Additive and defaulted, so no format-version bump.
+     */
+    val shiftCornerHintMode: ShiftHintMode? = null,
+    /**
+     * Whether this layer draws its corner hints (#1854), over the layout's
+     * [LayoutSpec.cornerHints]. Null follows the layout, then the setting.
+     */
+    val cornerHints: Boolean? = null,
+    /** This layer's own [LayoutSpec.cornerHintSource]. Null follows the layout, then the setting. */
+    val cornerHintSource: CornerHintSource? = null,
 )
 
 /**
@@ -252,15 +281,23 @@ data class LayoutAppearance(
     val keyGapScale: Float? = null,
     val sidePadLeftScale: Float? = null,
     val sidePadRightScale: Float? = null,
+    /**
+     * Whether this layout's short rows are widened to the board's width, over
+     * the global Stretch short rows (#1839): an Arabic board with a nine-key
+     * row can fill the width while QWERTY keeps its centred one. Null follows
+     * the setting.
+     */
+    val fillRows: Boolean? = null,
 ) {
     /** Whether this says anything at all; an all-null instance is stored as null. */
     val isEmpty: Boolean
         get() = fontId == null && fontScale == null && keyHeightDp == null && keyGapScale == null &&
-            sidePadLeftScale == null && sidePadRightScale == null
+            sidePadLeftScale == null && sidePadRightScale == null && fillRows == null
 
     /** Whether this sets any of the board's sizes. */
     val sizesBoard: Boolean
-        get() = keyHeightDp != null || keyGapScale != null || sidePadLeftScale != null || sidePadRightScale != null
+        get() = keyHeightDp != null || keyGapScale != null || sidePadLeftScale != null || sidePadRightScale != null ||
+            fillRows != null
 }
 
 /**
@@ -455,6 +492,64 @@ data class LayoutSpec(
      * no format-version bump, for the reason [tabletExpand] gives.
      */
     val basedOn: RemixCredit? = null,
+    /**
+     * Named lists of characters for [sequenceRules] to match by group (#1493):
+     * `"tones": ["่", "้"]` lets one rule stand for every tone mark. Each item
+     * is one character or a short cluster. Null, every layout without rules.
+     *
+     * Additive and defaulted, so no format-version bump, for the reason
+     * [tabletExpand] gives.
+     */
+    val characterGroups: Map<String, List<String>>? = null,
+    /**
+     * This layout's own typing rules, tried in order on every key (see
+     * [SequenceRule]): Thai's tone after its vowel, ํ then า as ำ, a then 1 as
+     * ā. Null, the normal case, types every key as it is.
+     */
+    val sequenceRules: List<SequenceRule>? = null,
+    /**
+     * Shipped rule sets this layout types with, by id (`thai`, `lao`,
+     * `arabic_hamza`, …; see [SequenceRuleSets]), tried after its own
+     * [sequenceRules]. An id this build does not ship is dropped by the
+     * repair pass.
+     */
+    val ruleSets: List<String>? = null,
+    /**
+     * What this layout's corner hints do while Shift shows the same character
+     * on the key (#1591), over the keyboard-wide setting, so a shared layout
+     * looks right without the person who imports it finding that setting. Null
+     * follows it; a layer may say otherwise with [LayerSpec.shiftCornerHintMode].
+     *
+     * Additive and defaulted, so no format-version bump, for the reason
+     * [tabletExpand] gives.
+     */
+    val shiftCornerHintMode: ShiftHintMode? = null,
+    /**
+     * Whether this layout draws its corner hints, over the keyboard-wide Press
+     * and hold hints switch (#1854): a shared layout whose corners carry its
+     * Shift letters shows them for someone who turned the hints off, and one
+     * meant to look clean stays clean. Null follows the setting.
+     *
+     * Additive and defaulted, so no format-version bump, for the reason
+     * [tabletExpand] gives.
+     */
+    val cornerHints: Boolean? = null,
+    /**
+     * Where this layout's corner hints come from (#1854): the first press and
+     * hold character, or the character Shift draws. Null follows the setting;
+     * a layer ([LayerSpec.cornerHintSource]) or a key ([Key.hintSource]) may
+     * say otherwise.
+     */
+    val cornerHintSource: CornerHintSource? = null,
+    /**
+     * What the comma and full stop hold in email and web address fields, in
+     * place of the keyboard's own `.com`, `/` and the rest (#1430). Null, every
+     * layout nobody changed them on, keeps the keyboard's own.
+     *
+     * Additive and defaulted, so no format-version bump, for the reason
+     * [tabletExpand] gives.
+     */
+    val addressHolds: AddressHolds? = null,
     /** Format revision, bumped by [LayoutCodec] migrations. */
     val version: Int = CurrentLayoutSpecVersion,
 ) {

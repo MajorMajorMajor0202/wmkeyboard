@@ -1,7 +1,5 @@
 package com.wasimaster.wmkeyboard.app.send
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -34,8 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
@@ -77,7 +73,10 @@ import com.wasimaster.wmkeyboard.core.settings.SendSettings
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.send.DirectWifi
+import com.wasimaster.wmkeyboard.ime.send.copySendLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -122,6 +121,7 @@ internal fun SendToolSettings(repository: SettingsRepository, settings: LiveSett
                 ),
                 selected = settings.watch { it.send.expireSeconds },
                 default = d.expireSeconds,
+                info = stringResource(R.string.send_expire_info),
             ) { v -> update { it.copy(expireSeconds = v) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -131,6 +131,7 @@ internal fun SendToolSettings(repository: SettingsRepository, settings: LiveSett
                 options = SendServerConfig.DEFAULT.downloadCounts.map { it to it.toString() },
                 selected = settings.watch { it.send.downloads },
                 default = d.downloads,
+                info = stringResource(R.string.send_downloads_info),
             ) { v -> update { it.copy(downloads = v) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -144,6 +145,7 @@ internal fun SendToolSettings(repository: SettingsRepository, settings: LiveSett
                 ),
                 selected = settings.watch { it.send.password },
                 default = d.password,
+                info = stringResource(R.string.send_password_info),
             ) { v -> update { it.copy(password = v) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -158,6 +160,7 @@ internal fun SendToolSettings(repository: SettingsRepository, settings: LiveSett
                 ),
                 selected = settings.watch { it.send.afterUpload },
                 default = d.afterUpload,
+                info = stringResource(R.string.send_after_info),
             ) { v -> update { it.copy(afterUpload = v) } }
         }
     }
@@ -169,6 +172,7 @@ internal fun SendToolSettings(repository: SettingsRepository, settings: LiveSett
                 stringResource(R.string.send_detect_subtitle),
                 settings.watch { it.send.detectLinks },
                 default = d.detectLinks,
+                info = stringResource(R.string.send_detect_info),
             ) { v -> update { it.copy(detectLinks = v) } }
         }
         item {
@@ -177,6 +181,7 @@ internal fun SendToolSettings(repository: SettingsRepository, settings: LiveSett
                 stringResource(R.string.send_open_after_subtitle),
                 settings.watch { it.send.openAfterDownload },
                 default = d.openAfterDownload,
+                info = stringResource(R.string.send_open_after_info),
             ) { v -> update { it.copy(openAfterDownload = v) } }
         }
     }
@@ -203,6 +208,7 @@ internal fun SendToolSettings(repository: SettingsRepository, settings: LiveSett
                 stringResource(R.string.send_nearby_subtitle),
                 nearby,
                 default = d.nearby,
+                info = stringResource(R.string.send_nearby_info),
             ) { v -> update { it.copy(nearby = v) } }
         }
         item(visible = nearby, level = SettingLevel.ADVANCED) {
@@ -211,6 +217,7 @@ internal fun SendToolSettings(repository: SettingsRepository, settings: LiveSett
                 stringResource(R.string.send_keep_direct_subtitle),
                 settings.watch { it.send.keepDirectLink },
                 default = d.keepDirectLink,
+                info = stringResource(R.string.send_keep_direct_info),
             ) { v -> update { it.copy(keepDirectLink = v) } }
         }
         item(visible = nearby) {
@@ -219,6 +226,7 @@ internal fun SendToolSettings(repository: SettingsRepository, settings: LiveSett
                 stringResource(R.string.send_localsend_subtitle),
                 settings.watch { it.send.localSend },
                 default = d.localSend,
+                info = stringResource(R.string.send_localsend_info),
             ) { v -> update { it.copy(localSend = v) } }
         }
         item(visible = nearby, level = SettingLevel.ADVANCED) {
@@ -254,6 +262,7 @@ internal fun SendToolSettings(repository: SettingsRepository, settings: LiveSett
                 stringResource(R.string.send_share_sheet_subtitle),
                 settings.watch { it.send.shareSheet },
                 default = d.shareSheet,
+                info = stringResource(R.string.send_share_sheet_info),
             ) { v -> update { it.copy(shareSheet = v) } }
         }
         item {
@@ -262,6 +271,7 @@ internal fun SendToolSettings(repository: SettingsRepository, settings: LiveSett
                 stringResource(R.string.send_history_subtitle),
                 settings.watch { it.send.keepHistory },
                 default = d.keepHistory,
+                info = stringResource(R.string.send_history_info),
             ) { v -> update { it.copy(keepHistory = v) } }
         }
         item {
@@ -472,8 +482,10 @@ internal fun SendHistoryScreen(repository: SettingsRepository, settings: LiveSet
                 val left = ((upload.expiresAt - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
                 val used = info[upload.id]
                 val copyLink = {
-                    copyText(context, upload.url)
-                    notice = context.getString(R.string.send_history_copied)
+                    scope.launch {
+                        if (copySendLink(context, upload.url)) notice = context.getString(R.string.send_history_copied)
+                    }
+                    Unit
                 }
                 val deleteUpload = {
                     scope.launch {
@@ -579,11 +591,6 @@ internal fun SendHistoryScreen(repository: SettingsRepository, settings: LiveSet
             }
         }
     }
-}
-
-private fun copyText(context: Context, text: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    runCatching { clipboard.setPrimaryClip(ClipData.newPlainText("Send link", text)) }
 }
 
 /** "2 days", "3 hr", "5 min": the largest unit that is not zero. */

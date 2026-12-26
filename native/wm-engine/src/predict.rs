@@ -42,6 +42,9 @@ const CUSTOM_WORD_WEIGHT: f64 = 100.0;
 const SECONDARY_WORD_WEIGHT: f64 = 40.0;
 /// How many one-edit words a known word keeps on the strip (`known_word_slips`).
 const KNOWN_WORD_SLIPS: usize = 2;
+/// One-edit words of a known word the words before choose its
+/// `KNOWN_WORD_SLIPS` from (`slips_by_context`), when there is one.
+const KNOWN_WORD_SLIP_POOL: usize = 6;
 /// Nats a known word's slip stays under it at best: ln 2, half as likely.
 const KNOWN_WORD_SLIP_GAP: f64 = std::f64::consts::LN_2;
 const SECONDARY_SCALE_SHARE: f64 = 0.5;
@@ -815,15 +818,15 @@ fn scaled_weight(top: i32, weight: f64, target: f64) -> f64 {
 }
 
 /// How `list`'s counts are read for ranking: on the bundled list's log line
-/// when its commonest word lands above the reference, as stored otherwise
-/// (see [`RankScale`]).
+/// when they are corpus counts, as stored otherwise
+/// ([`RankScale::for_list`]).
 fn rank_scale_of(list: &WordList) -> RankScale {
-    let top = list.top();
-    if top as f64 > REFERENCE_TOP_FREQUENCY * SCALE_TOLERANCE {
-        RankScale::anchored(top, list.frequency_at_rank(RankScale::ANCHOR_RANK), REFERENCE_TOP_FREQUENCY)
-    } else {
-        RankScale::RAW
-    }
+    RankScale::for_list(
+        list.top(),
+        list.frequency_at_rank(RankScale::ANCHOR_RANK),
+        REFERENCE_TOP_FREQUENCY,
+        SCALE_TOLERANCE,
+    )
 }
 
 /// `list`'s commonest word as ranking reads it: the reference itself on the
@@ -1341,7 +1344,9 @@ impl Predictor {
     /// `KNOWN_WORD_SLIPS` one-edit words, best first, each at its own score
     /// but never above `KNOWN_WORD_SLIP_GAP` under the word typed. The phone's
     /// `SuggestionEngine.knownWordSlips`; autocorrect still leaves the word alone.
-    fn known_word_slips(&self, lower: &str, walked: &[ScoredCandidate]) -> Vec<(String, f64)> {
+    /// With a word before it, they are chosen out of `KNOWN_WORD_SLIP_POOL`
+    /// by what the words before say of each (`slips_by_context`).
+    fn known_word_slips(&self, lower: &str, walked: &[ScoredCandidate], previous: &[&str]) -> Vec<(String, f64)> {
         let Some(typed) = walked
             .iter()
             .find(|c| c.edits == 0 && c.completed_chars == 0 && c.word.to_lowercase() == lower)
@@ -1351,15 +1356,57 @@ impl Predictor {
         };
         let ceiling = typed - KNOWN_WORD_SLIP_GAP;
         let key = key_of(lower);
-        walked
+        let prev = previous.first().map(|p| p.to_lowercase()).filter(|p| !p.is_empty());
+        let prev2 = previous.get(1).map(|p| p.to_lowercase()).filter(|p| !p.is_empty());
+        let pool: Vec<(String, f64)> = walked
             .iter()
             .filter(|c| c.edits == 1 && c.completed_chars == 0 && key_of(&c.word) != key)
             // The word with a hyphen in it is not a slip.
             .filter(|c| c.word.replace('-', "").to_lowercase() != lower)
             .filter(|c| !self.suppressed(&c.word))
+            .take(if prev.is_some() { KNOWN_WORD_SLIP_POOL } else { KNOWN_WORD_SLIPS })
+            .map(|c| (c.word.clone(), c.score))
+            .collect();
+        self.slips_by_context(pool, prev.as_deref(), prev2.as_deref())
+            .into_iter()
             .take(KNOWN_WORD_SLIPS)
-            .map(|c| (c.word.clone(), c.score.min(ceiling)))
+            .map(|(word, score)| (word, score.min(ceiling)))
             .collect()
+    }
+
+    /// `pool`, a known word's one-edit words best first, reordered by what
+    /// the words before say of each (#979): `is` typed for `us` after a word
+    /// the user writes `us` after. Each is lifted by the same bounded context
+    /// boost the strip gives every candidate; with no evidence for any of
+    /// them the walk's order stands. The phone's `SuggestionEngine.byContext`.
+    fn slips_by_context(&self, pool: Vec<(String, f64)>, prev: Option<&str>, prev2: Option<&str>) -> Vec<(String, f64)> {
+        let Some(prev) = prev else { return pool };
+        if pool.len() < 2 {
+            return pool;
+        }
+        let lifts: Vec<f64> = pool
+            .iter()
+            .map(|(word, _)| {
+                let candidate = word.to_lowercase();
+                let count = self.context_count(prev, prev2, &candidate);
+                if count > 0 {
+                    context_boost(count)
+                } else if self.english_sources && self.seeds.follows(prev, &candidate) {
+                    seed_context_boost()
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        if lifts.iter().all(|l| *l == 0.0) {
+            return pool;
+        }
+        let mut order: Vec<usize> = (0..pool.len()).collect();
+        // Stable, so ties keep the walk's order.
+        order.sort_by(|a, b| {
+            (pool[*b].1 + lifts[*b]).partial_cmp(&(pool[*a].1 + lifts[*a])).unwrap_or(Ordering::Equal)
+        });
+        order.into_iter().map(|i| pool[i].clone()).collect()
     }
 
     /// The strip for `composing`, `previous` nearest first. Next words when
@@ -1381,7 +1428,7 @@ impl Predictor {
         let walked = self.ranked(&lower, limit);
         let mut slips: Vec<String> = Vec::new();
         if known {
-            for (word, score) in self.known_word_slips(&lower, &walked) {
+            for (word, score) in self.known_word_slips(&lower, &walked, previous) {
                 slips.push(word.to_lowercase());
                 put(&mut merged, word, score);
             }
@@ -1894,7 +1941,7 @@ impl Predictor {
         if self.skip_all_caps && is_all_caps(word) {
             return Decision::default();
         }
-        let ordinary = self.decide_ordinary(word, &lower, timing);
+        let ordinary = keep_head(&lower, self.decide_ordinary(word, &lower, timing));
         self.with_taught_fix(word, &lower, previous, ordinary)
     }
 
@@ -2478,6 +2525,74 @@ fn capitalize_first(word: &str) -> String {
         None => String::new(),
         Some(first) => first.to_uppercase().chain(chars).collect(),
     }
+}
+
+/// `decision` without a fix that throws away the first letters of `lower`
+/// ([`drops_head`]): `unintereste` stays as typed rather than becoming
+/// *interested*. The phone's `SuggestionEngine.keepHead`.
+fn keep_head(lower: &str, decision: Decision) -> Decision {
+    let apply = decision.apply.clone().filter(|f| !drops_head(lower, f));
+    let offer = decision.offer.clone().filter(|f| !drops_head(lower, f));
+    if apply == decision.apply && offer == decision.offer {
+        return decision;
+    }
+    if apply.is_some() {
+        Decision { offer, ..decision }
+    } else {
+        Decision { offer, ..Decision::default() }
+    }
+}
+
+/// Whether `fixed` reads `typed` with its first two to four letters thrown
+/// away: `unintereste` as *interested*, `неинтересно` as *интересно*. The
+/// walk may spend both its edits on the first two letters, and a prefixed
+/// word the lists did not count then has the bare stem as its only near
+/// match. What stands there is a prefix, usually one that negates (un-, in-,
+/// dis-, не-, без-), so the fix says the opposite. One letter is left to the
+/// walk: a stray tap before a word is a real slip. The phone's `DroppedHead`.
+pub fn drops_head(typed: &str, fixed: &str) -> bool {
+    let t: Vec<char> = typed.to_lowercase().chars().collect();
+    let f: Vec<char> = fixed.to_lowercase().chars().collect();
+    if f.contains(&' ') || f == t {
+        return false;
+    }
+    for k in 2..=4usize {
+        let rest = &t[k.min(t.len())..];
+        if rest.len() < 3 {
+            break;
+        }
+        // The rest of the word, maybe completed by a letter, not the whole of
+        // it with a letter changed (`babana`, `banana`).
+        if f.len() > rest.len() + 1 || f.len() < 3 || f[..3] != rest[..3] {
+            continue;
+        }
+        if (rest.len() - 1..=rest.len() + 1).any(|m| osa(rest, &f[..m.min(f.len())]) <= 1) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Edits (insert, delete, change, swap of neighbours) from `a` to `b`.
+fn osa(a: &[char], b: &[char]) -> usize {
+    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=b.len() {
+        d[0][j] = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut v = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                v = v.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = v;
+        }
+    }
+    d[a.len()][b.len()]
 }
 
 /// `suggestion` in the capitals `typed` was written in.
@@ -3459,5 +3574,41 @@ mod tests {
         assert_eq!("tomake", after[0], "{before:?} -> {after:?}");
         e.field_detection_shift = 0.0;
         assert_eq!("en", e.detected_language());
+    }
+
+    #[test]
+    fn a_fix_keeps_the_words_first_letters() {
+        // A prefix the walk can drop as two edits: the stem is never the fix.
+        for (typed, stem) in [
+            ("unintereste", "interested"),
+            ("uninterested", "interested"),
+            ("неинтересно", "интересно"),
+            ("небольшой", "большой"),
+            ("rereading", "reading"),
+            ("disagre", "agree"),
+        ] {
+            assert!(drops_head(typed, stem), "{typed} -> {stem}");
+        }
+        // Slips, a stray first tap, a doubled first letter and a changed
+        // letter are fixes as before.
+        for (typed, fixed) in [
+            ("babana", "banana"),
+            ("jjust", "just"),
+            ("wwhat", "what"),
+            ("athe", "the"),
+            ("unhapy", "unhappy"),
+            ("unknwn", "unknown"),
+            ("thsi", "this"),
+        ] {
+            assert!(!drops_head(typed, fixed), "{typed} -> {fixed}");
+        }
+        // The two-edit fix the slider's boldest end allows stays as typed.
+        let mut e = with(&[("interested", 4005), ("интересно", 4000)]);
+        e.autocorrect_confidence = 1.0;
+        for typed in ["uninterested", "неинтересно"] {
+            let d = e.decide(typed, 1.0);
+            assert_eq!(None, d.apply, "{typed}");
+            assert_eq!(None, d.offer, "{typed}");
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.wasimaster.wmkeyboard.core.prediction
 
 import com.wasimaster.wmkeyboard.core.layout.BuiltInLayouts
+import com.wasimaster.wmkeyboard.core.layout.FlickDirection
 import com.wasimaster.wmkeyboard.core.layout.Key
 import com.wasimaster.wmkeyboard.core.layout.KeyAction
 import com.wasimaster.wmkeyboard.core.layout.LayerSpec
@@ -25,7 +26,8 @@ class KeyProximityTest {
     private val oldTables = mapOf(
         BuiltInLayouts.QWERTY_ID to listOf("qwertyuiop", "asdfghjkl", "zxcvbnm"),
         BuiltInLayouts.AZERTY_ID to listOf("azertyuiop", "qsdfghjklm", "wxcvbn'"),
-        BuiltInLayouts.DVORAK_ID to listOf("',.pyfgcrl", "aoeuidhtns", "qjkxbmwvz"),
+        // Q and Z moved to the spacebar row (#1692), which proximity skips.
+        BuiltInLayouts.DVORAK_ID to listOf("',.pyfgcrl", "aoeuidhtns", "jkxbmwv"),
         BuiltInLayouts.GERMAN_ID to listOf("qwertzuiop", "asdfghjkl", "yxcvbnm"),
         BuiltInLayouts.SPANISH_ID to listOf("qwertyuiop", "asdfghjklñ", "zxcvbnm"),
     )
@@ -233,5 +235,85 @@ class KeyProximityTest {
             null,
         )
         assertFalse(KeyProximity.forLayout(bare) == KeyProximity.forLayout(spec))
+    }
+
+    @Test
+    fun `digits beside the letters are neighbours wherever they are drawn`() {
+        fun row(keys: String) = keys.map { Key(it.toString()) }
+        // #970: the user's own digit row, under another row of their own.
+        val own = LayoutSpec(
+            id = "x",
+            name = "x",
+            layers = mapOf(
+                LayoutLayer.LETTERS.key to LayerSpec(listOf(row(",.-!?"), row("1234567890"), row("qwertyuiop"))),
+            ),
+        )
+        assertTrue(KeyProximity.forLayout(own).areAdjacent('8', 'i'))
+        // And one put in the arrow row over the letters, with no number row.
+        val plain = KeyProximity.forLayout(BuiltInLayouts.QWERTY)
+        assertFalse(plain.areAdjacent('8', 'i'))
+        val over = KeyProximity.forLayout(BuiltInLayouts.QWERTY, topRow = row("1234567890"))
+        assertTrue(over.areAdjacent('8', 'i'))
+    }
+    @Test
+    fun `a flick pad makes a key's arms neighbours of its letter (Telegram 17717)`() {
+        // Thumb-Key's English top row: s with w down-right, r with g down,
+        // o with u down-left, and the middle row's h with its eight arms.
+        val pad = LayoutSpec(
+            id = "pad",
+            name = "Pad",
+            layers = mapOf(
+                LayoutLayer.LETTERS.key to LayerSpec(
+                    listOf(
+                        listOf(
+                            Key("s", flick = mapOf(FlickDirection.DOWN_RIGHT to "w")),
+                            Key("r", flick = mapOf(FlickDirection.DOWN to "g")),
+                            Key("o", flick = mapOf(FlickDirection.DOWN_LEFT to "u")),
+                        ),
+                        listOf(
+                            Key("n", flick = mapOf(FlickDirection.RIGHT to "m")),
+                            Key(
+                                "h",
+                                flick = mapOf(
+                                    FlickDirection.UP_LEFT to "q", FlickDirection.UP to "y",
+                                    FlickDirection.UP_RIGHT to "b", FlickDirection.LEFT to "j",
+                                    FlickDirection.RIGHT to "k", FlickDirection.DOWN_LEFT to "v",
+                                    FlickDirection.DOWN to "x", FlickDirection.DOWN_RIGHT to "p",
+                                ),
+                            ),
+                            Key("a", flick = mapOf(FlickDirection.LEFT to "l")),
+                        ),
+                        listOf(Key(" ", action = KeyAction.Space)),
+                    ),
+                ),
+            ),
+        )
+        val proximity = KeyProximity.forLayout(pad)
+        assertTrue(proximity.areAdjacent('s', 'w'))
+        assertTrue(proximity.areAdjacent('h', 'q'))
+        assertTrue(proximity.areAdjacent('h', 'p'))
+        assertTrue("two arms of one key", proximity.areAdjacent('y', 'b'))
+        assertTrue("arms facing across two keys", proximity.areAdjacent('k', 'l'))
+        assertFalse("opposite corners of one key", proximity.areAdjacent('q', 'p'))
+        assertFalse(proximity.areAdjacent('s', 'p'))
+    }
+
+    @Test
+    fun `a board with a few flicks keeps the plain rows`() {
+        val board = LayoutSpec(
+            id = "board",
+            name = "Board",
+            layers = mapOf(
+                LayoutLayer.LETTERS.key to LayerSpec(
+                    listOf(
+                        listOf(Key("q"), Key("w"), Key("e", flick = mapOf(FlickDirection.UP to "é")), Key("r")),
+                        listOf(Key("a"), Key("s"), Key("d"), Key("f")),
+                    ),
+                ),
+            ),
+        )
+        val proximity = KeyProximity.forLayout(board)
+        assertTrue(proximity.areAdjacent('q', 'w'))
+        assertTrue(proximity.areAdjacent('w', 's'))
     }
 }

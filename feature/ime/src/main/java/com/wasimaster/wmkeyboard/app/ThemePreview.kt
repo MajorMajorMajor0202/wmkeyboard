@@ -9,6 +9,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.ui.DECAL_DECODE_PX
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -85,7 +86,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.compositeOver
@@ -93,9 +93,11 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
+import com.wasimaster.wmkeyboard.core.theme.KeyOverride
 import com.wasimaster.wmkeyboard.core.theme.KeyShapeKind
 import com.wasimaster.wmkeyboard.core.theme.ThemeAnimation
 import com.wasimaster.wmkeyboard.core.theme.ThemeBackgroundImage
+import com.wasimaster.wmkeyboard.core.theme.imageBrightnessFilter
 import com.wasimaster.wmkeyboard.core.theme.ThemeSpec
 import com.wasimaster.wmkeyboard.core.theme.SkinSlotName
 import com.wasimaster.wmkeyboard.core.theme.resolveMaterial
@@ -110,6 +112,7 @@ import androidx.compose.ui.draw.drawWithCache
 import com.wasimaster.wmkeyboard.core.theme.brush
 import com.wasimaster.wmkeyboard.core.theme.keyShapeFor
 import com.wasimaster.wmkeyboard.core.theme.keyShapeKindOrNull
+import com.wasimaster.wmkeyboard.core.theme.toolShapeKindOrNull
 import com.wasimaster.wmkeyboard.core.theme.rememberWallpaperFollowed
 
 /**
@@ -360,7 +363,7 @@ private fun BoxScope.ThemePreviewBody(
     // way and the row still reads as circles unless the theme says otherwise.
     val toolShape = remember(theme.toolShape, theme.toolCircleRadiusDp) {
         keyShapeFor(
-            keyShapeKindOrNull(theme.toolShape) ?: KeyShapeKind.ROUNDED,
+            toolShapeKindOrNull(theme.toolShape) ?: KeyShapeKind.ROUNDED,
             theme.toolCircleRadiusDp ?: 20,
         )
     }
@@ -379,18 +382,21 @@ private fun BoxScope.ThemePreviewBody(
     // translucency, their rim and their grain.
     val frost = theme.frost?.let { resolveFrost(it, theme.dark) }
     val backdrop = if (frost != null) remember { FrostBackdrop() } else null
-    val glassImage = (imageOverride as? String)?.takeUnless { it.startsWith("http") } ?: themeImage
+    // Keys with a picture of their own (#1675) show it, and leave the board its image.
+    val glassImage = frost?.keyPicture ?: (imageOverride as? String)?.takeUnless { it.startsWith("http") } ?: themeImage
+    val boardHides = frost?.cutout == true && frost.keyPicture == null
     val kind = frost?.backdropKind(hasImage = glassImage != null, blurLive = false)
     var backdropLoaded by remember { mutableStateOf(false) }
     if (frost != null && backdrop != null && measured) {
         val context = LocalContext.current
         val configuration = LocalConfiguration.current
-        LaunchedEffect(backdrop, kind, frost.backdropBlur, frost.saturation, frost.brightness, frost.wallpaperBand, glassImage, targetW, targetH, configuration) {
+        LaunchedEffect(backdrop, kind, frost.backdropBlur, frost.saturation, frost.brightness, frost.wallpaperBand, glassImage, targetW, targetH, configuration, theme.backgroundImageBrightness) {
             backdrop.bitmap = when (kind) {
                 null -> null
                 BackdropKind.IMAGE -> glassImage?.let {
                     BackgroundBitmapCache.loadFrosted(
                         it, frost.backdropBlur, frost.saturation, frost.brightness, targetW, targetH,
+                        theme.backgroundImageBrightness,
                     )?.asImageBitmap()
                 }
                 else -> WallpaperBackdrop.loadFrosted(
@@ -420,7 +426,7 @@ private fun BoxScope.ThemePreviewBody(
     val remote = imageOverride as? String
     // The board's colour, solid, under the picture, as the keyboard lays
     // it (#1222): the picture's opacity fades it into the board.
-    if ((remote ?: themeImage) != null && frost?.windowBlur != true && frost?.cutout != true) {
+    if ((remote ?: themeImage) != null && frost?.windowBlur != true && !boardHides) {
         Box(modifier = Modifier.matchParentSize().background(colorOf(theme.boardBackground).copy(alpha = 1f)))
     }
     if (remote != null && remote.startsWith("http")) {
@@ -435,15 +441,19 @@ private fun BoxScope.ThemePreviewBody(
                 .matchParentSize()
                 .alpha(theme.backgroundImageOpacity),
             contentScale = ContentScale.Crop,
+            colorFilter = imageBrightnessFilter(theme.backgroundImageBrightness),
         )
-    } else if (measured && !(frost?.cutout == true && kind == BackdropKind.IMAGE && !theme.backgroundAnimated)) {
-        // A picture-on-keys theme leaves the picture to the keys' glass.
+    } else if (measured && !(boardHides && kind == BackdropKind.IMAGE)) {
+        // A picture-on-keys theme leaves the picture to the keys' glass, a
+        // moving one too: the card shows its first frame cut across the keys,
+        // where it used to sit on the board under the opaque gaps (#1394).
         ThemeBackgroundImage(
             path = remote ?: themeImage,
             blur = theme.backgroundImageBlur,
             opacity = theme.backgroundImageOpacity,
             targetW = targetW,
             targetH = targetH,
+            brightness = theme.backgroundImageBrightness,
         )
     }
     // Static (phase 0) gradient — the preview doesn't animate.
@@ -543,7 +553,9 @@ private fun BoxScope.GlassPreviewKeys(
                     modifier = Modifier
                         .fillMaxHeight(TOOL_HEIGHT_FRACTION)
                         .aspectRatio(1f)
-                        .background(colorOf(theme.effectiveToolCircle()), toolShape),
+                        .then(
+                            if (toolShapeKindOrNull(theme.toolShape) != KeyShapeKind.NONE) Modifier.background(colorOf(theme.effectiveToolCircle()), toolShape) else Modifier,
+                        ),
                 )
             }
         }
@@ -600,18 +612,25 @@ private enum class PreviewCell(val slot: String, val letter: Boolean, val dot: B
  * backspace. Drawing three identical rows of ten made the preview read as a
  * grid rather than as a keyboard.
  */
-private val PreviewKeyRows: List<List<Pair<PreviewCell, Float>>> = listOf(
-    List(10) { PreviewCell.LETTER to 1f },
-    listOf(PreviewCell.GAP to 0.5f) + List(9) { PreviewCell.LETTER to 1f } + listOf(PreviewCell.GAP to 0.5f),
-    listOf(PreviewCell.MODIFIER to 1.5f) + List(7) { PreviewCell.LETTER to 1f } + listOf(PreviewCell.MODIFIER to 1.5f),
+private val PreviewKeyRows: List<List<PreviewKey>> = listOf(
+    previewLetters("qwertyuiop"),
+    listOf(PreviewKey(PreviewCell.GAP, 0.5f)) + previewLetters("asdfghjkl") + PreviewKey(PreviewCell.GAP, 0.5f),
+    listOf(PreviewKey(PreviewCell.MODIFIER, 1.5f, "SHIFT")) + previewLetters("zxcvbnm") +
+        PreviewKey(PreviewCell.MODIFIER, 1.5f, "DELETE"),
     listOf(
-        PreviewCell.MODIFIER to 1.5f,
-        PreviewCell.BLANK to 1f,
-        PreviewCell.SPACE to 5f,
-        PreviewCell.BLANK to 1f,
-        PreviewCell.ENTER to 1.5f,
+        PreviewKey(PreviewCell.MODIFIER, 1.5f, "SYMBOLS"),
+        PreviewKey(PreviewCell.BLANK, 1f, ","),
+        PreviewKey(PreviewCell.SPACE, 5f, SPACE_OVERRIDE_ID),
+        PreviewKey(PreviewCell.BLANK, 1f, "."),
+        PreviewKey(PreviewCell.ENTER, 1.5f, "ENTER"),
     ),
 )
+
+/** One place in the mock-up's rows; [id] is the single-key style ([ThemeSpec.keyOverrides]) it wears. */
+private class PreviewKey(val cell: PreviewCell, val weight: Float, val id: String? = null)
+
+private fun previewLetters(letters: String): List<PreviewKey> =
+    letters.map { PreviewKey(PreviewCell.LETTER, 1f, it.toString()) }
 
 /** One key of the drawn mock-up, fitted to its place once per size. */
 private class DrawnKey(
@@ -620,7 +639,9 @@ private class DrawnKey(
     val top: Float,
     val size: Size,
     val face: Color,
-    /** The key's outline; null for a theme with no key shape, which draws no faces. */
+    /** The label dot's colour. */
+    val label: Color,
+    /** The key's outline; null for a key with no face, as every key of a theme with no key shape is. */
     val outline: Outline?,
     val skin: KeySkinDrawing?,
     val material: MaterialPaint?,
@@ -674,46 +695,55 @@ private fun Modifier.previewKeyGrid(
     val keys = ArrayList<DrawnKey>(KEY_COUNT)
     var top = pad + barH + rowGap
     for (row in PreviewKeyRows) {
-        val weights = row.fold(0f) { sum, (_, weight) -> sum + weight }
+        val weights = row.fold(0f) { sum, key -> sum + key.weight }
         val perWeight = (innerW - keyGap * (row.size - 1)).coerceAtLeast(0f) / weights
         var left = pad
-        for ((cell, weight) in row) {
-            val width = perWeight * weight
+        for (key in row) {
+            val cell = key.cell
+            val width = perWeight * key.weight
             if (cell != PreviewCell.GAP) {
                 val keySize = Size(width, rowH)
+                // The key's own style, resolved as the keyboard resolves it: its
+                // colour and shape over the theme's, either of them a face even
+                // where the theme's keys have none.
+                val override = key.id?.let { theme.keyOverrides[it] }
+                val overrideKind = keyShapeKindOrNull(override?.shape)
+                val faced = faces || override?.background != null || overrideKind != null
+                val shape = previewKeyShape(theme, cell, override, overrideKind) ?: keyShape
                 val face = colorOf(
-                    when (cell) {
+                    override?.background ?: when (cell) {
                         PreviewCell.MODIFIER -> theme.modifierKeyBackground
                         PreviewCell.ENTER -> theme.enterKeyBackground
                         else -> theme.keyBackground
                     },
                 )
-                val outline = if (faces) keyShape.createOutline(keySize, layoutDirection, this) else null
+                val outline = if (faced) shape.createOutline(keySize, layoutDirection, this) else null
                 val skin = palette?.let { p ->
                     theme.keySkin?.slotFor(cell.slot)?.let { art ->
                         KeySkinDrawing.of(art, keySize, SkinRoles(p, face, p.label))
                     }
                 }
                 val dressed = outline != null && skin == null
-                val letterFace = faces && cell.letter
+                val letterFace = faced && cell.letter
                 keys += DrawnKey(
                     cell = cell,
                     left = left,
                     top = top,
                     size = keySize,
                     face = face,
+                    label = colorOf(override?.text ?: theme.keyText),
                     outline = outline,
                     skin = skin,
                     material = if (dressed && material != null) {
                         MaterialPaint.of(
-                            material, keyShape, keySize, layoutDirection, this,
+                            material, shape, keySize, layoutDirection, this,
                             face = face, pressedFace = face, accent = accent, hue = 0f,
                         )
                     } else {
                         null
                     },
                     border = if (dressed && borderColor != null) {
-                        keyShape.createOutline(
+                        shape.createOutline(
                             Size((width - borderPx).coerceAtLeast(0f), (rowH - borderPx).coerceAtLeast(0f)),
                             layoutDirection,
                             this,
@@ -724,7 +754,10 @@ private fun Modifier.previewKeyGrid(
                     // A brush per key: a gradient brush rebuilds its shader
                     // whenever it is drawn at a different size, and the rows'
                     // keys are not all one width.
-                    sheen = if (letterFace) theme.keyGradient?.brush() else null,
+                    // Every key's, when the theme spreads it (#1578).
+                    // A key's own gradient is its face, so it wins over both.
+                    sheen = override?.gradient?.takeIf { it.colors.isNotEmpty() }?.brush()
+                        ?: if (letterFace || (faced && theme.keyGradientEveryKey)) theme.keyGradient?.brush() else null,
                     textureClip = if (letterFace && texture != null && outline != null) {
                         Path().apply { addOutline(outline) }
                     } else {
@@ -737,20 +770,39 @@ private fun Modifier.previewKeyGrid(
         }
         top += rowH + rowGap
     }
-    val keyText = colorOf(theme.keyText)
     val textureAlpha = theme.keyTextureOpacity
     onDrawBehind {
         if (barFill != null) drawRect(barFill, Offset(pad, pad), Size(innerW, barH))
         val toolTop = pad + (barH - toolD) / 2f
         repeat(TOOLBAR_CIRCLES) { index ->
             translate(pad + toolSpace * (index + 1) + toolD * index, toolTop) {
-                drawOutline(toolOutline, toolColor)
+                if (toolShapeKindOrNull(theme.toolShape) != KeyShapeKind.NONE) drawOutline(toolOutline, toolColor)
             }
         }
         for (key in keys) {
-            translate(key.left, key.top) { drawKey(key, texture, textureAlpha, keyText, borderColor, borderPx) }
+            translate(key.left, key.top) { drawKey(key, texture, textureAlpha, borderColor, borderPx) }
         }
     }
+}
+
+/**
+ * The outline of a mock-up key whose own style sets a shape or a radius, or
+ * null for the board's. Scaled down the way the board's own radius is.
+ */
+private fun previewKeyShape(
+    theme: ThemeSpec,
+    cell: PreviewCell,
+    override: KeyOverride?,
+    kind: KeyShapeKind?,
+): Shape? {
+    if (kind == null && override?.cornerRadiusDp == null) return null
+    val classRadius = when (cell) {
+        PreviewCell.MODIFIER -> theme.modifierKeyCornerRadiusDp
+        PreviewCell.SPACE, PreviewCell.ENTER -> theme.actionKeyCornerRadiusDp
+        else -> null
+    }
+    val radius = override?.cornerRadiusDp ?: classRadius ?: theme.keyCornerRadiusDp ?: 8
+    return keyShapeFor(kind ?: theme.keyShape, (radius / 3f + 1).toInt(), bleedDp = 1.5f)
 }
 
 /** One [DrawnKey], with the origin already moved to its top-left. */
@@ -758,7 +810,6 @@ private fun DrawScope.drawKey(
     key: DrawnKey,
     texture: ImageBitmap?,
     textureAlpha: Float,
-    keyText: Color,
     borderColor: Color?,
     borderPx: Float,
 ) {
@@ -787,7 +838,7 @@ private fun DrawScope.drawKey(
         }
         if (key.sheen != null && outline != null) drawOutline(outline, key.sheen)
         if (key.cell.dot) {
-            drawCircle(keyText, radius = key.size.height * DOT_HEIGHT_FRACTION / 2f)
+            drawCircle(key.label, radius = key.size.height * DOT_HEIGHT_FRACTION / 2f)
         }
         val border = key.border
         if (border != null && borderColor != null) {

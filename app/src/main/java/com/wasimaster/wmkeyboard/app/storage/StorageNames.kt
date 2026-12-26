@@ -2,6 +2,7 @@ package com.wasimaster.wmkeyboard.app.storage
 
 import androidx.annotation.StringRes
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.settings.PrivacyShadePhoto
 import java.io.File
 
 /**
@@ -36,6 +37,7 @@ internal object StorageNames {
             THEME_PHOTOS -> themePhotoOf(name)?.let { return it }
             CAMERA -> if (isImage(name)) return R.string.storage_file_camera_shot_label
             DOC_SCAN -> if (isImage(name)) return R.string.storage_file_scan_label
+            PrivacyShadePhoto.DIR -> if (isImage(name)) return R.string.storage_file_privacy_shade_photo_label
         }
         return 0
     }
@@ -60,6 +62,7 @@ internal object StorageNames {
 
         "learning/user_lexicon.json" to R.string.storage_file_lexicon_label,
         "learning/pending_learn.json" to R.string.storage_file_pending_learn_label,
+        "learning/learning_buffer.json" to R.string.storage_file_learning_buffer_label,
         "learning/context_adapter.json" to R.string.storage_file_context_adapter_label,
         "learning/correction_stats.json" to R.string.storage_file_corrections_label,
         "learning/emoji_usage.json" to R.string.storage_file_emoji_usage_label,
@@ -74,6 +77,7 @@ internal object StorageNames {
         "learning/typed_numbers.json" to R.string.storage_file_typed_numbers_label,
         "learning/phonetic_script_choices.json" to R.string.storage_file_phonetic_script_choices_label,
         "learning/phonetic_picks.tsv" to R.string.storage_file_phonetic_picks_label,
+        "learning/word_spellings.tsv" to R.string.storage_file_word_spellings_label,
         "learning/glide_outcomes.json" to R.string.storage_file_glide_outcomes_label,
         "learning/glide_shapes.bin" to R.string.storage_file_glide_shapes_label,
         // Up to 0.6.5, and until the first save after the update.
@@ -81,8 +85,11 @@ internal object StorageNames {
 
         "stats/typing_stats.json" to R.string.storage_file_typing_stats_label,
         "stats/typing_stats_devices.json" to R.string.storage_file_typing_stats_devices_label,
+        "stats/typing_stats_owner.json" to R.string.storage_file_typing_stats_owner_label,
         "netlog/rows.jsonl" to R.string.storage_file_netlog_rows_label,
         "netlog/days.json" to R.string.storage_file_netlog_days_label,
+        "browser/history.tsv" to R.string.storage_file_browser_history_label,
+        "browser/tabs.tsv" to R.string.storage_file_browser_tabs_label,
         "clipboard/history.json" to R.string.storage_file_clip_history_label,
         "clipboard/images" to R.string.storage_file_clip_images_label,
         "snippets/snippets.json" to R.string.storage_file_snippets_label,
@@ -108,6 +115,7 @@ internal object StorageNames {
     // ---- named wherever they turn up ----
 
     private val byName: Map<String, Int> = mapOf(
+        "locked_settings.json" to R.string.storage_file_locked_settings_label,
         "locked_settings.xml" to R.string.storage_file_locked_settings_label,
 
         // The system's own, dropped into our cache directory by the graphics
@@ -136,6 +144,7 @@ internal object StorageNames {
         "homeassistant" to R.string.storage_file_smart_home_label,
         "kdeconnect" to R.string.storage_file_kdeconnect_label,
         "gif_collections" to R.string.storage_file_gif_collections_label,
+        "recent_media_searches.json" to R.string.storage_file_media_searches_label,
         "handwriting_imports" to R.string.storage_file_ink_imports_label,
         "gallery_sent.txt" to R.string.storage_file_gallery_sent_label,
         "bergamot" to R.string.storage_file_bergamot_label,

@@ -1,6 +1,5 @@
 package com.wasimaster.wmkeyboard.core.localllm
 
-import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -98,15 +97,17 @@ object LlamaCpp {
                 }
                 throw IOException(context.getString(message))
             }
+            // Read before the retry below turns the state back into
+            // Installing: a fetch that failed says so, with Play's code or
+            // the GitHub download's reason, instead of "downloading" on every
+            // try (Telegram, 10216; #1518).
+            val playError = (state as? ModuleState.Missing)?.takeIf { it.failed && !it.confirm }?.error
             gate.requestInstall()
+            val after = gate.state.value
             // Play may be waiting for a yes it can ask only in the settings
             // app; "try again in a moment" never came true then (Telegram, 4529).
-            val waiting = (gate.state.value as? ModuleState.Missing)?.confirm == true
-            throw IOException(
-                context.getString(
-                    if (waiting) R.string.core_intel_llm_module_confirm else R.string.core_intel_llm_module_downloading,
-                ),
-            )
+            val waiting = (after as? ModuleState.Missing)?.confirm == true
+            throw LlmLibraryState.notHere(context, state, after, waiting, playError)
         }
         LlamaGpu.npu = backend == LocalLlmBackend.NPU && LlamaHexagon.usable
         if (!LlamaNative.loaded) LlamaNative.wantGpuLibrary = instance.gpuLibraryWanted(context, backend)
@@ -115,6 +116,18 @@ object LlamaCpp {
         }
         started = true
         return instance
+    }
+
+    /**
+     * For a load that does not come through [runtime] ([ZenzConverter]): the
+     * build [backend] would load, set before the process's first load, so
+     * typing Japanese first does not tie a GPU user's chat model to a CPU
+     * build until the next process.
+     */
+    internal fun chooseLibrary(context: Context, backend: LocalLlmBackend) {
+        if (LlamaNative.loaded) return
+        LlamaGpu.npu = backend == LocalLlmBackend.NPU && LlamaHexagon.usable
+        LlamaNative.wantGpuLibrary = instance.gpuLibraryWanted(context, backend)
     }
 
     /** Frees the loaded model, if any. Non-blocking, like LiteRT-LM's. */
@@ -269,6 +282,10 @@ internal class LlamaCppRuntime : LlmRuntime {
      */
     private val stops = AtomicInteger()
 
+    /** A [release] came while a request held the model; that request frees it as it ends. */
+    @Volatile
+    private var releaseWanted = false
+
     private val idleTimer = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "llama-idle").apply { isDaemon = true }
     }
@@ -286,6 +303,15 @@ internal class LlamaCppRuntime : LlmRuntime {
 
     /** The [AcceleratorVerdicts.key] of the model loaded on the GPU, for blaming it. */
     private var loadedGpuKey: String? = null
+
+    /**
+     * Models whose CPU load the last process did not live through, up to the
+     * first answer (#1752). A model too big for the phone's free memory gets
+     * the keyboard killed by Android with no catch run, and the user saw the
+     * keyboard vanish on every try. The next try says so instead
+     * ([ModelMemory.diedLoading]), once; the one after loads again.
+     */
+    private val loadCrashes = AcceleratorVerdicts(CPU_CRASH_FILE, CPU_CRASH_ATTEMPT_FILE)
 
     /** Process graphics memory in KB before the first GPU model, or -1 before that. */
     @Volatile
@@ -343,6 +369,7 @@ internal class LlamaCppRuntime : LlmRuntime {
         system: String,
         user: String,
         onPartial: ((String) -> Unit)?,
+        thinking: Boolean,
     ): String {
         val messages = buildList {
             if (system.isNotBlank()) add(LlamaMessage(LlamaMessage.SYSTEM, system))
@@ -350,7 +377,7 @@ internal class LlamaCppRuntime : LlmRuntime {
         }
         val ticket = stops.get()
         return withSession(context, modelFile, backend, contextTokens, vision = false) { active ->
-            answer(context, active, messages, emptyList(), onPartial, ticket).text
+            answer(context, active, messages, emptyList(), onPartial, ticket, thinking).text
         }
     }
 
@@ -363,8 +390,9 @@ internal class LlamaCppRuntime : LlmRuntime {
         user: String,
         images: List<ByteArray>,
         onPartial: ((String) -> Unit)?,
+        thinking: Boolean,
     ): String {
-        if (images.isEmpty()) return generate(context, modelFile, backend, contextTokens, system, user, onPartial)
+        if (images.isEmpty()) return generate(context, modelFile, backend, contextTokens, system, user, onPartial, thinking)
         val ticket = stops.get()
         val pictures = picturesFor(context, modelFile, images)
         val messages = buildList {
@@ -372,7 +400,7 @@ internal class LlamaCppRuntime : LlmRuntime {
             add(LlamaMessage(LlamaMessage.USER, user))
         }
         return withSession(context, modelFile, backend, contextTokens, vision = true) { active ->
-            answer(context, active, messages, pictures, onPartial, ticket).text
+            answer(context, active, messages, pictures, onPartial, ticket, thinking).text
         }
     }
 
@@ -382,10 +410,21 @@ internal class LlamaCppRuntime : LlmRuntime {
         backend: LocalLlmBackend,
         contextTokens: Int,
         system: String,
-    ): LlmRuntime.Chat = Chat(context.applicationContext, modelFile, backend, contextTokens, system)
+        thinking: Boolean,
+    ): LlmRuntime.Chat = Chat(context.applicationContext, modelFile, backend, contextTokens, system, thinking)
 
+    /**
+     * Frees the model now, or, while a request holds it, as that request ends
+     * ([releaseWanted]). It used to be skipped then, and the keyboard asks
+     * only once, so a model answering when its service ended or Unload was
+     * pressed stayed loaded (#1219).
+     */
     override fun release() {
-        if (!lock.tryLock()) return
+        if (!lock.tryLock()) {
+            releaseWanted = true
+            // It may have ended between the two: then nobody is left to see the flag.
+            if (!lock.tryLock()) return
+        }
         try {
             releaseLocked()
         } finally {
@@ -448,9 +487,13 @@ internal class LlamaCppRuntime : LlmRuntime {
         private val backend: LocalLlmBackend,
         private val contextTokens: Int,
         private val system: String,
+        private val thinking: Boolean,
     ) : LlmRuntime.Chat {
 
         private val history = ArrayList<ChatReplay.Turn>()
+
+        /** How many of [history]'s oldest turns the prompt leaves out; see [ChatWindow]. */
+        private var dropped = 0
 
         @Volatile
         private var closed = false
@@ -471,9 +514,10 @@ internal class LlamaCppRuntime : LlmRuntime {
         }
 
         /**
-         * Drops the oldest exchanges until the conversation fits the window
-         * with room to answer; the system prompt and the new message always
-         * stay.
+         * Sends the conversation, less the oldest exchanges when it has
+         * outgrown the window ([ChatWindow]); the system prompt and the new
+         * message always stay. What was left out stays out, so the next
+         * message's prompt begins the way the cache does.
          */
         private fun answerFitting(
             active: LlamaSession,
@@ -482,21 +526,46 @@ internal class LlamaCppRuntime : LlmRuntime {
             onPartial: ((String) -> Unit)?,
             ticket: Int,
         ): String {
-            var skip = 0
+            fit(active, user, pictures)
             while (true) {
-                val messages = buildList {
-                    if (system.isNotBlank()) add(LlamaMessage(LlamaMessage.SYSTEM, system))
-                    history.drop(skip).forEach { turn ->
-                        add(LlamaMessage(if (turn.fromUser) LlamaMessage.USER else LlamaMessage.ASSISTANT, turn.text))
-                    }
-                    add(LlamaMessage(LlamaMessage.USER, user))
-                }
                 try {
-                    return answer(context, active, messages, pictures, onPartial, ticket).text
-                } catch (e: LlamaPromptTooLong) {
-                    if (skip >= history.size) throw e
-                    skip = (skip + 2).coerceAtMost(history.size)
+                    return answer(context, active, messagesWith(user), pictures, onPartial, ticket, thinking).text
+                } catch (e: PromptTooLongException) {
+                    // The count was an estimate: the template's own words are in it only roughly.
+                    if (dropped >= history.size) throw e
+                    dropped = (dropped + 2).coerceAtMost(history.size)
                 }
+            }
+        }
+
+        /** Moves [dropped] on when the conversation and [user] no longer fit with room to answer. */
+        private fun fit(active: LlamaSession, user: String, pictures: List<LlamaImage>) {
+            fun tokens(text: String) = active.model.tokenize(text, addSpecial = false).size + TURN_TOKENS
+            dropped = ChatWindow.dropped(
+                // Reasoning does not go back to the model: its template leaves it out.
+                turns = history.map { tokens(if (it.fromUser) it.text else it.text.substringAfterLast(THINK_CLOSE)) },
+                already = dropped,
+                fixed = tokens(system) + tokens(user) + pictures.sumOf { it.width * it.height / PIXELS_PER_TOKEN },
+                window = active.contextSize,
+            )
+        }
+
+        private fun messagesWith(user: String): List<LlamaMessage> = buildList {
+            if (system.isNotBlank()) add(LlamaMessage(LlamaMessage.SYSTEM, system))
+            history.drop(dropped).forEach { turn ->
+                add(LlamaMessage(if (turn.fromUser) LlamaMessage.USER else LlamaMessage.ASSISTANT, turn.text))
+            }
+            add(LlamaMessage(LlamaMessage.USER, user))
+        }
+
+        override fun aside(question: String, maxTokens: Int): String? {
+            // A model that keeps a running state cannot take the question back
+            // out of it: the next message would read the whole chat again.
+            if (closed || GgufFile.keepsRunningState(GgufFile.architecture(modelFile))) return null
+            val ticket = stops.get()
+            return withSession(context, modelFile, backend, contextTokens, vision = false) { active ->
+                fit(active, question, emptyList())
+                answer(context, active, messagesWith(question), emptyList(), null, ticket, thinking = false, maxTokens = maxTokens).text
             }
         }
 
@@ -536,15 +605,14 @@ internal class LlamaCppRuntime : LlmRuntime {
         }
     }
 
-    /** Thrown inside [answer] so a chat can drop old turns and retry. */
-    private class LlamaPromptTooLong(message: String) : IOException(message)
-
     /**
      * Loads [messages] (with [pictures] on the last user message) and samples
      * the answer. The window left after the prompt is the answer's limit,
      * capped so a model that never ends its turn stops by itself. A failure
      * on the GPU is blamed on it: the model goes to the CPU from the next try
-     * on. A [stop] since [ticket] ends it with what it has. Lock held.
+     * on. A [stop] since [ticket] ends it with what it has. Without
+     * [thinking] the template tells a reasoning model to answer straight away
+     * (#1799). Lock held.
      */
     private fun answer(
         context: Context,
@@ -553,6 +621,8 @@ internal class LlamaCppRuntime : LlmRuntime {
         pictures: List<LlamaImage>,
         onPartial: ((String) -> Unit)?,
         ticket: Int,
+        thinking: Boolean,
+        maxTokens: Int = MAX_ANSWER_TOKENS,
     ): LlamaAnswer {
         running = active
         try {
@@ -561,14 +631,14 @@ internal class LlamaCppRuntime : LlmRuntime {
             val promptTokens = try {
                 val loadedVision = vision
                 if (pictures.isNotEmpty() && loadedVision != null) {
-                    active.promptChatImages(loadedVision, messages, pictures)
+                    active.promptChatImages(loadedVision, messages, pictures, thinking)
                 } else {
-                    active.promptChat(messages)
+                    active.promptChat(messages, thinking)
                 }
             } catch (e: LlamaPromptException) {
                 when (e.code) {
                     LlamaNative.PROMPT_TOO_LONG ->
-                        throw LlamaPromptTooLong(context.getString(R.string.core_intel_llm_engine_error_too_long))
+                        throw PromptTooLongException(context.getString(R.string.core_intel_llm_engine_error_too_long))
                     // Stopped while reading the prompt: no answer yet.
                     LlamaNative.PROMPT_ABORTED -> return LlamaAnswer("", LlamaStop.ABORTED, 0)
                     LlamaNative.PROMPT_TEMPLATE_FAILED ->
@@ -591,7 +661,7 @@ internal class LlamaCppRuntime : LlmRuntime {
             // just before it is only seen here.
             if (stops.get() != ticket) return LlamaAnswer("", LlamaStop.ABORTED, 0)
             val room = active.contextSize - promptTokens
-            val result = active.generate(minOf(room, MAX_ANSWER_TOKENS), onPartial)
+            val result = active.generate(minOf(room, maxTokens), onPartial)
             if (result.stop == LlamaStop.ERROR && result.text.isEmpty()) {
                 if (active.model.onGpu) throw gpuFailure(context, null)
                 throw IOException(context.getString(R.string.core_intel_llm_engine_error_memory))
@@ -633,7 +703,8 @@ internal class LlamaCppRuntime : LlmRuntime {
             idleRelease?.cancel(false)
             val active = obtainSession(context, modelFile, backend, contextTokens, vision)
             try {
-                return block(active)
+                // Loaded and answered: the process lived through it.
+                return block(active).also { loadCrashes.confirm() }
             } catch (e: IOException) {
                 throw e
             } catch (e: Throwable) {
@@ -642,8 +713,15 @@ internal class LlamaCppRuntime : LlmRuntime {
                 throw IOException(context.getString(R.string.core_intel_llm_engine_error_memory), e)
             }
         } finally {
-            idleRelease = idleTimer.schedule({ release() }, IDLE_RELEASE_MS, TimeUnit.MILLISECONDS)
-            lock.unlock()
+            try {
+                if (releaseWanted) {
+                    releaseLocked()
+                } else {
+                    idleRelease = idleTimer.schedule({ release() }, IDLE_RELEASE_MS, TimeUnit.MILLISECONDS)
+                }
+            } finally {
+                lock.unlock()
+            }
         }
     }
 
@@ -682,18 +760,27 @@ internal class LlamaCppRuntime : LlmRuntime {
         }
         releaseLocked()
 
+        // The last process died loading this model on the CPU: say why once,
+        // rather than letting the keyboard vanish again.
+        loadCrashes.load(context)
+        if (gpuKey in loadCrashes) {
+            loadCrashes.forget(context, gpuKey)
+            throw ModelMemory.diedLoading(context)
+        }
         val projector = if (vision) LlamaCpp.projectorFor(modelFile) else null
-        val memory = memoryInfo(context)
+        val memory = ModelMemory.read(context)
         val fileBytes = modelFile.length() + (projector?.length() ?: 0L)
         // The weights alone have to fit before anything is worth opening.
-        if (fileBytes + OVERHEAD_BYTES > memory.ceiling) throw notEnoughMemory(context, fileBytes + OVERHEAD_BYTES, memory)
+        if (fileBytes + OVERHEAD_BYTES > memory.ceiling(MEMORY_SHARE)) {
+            throw ModelMemory.tooLarge(context, fileBytes + OVERHEAD_BYTES, memory)
+        }
 
         if (wantGpu) {
             if (gpuBaselineKb < 0) gpuBaselineKb = AcceleratorVerdicts.graphicsKb()
             gpuVerdicts.begin(context, gpuKey)
             val onGpu = try {
                 openSession(context, modelFile, wanted, memory, LlamaNative.ALL_LAYERS, key)
-            } catch (e: LowMemoryException) {
+            } catch (e: ModelMemory.RefusedException) {
                 // Not the GPU's fault: the phone has no room for it either way.
                 gpuVerdicts.confirm()
                 throw e
@@ -711,8 +798,16 @@ internal class LlamaCppRuntime : LlmRuntime {
             }
         }
         val cpuKey = key.substringBeforeLast('|') + "|cpu"
-        return openSession(context, modelFile, wanted, memory, 0, cpuKey).also {
-            if (vision) attachVision(context, modelFile, it.model)
+        // Cleared by the first answer, by an orderly unload, or by a load
+        // that failed with a catch to run.
+        loadCrashes.begin(context, gpuKey)
+        try {
+            return openSession(context, modelFile, wanted, memory, 0, cpuKey).also {
+                if (vision) attachVision(context, modelFile, it.model)
+            }
+        } catch (e: Throwable) {
+            loadCrashes.confirm()
+            throw e
         }
     }
 
@@ -749,7 +844,7 @@ internal class LlamaCppRuntime : LlmRuntime {
         context: Context,
         modelFile: File,
         wanted: Int,
-        memory: Memory,
+        memory: ModelMemory,
         gpuLayers: Int,
         key: String,
     ): LlamaSession {
@@ -766,7 +861,7 @@ internal class LlamaCppRuntime : LlmRuntime {
                 contextSize = (contextSize / 2).coerceAtLeast(MIN_CONTEXT)
             }
             val needed = fileBytes + perToken * contextSize + OVERHEAD_BYTES
-            if (needed > memory.ceiling) throw notEnoughMemory(context, needed, memory)
+            if (needed > memory.ceiling(MEMORY_SHARE)) throw ModelMemory.tooLarge(context, needed, memory)
             val created = LlamaSession(opened, contextSize, LlamaThreads.forDevice())
             model = opened
             session = created
@@ -779,7 +874,7 @@ internal class LlamaCppRuntime : LlmRuntime {
             model = null
             loadedKey = null
             // The memory check's own message says more than the generic one.
-            if (e is LowMemoryException) throw e
+            if (e is ModelMemory.RefusedException) throw e
             throw IOException(context.getString(R.string.core_intel_llm_engine_error_memory), e)
         }
     }
@@ -799,34 +894,8 @@ internal class LlamaCppRuntime : LlmRuntime {
         }
     }
 
-    /**
-     * Free memory now ([available]) and the most a model may ever take on this
-     * phone ([ceiling]). Above the ceiling a load is refused outright; between
-     * the two the context shrinks first, and what is left is Android's to
-     * find by closing cached apps.
-     */
-    private class Memory(val available: Long, val total: Long) {
-        val ceiling: Long get() = maxOf(available, total * 6 / 10)
-    }
-
-    private fun memoryInfo(context: Context): Memory {
-        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val info = ActivityManager.MemoryInfo()
-        manager.getMemoryInfo(info)
-        return Memory(info.availMem, info.totalMem)
-    }
-
-    private class LowMemoryException(message: String) : IOException(message)
-
-    private fun notEnoughMemory(context: Context, needed: Long, memory: Memory) = LowMemoryException(
-        context.getString(
-            R.string.core_intel_llm_engine_error_low_memory,
-            LocalLlmDownloadManager.formatBytes(needed),
-            LocalLlmDownloadManager.formatBytes(memory.available),
-        ),
-    )
-
     private fun releaseLocked() {
+        releaseWanted = false
         vision?.close()
         vision = null
         session?.close()
@@ -837,6 +906,7 @@ internal class LlamaCppRuntime : LlmRuntime {
         gpuLoaded = false
         // Torn down by this code, not by a crash.
         if (loadedKey != null) gpuVerdicts.confirm()
+        loadCrashes.confirm()
         loadedKey = null
         loadedGpuKey = null
     }
@@ -851,8 +921,22 @@ internal class LlamaCppRuntime : LlmRuntime {
         /** The longest answer, so a model that never ends its turn still stops. */
         const val MAX_ANSWER_TOKENS = 4096
 
+        /** What a template writes around one message, roughly, in tokens. */
+        const val TURN_TOKENS = 6
+
+        /** Pixels one token of a picture covers, 28 by 28, for counting what it takes of the window. */
+        const val PIXELS_PER_TOKEN = 784
+
+        private const val THINK_CLOSE = "</think>"
+
         /** Compute buffers, the logits and llama.cpp's own bookkeeping, roughly. */
         const val OVERHEAD_BYTES = 160L * 1024 * 1024
+
+        /**
+         * The share of the phone's memory a model may take even when less is
+         * free now: Android frees the rest by closing cached apps.
+         */
+        const val MEMORY_SHARE = 0.6
 
         /**
          * A loaded model that nothing has used for this long is unloaded. The
@@ -888,6 +972,10 @@ internal class LlamaCppRuntime : LlmRuntime {
         const val GPU_LIBRARY_KEY = "opencl"
         const val GPU_LIBRARY_KEY_VULKAN = "vulkan"
         const val GPU_LIBRARY_KEY_HEXAGON = "hexagon"
+
+        /** GGUF models whose CPU load the last process died in (#1752), and the one loading now. */
+        const val CPU_CRASH_FILE = "llama-cpu-died"
+        const val CPU_CRASH_ATTEMPT_FILE = "llama-cpu-attempt"
 
         /**
          * [bytes] (a JPEG or PNG) as RGB pixels for the projector, scaled so

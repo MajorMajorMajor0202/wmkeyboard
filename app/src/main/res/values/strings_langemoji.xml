@@ -28,6 +28,8 @@
     <string name="langemoji_lang_your_layouts_title">Your layouts</string>
     <!-- Subtitle of one custom layout. %1$s is the name of the language and the
          layout that it is built on, for example "English · QWERTY". -->
+    <string name="layout_row_origin_addon">Add-on, updated from its repository. <xliff:g id="base" example="Types with the English dictionary">%1$s</xliff:g></string>
+    <string name="layout_row_origin_own">Your own copy, which you can edit. <xliff:g id="base" example="Types with the English dictionary">%1$s</xliff:g></string>
     <string name="langemoji_lang_custom_layout_subtitle">Types with the <xliff:g id="base" example="English · QWERTY">%1$s</xliff:g> dictionary</string>
     <string name="langemoji_lang_keymaps_title">Key layouts</string>
     <!-- Shown when the user has no layouts of their own yet. -->
@@ -43,6 +45,9 @@
     <string name="langemoji_lang_switcher_extra_none_label">None</string>
     <string name="langemoji_lang_switcher_extra_settings_label">Language settings</string>
     <string name="langemoji_lang_switcher_extra_keyboards_label">Other keyboards</string>
+    <string name="langemoji_lang_steps_languages_title">Switch by language</string>
+    <string name="langemoji_lang_steps_languages_subtitle">🌐 and the spacebar swipe go to the next language, not the next layout</string>
+    <string name="langemoji_lang_steps_languages_info">For when a language has more than one layout on, such as QWERTY and Thumb-Key for both Arabic and English. With this on, the 🌐 key, the spacebar swipe and the Switch language tool have one stop per language, so they go between Arabic and English. Each language comes back on the layout you last typed it in. To change layout within a language, use the Next layout tool, which you can put on the toolbar under Tools, or hold 🌐 and pick one from the list, which still shows every layout. This setting is off by default.</string>
     <string name="langemoji_lang_carry_word_info">Phonetic layouts such as Avro, Hindi phonetic and Khipro spell their script with roman letters. When you notice halfway through a word that you are still on your Latin keyboard, switching language now converts the letters that you already typed instead of leaving them as they are: type "tu", switch to Avro, and the word reads তু, so "mi" after it finishes তুমি. Turn this off if you often switch language right after an English word and before typing a space, because that word is carried over as well.</string>
 
     <string name="langemoji_lang_per_app_title">Per-app language</string>
@@ -73,12 +78,19 @@
     <string name="langemoji_emoji_access_title">Access</string>
     <string name="langemoji_strip_tools_add_value">Add</string>
     <string name="langemoji_strip_toolbox_title">Toolbox button</string>
+    <string name="langemoji_strip_toolbox_info">Puts a toolbox button among the buttons beside the suggestions. The toolbox is then one press away while the suggestions show, with no need to open the toolbar first.</string>
     <string name="langemoji_strip_own_size_title">Own size for these buttons</string>
     <string name="langemoji_strip_own_size_subtitle">Size the buttons beside the suggestions apart from the toolbar\'s tools</string>
+    <string name="langemoji_strip_own_size_info">Gives the buttons beside the suggestions their own width and icon size. With this off, they use the same sizes as the tools on the toolbar. This setting is off by default.</string>
     <string name="langemoji_strip_tool_width_title">Button width</string>
     <string name="langemoji_strip_tool_width_subtitle">How wide each button beside the suggestions is</string>
+    <string name="langemoji_strip_tool_width_info">The width of each button beside the suggestions. Narrower buttons leave more room for the suggested words. The default is 38 dp.</string>
     <string name="langemoji_strip_icon_size_title">Button icon size</string>
     <string name="langemoji_strip_icon_size_subtitle">How big the icon in each button beside the suggestions is</string>
+    <string name="langemoji_strip_icon_size_info">The size of the icon in each button beside the suggestions. The default is 22 dp.</string>
+    <string name="langemoji_strip_tool_gap_title">Space beside each button</string>
+    <string name="langemoji_strip_tool_gap_subtitle">How much room each button beside the suggestions keeps on its sides</string>
+    <string name="langemoji_strip_tool_gap_info">Space on the left and right of each button beside the suggestions, so the buttons stand apart from each other and from the edge of the strip. It works whether or not these buttons have their own size. The default, 0 dp, has the buttons touching.</string>
     <string name="langemoji_emoji_full_bleed_title">Full-screen emoji panel</string>
     <string name="langemoji_emoji_full_bleed_subtitle">Hide the toolbar and move the category tabs up, next to a back button</string>
     <string name="langemoji_emoji_full_bleed_info">The emoji panel fills the whole keyboard. The toolbar, the emoji row and the symbol row go away. The category tabs move into the row that they leave, next to a back button. Turn this off to keep the toolbar in reach while you select emoji.</string>
@@ -140,6 +152,12 @@
     <string name="langemoji_media_switcher_bottom">Bottom</string>
     <string name="langemoji_emoji_continuous_title">One long list</string>
     <string name="langemoji_emoji_continuous_subtitle">Scroll through all the emoji, with a heading over each category</string>
+    <string name="langemoji_emoji_suggested_tab_title">Suggested tab</string>
+    <string name="langemoji_emoji_suggested_tab_subtitle">Emoji for what you just wrote, in a tab before Recent</string>
+    <string name="langemoji_emoji_favourites_tab_title">Favourites tab</string>
+    <string name="langemoji_emoji_favourites_tab_subtitle">Starred emoji in a tab of their own, before Recent</string>
+    <string name="langemoji_emoji_favourites_tab_info">When this is on, the emoji you starred get a Favourites tab of their own, in front of your history, and the history tab leaves them out. When it\'s off, favourites sit at the front of the history tab. Star an emoji by long-pressing it and tapping the star. The tab is only there once you have a favourite.</string>
+    <string name="langemoji_emoji_suggested_tab_info">When this is on, the emoji panel opens on a Suggested tab that shows emoji for the words before the cursor, the same way the suggestion strip finds an emoji for a word. If you wrote \"time is ticking\", the tab shows hourglasses and clocks. The tab is only there when the words match some emoji. Nothing is read in a password field or in a field that asks for no suggestions.</string>
     <string name="langemoji_emoji_continuous_info">When this is on, the emoji panel is one list that you scroll from top to bottom. Each category starts with its name, and you go from one category to the next without a stop. The category tabs jump to a category and show the category that you are in. When this is off, each category is a page, and you swipe left or right to go to the next one.</string>
     <string name="langemoji_panel_height_title">Panel height</string>
     <string name="langemoji_panel_height_subtitle">How much taller than the keyboard the emoji, GIF and sticker panels open</string>
@@ -159,6 +177,7 @@
     <string name="langemoji_emoji_most_used_desc">The emoji that you use most often come first</string>
     <string name="langemoji_emoji_tab_width_title">Narrowest tab</string>
     <string name="langemoji_emoji_tab_width_subtitle">How narrow a category tab may get before the tabs scroll sideways. Less fits every tab on the screen</string>
+    <string name="langemoji_emoji_tab_width_info">The narrowest a category tab of the emoji panel may get. When the tabs do not all fit at this width, they scroll sideways. A lower value fits every tab on the screen at once. The default is 40 dp.</string>
     <string name="langemoji_emoji_both_label">Both</string>
     <string name="langemoji_emoji_both_desc">Your most used emoji at the top, then your recent ones, each under its own heading</string>
     <string name="langemoji_emoji_tab_off_label">Off</string>
@@ -177,7 +196,7 @@
     <string name="langemoji_emoji_animated_subtitle">Send a moving version of an emoji from its press and hold popup</string>
     <!-- "Noto Animated Emoji" is the name of the image set. Keep it as it is,
          and keep the licence name CC BY 4.0 as it is. -->
-    <string name="langemoji_emoji_animated_info">Press and hold an emoji in the emoji panel to see the moving version, and a control that sends it as an image. The images are Noto Animated Emoji by Google, under the CC BY 4.0 licence. The keyboard downloads each one from Google when you ask for it, at about 800 KB. About 880 emoji have one, and the control does not appear for the others, or in an app that accepts no images.</string>
+    <string name="langemoji_emoji_animated_info">Press and hold an emoji in the emoji panel or the emoji row to see the moving version, and a control that sends it as an image. The images are Noto Animated Emoji by Google, under the CC BY 4.0 licence. The keyboard downloads each one from Google when you ask for it, at about 800 KB. About 880 emoji have one, and the control does not appear for the others, or in an app that accepts no images.</string>
     <string name="langemoji_emoji_sticker_title">Send emoji as image</string>
     <string name="langemoji_emoji_sticker_subtitle">Add a control that sends the emoji itself as a picture</string>
     <string name="langemoji_emoji_sticker_info">Press and hold an emoji in the emoji panel to get a control that sends it as a picture, in the emoji font that you selected. This is useful when the other person has a device that draws the emoji differently, or cannot draw it at all. The keyboard draws the picture on your device and downloads nothing, except one time for the Google emoji font. The picture goes out in the same way as the stickers of the sticker tool. To change that, open Tools, then Stickers, then \"Send stickers as\". The control does not appear in an app that accepts no images.</string>
@@ -195,11 +214,14 @@
     <string name="langemoji_emoji_bar_always_desc">The row stays between the toolbar and the keys</string>
     <string name="langemoji_emoji_bar_content_title">Emoji row content</string>
     <string name="langemoji_emoji_bar_content_subtitle">Favourites always come first</string>
+    <string name="langemoji_emoji_bar_content_info">Which emoji fill the emoji row above the keys. Your favourites always come first, and this setting chooses what follows them. The default is the emoji you use most.</string>
     <string name="langemoji_emoji_favourites_label">Favourites</string>
     <!-- One line under each option in the emoji row content picker. -->
     <string name="langemoji_emoji_bar_content_most_used_desc">The emoji that you use most often</string>
     <string name="langemoji_emoji_bar_content_recents_desc">The emoji that you used last</string>
     <string name="langemoji_emoji_bar_content_favourites_desc">Only the emoji that you marked as a favourite</string>
+    <string name="langemoji_emoji_bar_typing_label">For what you type</string>
+    <string name="langemoji_emoji_bar_content_typing_desc">Emoji for the word you are typing, and your recent ones in between. Needs emoji suggestions on</string>
     <string name="langemoji_emoji_bar_count_title">Emoji in the row</string>
     <string name="langemoji_emoji_bar_count_subtitle">How many fit across. A higher number packs them tighter</string>
     <string name="langemoji_emoji_bar_count_info">The row divides its width into this many slots and makes the emoji small enough to fit them. A higher number gives smaller emoji that are closer together. When scrolling is off, the row hides the emoji after the last slot. When scrolling is on, a swipe shows them.</string>
@@ -209,6 +231,8 @@
     <!-- "Rows &amp; bars" is the name of another settings screen. -->
 
     <string name="langemoji_emoji_style_title">Emoji style</string>
+    <!-- Over the emoji fonts that can be installed, shown as cards. -->
+    <string name="langemoji_emoji_font_shelf_caption">More emoji fonts, from the add-on repositories. Press one for its page, or press the arrow to install it.</string>
     <string name="langemoji_emoji_font_title">Emoji font</string>
     <string name="langemoji_emoji_font_subtitle">How emoji look on the keyboard itself</string>
     <string name="langemoji_emoji_font_info">\"System\" uses the emoji pack of your device. On Samsung devices that is the Samsung set. \"Google\" downloads Noto Color Emoji, the standard Android look, one time through the system font provider, and keeps it on your device. \"Installed\" uses an emoji font from Addons, such as Twemoji or OpenMoji. \"Custom\" uses one emoji font file that you import below. The text that you send is always plain Unicode. Other apps and other devices draw it with their own emoji font.</string>
@@ -241,9 +265,22 @@
     <string name="langemoji_emoji_font_import_action">Import emoji font file</string>
     <string name="langemoji_emoji_hide_unrenderable_title">Hide emoji that your device cannot show</string>
     <string name="langemoji_emoji_hide_unrenderable_subtitle">Skip emoji that show as a blank box in the panel, the search and the suggestions</string>
-    <string name="langemoji_emoji_hide_unrenderable_info">Older devices, and some brands, have an emoji font that is older than the newest emoji. Those emoji then show as an empty \"tofu\" box. This setting hides every emoji that the emoji font of your device cannot draw. To see them all, set the emoji font above to \"Google\" (Noto Color Emoji). You can also install a complete emoji font from Addons, such as Twemoji or OpenMoji. WM Keyboard has no emoji font of its own. It uses the font that you select here.</string>
+    <string name="langemoji_emoji_hide_unrenderable_info">Older devices, and some brands, have an emoji font that is older than the newest emoji. Those emoji then show as an empty \"tofu\" box. This setting hides every emoji that the emoji font of your device cannot draw. To see them all, use \"Get the newest emoji\" above, which downloads the current Noto Color Emoji. The \"Google\" option often has an older version. You can also install a complete emoji font from Addons, such as Twemoji or OpenMoji. WM Keyboard has no emoji font of its own. It uses the font that you select here.</string>
     <!-- Second paragraph, added only when the user selected an emoji font of their own. -->
     <string name="langemoji_emoji_hide_unrenderable_own_font_info">The font that you selected above covers only the emoji that it was built with. Usually only the newest release has the newest emoji. The keyboard does not hide those emoji. It draws each one in the emoji font of your device, so you still see it, but in another style.</string>
+    <!-- Warning at the top of the Emoji screen, shown only while "Hide emoji
+         that your device cannot show" is off and the emoji font in use is
+         missing some of the keyboard's emoji. -->
+    <plurals name="langemoji_emoji_missing_banner">
+        <item quantity="one">%1$d emoji shows as an empty box on the keyboard. Your emoji font is older than the newest emoji.</item>
+        <item quantity="other">%1$d emoji show as empty boxes on the keyboard. Your emoji font is older than the newest emoji.</item>
+    </plurals>
+    <!-- Selects the Noto Color Emoji that is already downloaded. -->
+    <string name="langemoji_emoji_missing_use_noto_action">Use Noto Color Emoji</string>
+    <!-- Downloads the current Noto Color Emoji and selects it. -->
+    <string name="langemoji_emoji_missing_download_action">Get the newest emoji</string>
+    <!-- Turns on "Hide emoji that your device cannot show". -->
+    <string name="langemoji_emoji_missing_hide_action">Hide them</string>
     <string name="langemoji_emoji_unicode_search_title">Find any character by its Unicode name</string>
     <string name="langemoji_emoji_unicode_search_subtitle">The emoji search also finds symbols, letters and marks by the words of their name</string>
     <string name="langemoji_emoji_unicode_search_info">Type the words of a character\'s Unicode name in the emoji search and it appears after the emoji: em dash, copyright sign, greek small letter lambda, latin small letter a with ogonek. Tens of thousands of letters, marks and symbols are covered, music and maths symbols and old scripts included. Chinese, Japanese and Korean ideographs are not, because their names are only numbers. Tapping one inserts it. This setting is off by default.</string>
@@ -288,9 +325,13 @@
     <!-- Emoji category order and per-category emoji order (issue #183). -->
     <string name="langemoji_emoji_categories_title">Emoji categories</string>
     <string name="langemoji_emoji_categories_subtitle">Reorder the tabs, hide the ones you never open, and arrange the emoji inside each</string>
-    <string name="langemoji_emoji_categories_info">The emoji panel ships its categories in Unicode\'s own order, which is rarely the order you reach for them in. Drag a category to move its tab, and press the eye to hide a tab you never open. Press a category to arrange the emoji inside it: press and hold one, then drag it where you want it. The Recent tab and the Kaomoji tab are not listed here. Recent orders itself by use, and the Kaomoji tab has a page of its own, Kaomoji, on the Emoji panel page.</string>
+    <string name="langemoji_emoji_categories_info">The emoji panel ships its categories in Unicode\'s own order, which is rarely the order you reach for them in. Drag a category to move its tab, and press the eye to hide a tab you never open. Press a category to arrange the emoji inside it: press and hold one, then drag it where you want it. The Recent tab is not listed here, as it orders itself by use. While the Kaomoji tab is on, it is listed too and moves like a category; press it to open its own page, where its tags are sorted.</string>
     <string name="langemoji_emoji_categories_order_title">Tab order</string>
     <string name="langemoji_emoji_categories_hidden_label">Hidden</string>
+    <!-- The Emoticons tab's name in the Emoji categories list. -->
+    <string name="langemoji_emoji_categories_emoticons">Emoticons</string>
+    <!-- Second line of the Kaomoji and Emoticons rows in the Emoji categories list. -->
+    <string name="langemoji_emoji_categories_text_art_note">Your faces. Press to sort their tags</string>
     <!-- %1$s is a category name such as "Animals". -->
     <string name="langemoji_emoji_category_show_desc">Show the %1$s tab</string>
     <string name="langemoji_emoji_category_hide_desc">Hide the %1$s tab</string>
@@ -347,6 +388,8 @@
     <string name="langemoji_emoji_added_list_title">Your added emoji</string>
     <string name="langemoji_emoji_added_empty">You have not added any emoji.</string>
     <string name="langemoji_emoji_added_built_in">The keyboard now includes this emoji. You can delete it here.</string>
+    <string name="langemoji_emoji_font_undrawable">Your phone cannot draw the pictures in this font, so the keyboard shows your phone\'s own emoji instead. A bitmap (CBDT) emoji font draws on every phone.</string>
+    <string name="langemoji_emoji_font_unjoined">Your phone draws this font\'s skin tones, families and flags as separate pieces, so the keyboard shows those in your phone\'s own emoji. Every other emoji uses this font.</string>
     <string name="langemoji_emoji_added_undrawable_short">Your emoji font cannot draw this emoji yet</string>
     <string name="langemoji_emoji_added_undrawable">Your emoji font cannot draw this emoji yet. It shows as a box or as separate parts, but the keyboard types it correctly and other apps can show it.</string>
     <!-- %1$s is the emoji's name, or the emoji itself. -->
@@ -377,10 +420,13 @@
     <string name="langemoji_kaomoji_tab_group">The tab</string>
     <string name="langemoji_kaomoji_split_title">Separate Emoticons tab</string>
     <string name="langemoji_kaomoji_split_subtitle">Show :-) and the other ASCII faces in a tab of their own</string>
+    <string name="langemoji_kaomoji_split_info">Puts the plain ASCII faces, such as :-), in a tab of their own, apart from the kaomoji. With this off, they share one tab. This setting is off by default.</string>
     <string name="langemoji_kaomoji_tag_tabs_title">Tag tabs</string>
     <string name="langemoji_kaomoji_tag_tabs_subtitle">A row of tags at the top of the tab. Off shows one long list with a heading for each tag.</string>
+    <string name="langemoji_kaomoji_tag_tabs_info">Shows a row of tags at the top of the kaomoji tab. A tap on a tag shows the faces for that feeling only. With this off, the tab is one long list with a heading for each tag. This setting is on by default.</string>
     <string name="langemoji_kaomoji_start_title">Open on</string>
     <string name="langemoji_kaomoji_start_subtitle">The tag the tab shows when you open the emoji panel</string>
+    <string name="langemoji_kaomoji_start_info">The tag that the kaomoji tab shows when you open it: all the faces, your favourites, the ones you used recently, or the tag you had open last. The default is the last tag you used.</string>
     <string name="langemoji_kaomoji_start_last">The last tag you used</string>
     <string name="langemoji_kaomoji_start_recent">Recent</string>
     <string name="langemoji_kaomoji_start_favourites">Favourites</string>
@@ -401,6 +447,7 @@
     <string name="langemoji_kaomoji_suggest_info">The keyboard shows the faces of a tag when the word you type is the name of that tag. Your favourites and the faces you use most come first. If you press one, it goes in after your word, or in place of it, the same as an emoji suggestion.</string>
     <string name="langemoji_kaomoji_in_search_title">Kaomoji in emoji search</string>
     <string name="langemoji_kaomoji_in_search_subtitle">Show the faces that match after the emoji in the search of the emoji panel</string>
+    <string name="langemoji_kaomoji_in_search_info">When you search in the emoji panel, the kaomoji that match your words are listed after the emoji. Turn this off to search emoji only. This setting is on by default.</string>
     <string name="langemoji_kaomoji_library_group">Your library</string>
     <string name="langemoji_kaomoji_faces_title">Faces</string>
     <string name="langemoji_kaomoji_faces_subtitle">Add, change, sort and delete the faces in your library</string>

@@ -115,6 +115,21 @@ class SuggestionEngineTest {
         assertEquals("wash", e.suggest("was", previousWord = null).first())
     }
 
+    @Test fun aWordFiledUnderAnotherLanguageByHandLeavesThisOne() {
+        // Learned while English was on, then moved to German in the personal
+        // dictionary (Telegram): English stops offering it at all, German
+        // offers it again.
+        val lexicon = UserLexicon(null)
+        lexicon.learnWord("richtig", count = 10, langId = "en")
+        val e = SuggestionEngine(Trie(), BengaliPhoneticIndex(emptyList()), lexicon)
+        e.primaryLanguageId = "en"
+        assertTrue("richtig" in e.suggest("rich", previousWord = null))
+        assertTrue(lexicon.setLanguage("richtig", "de"))
+        assertFalse("richtig" in e.suggest("rich", previousWord = null))
+        e.primaryLanguageId = "de"
+        assertTrue("richtig" in e.suggest("rich", previousWord = null))
+    }
+
     @Test fun registerPriorShiftsChatSpeak() {
         val dictionary = Trie().apply {
             insert("lol", 120)
@@ -166,7 +181,9 @@ class SuggestionEngineTest {
         // "how can someone" (#195): nothing learned follows "someone", but
         // "help" has followed "can" one word later and "how" two words later.
         val lexicon = UserLexicon(null)
-        lexicon.learnBigram("someone", "else")
+        // Twice: a pair typed once waits behind the corpus and the gappy
+        // habits (0.6.8), see learnedPairTypedOnceWaitsBehindTheCorpus.
+        repeat(2) { lexicon.learnBigram("someone", "else") }
         repeat(2) { lexicon.learnSkip1gram("can", "help") }
         repeat(3) { lexicon.learnSkip2gram("how", "please") }
         val e = SuggestionEngine(Trie(), BengaliPhoneticIndex(emptyList()), lexicon)
@@ -175,6 +192,27 @@ class SuggestionEngineTest {
         assertEquals(listOf("else", "help", "please"), next)
         // Without the context words there is nothing gappy to read.
         assertEquals(listOf("else"), e.suggest("", previousWord = "someone"))
+    }
+
+    @Test fun theLargerModelsWordsTakeTurnsWithHabits() {
+        val lexicon = UserLexicon(null)
+        repeat(3) { lexicon.learnBigram("the", "keyboard") }
+        repeat(2) { lexicon.learnBigram("the", "table") }
+        repeat(4) { lexicon.learnSkip1gram("off", "version") }
+        val e = SuggestionEngine(Trie(), BengaliPhoneticIndex(emptyList()), lexicon)
+        val sentence = listOf("turn", "off", "the")
+        e.setSentenceContext(sentence)
+        e.largeNextWords = LargeNextWords(sentence, listOf("light", "radio"))
+        assertEquals(
+            listOf("light", "keyboard", "radio", "table", "version"),
+            e.suggest("", previousWord = "the", previousWord2 = "off"),
+        )
+        // A habit after the same two words still leads.
+        repeat(2) { lexicon.learnTrigram("off", "the", "record") }
+        assertEquals(
+            listOf("record", "light", "keyboard"),
+            e.suggest("", previousWord = "the", previousWord2 = "off").take(3),
+        )
     }
 
     @Test fun dictionarySwapTakesEffectImmediately() {
@@ -218,12 +256,13 @@ class SuggestionEngineTest {
         repeat(10_000) { heavy.learnBigram("hello", "world") }
         val e2 = SuggestionEngine(lopsided, BengaliPhoneticIndex(emptyList()), heavy)
         assertEquals(listOf("world", "words"), e2.suggest("wor", previousWord = "hello"))
-        // The capped boost alone still cannot: a corpus pair is not carried.
-        val seeded = SuggestionEngine(
-            lopsided, BengaliPhoneticIndex(emptyList()), UserLexicon(null),
-            seedBigrams = SeedBigrams.load("hello world 10000\n".byteInputStream()),
-        )
-        assertEquals("words", seeded.suggest("wor", previousWord = "hello").first())
+        // The capped boost alone still cannot: a corpus pair the empty strip
+        // did not show is not carried. One it did show is (0.6.8): typing its
+        // first letters must not take it away.
+        val seeds = SeedBigrams.load("hello there 20000\nhello world 10000\n".byteInputStream())
+        val seeded = SuggestionEngine(lopsided, BengaliPhoneticIndex(emptyList()), UserLexicon(null), seedBigrams = seeds)
+        assertEquals("words", seeded.suggest("wor", previousWord = "hello", phoneticSlots = 1).first())
+        assertEquals("world", seeded.suggest("wor", previousWord = "hello", phoneticSlots = 2).first())
     }
 
     /**
@@ -395,8 +434,23 @@ class SuggestionEngineTest {
             contactEmails = ContactEmails.fromAddresses(listOf("john.doe@gmail.com"))
         }
         assertTrue("john.doe@gmail.com" in e.suggest("john", previousWord = null))
-        // A single letter must not list the whole address book.
+        // A letter or two must not list the whole address book.
         assertTrue("john.doe@gmail.com" !in e.suggest("j", previousWord = null))
+        assertTrue("john.doe@gmail.com" !in e.suggest("jo", previousWord = null))
+    }
+
+    /**
+     * Telegram: a contact's address came first wherever a word or a name was
+     * typed. It now sits behind the two best words, still on the strip.
+     */
+    @Test fun contactEmailsComeAfterTheWords() {
+        val e = engine().apply {
+            contactEmails = ContactEmails.fromAddresses(listOf("hello.team@mail.com", "help.desk@work.org"))
+        }
+        val offered = e.suggest("hel", previousWord = null)
+        assertFalse(offered.take(2).any { '@' in it })
+        assertTrue("hello.team@mail.com" in offered)
+        assertTrue("help.desk@work.org" in offered)
     }
 
     @Test fun capitalizationPreserved() {
@@ -624,6 +678,26 @@ class SuggestionEngineTest {
         BengaliPhoneticIndex(emptyList()),
         UserLexicon(null),
     )
+
+    @Test fun aFixNeverDropsTheWordsPrefix() {
+        // The walk reaches the bare stem by spending its two edits on the
+        // prefix; a word the list lacks then reads as its opposite.
+        val e = SuggestionEngine(
+            Trie().apply {
+                insert("interested", 4005)
+                insert("интересно", 4000)
+            },
+            BengaliPhoneticIndex(emptyList()),
+            UserLexicon(null),
+        )
+        // The boldest slider, where a two-edit fix may fire.
+        e.autocorrectConfidence = 1.0
+        for (typed in listOf("uninterested", "unintereste", "неинтересно")) {
+            val decision = e.decideCorrection(typed)
+            assertNull(typed, decision.apply)
+            assertNull(typed, decision.offer)
+        }
+    }
 
     @Test fun aCandidateShortOfTheBarIsOfferedInstead() {
         val e = nearMissEngine()
@@ -994,7 +1068,7 @@ class SuggestionEngineTest {
         }
         // The strip offers splits only while "Add missing spaces" is on (#413).
         val e = SuggestionEngine(dictionary, BengaliPhoneticIndex(emptyList()), UserLexicon(null))
-            .apply { autocorrectSplits = true }
+            .apply { autocorrectSplits = true; stripSplits = true }
         assertEquals("of the", e.suggest("ofthe", previousWord = null).first())
         assertTrue("a lot" in e.suggest("alot", previousWord = null))
         // Capitalization pattern carries over the whole phrase.
@@ -1051,7 +1125,8 @@ class SuggestionEngineTest {
         // learned and read back under the same key as any other bigram.
         val seeds = SeedBigrams.load("<s> I 98\n".byteInputStream())
         val lexicon = UserLexicon(null)
-        lexicon.learnBigram(WordContext.SENTENCE_START, "Morning")
+        // Twice: an opener used once waits behind the bundled ones (0.6.8).
+        repeat(2) { lexicon.learnBigram(WordContext.SENTENCE_START, "Morning") }
         val e = SuggestionEngine(
             Trie(), BengaliPhoneticIndex(emptyList()), lexicon, seedBigrams = seeds,
         )
@@ -1225,7 +1300,7 @@ class SuggestionEngineTest {
     @Test fun `stray spacebar-neighbour letter offers the split in the strip`() {
         val e = engine().apply {
             touchModel = KeyTouchModel(mapOf('b' to TouchPoint(5f, 3f)))
-            autocorrectSplits = true
+            autocorrectSplits = true; stripSplits = true
         }
         val low = List(9) { i -> if (i == 3) TouchPoint(5f, 3.4f) else null }
         val out = e.suggest("thebworld", previousWord = null, touch = low)
@@ -1235,7 +1310,7 @@ class SuggestionEngineTest {
     @Test fun `boundary letter far from the spacebar never reads as a space`() {
         val e = engine().apply {
             touchModel = KeyTouchModel(mapOf('x' to TouchPoint(2f, 3f)))
-            autocorrectSplits = true
+            autocorrectSplits = true; stripSplits = true
         }
         val low = List(9) { i -> if (i == 3) TouchPoint(2f, 3.4f) else null }
         val out = e.suggest("thexworld", previousWord = null, touch = low)
@@ -1252,7 +1327,7 @@ class SuggestionEngineTest {
             PackedTrie.of(listOf("that" to 10_203_742, "s" to 110_199, "a" to 14_484_562, "lot" to 200_000)),
             BengaliPhoneticIndex(emptyList()),
             UserLexicon(null),
-        ).apply { autocorrectSplits = true }
+        ).apply { autocorrectSplits = true; stripSplits = true }
         assertFalse("that s" in e.suggest("thats", previousWord = null))
         // Ordinary autocorrect still has its say — "thats" is one deletion
         // from "that" — but the split is not what it says.
@@ -1270,7 +1345,7 @@ class SuggestionEngineTest {
     /** Split autocorrect on, with "the world" typed often enough to vouch for itself. */
     private fun splitEngine(lexicon: UserLexicon = UserLexicon(null)): SuggestionEngine =
         engine(lexicon.apply { repeat(2) { learnBigram("the", "world") } })
-            .apply { autocorrectSplits = true }
+            .apply { autocorrectSplits = true; stripSplits = true }
 
     @Test fun `split autocorrect inserts the missed space`() {
         val e = splitEngine()
@@ -1283,7 +1358,7 @@ class SuggestionEngineTest {
         // Both halves listed is not enough: nearly any unlisted word breaks
         // into two listed fragments somewhere ("config" -> "con fig").
         val lexicon = UserLexicon(null)
-        val e = engine(lexicon).apply { autocorrectSplits = true }
+        val e = engine(lexicon).apply { autocorrectSplits = true; stripSplits = true }
         assertNull(e.shouldAutocorrect("theworld"))
         assertTrue("the world" in e.suggest("theworld", previousWord = null))
         // One sighting is what an applied-and-kept split leaves behind.
@@ -1305,7 +1380,7 @@ class SuggestionEngineTest {
     /** A bottom-row model: `b` sits at y = 3, the spacebar a row below it. */
     private fun bottomRowEngine(lexicon: UserLexicon = UserLexicon(null)): SuggestionEngine =
         engine(lexicon).apply {
-            autocorrectSplits = true
+            autocorrectSplits = true; stripSplits = true
             touchModel = KeyTouchModel(mapOf('b' to TouchPoint(5f, 3f)))
         }
 
@@ -1377,7 +1452,7 @@ class SuggestionEngineTest {
         val seeds = SeedBigrams.load("i want 78\nto the 92\n".byteInputStream())
         return SuggestionEngine(dictionary, BengaliPhoneticIndex(emptyList()), UserLexicon(null), seedBigrams = seeds)
             .apply {
-                autocorrectSplits = true
+                autocorrectSplits = true; stripSplits = true
                 touchModel = KeyTouchModel(qwertyCenters)
             }
     }
@@ -1418,7 +1493,7 @@ class SuggestionEngineTest {
     }
 
     @Test fun `single-word fix always outranks a split`() {
-        val e = engine().apply { autocorrectSplits = true }
+        val e = engine().apply { autocorrectSplits = true; stripSplits = true }
         assertEquals("world", e.shouldAutocorrect("wprld"))
     }
 
@@ -1435,6 +1510,74 @@ class SuggestionEngineTest {
         assertTrue("us offered in $s", "us" in s)
         // The strip only: a known word is still never corrected.
         assertNull(e.shouldAutocorrect("is"))
+    }
+
+    @Test fun `the words before pick which slips a known word offers`() {
+        // #979 follow-up: `is` typed for `us`. On frequency and key distance
+        // alone `it` and `in` take both places (`us` is one key over but
+        // rarer); after a word the user writes `us` after, it is `us`.
+        val dictionary = Trie().apply {
+            insert("is", 9_000)
+            insert("it", 9_000)
+            insert("in", 9_000)
+            insert("us", 1_500)
+        }
+        val lexicon = UserLexicon(null).apply { repeat(50) { learnBigram("zork", "us") } }
+        val e = SuggestionEngine(dictionary, BengaliPhoneticIndex(emptyList()), lexicon)
+        assertTrue("us" !in e.suggest("is", previousWord = null, limit = 5))
+        val s = e.suggest("is", previousWord = "zork", limit = 5)
+        assertEquals("is", s.first())
+        assertTrue("us offered in $s", "us" in s)
+    }
+
+    @Test fun `a slip waits in the strip's last slot, behind the completions`() {
+        // #979: `us` for `is`, demoted, so it never pushes a completion aside.
+        val dictionary = Trie().apply {
+            insert("is", 9_000)
+            insert("issue", 6_000)
+            insert("island", 5_000)
+            insert("us", 8_000)
+        }
+        val e = SuggestionEngine(dictionary, BengaliPhoneticIndex(emptyList()), UserLexicon(null))
+        assertEquals(listOf("is", "issue", "us"), e.suggest("is", previousWord = null, limit = 3))
+    }
+
+    @Test fun `a slip stays on the chips shown when the pages ask for more words`() {
+        // Telegram 12025: with a swipe for more suggestions on, the service
+        // asks for the whole page pool, and the slip went to its end, off a
+        // strip of three chips.
+        val dictionary = Trie().apply {
+            insert("is", 9_000)
+            insert("issue", 6_000)
+            insert("island", 5_000)
+            insert("isle", 4_000)
+            insert("isolate", 3_000)
+            insert("us", 8_000)
+        }
+        val e = SuggestionEngine(dictionary, BengaliPhoneticIndex(emptyList()), UserLexicon(null))
+        val s = e.suggest("is", previousWord = null, limit = 20, phoneticSlots = 3)
+        assertEquals("us", s[2])
+    }
+
+    @Test fun `a word whose completions fill the list keeps its place and its slip`() {
+        // #979 follow-up: `mist` starts so many commoner words that neither
+        // it nor `most`, one key over, was among the words kept.
+        val dictionary = Trie().apply {
+            insert("mist", 300)
+            insert("most", 4_000)
+            for (end in listOf("ake", "akes", "aken", "er", "ress", "rust", "reat", "ook", "aking", "ime")) {
+                insert("mist$end", 5_000)
+            }
+        }
+        val e = SuggestionEngine(dictionary, BengaliPhoneticIndex(emptyList()), UserLexicon(null))
+        for (limit in listOf(3, 20)) {
+            val s = e.suggest("mist", previousWord = null, limit = limit, phoneticSlots = 3)
+            assertTrue("a completion still leads $s", s[0].startsWith("mist") && s[0] != "mist")
+            assertEquals(listOf("mist", "most"), s.subList(1, 3))
+        }
+        // Two chips have no room for the three of them.
+        assertTrue("most" !in e.suggest("mist", previousWord = null, limit = 2, phoneticSlots = 2))
+        assertNull(e.shouldAutocorrect("mist"))
     }
 
     @Test fun `a rare known word still offers its slip when completions crowd the walk`() {
@@ -1518,7 +1661,7 @@ class SuggestionEngineTest {
     }
 
     @Test fun `known words are never split`() {
-        val e = engine().apply { autocorrectSplits = true }
+        val e = engine().apply { autocorrectSplits = true; stripSplits = true }
         assertNull(e.shouldAutocorrect("hello"))
     }
 
@@ -1771,6 +1914,30 @@ class SuggestionEngineTest {
         assertTrue(e.owningLanguages("zzq").isEmpty())
         // No mix configured: nothing to classify against.
         assertTrue(engine().owningLanguages("hello").isEmpty())
+    }
+
+    @Test fun `a learned word's layout tag does not outvote the lists`() {
+        // #1874/#1876: Banglish words once typed on the English layout are
+        // tagged English in the personal dictionary. Counted as English as
+        // well, they were words of both and never moved the field back.
+        val lexicon = UserLexicon(null)
+        val e = SuggestionEngine(
+            Trie().apply { insert("how", 9_000); insert("you", 10_000) },
+            BengaliPhoneticIndex(emptyList()), lexicon,
+        ).apply {
+            primaryLanguageId = "en"
+            secondaryDictionaries = listOf(
+                SecondaryDictionary("bn_rom", Trie().apply { insert("ami", 1); insert("tomake", 1) }),
+            )
+        }
+        lexicon.learnWord("ami", count = 3, langId = "en")
+        lexicon.learnWord("tomake", count = 3, langId = "en")
+        assertEquals(setOf("bn_rom"), e.owningLanguages("ami"))
+        // A word no list has goes by its tag, and a tag set by hand counts.
+        lexicon.learnWord("wasimaster", count = 3, langId = "bn_rom")
+        assertEquals(setOf("bn_rom"), e.owningLanguages("wasimaster"))
+        lexicon.setLanguage("tomake", "en")
+        assertEquals(setOf("bn_rom", "en"), e.owningLanguages("tomake"))
     }
 
     /**

@@ -1,11 +1,13 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import com.wasimaster.wmkeyboard.app.share.AppShareSheet
 import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -34,7 +36,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
+import androidx.compose.material.icons.Icons
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ContentCopy
 import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
@@ -51,6 +59,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,8 +67,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.BuildConfig
@@ -67,6 +74,7 @@ import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.voice.OpusEncoder
 import com.wasimaster.wmkeyboard.core.voice.VoiceDenoise
 import com.wasimaster.wmkeyboard.core.voice.executorch.EtNative
+import com.wasimaster.wmkeyboard.core.input.chewing.ChewingRuntime
 import com.wasimaster.wmkeyboard.core.input.mozc.MozcRuntime
 import com.wasimaster.wmkeyboard.core.input.rime.RimeRuntime
 import com.wasimaster.wmkeyboard.core.voice.sherpa.SherpaNative
@@ -85,6 +93,7 @@ import com.wasimaster.wmkeyboard.core.settings.TelegramFeedbackRoute
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import com.wasimaster.wmkeyboard.core.settings.isTelevision
 import com.wasimaster.wmkeyboard.common.R as CommonR
+import com.wasimaster.wmkeyboard.core.support.Site
 import com.wasimaster.wmkeyboard.core.support.Support
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -104,7 +113,8 @@ import kotlinx.coroutines.withContext
  */
 
 internal const val SOURCE_URL = Support.SOURCE_URL
-internal const val DOCS_URL = "https://wmkeyboard.pages.dev"
+/** The docs site: wmkeyboard.app, then the Pages host once that may have lapsed ([Site]). Read per use. */
+internal val DOCS_URL: String get() = Site.url()
 /**
  * The privacy policy for *this* build, not for the project in general.
  *
@@ -118,7 +128,7 @@ internal const val DOCS_URL = "https://wmkeyboard.pages.dev"
  * made with wmkb.enableFdroid) rather than on where the APK came from: the
  * page is about what the binary can do.
  */
-private val PRIVACY_POLICY_URL = if (!com.wasimaster.wmkeyboard.config.BuildConfig.GOOGLE_SDKS) {
+private val PRIVACY_POLICY_URL: String get() = if (!com.wasimaster.wmkeyboard.config.BuildConfig.GOOGLE_SDKS) {
     "$DOCS_URL/privacy/policy-fdroid/"
 } else {
     "$DOCS_URL/privacy/policy/"
@@ -246,6 +256,17 @@ private val bundledAttributions: List<Attribution> = buildList {
             "https://github.com/zxing/zxing",
         ),
     )
+    // Numbering plans only (assets/phone/phone_meta.tsv, tools/phonemeta);
+    // the library itself is the copy inside Android.
+    add(
+        Attribution(
+            "libphonenumber metadata",
+            R.string.about_bundled_libphonenumber_used,
+            "Copyright (C) 2009 The Libphonenumber Authors",
+            "Apache-2.0", "apache-2.0.txt",
+            "https://github.com/google/libphonenumber",
+        ),
+    )
     // The interpreter every plugin runs in (native/wm-python), ported from PyMini.
     add(
         Attribution(
@@ -254,6 +275,17 @@ private val bundledAttributions: List<Attribution> = buildList {
             "Copyright (c) 2026 Anti Limited",
             "MIT", "mit-pymini.txt",
             "https://github.com/anti-ltd/PyMini",
+        ),
+    )
+    // Modules of CPython's standard library the interpreter carries as they
+    // are (decimal, pickle, ipaddress, tokenize...): native/wm-python/src/stdlib.
+    add(
+        Attribution(
+            "Python standard library",
+            R.string.about_bundled_python_stdlib_used,
+            "Copyright (c) 2001 Python Software Foundation; All Rights Reserved",
+            "PSF-2.0", "psf-2.0.txt",
+            "https://github.com/python/cpython",
         ),
     )
     // Spell checking against an imported Hunspell dictionary, in every build:
@@ -276,6 +308,17 @@ private val bundledAttributions: List<Attribution> = buildList {
             "Copyright (c) 2005-2007, Taku Kudo",
             "BSD-3-Clause", "bsd-zinnia.txt",
             "https://github.com/taku910/zinnia",
+        ),
+    )
+    // Convert script and Sanskrit in another script: the `lipi` gate, packaged,
+    // pinned for download or a Play split in every build. See native/lipi-jni.
+    add(
+        Attribution(
+            "vidyut-lipi",
+            R.string.about_bundled_lipi_used,
+            "Copyright Arun Prasad, and the respective crate authors",
+            "MIT / Apache-2.0 / others", "lipi-third-party.txt",
+            "https://github.com/ambuda-org/vidyut",
         ),
     )
     // GiellaLT grammar checkers: divvun-runtime with its VISL CG-3 and HFST
@@ -381,6 +424,26 @@ private val bundledAttributions: List<Attribution> = buildList {
             ),
         )
     }
+    // Sums with units in the calculator: the `numbat` gate, packaged,
+    // pinned for download or a Play split in every build. See native/numbat-jni.
+    add(
+        Attribution(
+            "Numbat",
+            R.string.about_bundled_numbat_used,
+            "Copyright David Peter and Numbat contributors",
+            "MIT OR Apache-2.0", "apache-2.0.txt",
+            "https://github.com/sharkdp/numbat",
+        ),
+    )
+    add(
+        Attribution(
+            "Rust crates used by Numbat",
+            R.string.about_bundled_rust_crates_used,
+            "Copyright the respective crate authors",
+            "MIT / Apache-2.0 / others", "numbat-third-party.txt",
+            "https://crates.io",
+        ),
+    )
     // GGUF models for on-device AI, in every build that has the On-device
     // provider: packaged, pinned for download, or a Play split. See
     // native/llamacpp-jni.
@@ -392,6 +455,34 @@ private val bundledAttributions: List<Attribution> = buildList {
                 "Copyright (c) 2023-2026 The ggml authors; nlohmann/json Copyright (c) 2013-2025 Niels Lohmann",
                 "MIT", "mit-llama-cpp.txt",
                 "https://github.com/ggml-org/llama.cpp",
+            ),
+        )
+        // "Larger next-word model" downloads one of these.
+        add(
+            Attribution(
+                "SmolLM2 135M and 360M",
+                R.string.about_bundled_next_word_model_used,
+                "Copyright Hugging Face; converted to GGUF by ggml-org and mradermacher",
+                "Apache-2.0", "apache-2.0.txt",
+                "https://huggingface.co/collections/HuggingFaceTB/smollm2",
+            ),
+        )
+        add(
+            Attribution(
+                "GPT-2",
+                R.string.about_bundled_next_word_model_used,
+                "Copyright (c) 2019 OpenAI; converted to GGUF by mradermacher",
+                "Modified MIT", "modified-mit-gpt2.txt",
+                "https://github.com/openai/gpt-2",
+            ),
+        )
+        add(
+            Attribution(
+                "Gemma 3 270M",
+                R.string.about_bundled_next_word_model_used,
+                "Copyright Google LLC; converted to GGUF by ggml-org",
+                "Gemma Terms of Use", null,
+                "https://ai.google.dev/gemma/terms",
             ),
         )
     }
@@ -482,6 +573,48 @@ private val bundledAttributions: List<Attribution> = buildList {
             "https://github.com/zxing-cpp/zxing-cpp",
         ),
     )
+    // The Remote tool's infrared code sets for TVs (#1576), picked by
+    // scripts/build_remote_ir_codes.py into assets/remote/ir-tv.json.
+    add(
+        Attribution(
+            "Flipper-IRDB",
+            R.string.about_bundled_flipper_irdb_used,
+            "Lucaslhm and the Flipper-IRDB contributors, dedicated to the public domain",
+            "CC0-1.0", "cc0-1.0.txt",
+            "https://github.com/Lucaslhm/Flipper-IRDB",
+        ),
+    )
+    // The calculator's periodic table (#1574), put together by
+    // scripts/build_elements.py into ElementList.kt. Nothing comes from the
+    // IUPAC text on PubChem's element pages, which has terms of its own.
+    add(
+        Attribution(
+            "PubChem",
+            R.string.about_bundled_pubchem_used,
+            "National Library of Medicine (US), National Center for Biotechnology Information",
+            "NCBI website and data usage policies", null,
+            "https://www.ncbi.nlm.nih.gov/home/about/policies/",
+        ),
+    )
+    add(
+        Attribution(
+            "Wikidata",
+            R.string.about_bundled_wikidata_used,
+            "The Wikidata contributors, dedicated to the public domain",
+            "CC0-1.0", "cc0-1.0.txt",
+            "https://www.wikidata.org/wiki/Wikidata:Licensing",
+        ),
+    )
+    // The Remote tool's LG webOS registration manifest, as aiowebostv carries it.
+    add(
+        Attribution(
+            "aiowebostv",
+            R.string.about_bundled_aiowebostv_used,
+            "Copyright Home Assistant contributors",
+            "Apache-2.0", "apache-2.0.txt",
+            "https://github.com/home-assistant-libs/aiowebostv",
+        ),
+    )
     add(
         Attribution(
             "libzueci",
@@ -489,6 +622,56 @@ private val bundledAttributions: List<Attribution> = buildList {
             "Copyright (C) 2022 gitlost; Copyright (c) 2008-2009 Bjoern Hoehrmann",
             "BSD-3-Clause / MIT", "bsd-3-clause-zueci.txt",
             "https://sourceforge.net/projects/libzueci/",
+        ),
+    )
+    // The animated sticker encoder, in every build's base APK; see
+    // native/webp-jni.
+    add(
+        Attribution(
+            "libwebp",
+            R.string.about_bundled_libwebp_used,
+            "Copyright (c) 2010, Google Inc.",
+            "BSD-3-Clause", "bsd-3-clause-libwebp.txt",
+            "https://chromium.googlesource.com/webm/libwebp",
+        ),
+    )
+    // The sticker template player, in every build: packaged, pinned for
+    // download, or a Play split. Skia's CPU raster with Skottie and the
+    // libraries it compiles in; see native/skottie-jni.
+    add(
+        Attribution(
+            "Skia (Skottie)",
+            R.string.about_bundled_skia_used,
+            "Copyright (c) 2011 Google Inc. and the Skia authors",
+            "BSD-3-Clause", "skottie-third-party.txt",
+            "https://skia.org",
+        ),
+    )
+    add(
+        Attribution(
+            "HarfBuzz",
+            R.string.about_bundled_harfbuzz_used,
+            "Copyright the HarfBuzz authors (Behdad Esfahbod, Google, Red Hat and others)",
+            "MIT", "skottie-third-party.txt",
+            "https://github.com/harfbuzz/harfbuzz",
+        ),
+    )
+    add(
+        Attribution(
+            "FreeType",
+            R.string.about_bundled_freetype_used,
+            "Portions of this software are copyright (C) 2026 The FreeType Project (www.freetype.org). All rights reserved.",
+            "FTL", "skottie-third-party.txt",
+            "https://freetype.org",
+        ),
+    )
+    add(
+        Attribution(
+            "libgrapheme, ICU, libpng, libjpeg-turbo, zlib, Expat",
+            R.string.about_bundled_skia_deps_used,
+            "Copyright their authors. This software is based in part on the work of the Independent JPEG Group.",
+            "ISC / Unicode-3.0 / libpng / BSD-3-Clause / IJG / zlib / MIT", "skottie-third-party.txt",
+            "https://skia.org",
         ),
     )
     if (BuildConfig.ENABLE_ML_KIT_SCANNERS) {
@@ -643,6 +826,20 @@ private val bundledAttributions: List<Attribution> = buildList {
             ),
         )
     }
+    if (ChewingRuntime.libraryShipped) {
+        // The optional Chewing engine for Zhuyin: libchewing in a library of
+        // its own (LGPL, so it can be replaced on its own), and the
+        // libchewing-data dictionary it downloads, under the same licence.
+        add(
+            Attribution(
+                "libchewing",
+                R.string.about_bundled_chewing_used,
+                "Copyright libchewing Core Team",
+                "LGPL-2.1-or-later", "lgpl-2.1-chewing.txt",
+                "https://github.com/chewing/libchewing",
+            ),
+        )
+    }
     if (EtNative.shipped) {
         // Offline Asr4All (#289): the runtime built into the app, and the
         // models it downloads, which carry their own restricted-use licence.
@@ -684,6 +881,34 @@ private val bundledAttributions: List<Attribution> = buildList {
                 "Copyright NVIDIA Corporation",
                 "CC-BY-4.0", "cc-by-4.0-parakeet.txt",
                 "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
+            ),
+        )
+        // Parakeets offered only as NPU builds, on a Snapdragon.
+        add(
+            Attribution(
+                "NVIDIA Parakeet TDT 0.6B v2",
+                R.string.about_bundled_parakeet_used,
+                "Copyright NVIDIA Corporation",
+                "CC-BY-4.0", "cc-by-4.0-parakeet.txt",
+                "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2",
+            ),
+        )
+        add(
+            Attribution(
+                "NVIDIA Parakeet TDT-CTC 110M",
+                R.string.about_bundled_parakeet_used,
+                "Copyright NVIDIA Corporation",
+                "CC-BY-4.0", "cc-by-4.0-parakeet.txt",
+                "https://huggingface.co/nvidia/parakeet-tdt_ctc-110m",
+            ),
+        )
+        add(
+            Attribution(
+                "NVIDIA Parakeet TDT-CTC 0.6B Japanese",
+                R.string.about_bundled_parakeet_used,
+                "Copyright NVIDIA Corporation",
+                "CC-BY-4.0", "cc-by-4.0-parakeet.txt",
+                "https://huggingface.co/nvidia/parakeet-tdt_ctc-0.6b-ja",
             ),
         )
         add(
@@ -830,7 +1055,7 @@ private val bundledAttributions: List<Attribution> = buildList {
                 "https://huggingface.co/facebook/mms-tts",
             ),
         )
-        // And Kokoro, which reads English and Mandarin ahead of MMS once fetched.
+        // And Kokoro, which reads its seven languages and accents ahead of MMS once fetched.
         add(
             Attribution(
                 "Kokoro-82M",
@@ -869,6 +1094,98 @@ private val bundledAttributions: List<Attribution> = buildList {
                 "Copyright 2025 (c) Meta Platforms, Inc. and affiliates",
                 "Apache-2.0", "apache-2.0.txt",
                 "https://github.com/facebookresearch/omnilingual-asr",
+            ),
+        )
+        add(
+            Attribution(
+                "Omnilingual WAXAL models",
+                R.string.about_bundled_waxal_used,
+                "Olufemi et al., The WAXAL ASR Benchmark (2026), on Meta's Omnilingual ASR; converted to ONNX for WM Keyboard",
+                "CC-BY-4.0", "cc-by-4.0-waxal.txt",
+                "https://huggingface.co/waxal-benchmarking",
+            ),
+        )
+        // Offline Sherpa's models beyond k2-fsa's own Zipformers, each
+        // downloaded on request under its own licence.
+        add(
+            Attribution(
+                "Nemotron 3.5 ASR Streaming",
+                R.string.about_bundled_nemotron_used,
+                "Copyright (c) NVIDIA Corporation; ONNX conversion by the k2-fsa project",
+                "OpenMDW-1.1", "openmdw-1.1.txt",
+                "https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b",
+            ),
+        )
+        add(
+            Attribution(
+                "Addis Scribe Streaming",
+                R.string.about_bundled_addis_scribe_used,
+                "Addis AI, on NVIDIA's Nemotron 3.5 ASR; all but the Amharic model converted to ONNX for WM Keyboard",
+                "OpenMDW-1.1", "openmdw-1.1.txt",
+                "https://huggingface.co/addisai/addis-scribe-streaming",
+            ),
+        )
+        add(
+            Attribution(
+                "Typhoon ASR Streaming",
+                R.string.about_bundled_typhoon_used,
+                "SCB 10X (Typhoon), on NVIDIA's Nemotron; ONNX conversion by ohmeet-com",
+                "OpenMDW-1.1", "openmdw-1.1.txt",
+                "https://huggingface.co/typhoon-ai/typhoon-asr-streaming-nemotron-0.6b",
+            ),
+        )
+        add(
+            Attribution(
+                "Nemotron ASR Streaming Farsi",
+                R.string.about_bundled_nemotron_farsi_used,
+                "mehdi-hf, on NVIDIA's Nemotron; ONNX conversion by mentisialog",
+                "OpenMDW-1.1", "openmdw-1.1.txt",
+                "https://huggingface.co/mehdi-hf/nemotron-asr-streaming-farsi",
+            ),
+        )
+        add(
+            Attribution(
+                "Dolphin",
+                R.string.about_bundled_dolphin_used,
+                "DataoceanAI and Tsinghua University; ONNX conversion by the k2-fsa project",
+                "Apache-2.0", "apache-2.0.txt",
+                "https://github.com/DataoceanAI/Dolphin",
+            ),
+        )
+        add(
+            Attribution(
+                "SenseVoice",
+                R.string.about_bundled_sense_voice_used,
+                "Copyright (C) 2023-2028 Alibaba Group; ONNX conversion by the k2-fsa project",
+                "FunASR Model Open Source License 1.1", "funasr-model-license.txt",
+                "https://github.com/FunAudioLLM/SenseVoice",
+            ),
+        )
+        add(
+            Attribution(
+                "WenetSpeech-Yue U2++ Conformer",
+                R.string.about_bundled_wenetspeech_yue_used,
+                "ASLP-lab; ONNX conversion by the k2-fsa project",
+                "Apache-2.0", "apache-2.0.txt",
+                "https://huggingface.co/ASLP-lab/WSYue-ASR",
+            ),
+        )
+        add(
+            Attribution(
+                "Moonshine (languages other than English)",
+                R.string.about_bundled_moonshine_languages_used,
+                "Copyright (c) 2025 Useful Sensors, Inc. (dba Moonshine AI); conversion by the k2-fsa project",
+                "Moonshine AI Community License", "moonshine-community-license.txt",
+                "https://github.com/moonshine-ai/moonshine",
+            ),
+        )
+        add(
+            Attribution(
+                "Qwen3-ASR",
+                R.string.about_bundled_qwen3_asr_used,
+                "Copyright 2026 Alibaba Cloud, the Qwen team",
+                "Apache-2.0", "apache-2.0.txt",
+                "https://github.com/QwenLM/Qwen3-ASR",
             ),
         )
         add(
@@ -918,6 +1235,26 @@ private val bundledAttributions: List<Attribution> = buildList {
             "https://github.com/unicode-org/icu4x",
         ),
     )
+    // The search stemmers in wm-engine (native/wm-engine/src/stem): most are
+    // ports of Lucene's light stemmers, several of those after Savoy's.
+    add(
+        Attribution(
+            "Apache Lucene light stemmers",
+            R.string.about_bundled_lucene_stemmers_used,
+            "Copyright The Apache Software Foundation",
+            "Apache-2.0", "apache-2.0.txt",
+            "https://github.com/apache/lucene",
+        ),
+    )
+    add(
+        Attribution(
+            "UniNE light stemmers",
+            R.string.about_bundled_savoy_stemmers_used,
+            "Copyright (c) 2005, Jacques Savoy",
+            "BSD-3-Clause", "bsd-3-clause-savoy.txt",
+            "http://members.unine.ch/jacques.savoy/clef/",
+        ),
+    )
     add(
         Attribution(
             "gemoji",
@@ -927,6 +1264,16 @@ private val bundledAttributions: List<Attribution> = buildList {
             "https://github.com/github/gemoji",
         ),
     )
+    // Dates and names built into assets/holidays/ by scripts/build_holidays.py.
+    add(
+        Attribution(
+            "holidays",
+            R.string.about_bundled_holidays_used,
+            "Copyright (c) Vacanza Team and individual contributors, dr-prodigy, 2017-2023, ryanss, 2014-2017",
+            "MIT", "mit-holidays.txt",
+            "https://github.com/vacanza/holidays",
+        ),
+    )
     add(
         Attribution(
             "BanglaTLit",
@@ -934,6 +1281,47 @@ private val bundledAttributions: List<Attribution> = buildList {
             "Copyright (c) 2024 Aplycaebous",
             "MIT", "mit-banglatlit.txt",
             "https://github.com/farhanishmam/BanglaTLit",
+        ),
+    )
+    add(
+        Attribution(
+            "NepType",
+            R.string.about_bundled_neptype_used,
+            "Copyright (c) 2026 Anup Dhakal and NepType contributors",
+            "MIT", "mit-neptype.txt",
+            "https://github.com/anuphunt/nep-type",
+        ),
+    )
+    // Shipped unchanged and read by our own code; the file lists every
+    // method's authors and licence.
+    add(
+        Attribution(
+            "jquery.ime input methods",
+            R.string.about_bundled_jquery_ime_used,
+            "Copyright the jquery.ime contributors and each method's authors, listed in the licence",
+            "GPL-3.0 / MIT", "jquery-ime.txt",
+            "https://github.com/wikimedia/jquery.ime",
+        ),
+    )
+    // Varnam's symbol tables, converted to text under assets/varnam/ with
+    // MPL-2.0's notice at the head of each; read by our own code, not govarnam.
+    add(
+        Attribution(
+            "Varnam schemes",
+            R.string.about_bundled_varnam_used,
+            "Copyright Navaneeth K N, Kumaran Venkataraman, Kishore96in, Raja Reddy Karri, Varun Reddy, Shwetha Thammaiah, Sharath Kr. Battaje",
+            "MPL-2.0", "mpl-2.0.txt",
+            "https://github.com/varnamproject/schemes",
+        ),
+    )
+    // Converted to this app's layout files; Apache-2.0 asks for the notice.
+    add(
+        Attribution(
+            "Indic Keyboard layouts",
+            R.string.about_bundled_indic_keyboard_used,
+            "Copyright 2013-2026 Jishnu Mohan, Swathanthra Malayalam Computing, ICFOSS, Arushi Dogra; Mon layout by Talachan",
+            "Apache-2.0", "apache-2.0.txt",
+            "https://github.com/smc/Indic-Keyboard",
         ),
     )
     // One row for 862 keyboards. Each carries its own MIT licence differing
@@ -1019,6 +1407,17 @@ private val bundledAttributions: List<Attribution> = buildList {
             "https://github.com/ekushey-org/bangla-bsti-mobile",
         ),
     )
+    // Issue #1409: the letter tables only, read by our own generator
+    // (scripts/gen_thumbkey_layouts.py); none of Thumb-Key's code is in the app.
+    add(
+        Attribution(
+            "Thumb-Key",
+            R.string.about_bundled_thumbkey_used,
+            "Copyright Dessalines and Thumb-Key contributors",
+            "AGPL-3.0", null,
+            "https://github.com/dessalines/thumb-key",
+        ),
+    )
     add(
         Attribution(
             "IndicXlit",
@@ -1035,6 +1434,15 @@ private val bundledAttributions: List<Attribution> = buildList {
             "Copyright (C) OmicronLab",
             "MPL-1.1", "mpl-1.1.txt",
             "https://github.com/omicronlab/ibus-avro",
+        ),
+    )
+    add(
+        Attribution(
+            "Brave clean-urls list",
+            R.string.about_bundled_brave_clean_urls_used,
+            "Copyright Brave Software, Inc. and the adblock-lists contributors",
+            "MPL-2.0", "mpl-2.0.txt",
+            "https://github.com/brave/adblock-lists",
         ),
     )
     add(
@@ -1092,6 +1500,18 @@ private val bundledAttributions: List<Attribution> = buildList {
             "Copyright 2020 The Inter Project Authors; Copyright 2018 The Manrope Project Authors",
             "SIL Open Font License 1.1", "ofl-1.1-fonts.txt",
             "https://github.com/rsms/inter",
+        ),
+    )
+    // The dynamic sticker templates' art library (assets/dynstickers/art/
+    // art.json): Noto Emoji's colour SVGs converted to Lottie shapes by
+    // tools/dynstickers/svg_to_lottie_shapes.py, beside drawings of our own.
+    add(
+        Attribution(
+            "Noto Emoji",
+            R.string.about_bundled_noto_emoji_art_used,
+            "Copyright Google LLC",
+            "Apache-2.0", "apache-2.0.txt",
+            "https://github.com/googlefonts/noto-emoji",
         ),
     )
 }
@@ -1197,6 +1617,13 @@ private val dataPackAttributions: List<Attribution> = buildList {
         "Copyright 2022 The Noto Project Authors",
         "SIL Open Font License 1.1", "ofl-1.1.txt",
         "https://github.com/notofonts/myanmar",
+    ))
+    add(Attribution(
+        "Noto Sans SignWriting",
+        R.string.about_pack_noto_signwriting_used,
+        "Copyright 2022 The Noto Project Authors",
+        "SIL Open Font License 1.1", "ofl-1.1.txt",
+        "https://github.com/notofonts/sign-writing",
     ))
     add(Attribution(
         "Noto Animated Emoji",
@@ -1567,6 +1994,8 @@ internal fun AboutSettings(
     onOpenStatistics: () -> Unit = {},
     onOpenEggGame: () -> Unit = {},
     onReplayOnboarding: () -> Unit = {},
+    /** Any other screen by its route: the credit overview (#1382) and the tool dashboard (#1397). */
+    onOpenRoute: (String) -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
@@ -1597,10 +2026,12 @@ internal fun AboutSettings(
         }
     }
 
-    // The version row's Android-style secret: seven taps open the keycap
-    // catcher. The counter never leaves this screen, and the row keeps
-    // looking like the inert fact it is the other 6 taps.
+    // A tap on the version row copies it (#1600). It is also Android's old
+    // secret: seven taps in a row open the keycap catcher, counted down from
+    // the fourth. Only taps that follow on each other count, so copying the
+    // version now and again never starts the countdown.
     var versionTaps by remember { mutableIntStateOf(0) }
+    var lastVersionTap by remember { mutableLongStateOf(0L) }
     var versionTapToast by remember { mutableStateOf<Toast?>(null) }
 
     // The launcher's name for the app lives in PackageManager, not in
@@ -1636,8 +2067,12 @@ internal fun AboutSettings(
                     },
                 ).joinToString("\n"),
                 value = BuildConfig.VERSION_NAME,
+                endIcon = Icons.Outlined.ContentCopy,
             ) {
-                versionTaps++
+                val now = SystemClock.uptimeMillis()
+                versionTaps = if (now - lastVersionTap > VERSION_TAP_GAP_MS) 1 else versionTaps + 1
+                lastVersionTap = now
+                if (versionTaps < 4) copyVersionDetails(context, flavor, channel)
                 when {
                     versionTaps >= 7 -> {
                         versionTaps = 0
@@ -1649,7 +2084,7 @@ internal fun AboutSettings(
                         versionTapToast?.cancel()
                         versionTapToast = Toast.makeText(
                             context,
-                            context.resources.getQuantityString(
+                            context.resources.safeQuantityString(
                                 R.plurals.egg_version_taps_body, left, left,
                             ),
                             Toast.LENGTH_SHORT,
@@ -1668,6 +2103,20 @@ internal fun AboutSettings(
                 R.string.update_action_notes,
                 stringResource(R.string.about_whats_new_subtitle, BuildConfig.VERSION_NAME),
             ) { showNotes = true }
+        }
+        item(level = SettingLevel.STANDARD) {
+            // The notes above, opened by themselves after an update (#730).
+            var on by remember { mutableStateOf(NewSettings.showNotesAfterUpdate(context)) }
+            ToggleSetting(
+                R.string.about_notes_after_update_title,
+                stringResource(R.string.about_notes_after_update_subtitle),
+                on,
+                default = true,
+                info = stringResource(R.string.about_notes_after_update_info),
+            ) {
+                on = it
+                NewSettings.setShowNotesAfterUpdate(context, it)
+            }
         }
         item {
             // The bar that walks through what the latest update added (#970)
@@ -1688,6 +2137,16 @@ internal fun AboutSettings(
                     NewSettings.replay(context)
                 }
             }
+        }
+        item(level = SettingLevel.STANDARD) {
+            // The walk above, without the new rows a switch that is off hides (#970).
+            ToggleSetting(
+                R.string.new_settings_skip_hidden_title,
+                stringResource(R.string.new_settings_skip_hidden_subtitle),
+                NewSettings.skipHidden,
+                default = false,
+                info = stringResource(R.string.new_settings_skip_hidden_info),
+            ) { NewSettings.setSkipHidden(context, it) }
         }
         item(level = SettingLevel.STANDARD) {
             // The licence identifier and the copyright line travel verbatim.
@@ -1741,7 +2200,24 @@ internal fun AboutSettings(
                 onClick = onOpenResources,
             )
         }
-        item(visible = FeatureLibraryList.offered, level = SettingLevel.STANDARD) { FeatureLibrariesNavRow() }
+        // What is left with each online service: none to ask in the offline build.
+        item(visible = !OfflineBuild.isThisBuild, level = SettingLevel.STANDARD, waitsOnSetting = false) {
+            NavRow(
+                R.string.providers_credits_title,
+                stringResource(R.string.providers_credits_subtitle),
+                route = PROVIDER_CREDITS_ROUTE,
+                onClick = { onOpenRoute(PROVIDER_CREDITS_ROUTE) },
+            )
+        }
+        item(level = SettingLevel.STANDARD) {
+            NavRow(
+                R.string.tool_dashboard_title,
+                stringResource(R.string.tool_dashboard_subtitle),
+                route = TOOL_DASHBOARD_ROUTE,
+                onClick = { onOpenRoute(TOOL_DASHBOARD_ROUTE) },
+            )
+        }
+        item(visible = FeatureLibraryList.offered, level = SettingLevel.STANDARD, waitsOnSetting = false) { FeatureLibrariesNavRow() }
         item {
             NavRow(
                 R.string.import_hub_title,
@@ -1791,7 +2267,7 @@ internal fun AboutSettings(
                 if (!Support.email(context, bugReportSubject, Support.bugReport())) {
                     Toast.makeText(
                         context,
-                        context.getString(R.string.about_no_email_app_error, Support.EMAIL),
+                        context.safeString(R.string.about_no_email_app_error, Support.EMAIL),
                         Toast.LENGTH_LONG,
                     ).show()
                 }
@@ -1807,6 +2283,7 @@ internal fun AboutSettings(
                 stringResource(R.string.feedback_shake_subtitle),
                 settings.watch { it.feedbackShortcuts.shake },
                 default = SettingsDefaults.feedbackShortcuts.shake,
+                info = stringResource(R.string.feedback_shake_info),
             ) { scope.launch { repository.setFeedbackShake(it) } }
         }
         item {
@@ -1819,6 +2296,7 @@ internal fun AboutSettings(
                 supported && settings.watch { it.feedbackShortcuts.screenshot },
                 enabled = supported,
                 default = SettingsDefaults.feedbackShortcuts.screenshot,
+                info = stringResource(R.string.feedback_screenshot_info),
             ) { scope.launch { repository.setFeedbackScreenshot(it) } }
         }
         item {
@@ -1830,6 +2308,7 @@ internal fun AboutSettings(
                 ),
                 selected = settings.watch { it.feedbackShortcuts.telegramRoute },
                 default = SettingsDefaults.feedbackShortcuts.telegramRoute,
+                info = stringResource(R.string.feedback_telegram_route_info),
             ) { scope.launch { repository.setFeedbackTelegramRoute(it) } }
         }
     }
@@ -1849,7 +2328,7 @@ internal fun AboutSettings(
                     englishName = nativeLanguageName("en"),
                 )
             }
-            item(visible = canDropLanguageSwitch, level = SettingLevel.ADVANCED) { KeepEnglishOnlyRow() }
+            item(visible = canDropLanguageSwitch, level = SettingLevel.ADVANCED, waitsOnSetting = false) { KeepEnglishOnlyRow() }
         }
         item(level = SettingLevel.STANDARD) {
             // The quiz answers still decide how many tools are pinned, how the
@@ -1893,6 +2372,7 @@ internal fun AboutSettings(
                 stringResource(R.string.settings_hidden_rows_subtitle),
                 settings.watch { it.appUi.hiddenSettingsRows },
                 default = SettingsDefaults.appUi.hiddenSettingsRows,
+                info = stringResource(R.string.settings_hidden_rows_info),
             ) { scope.launch { repository.setHiddenSettingsRows(it) } }
         }
         item {
@@ -1901,7 +2381,16 @@ internal fun AboutSettings(
                 stringResource(R.string.settings_switched_off_rows_subtitle),
                 settings.watch { it.appUi.switchedOffRows },
                 default = SettingsDefaults.appUi.switchedOffRows,
+                info = stringResource(R.string.settings_switched_off_rows_info),
             ) { scope.launch { repository.setSwitchedOffRows(it) } }
+        }
+        // The quick buttons beside search on every page (#1579).
+        item {
+            NavRow(
+                R.string.top_bar_screen_title,
+                stringResource(R.string.top_bar_nav_subtitle),
+                route = TOP_BAR_ROUTE,
+            ) { onOpenRoute(TOP_BAR_ROUTE) }
         }
         item {
             ToggleSetting(
@@ -1909,7 +2398,14 @@ internal fun AboutSettings(
                 stringResource(R.string.settings_also_under_subtitle),
                 settings.watch { it.appUi.alsoUnderLine },
                 default = SettingsDefaults.appUi.alsoUnderLine,
+                info = stringResource(R.string.settings_also_under_info),
             ) { scope.launch { repository.setAlsoUnderLine(it) } }
+        }
+        // The pictures above a setting's explanation: how they arrive, and
+        // the button that deletes the ones already here.
+        item {
+            HelpPicturesChoice()
+            HelpPicturesDelete()
         }
         item(level = SettingLevel.ADVANCED) {
             ToggleSetting(
@@ -1924,7 +2420,7 @@ internal fun AboutSettings(
                 },
             )
         }
-        item(visible = !television, level = SettingLevel.ADVANCED) {
+        item(visible = !television, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.about_launcher_shown_title,
                 stringResource(R.string.about_launcher_shown_subtitle),
@@ -1976,7 +2472,7 @@ internal fun AboutSettings(
     }
 
     SettingsGroup(stringResource(CommonR.string.common_share)) {
-        item(visible = !BuildConfig.ENABLE_FDROID) {
+        item(visible = !BuildConfig.ENABLE_FDROID, waitsOnSetting = false) {
             NavRow(
                 R.string.about_share_play_link,
                 PLAY_STORE_URL.removePrefix("https://"),
@@ -1984,7 +2480,7 @@ internal fun AboutSettings(
                 shareLink(context, PLAY_STORE_URL)
             }
         }
-        item(visible = !BuildConfig.ENABLE_PLAY_STORE) {
+        item(visible = !BuildConfig.ENABLE_PLAY_STORE, waitsOnSetting = false) {
             NavRow(
                 R.string.about_share_fdroid_link,
                 FDROID_URL.removePrefix("https://"),
@@ -1992,7 +2488,7 @@ internal fun AboutSettings(
                 shareLink(context, FDROID_URL)
             }
         }
-        item(visible = !BuildConfig.ENABLE_PLAY_STORE, level = SettingLevel.ADVANCED) {
+        item(visible = !BuildConfig.ENABLE_PLAY_STORE, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
             NavRow(
                 R.string.about_share_github_link,
                 SOURCE_URL.removePrefix("https://"),
@@ -2270,3 +2766,45 @@ private fun BrandTile(
     }
 }
 
+/** The longest wait between two taps on the version row that still count as one run of them. */
+private const val VERSION_TAP_GAP_MS = 2_000L
+
+/**
+ * What a bug report needs to name this build, as the version row shows it but
+ * in English whatever the app's language: the person reading the report is
+ * not the one who copied it.
+ */
+internal fun versionDetails(
+    version: String,
+    code: Int,
+    edition: String,
+    buildType: String,
+    channel: String,
+    commit: String,
+    commitDate: String,
+): String = listOfNotNull(
+    "WM Keyboard $version",
+    "$edition build ($buildType$channel), code $code",
+    if (commit.isEmpty()) null else listOf("Commit $commit", commitDate).filter { it.isNotEmpty() }.joinToString(" · "),
+).joinToString("\n")
+
+/** Puts [versionDetails] on the clipboard, and says so where the system does not. */
+private fun copyVersionDetails(context: Context, edition: String, channel: String) {
+    val text = versionDetails(
+        version = BuildConfig.VERSION_NAME,
+        code = BuildConfig.VERSION_CODE,
+        edition = edition,
+        buildType = BuildConfig.BUILD_TYPE,
+        channel = channel,
+        commit = BuildConfig.GIT_COMMIT,
+        commitDate = BuildConfig.GIT_COMMIT_DATE,
+    )
+    val copied = runCatching {
+        context.getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.about_version_title), text))
+    }.isSuccess
+    // Android 13 and later show their own confirmation for every copy.
+    if (copied && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        Toast.makeText(context, R.string.about_version_copied, Toast.LENGTH_SHORT).show()
+    }
+}

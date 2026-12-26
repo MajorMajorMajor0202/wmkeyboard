@@ -3,8 +3,8 @@
   "version": 1,
   "layout": {
     "id": "asset_sam_mni_alphabetical",
-    "name": "ꯃꯩꯇꯩꯂꯣꯟ alphabetical (Samsung)",
-    "langId": "mni",
+    "name": "Manipuri (Bengali) alphabetical (Samsung)",
+    "langId": "mni-Beng",
     "version": 2,
     "layers": {
       "letters": {

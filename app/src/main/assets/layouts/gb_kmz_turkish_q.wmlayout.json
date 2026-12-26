@@ -3,8 +3,8 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_kmz_turkish_q",
-    "name": "Khorasani Turkic (Arabic) Turkish-Q (Gboard)",
-    "langId": "kmz",
+    "name": "Khorasani Turkic (Latin) Turkish-Q (Gboard)",
+    "langId": "kmz-Latn",
     "version": 1,
     "layers": {
       "letters": {
@@ -625,10 +625,11 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
               "longPress": [
-                "!",
-                "?"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Comma"
             },
@@ -646,14 +647,11 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Period"
             },

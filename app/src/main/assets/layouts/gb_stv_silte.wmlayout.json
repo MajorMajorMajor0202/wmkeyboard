@@ -3,7 +3,7 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_stv_silte",
-    "name": "Silte (Ethiopic) Silt'e (Gboard)",
+    "name": "Silte (Ethiopic) (Gboard)",
     "langId": "stv",
     "version": 1,
     "layers": {
@@ -925,10 +925,11 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
               "longPress": [
-                "!",
-                "?"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Comma"
             },
@@ -946,14 +947,11 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Period"
             },

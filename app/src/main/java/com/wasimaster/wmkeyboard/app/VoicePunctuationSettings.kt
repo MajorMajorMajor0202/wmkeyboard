@@ -17,12 +17,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Add
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.core.voice.executorch.EtCatalog
 import com.wasimaster.wmkeyboard.core.voice.executorch.EtStore
 import com.wasimaster.wmkeyboard.core.voice.punctuation.DictationPunctuation
@@ -62,6 +62,7 @@ internal fun VoicePunctuationSetting(repository: SettingsRepository, settings: L
                     ),
                     selected = choice,
                     default = SettingsDefaults.whisper.punctuationModel,
+                    info = stringResource(R.string.voice_punctuation_choice_info),
                 ) { scope.launch { repository.setVoicePunctuationModel(it) } }
                 if (choice != PunctuationChoice.ENGLISH) {
                     PunctuationModelRow(settings)

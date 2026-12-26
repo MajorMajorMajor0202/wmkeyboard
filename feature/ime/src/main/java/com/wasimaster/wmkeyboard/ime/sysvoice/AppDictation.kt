@@ -13,18 +13,22 @@ import com.wasimaster.wmkeyboard.core.script.LanguageRegistry
 import com.wasimaster.wmkeyboard.core.script.RomanizedSpeech
 import com.wasimaster.wmkeyboard.core.settings.KeyboardSettings
 import com.wasimaster.wmkeyboard.core.settings.VoiceBarSettings
+import com.wasimaster.wmkeyboard.core.settings.geminiVoice
 import com.wasimaster.wmkeyboard.core.settings.isWhisperEnabled
 import com.wasimaster.wmkeyboard.core.settings.serverFor
 import com.wasimaster.wmkeyboard.core.settings.voiceFor
+import com.wasimaster.wmkeyboard.core.tools.GeminiTranscribe
 import com.wasimaster.wmkeyboard.core.tools.ToolHttp
 import com.wasimaster.wmkeyboard.core.tools.TranscriptionClient
 import com.wasimaster.wmkeyboard.core.voice.VoiceBias
 import com.wasimaster.wmkeyboard.core.voice.VoiceBiasRequest
+import com.wasimaster.wmkeyboard.core.voice.VoiceChoices
 import com.wasimaster.wmkeyboard.core.voice.VoiceClipGate
 import com.wasimaster.wmkeyboard.core.voice.VoiceDenoise
 import com.wasimaster.wmkeyboard.core.voice.VoiceInputEngine
 import com.wasimaster.wmkeyboard.core.voice.VoiceMics
 import com.wasimaster.wmkeyboard.core.voice.VoicePunctuation
+import com.wasimaster.wmkeyboard.core.voice.MicCapture
 import com.wasimaster.wmkeyboard.core.voice.VoiceSymbols
 import com.wasimaster.wmkeyboard.core.voice.VoiceSwearing
 import com.wasimaster.wmkeyboard.core.voice.VoiceStream
@@ -41,6 +45,7 @@ import com.wasimaster.wmkeyboard.core.voice.parakeet.ParakeetEngine
 import com.wasimaster.wmkeyboard.core.voice.punctuation.DictationPunctuation
 import com.wasimaster.wmkeyboard.core.voice.recognitionServices
 import com.wasimaster.wmkeyboard.core.voice.sherpa.OmnilingualEngine
+import com.wasimaster.wmkeyboard.core.voice.sherpa.Qwen3AsrEngine
 import com.wasimaster.wmkeyboard.core.voice.sherpa.SherpaEngine
 import com.wasimaster.wmkeyboard.core.voice.sherpa.SherpaNative
 import com.wasimaster.wmkeyboard.core.voice.vosk.VoskEngine
@@ -56,7 +61,6 @@ import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperModel
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperScript
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperStore
 import com.wasimaster.wmkeyboard.core.voice.whistle.WhistleEngine
-import com.wasimaster.wmkeyboard.core.voice.whistle.WhistleLanguages
 import com.wasimaster.wmkeyboard.core.voice.whistle.WhistleModelStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -221,6 +225,7 @@ class AppDictation(
             fallbackReady = fallback != null,
             serverReady = !forwardOnly && settings.whisper.serverFor(languageIds.first()).url.isNotBlank(),
             forwardReady = forwardTo != null || onDeviceRecognizer,
+            geminiReady = !forwardOnly && settings.geminiVoice() != null,
         )
         when (route) {
             AppDictationPlan.Route.ON_DEVICE -> (local ?: fallback)?.let { startCapture(it) } ?: fail(Error.NO_ENGINE)
@@ -269,10 +274,11 @@ class AppDictation(
                             languageIds.first(),
                             settings.whisper.modelId,
                             settings.whisper.modelByLang,
+                            bigOnCpu = WhisperCppPlan.bigModelsOnCpu(settings.whisper.compute),
                         )
                     )?.let { Local.Whisper(it) }
             }
-            "whistle" -> Local.Whistle.takeIf { whistleCovers() && WhistleModelStore.isDownloaded(filesDir) }
+            "whistle" -> Local.Whistle.takeIf { whistleCovers() && WhistleModelStore.isReady(filesDir) }
             else -> EtEngine.byId(choice.engine)
                 ?.takeIf(::etCovers)
                 ?.let { engine ->
@@ -294,21 +300,30 @@ class AppDictation(
      * engines, then Whisper, as the keyboard falls back offline.
      */
     private fun fallbackVoice(): Local? {
-        if (whistleCovers() && WhistleModelStore.isDownloaded(filesDir)) {
-            Local.Whistle.takeIf(::runtimeHere)?.let { return it }
+        // The engine picked to stand in goes first, as it does in the keyboard (#1812).
+        for (engine in VoiceChoices.standInOrder(settings.voiceBar.offlineEngine)) {
+            standIn(engine)?.takeIf(::runtimeHere)?.let { return it }
         }
-        for (engine in EtEngine.entries) {
-            if (etCovers(engine)) {
-                EtStore.active(filesDir, engine, languageIds)?.let { Local.Et(it) }?.takeIf(::runtimeHere)?.let { return it }
-            }
+        return null
+    }
+
+    /** [engine] on the model it would run for these languages, or null when it cannot take them. */
+    private fun standIn(engine: String): Local? = when (engine) {
+        VoiceChoices.WHISTLE -> Local.Whistle.takeIf { whistleCovers() && WhistleModelStore.isReady(filesDir) }
+        VoiceChoices.WHISPER -> if (!isWhisperEnabled()) {
+            null
+        } else {
+            WhisperStore.modelForLanguage(
+                filesDir,
+                languageIds.first(),
+                settings.whisper.modelId,
+                settings.whisper.modelByLang,
+                bigOnCpu = WhisperCppPlan.bigModelsOnCpu(settings.whisper.compute),
+            )?.let { Local.Whisper(it) }
         }
-        if (!isWhisperEnabled()) return null
-        return WhisperStore.modelForLanguage(
-            filesDir,
-            languageIds.first(),
-            settings.whisper.modelId,
-            settings.whisper.modelByLang,
-        )?.let { Local.Whisper(it) }?.takeIf(::runtimeHere)
+        else -> EtEngine.byId(engine)?.takeIf(::etCovers)
+            ?.let { EtStore.active(filesDir, it, languageIds) }
+            ?.let { Local.Et(it) }
     }
 
     /**
@@ -326,7 +341,8 @@ class AppDictation(
         }
     }
 
-    private fun whistleCovers(): Boolean = WhistleEngine.shipped && languageIds.all(WhistleLanguages::supports)
+    private fun whistleCovers(): Boolean =
+        WhistleEngine.shipped && languageIds.all { WhistleModelStore.covers(filesDir, it) }
 
     private fun etCovers(engine: EtEngine): Boolean = engine.runtimeShipped && languageIds.all(engine::supports)
 
@@ -350,11 +366,17 @@ class AppDictation(
 
     private fun startCapture(voice: Local?) {
         val live = (voice as? Local.Et)?.model?.takeIf { liveEngine(it.engine) }
-        val maxSeconds = when {
-            (voice as? Local.Et)?.model?.engine == EtEngine.PARAKEET -> ParakeetEngine.MAX_CLIP_SECONDS
+        val parakeet = (voice as? Local.Et)?.model?.takeIf { it.engine == EtEngine.PARAKEET }
+        val ownSeconds = when {
+            parakeet != null -> ParakeetEngine.maxClipSeconds(filesDir, parakeet)
             (voice as? Local.Whisper)?.model?.ggml == true || live != null -> WhisperCppPlan.MAX_CLIP_SECONDS
+            // The server or Gemini: no 30-second window of its own.
+            voice == null -> WhisperCppPlan.MAX_CLIP_SECONDS
             else -> WhisperMel.CHUNK_SECONDS
         }
+        // A full clip ends the request here, so "Longest clip" (#1809) may
+        // give one more room, never less.
+        val maxSeconds = maxOf(ownSeconds, settings.voiceBar.clipSeconds)
         val denoise = settings.whisper.denoise
             .takeIf { voice != null && it != VoiceDenoise.OFF }
             ?.let { VoiceDenoise.newStream(it, filesDir) }
@@ -371,6 +393,8 @@ class AppDictation(
             preferredDevice = VoiceMics.deviceFor(app, settings.voiceBar.mic),
             maxSeconds = maxSeconds,
             denoise = denoise,
+            // The source and gain the keyboard's own dictation records with (#1722).
+            capture = settings.voiceBar.let { MicCapture.of(it.micSource, it.micGainDb) },
         )
         if (!rec.start()) {
             fail(Error.MIC)
@@ -420,7 +444,7 @@ class AppDictation(
                 }
             }
             Local.Whistle -> scope.launch(Dispatchers.Default) {
-                runCatching { WhistleEngine.warm(WhistleModelStore.modelFile(filesDir)) }
+                runCatching { WhistleEngine.warm(WhistleModelStore.activeFile(filesDir)) }
             }
             is Local.Et -> if (!liveEngine(voice.model.engine)) {
                 scope.launch(EtNative.dispatcher) {
@@ -476,8 +500,9 @@ class AppDictation(
             conservative = settings.whisper.smartTurnConservative, graceMs = settings.whisper.vadGraceMs,
         )
         return when (model.engine) {
-            EtEngine.SHERPA -> SherpaEngine.newStream(filesDir, model, pauseMs, words, vad)
+            EtEngine.SHERPA -> SherpaEngine.newStream(filesDir, model, pauseMs, words, vad, languageIds)
             EtEngine.OMNILINGUAL -> OmnilingualEngine.newStream(filesDir, model, pauseMs, languageIds, vad)
+            EtEngine.QWEN3 -> Qwen3AsrEngine.newStream(filesDir, model, pauseMs, languageIds, words, vad)
             EtEngine.VOSK -> VoiceVad.endpointed(
                 VoskEngine.newStream(filesDir, model),
                 VoiceVad.phraseEnd(filesDir, vad, null, pauseMs),
@@ -534,7 +559,7 @@ class AppDictation(
         is Local.Whisper -> withContext(Dispatchers.Default) { transcribeWithWhisper(voice.model, pcm) }
         Local.Whistle -> withContext(Dispatchers.Default) {
             WhistleEngine.transcribe(
-                WhistleModelStore.modelFile(filesDir),
+                WhistleModelStore.activeFile(filesDir),
                 pcm,
                 language = languageIds.singleOrNull(),
                 keywords = biasWords(VoiceBias.RECOGNIZER_LIMIT),
@@ -571,6 +596,7 @@ class AppDictation(
                 WhisperCppPlan.prompt(model, biasWords(VoiceBias.RECOGNIZER_LIMIT)),
                 WhisperCppPlan.beamSize(model),
                 WhisperCppPlan.wantsGpu(model, settings.whisper.compute),
+                suppressSymbols = settings.voiceBar.suppressSymbols,
             ) ?: return ""
             val detected = model.multilingual && codes.isEmpty()
             return if (detected) WhisperScript.rescueAmong(result.text, languageIds) else result.text
@@ -589,7 +615,7 @@ class AppDictation(
 
     /** [pcm] through a file-by-file [model] in one go. On [liveDispatcher] only. */
     private fun transcribeWithEt(model: EtModel, pcm: FloatArray): String = when (model.engine) {
-        EtEngine.ASR4ALL, EtEngine.SHERPA, EtEngine.OMNILINGUAL, EtEngine.VOSK -> newLiveStream(model, liveWords(model)).let { stream ->
+        EtEngine.ASR4ALL, EtEngine.SHERPA, EtEngine.OMNILINGUAL, EtEngine.QWEN3, EtEngine.VOSK -> newLiveStream(model, liveWords(model)).let { stream ->
             try {
                 stream.feed(pcm)
                 stream.finish()
@@ -607,7 +633,11 @@ class AppDictation(
      * punctuation and capitals** is on and the typing mode is not plain.
      */
     private suspend fun punctuated(model: EtModel, text: String): String {
-        if (text.isBlank() || plain || !DictationPunctuation.needed(model) || !settings.whisper.punctuate) return text
+        if (text.isBlank() || plain || !DictationPunctuation.needed(model) || !settings.whisper.punctuate ||
+            settings.voiceBar.suppressPunctuation
+        ) {
+            return text
+        }
         // The recognizer's own symbols first, so the said ones stay; the
         // ending then leaves this phrase's alone.
         val heard = withoutSymbols(text)
@@ -622,6 +652,21 @@ class AppDictation(
     private suspend fun transcribeOnServer(pcm: FloatArray): String = withContext(Dispatchers.IO) {
         val whisper = settings.whisper
         val languageId = languageIds.first()
+        // Gemini takes the clip in place of the server, cleaned unless the
+        // typing mode is plain; there is no text of the app's to edit.
+        val gemini = settings.geminiVoice()
+        if (gemini != null && whisper.voiceFor(languageId).engine == AppDictationPlan.ENGINE_GEMINI) {
+            return@withContext GeminiTranscribe.transcribe(
+                gemini.apiKey,
+                gemini.model,
+                pcm,
+                GeminiTranscribe.Request(
+                    languages = languageIds.map { LanguageRegistry.byId(it).localeTag },
+                    vocabulary = biasWords(GeminiTranscribe.MAX_VOCABULARY),
+                    smart = !plain,
+                ),
+            )
+        }
         // The server detects the language itself when told nothing, and one
         // request can name one language only.
         val language = if (whisper.serverSendLanguage && languageIds.size == 1) {
@@ -723,9 +768,11 @@ class AppDictation(
     @Volatile
     private var symbolsSettled = false
 
-    /** [text] without the recognizer's symbols when "Suppress symbols" is on. */
-    private fun withoutSymbols(text: String): String =
-        if (settings.voiceBar.suppressSymbols) VoiceSymbols.strip(text) else text
+    /** [text] without the recognizer's symbols when "Suppress symbols" is on, nor its marks with "Leave out punctuation". */
+    private fun withoutSymbols(text: String): String {
+        val bare = if (settings.voiceBar.suppressSymbols) VoiceSymbols.strip(text) else text
+        return if (settings.voiceBar.suppressPunctuation) VoiceSymbols.stripPunctuation(bare) else bare
+    }
 
     /** [text] with its swear words masked when "Mask swear words" is on. */
     private fun masked(text: String): String =
@@ -756,7 +803,11 @@ class AppDictation(
         VoiceBias.select(VoiceBias.parseList(settings.whisper.biasWords), emptyList(), limit)
 
     private fun liveWords(model: EtModel): List<String> =
-        if (model.engine == EtEngine.SHERPA) biasWords(VoiceBias.RECOGNIZER_LIMIT) else emptyList()
+        if (model.engine == EtEngine.SHERPA || model.engine == EtEngine.QWEN3) {
+            biasWords(VoiceBias.RECOGNIZER_LIMIT)
+        } else {
+            emptyList()
+        }
 
     private fun liveEngine(engine: EtEngine): Boolean = engine.live
 

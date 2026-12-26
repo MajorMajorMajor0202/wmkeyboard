@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -13,10 +14,13 @@ import com.wasimaster.wmkeyboard.app.assistant.SettingsAssistantGate
 import com.wasimaster.wmkeyboard.core.settings.AI_STRIP_SUGGEST_CHARS_MAX
 import com.wasimaster.wmkeyboard.core.settings.AI_STRIP_SUGGEST_CHARS_MIN
 import com.wasimaster.wmkeyboard.core.settings.AiStripComposingDelayRange
+import com.wasimaster.wmkeyboard.core.settings.AiSuggestDisplay
 import com.wasimaster.wmkeyboard.core.settings.AiStripIdleRange
+import com.wasimaster.wmkeyboard.core.settings.AiStripTemperatures
 import com.wasimaster.wmkeyboard.core.settings.AiStripTimeoutRange
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Image
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Refresh
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Edit
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -37,8 +41,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +58,7 @@ import com.wasimaster.wmkeyboard.core.tools.BuiltInAiActions
 import com.wasimaster.wmkeyboard.core.tools.orderedAiActions
 import com.wasimaster.wmkeyboard.core.tools.visibleAiActions
 import androidx.compose.ui.platform.LocalContext
+import com.wasimaster.wmkeyboard.ime.wmtranslate.WmTranslateBridge
 import com.wasimaster.wmkeyboard.core.providers.ProviderTool
 import com.wasimaster.wmkeyboard.core.settings.AiProvider
 import com.wasimaster.wmkeyboard.core.settings.AiProviders
@@ -70,6 +76,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Check
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.wasimaster.wmkeyboard.ime.ui.KeyIcons
 
 /**
  * The AI screen on the settings root (#759): the two AI tools, the chat and
@@ -128,6 +135,7 @@ internal fun AiHubSettings(
                 stringResource(R.string.toolai_hub_settings_assistant_subtitle),
                 assistant,
                 default = SettingsDefaults.appUi.settingsAssistant,
+                info = stringResource(R.string.toolai_hub_settings_assistant_info),
             ) { on ->
                 // Off sends nothing more (#877): a question still out is
                 // retired, and its late answer goes nowhere.
@@ -170,6 +178,7 @@ internal fun AiHubSettings(
                 stringResource(R.string.toolai_hub_chat_button_everywhere_subtitle),
                 settings.watch { it.appUi.aiChatButtonEverywhere },
                 default = SettingsDefaults.appUi.aiChatButtonEverywhere,
+                info = stringResource(R.string.toolai_hub_chat_button_everywhere_info),
             ) { scope.launch { repository.setAiChatButtonEverywhere(it) } }
         }
     }
@@ -255,11 +264,47 @@ internal fun AiToolSettings(
                     subtitle = stringResource(R.string.toolai_ai_in_use_subtitle),
                     options = rows.map { it.key to providerTitle(context, it) },
                     selected = inUse,
+                    info = stringResource(R.string.toolai_ai_in_use_info),
                 ) { key ->
                     val provider = rows.firstOrNull { it.key == key }?.let { AiProviders.of(it.typeId) } ?: return@ChoiceSetting
                     scope.launch { repository.setAiProviderKey(key, provider) }
                 }
             }
+            // When the one in use fails, ask the next in the list instead.
+            item(level = SettingLevel.ADVANCED) {
+                ToggleSetting(
+                    R.string.toolai_ai_fallback_title,
+                    stringResource(R.string.toolai_ai_fallback_subtitle),
+                    settings.watch { it.ai.fallbackNext },
+                    info = stringResource(R.string.toolai_ai_fallback_info),
+                    default = SettingsDefaults.ai.fallbackNext,
+                ) { scope.launch { repository.setAiFallbackNext(it) } }
+            }
+        }
+    }
+    // A model that sees, looking at pictures for one that cannot: the chat's
+    // "Look at a picture" tool and the reply tool's screenshots.
+    val describerContext = LocalContext.current
+    // Read again only when the AI settings or the provider lists change: it
+    // looks at which models are on disk.
+    val describerAi = settings.watch { it.ai }
+    val describerRows = settings.watch { it.providers }
+    val describers = remember(describerAi, describerRows) {
+        com.wasimaster.wmkeyboard.ime.aichat.PictureDescriber.candidates(describerContext, settings.value)
+    }
+    SettingsGroup(stringResource(R.string.toolai_ai_pictures_group_title), level = SettingLevel.STANDARD) {
+        item {
+            ChoiceSetting(
+                R.string.toolai_ai_picture_describer_title,
+                subtitle = stringResource(
+                    if (describers.isEmpty()) R.string.toolai_ai_picture_describer_none else R.string.toolai_ai_picture_describer_subtitle,
+                ),
+                options = listOf("" to stringResource(R.string.toolai_ai_picture_describer_off)) +
+                    describers.map { it.key to com.wasimaster.wmkeyboard.ime.aichat.PictureDescriber.label(describerContext, it) },
+                selected = settings.watch { s -> s.ai.pictureDescriber.takeIf { key -> describers.any { it.key == key } }.orEmpty() },
+                default = "",
+                info = stringResource(R.string.toolai_ai_picture_describer_info),
+            ) { key -> scope.launch { repository.setAiPictureDescriber(key) } }
         }
     }
     // The on-device model manager, each service's extra headers and its
@@ -302,6 +347,7 @@ internal fun AiToolSettings(
                 stringResource(R.string.toolai_ai_show_thinking_subtitle),
                 settings.watch { it.ai.showThinking },
                 default = SettingsDefaults.ai.showThinking,
+                info = stringResource(R.string.toolai_ai_show_thinking_info),
             ) { scope.launch { repository.setAiShowThinking(it) } }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -310,6 +356,7 @@ internal fun AiToolSettings(
                 stringResource(R.string.toolai_ai_model_picker_subtitle),
                 settings.watch { it.ai.panelModelPicker },
                 default = SettingsDefaults.ai.panelModelPicker,
+                info = stringResource(R.string.toolai_ai_model_picker_info),
             ) { scope.launch { repository.setAiPanelModelPicker(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -318,6 +365,7 @@ internal fun AiToolSettings(
                 stringResource(R.string.toolai_ai_diff_subtitle),
                 diffView,
                 default = SettingsDefaults.ai.diffView,
+                info = stringResource(R.string.toolai_ai_diff_info),
             ) { scope.launch { repository.setAiDiffView(it) } }
         }
         item(visible = diffView, level = SettingLevel.ADVANCED) {
@@ -326,7 +374,18 @@ internal fun AiToolSettings(
                 stringResource(R.string.toolai_ai_diff_first_subtitle),
                 settings.watch { it.ai.diffOpensFirst },
                 default = SettingsDefaults.ai.diffOpensFirst,
+                info = stringResource(R.string.toolai_ai_diff_first_info),
             ) { scope.launch { repository.setAiDiffOpensFirst(it) } }
+        }
+        // The AI tool's hold on the toolbar (#1890).
+        item(level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.toolai_ai_hold_menu_title,
+                stringResource(R.string.toolai_ai_hold_menu_subtitle),
+                settings.watch { it.ai.holdPicksAction },
+                default = SettingsDefaults.ai.holdPicksAction,
+                info = stringResource(R.string.toolai_ai_hold_menu_info),
+            ) { scope.launch { repository.setAiHoldPicksAction(it) } }
         }
     }
     // The continuation chip in the suggestion strip (#944). The one AI feature
@@ -350,7 +409,35 @@ internal fun AiToolSettings(
                 },
                 stripSuggest,
                 default = SettingsDefaults.ai.stripSuggest,
+                info = stringResource(R.string.toolai_strip_suggest_info),
             ) { scope.launch { repository.setAiStripSuggest(it) } }
+        }
+        item(visible = stripSuggest, level = SettingLevel.STANDARD) {
+            ChoiceSetting(
+                title = R.string.toolai_strip_suggest_display_title,
+                subtitle = stringResource(R.string.toolai_strip_suggest_display_subtitle),
+                options = listOf(
+                    AiSuggestDisplay.INLINE to stringResource(R.string.toolai_strip_suggest_display_inline),
+                    AiSuggestDisplay.STRIP to stringResource(R.string.toolai_strip_suggest_display_strip),
+                    AiSuggestDisplay.BOTH to stringResource(R.string.toolai_strip_suggest_display_both),
+                ),
+                selected = settings.watch { it.ai.stripSuggestDisplay },
+                default = SettingsDefaults.ai.stripSuggestDisplay,
+                info = stringResource(R.string.toolai_strip_suggest_display_info),
+            ) { scope.launch { repository.setAiStripSuggestDisplay(it) } }
+        }
+        // Reads the chat through the screen-reading accessibility service,
+        // which only the F-Droid and GitHub builds have.
+        if (ChannelFeatures.SCREEN_CONTEXT) {
+            item(visible = stripSuggest, level = SettingLevel.STANDARD) {
+                ToggleSetting(
+                    R.string.toolai_strip_suggest_chat_title,
+                    stringResource(R.string.toolai_strip_suggest_chat_subtitle),
+                    settings.watch { it.ai.stripSuggestChat },
+                    default = SettingsDefaults.ai.stripSuggestChat,
+                    info = stringResource(R.string.toolai_strip_suggest_chat_info),
+                ) { scope.launch { repository.setAiStripSuggestChat(it) } }
+            }
         }
         item(visible = stripSuggest, level = SettingLevel.STANDARD) {
             ToggleSetting(
@@ -358,6 +445,7 @@ internal fun AiToolSettings(
                 stringResource(R.string.toolai_strip_suggest_word_only_subtitle),
                 stripWordOnly,
                 default = SettingsDefaults.ai.stripSuggestWordOnly,
+                info = stringResource(R.string.toolai_strip_suggest_word_only_info),
             ) { scope.launch { repository.setAiStripSuggestWordOnly(it) } }
         }
         item(visible = stripSuggest && !stripWordOnly, level = SettingLevel.ADVANCED) {
@@ -368,6 +456,7 @@ internal fun AiToolSettings(
                 range = AI_STRIP_SUGGEST_CHARS_MIN.toFloat()..AI_STRIP_SUGGEST_CHARS_MAX.toFloat(),
                 display = { numberFormat.format((it / 10f).roundToInt() * 10) },
                 default = SettingsDefaults.ai.stripSuggestChars.toFloat(),
+                info = stringResource(R.string.toolai_strip_suggest_chars_info),
             ) { scope.launch { repository.setAiStripSuggestChars((it / 10f).roundToInt() * 10) } }
         }
         item(visible = stripSuggest, level = SettingLevel.STANDARD) {
@@ -376,6 +465,7 @@ internal fun AiToolSettings(
                 stringResource(R.string.toolai_strip_suggest_composing_subtitle),
                 stripComposing,
                 default = SettingsDefaults.ai.stripSuggestComposing,
+                info = stringResource(R.string.toolai_strip_suggest_composing_info),
             ) { scope.launch { repository.setAiStripSuggestComposing(it) } }
         }
         // Off only with the other on: both off is the main switch's job.
@@ -385,6 +475,7 @@ internal fun AiToolSettings(
                 stringResource(R.string.toolai_strip_suggest_after_word_subtitle),
                 settings.watch { it.ai.stripSuggestAfterWord },
                 default = SettingsDefaults.ai.stripSuggestAfterWord,
+                info = stringResource(R.string.toolai_strip_suggest_after_word_info),
             ) { scope.launch { repository.setAiStripSuggestAfterWord(it) } }
         }
         item(visible = stripSuggest, level = SettingLevel.ADVANCED) {
@@ -393,6 +484,7 @@ internal fun AiToolSettings(
                 stringResource(R.string.toolai_strip_suggest_after_words_subtitle),
                 settings.watch { it.ai.stripSuggestAfterWords },
                 default = SettingsDefaults.ai.stripSuggestAfterWords,
+                info = stringResource(R.string.toolai_strip_suggest_after_words_info),
             ) { scope.launch { repository.setAiStripSuggestAfterWords(it) } }
         }
         item(visible = stripSuggest, level = SettingLevel.ADVANCED) {
@@ -427,6 +519,77 @@ internal fun AiToolSettings(
                 SettingsDefaults.ai.stripSuggestComposingTimeoutMs,
             ) { ms -> scope.launch { repository.setAiStripSuggestComposingTimeout(ms) } }
         }
+        // #1048's extras: when to ask, whom, how freely, and where not.
+        item(visible = stripSuggest, level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.toolai_strip_suggest_only_unsure_title,
+                stringResource(R.string.toolai_strip_suggest_only_unsure_subtitle),
+                settings.watch { it.ai.stripSuggestOnlyUnsure },
+                default = SettingsDefaults.ai.stripSuggestOnlyUnsure,
+                info = stringResource(R.string.toolai_strip_suggest_only_unsure_info),
+            ) { scope.launch { repository.setAiStripSuggestOnlyUnsure(it) } }
+        }
+        item(visible = stripSuggest && rows.size > 1, level = SettingLevel.STANDARD) {
+            val context = LocalContext.current
+            ChoiceSetting(
+                R.string.toolai_strip_suggest_provider_title,
+                subtitle = stringResource(R.string.toolai_strip_suggest_provider_subtitle),
+                options = listOf("" to stringResource(R.string.toolai_strip_suggest_provider_same)) +
+                    rows.map { it.key to providerTitle(context, it) },
+                selected = settings.watch { s -> s.ai.stripSuggestProvider.takeIf { key -> rows.any { it.key == key } }.orEmpty() },
+                default = "",
+                info = stringResource(R.string.toolai_strip_suggest_provider_info),
+            ) { key -> scope.launch { repository.setAiStripSuggestProvider(key) } }
+        }
+        item(visible = stripSuggest, level = SettingLevel.ADVANCED) {
+            ChoiceSetting(
+                R.string.toolai_strip_suggest_temperature_title,
+                subtitle = stringResource(R.string.toolai_strip_suggest_temperature_subtitle),
+                options = AiStripTemperatures.map { value ->
+                    value to stringResource(
+                        when {
+                            value < 0f -> R.string.toolai_strip_suggest_temperature_default
+                            value < 0.5f -> R.string.toolai_strip_suggest_temperature_focused
+                            value < 0.9f -> R.string.toolai_strip_suggest_temperature_balanced
+                            else -> R.string.toolai_strip_suggest_temperature_varied
+                        },
+                    )
+                },
+                selected = settings.watch { s ->
+                    AiStripTemperatures.firstOrNull { it == s.ai.stripSuggestTemperature } ?: AiStripTemperatures.first()
+                },
+                default = SettingsDefaults.ai.stripSuggestTemperature,
+                info = stringResource(R.string.toolai_strip_suggest_temperature_info),
+            ) { value -> scope.launch { repository.setAiStripSuggestTemperature(value) } }
+        }
+        item(visible = stripSuggest, level = SettingLevel.ADVANCED) {
+            TextFieldSetting(
+                label = stringResource(R.string.toolai_strip_suggest_prompt_title),
+                value = settings.value.ai.stripSuggestPrompt,
+                hint = stringResource(R.string.toolai_strip_suggest_prompt_hint),
+                default = "",
+            ) { repository.setAiStripSuggestPrompt(it) }
+        }
+    }
+    // One switch per keyboard language, for a language the model writes
+    // badly or a language the user would rather not send (#1048).
+    val stripLanguages = settings.watch { s -> s.enabledLanguages.map { it.id to it.displayName.substringBefore(" · ") } }
+    if (stripSuggest && stripLanguages.size > 1) {
+        val off = settings.watch { it.ai.stripSuggestOffLanguages }
+        SettingsGroup(
+            stringResource(R.string.toolai_strip_suggest_languages_title),
+            info = stringResource(R.string.toolai_strip_suggest_languages_info),
+        ) {
+            for ((id, name) in stripLanguages) {
+                item(key = "strip_lang_$id", level = SettingLevel.ADVANCED) {
+                    ToggleSetting(
+                        title = name,
+                        subtitle = null,
+                        checked = id !in off,
+                    ) { on -> scope.launch { repository.setAiStripSuggestLanguage(id, on) } }
+                }
+            }
+        }
     }
     SettingsGroup(
         stringResource(R.string.toolai_ai_tools_group_title),
@@ -442,22 +605,23 @@ internal fun AiToolSettings(
         ),
         level = SettingLevel.STANDARD,
     ) {
-        item(visible = searchReady) {
+        item(visible = searchReady && !OfflineBuild.isThisBuild, waitsOnSetting = !OfflineBuild.isThisBuild) {
             ToggleSetting(
                 R.string.toolai_ai_tool_search_title,
                 stringResource(R.string.toolai_ai_tool_search_subtitle),
                 toolSearch,
                 default = SettingsDefaults.ai.toolWebSearch,
+                info = stringResource(R.string.toolai_ai_tool_search_info),
             ) { scope.launch { repository.setAiToolWebSearch(it) } }
         }
-        item(visible = !searchReady) {
+        item(visible = !searchReady, waitsOnSetting = false) {
             NavRow(
                 title = R.string.toolai_ai_tool_search_needs_setup_title,
                 subtitle = stringResource(R.string.toolai_ai_tool_search_needs_setup_subtitle),
                 onClick = { onNavigate(toolRoute(ToolbarTool.WEB_SEARCH)) },
             )
         }
-        item {
+        item(visible = !OfflineBuild.isThisBuild, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.toolai_ai_tool_fetch_title,
                 stringResource(R.string.toolai_ai_tool_fetch_subtitle),
@@ -475,7 +639,8 @@ internal fun AiToolSettings(
                 onClick = { onNavigate(AI_BUILT_IN_TOOLS_ROUTE) },
             )
         }
-        item(level = SettingLevel.ADVANCED) {
+        // An MCP server is reached over a socket, which the offline build may not open.
+        item(visible = !OfflineBuild.isThisBuild, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
             // The count is of the servers that are on, which is what decides
             // whether the model is offered anything from them at all.
             val enabledServers = settings.watch { s -> s.ai.mcpServers.count { it.enabled } }
@@ -525,6 +690,7 @@ internal fun AiToolSettings(
                 stringResource(R.string.toolai_chat_enter_sends_subtitle),
                 settings.watch { it.ai.chatEnterSends },
                 default = SettingsDefaults.ai.chatEnterSends,
+                info = stringResource(R.string.toolai_chat_enter_sends_info),
             ) { scope.launch { repository.setAiChatEnterSends(it) } }
         }
         // The model that answered names the chat (#882), on both chats.
@@ -534,6 +700,7 @@ internal fun AiToolSettings(
                 stringResource(R.string.toolai_chat_auto_rename_subtitle),
                 settings.watch { it.ai.chatAutoRename },
                 default = SettingsDefaults.ai.chatAutoRename,
+                info = stringResource(R.string.toolai_chat_auto_rename_info),
             ) { scope.launch { repository.setAiChatAutoRename(it) } }
         }
         // Suggested next questions under an answer, from cloud models only.
@@ -543,11 +710,27 @@ internal fun AiToolSettings(
                 stringResource(R.string.toolai_chat_follow_ups_subtitle),
                 settings.watch { it.ai.chatFollowUps },
                 default = SettingsDefaults.ai.chatFollowUps,
+                info = stringResource(R.string.toolai_chat_follow_ups_info),
             ) { scope.launch { repository.setAiChatFollowUps(it) } }
         }
-        // The chat's Deep research mode: how far a report goes, and whether
-        // its plan waits for Start.
+        // Answers read out like a voice assistant's (#1402).
         item(level = SettingLevel.STANDARD) {
+            ChoiceSetting(
+                R.string.toolai_chat_speak_title,
+                subtitle = stringResource(R.string.toolai_chat_speak_subtitle),
+                options = listOf(
+                    com.wasimaster.wmkeyboard.core.tools.AiSpeakReplies.OFF to stringResource(R.string.toolai_chat_speak_off),
+                    com.wasimaster.wmkeyboard.core.tools.AiSpeakReplies.VOICE to stringResource(R.string.toolai_chat_speak_voice),
+                    com.wasimaster.wmkeyboard.core.tools.AiSpeakReplies.ALWAYS to stringResource(R.string.toolai_chat_speak_always),
+                ),
+                selected = settings.watch { it.ai.chatSpeak },
+                default = SettingsDefaults.ai.chatSpeak,
+                info = stringResource(R.string.toolai_chat_speak_info),
+            ) { scope.launch { repository.setAiChatSpeak(it) } }
+        }
+        // The chat's Deep research mode: how far a report goes, and whether
+        // its plan waits for Start. It researches the web, so not offline.
+        item(visible = !OfflineBuild.isThisBuild, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ChoiceSetting(
                 R.string.toolai_research_depth_title,
                 subtitle = stringResource(R.string.toolai_research_depth_subtitle),
@@ -558,14 +741,16 @@ internal fun AiToolSettings(
                 ),
                 selected = settings.watch { it.ai.research.depth },
                 default = SettingsDefaults.ai.research.depth,
+                info = stringResource(R.string.toolai_research_depth_info),
             ) { scope.launch { repository.setAiResearchDepth(it) } }
         }
-        item(level = SettingLevel.ADVANCED) {
+        item(visible = !OfflineBuild.isThisBuild, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.toolai_research_review_plan_title,
                 stringResource(R.string.toolai_research_review_plan_subtitle),
                 settings.watch { it.ai.research.reviewPlan },
                 default = SettingsDefaults.ai.research.reviewPlan,
+                info = stringResource(R.string.toolai_research_review_plan_info),
             ) { scope.launch { repository.setAiResearchReviewPlan(it) } }
         }
         // "Ask AI" in other apps' selection menus (#897). AskAiSelectionMenu
@@ -576,6 +761,7 @@ internal fun AiToolSettings(
                 stringResource(R.string.toolai_ai_selection_menu_subtitle),
                 settings.watch { it.ai.selectionMenu },
                 default = SettingsDefaults.ai.selectionMenu,
+                info = stringResource(R.string.toolai_ai_selection_menu_info),
             ) { scope.launch { repository.setAiSelectionMenu(it) } }
         }
         // The phone's digital assistant (#1143). SystemVoiceComponents
@@ -595,6 +781,16 @@ internal fun AiToolSettings(
                 R.string.toolai_assistant_pick_title,
                 stringResource(R.string.toolai_assistant_pick_subtitle),
             ) { openVoiceInputSettings(context, R.string.toolai_assistant_pick_hint) }
+        }
+        // The gesture starts voice typing while the keyboard is up (#1681).
+        if (phoneAssistant) item(level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.toolai_assistant_voice_title,
+                stringResource(R.string.toolai_assistant_voice_subtitle),
+                settings.watch { it.ai.assistantVoice },
+                info = stringResource(R.string.toolai_assistant_voice_info),
+                default = SettingsDefaults.ai.assistantVoice,
+            ) { scope.launch { repository.setAiAssistantVoice(it) } }
         }
     }
     SettingsGroup(stringResource(R.string.toolai_ai_actions_group_title)) {
@@ -731,7 +927,7 @@ internal fun AiActionsSettings(
             }
         } else null,
     ) {
-        item(visible = reordering) {
+        item(visible = reordering, waitsOnSetting = false) {
             ReorderableColumn(
                 ordered,
                 label = { names[it.id].orEmpty() },
@@ -809,6 +1005,7 @@ internal fun AiActionsSettings(
             }
         }
     }
+    if (!replies && !reordering) ImportFromWmTranslate(repository)
     RegisterAddFab(stringResource(if (replies) R.string.toolai_reply_tone_new else R.string.toolai_ai_action_new_title)) {
         val prefix = if (replies) BuiltInAiReplyTones.CUSTOM_PREFIX else BuiltInAiActions.CUSTOM_PREFIX
         onNavigate("ai_action_edit/" + prefix + System.currentTimeMillis())
@@ -866,6 +1063,9 @@ internal fun AiActionEditor(
     var append by remember(actionId) {
         mutableStateOf(existing?.insertMode == AiInsertMode.APPEND)
     }
+    // What its button on the selection bar wears (#1892): a key icon's name or an emoji.
+    var icon by remember(actionId) { mutableStateOf(existing?.icon.orEmpty()) }
+    var pickingIcon by remember(actionId) { mutableStateOf(false) }
 
     fun draft() = AiActionSpec(
         id = actionId,
@@ -879,6 +1079,7 @@ internal fun AiActionEditor(
         prefillPrompt = prefillPrompt,
         worksWithoutText = worksWithoutText,
         surface = surface,
+        icon = icon.trim(),
     )
 
     // The prompt is stored either as the whole task, or as the text the
@@ -897,6 +1098,33 @@ internal fun AiActionEditor(
                 value = name,
                 onValueChange = { name = it },
                 label = { Text(stringResource(R.string.toolai_ai_action_name_label)) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        // A tone has no button of its own to wear one.
+        item(visible = !tone) {
+            val named = KeyIcons.byName(icon.trim().takeIf { it.isNotEmpty() })
+            OutlinedTextField(
+                value = icon,
+                onValueChange = { icon = it.take(AiActionIconMaxLength) },
+                label = { Text(stringResource(R.string.toolai_ai_action_icon_label)) },
+                supportingText = { Text(stringResource(R.string.toolai_ai_action_icon_hint)) },
+                leadingIcon = if (named != null) {
+                    { Icon(named, contentDescription = null) }
+                } else {
+                    null
+                },
+                trailingIcon = {
+                    IconButton(onClick = { pickingIcon = true }) {
+                        Icon(
+                            Icons.Outlined.Image,
+                            contentDescription = stringResource(R.string.toolai_ai_action_icon_pick_desc),
+                        )
+                    }
+                },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -945,6 +1173,7 @@ internal fun AiActionEditor(
                 R.string.toolai_ai_action_ask_title,
                 stringResource(R.string.toolai_ai_action_ask_subtitle),
                 askEachRun,
+                info = stringResource(R.string.toolai_ai_action_ask_info),
             ) { askEachRun = it }
         }
         item(visible = askEachRun, level = SettingLevel.ADVANCED) {
@@ -952,6 +1181,7 @@ internal fun AiActionEditor(
                 R.string.toolai_ai_action_prefill_title,
                 stringResource(R.string.toolai_ai_action_prefill_subtitle),
                 prefillPrompt,
+                info = stringResource(R.string.toolai_ai_action_prefill_info),
             ) { prefillPrompt = it }
         }
         if (!tone) item(level = SettingLevel.STANDARD) {
@@ -959,6 +1189,7 @@ internal fun AiActionEditor(
                 R.string.toolai_ai_action_empty_field_title,
                 stringResource(R.string.toolai_ai_action_empty_field_subtitle),
                 worksWithoutText,
+                info = stringResource(R.string.toolai_ai_action_empty_field_info),
             ) { worksWithoutText = it }
         }
         if (!tone) item(level = SettingLevel.ADVANCED) {
@@ -966,6 +1197,7 @@ internal fun AiActionEditor(
                 R.string.toolai_ai_action_before_cursor_title,
                 stringResource(R.string.toolai_ai_action_before_cursor_subtitle),
                 beforeCursor,
+                info = stringResource(R.string.toolai_ai_action_before_cursor_info),
             ) { beforeCursor = it }
         }
         if (!tone) item(level = SettingLevel.STANDARD) {
@@ -973,6 +1205,7 @@ internal fun AiActionEditor(
                 R.string.toolai_ai_action_append_title,
                 stringResource(R.string.toolai_ai_action_append_subtitle),
                 append,
+                info = stringResource(R.string.toolai_ai_action_append_info),
             ) { append = it }
         }
         // A tone is always framed by the reply prompt: its guard is what keeps
@@ -983,6 +1216,7 @@ internal fun AiActionEditor(
                     R.string.toolai_ai_action_raw_title,
                     stringResource(R.string.toolai_ai_action_raw_subtitle),
                     rawPrompt,
+                    info = stringResource(R.string.toolai_ai_action_raw_info),
                 ) { rawPrompt = it }
             }
             // A raw prompt is sent as written, frame and all: `AiPrompts`
@@ -993,6 +1227,7 @@ internal fun AiActionEditor(
                     R.string.toolai_ai_action_output_only_title,
                     stringResource(R.string.toolai_ai_action_output_only_subtitle),
                     outputOnly,
+                    info = stringResource(R.string.toolai_ai_action_output_only_info),
                 ) { outputOnly = it }
             }
         }
@@ -1019,6 +1254,19 @@ internal fun AiActionEditor(
                 )
             }
         }
+    }
+    if (pickingIcon) {
+        KeyIconPickerDialog(
+            title = stringResource(R.string.toolai_ai_action_icon_label),
+            selected = icon.trim().takeIf { KeyIcons.byName(it) != null },
+            // The bar draws the icon by name only.
+            allowLibrary = false,
+            onDismiss = { pickingIcon = false },
+            onPick = { name ->
+                pickingIcon = false
+                icon = name.orEmpty()
+            },
+        )
     }
     Row(modifier = Modifier.padding(horizontal = 16.dp)) {
         // For a shipped action this is a reset, not a delete: dropping the
@@ -1055,5 +1303,44 @@ internal fun AiActionEditor(
                 onDone()
             },
         ) { Text(stringResource(CommonR.string.common_save)) }
+    }
+}
+
+/** An action's icon field holds a name or an emoji or two, never a paragraph. */
+private const val AiActionIconMaxLength = 40
+
+/**
+ * WM Translate's AI actions brought into this list, when the app is here and trusted. They come
+ * under ids of their own, so a second import updates them instead of adding copies.
+ */
+@Composable
+private fun ImportFromWmTranslate(repository: SettingsRepository) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val here = remember { WmTranslateBridge.installed(context) }
+    if (!here) return
+    var said by remember { mutableStateOf<String?>(null) }
+    val res = context.resources
+    SettingsGroup(stringResource(R.string.toolai_ai_actions_import_group)) {
+        item {
+            WmRow(
+                title = stringResource(R.string.toolai_ai_actions_import_wmtranslate),
+                icon = SettingsRowIcons[R.string.toolai_ai_actions_import_wmtranslate],
+                supporting = { Text(said ?: stringResource(R.string.toolai_ai_actions_import_wmtranslate_desc)) },
+                onClick = {
+                    scope.launch {
+                        val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { WmTranslateBridge.actions(context) }.getOrNull() }
+                        said = when {
+                            got == null -> res.getString(R.string.toolai_ai_actions_import_wmtranslate_off)
+                            got.isEmpty() -> res.getString(R.string.toolai_ai_actions_import_wmtranslate_none)
+                            else -> {
+                                got.forEach { repository.upsertAiAction(it) }
+                                res.safeQuantityString(R.plurals.toolai_ai_actions_imported, got.size, got.size)
+                            }
+                        }
+                    }
+                },
+            )
+        }
     }
 }

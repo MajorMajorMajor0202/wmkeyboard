@@ -98,8 +98,10 @@ Vibrate, turn on the flashlight, read text aloud, and read the battery level.
 
 ### `share` (API 5)
 
-Hand text to another app or open an https link. The keyboard always shows what
-is being shared, and where, before it goes.
+Hand text to another app or open a link. The keyboard shows what is shared,
+and where, before it goes. A link opened with `ask=False` skips that step and
+goes straight to the app the phone uses for it, so the keyboard allows it only
+while the plugin answers a tap or a hold of the user's own in its panel.
 
 ### `notifications` (API 5)
 
@@ -110,6 +112,14 @@ Show a notification, titled with your plugin's name.
 Set an alarm or start a timer in the keyboard's own Clock. The keyboard says
 so on screen each time, naming your plugin, and the alarm or timer is the
 user's from then on. Your plugin never sees the user's alarms.
+
+### `previews` (API 5)
+
+Show files in the keyboard's [file manager](/tools/files/). Your plugin reads
+the one file the user opens with it, and draws it. It never sees the file's
+path, its folder or any other file, and each call starts from nothing. Needed
+exactly when the manifest lists `previews`.
+[Showing files](/plugins/guides/file-previews/) explains how.
 
 ## Risky permissions
 
@@ -199,6 +209,11 @@ A local address is an IPv4 address in `10.0.0.0/8`, `172.16.0.0/12`,
 may use http or https. `localhost`, `127.0.0.1` and every public IP address
 stay refused, with or without the grant, and plain http to anywhere else is
 still refused.
+
+A local server can also set cookies, which routers and smart plugs use to keep
+a client signed in. The keyboard holds them in memory while the plugin's panel
+is open and sends them back to that server only. The plugin can't read them
+([Cookies from a local server](/plugins/guides/internet-and-ai/#cookies-from-a-local-server)).
 
 Without the grant, a request to the typed server raises `PermissionError` and
 the keyboard asks for it over the panel, as for any risky permission.

@@ -37,19 +37,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wasimaster.wmkeyboard.core.icons.SymbolIcons
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.FormatAlignLeft
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Add
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.AlignHorizontalCenter
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.AlignHorizontalRight
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ArrowOutward
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.AutoAwesome
-import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.AutoFixNormal
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.BlurOn
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.WbTwilight
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Brush
@@ -87,6 +86,7 @@ import com.wasimaster.wmkeyboard.core.media.gallery.edit.PhotoEditRenderer
 import com.wasimaster.wmkeyboard.core.media.gallery.edit.PhotoFilter
 import com.wasimaster.wmkeyboard.core.media.gallery.edit.TextAlign
 import com.wasimaster.wmkeyboard.core.media.gallery.edit.TextStyle
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.core.upscale.UpscaleModels
 import com.wasimaster.wmkeyboard.core.upscale.UpscaleTiles
 import com.wasimaster.wmkeyboard.common.R as CommonR
@@ -305,7 +305,7 @@ private fun brushIcon(b: BrushKind): ImageVector = when (b) {
     BrushKind.MARKER -> Icons.Outlined.Highlight
     BrushKind.NEON -> Icons.Outlined.AutoAwesome
     BrushKind.ARROW -> Icons.Outlined.ArrowOutward
-    BrushKind.ERASER -> Icons.Outlined.AutoFixNormal
+    BrushKind.ERASER -> SymbolIcons.InkEraser
     BrushKind.BLUR -> Icons.Outlined.BlurOn
     BrushKind.PIXELATE -> Icons.Outlined.GridOn
 }

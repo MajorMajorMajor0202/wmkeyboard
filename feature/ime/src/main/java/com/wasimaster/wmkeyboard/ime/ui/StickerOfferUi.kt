@@ -1,6 +1,7 @@
 package com.wasimaster.wmkeyboard.ime.ui
 
 import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -55,14 +56,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -78,11 +78,16 @@ import androidx.compose.ui.window.PopupProperties
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import com.wasimaster.wmkeyboard.core.settings.StickerSuggestStyle
+import com.wasimaster.wmkeyboard.core.settings.offersStickerTray
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.StickerOffer
 import com.wasimaster.wmkeyboard.ime.StickerOfferItem
+import com.wasimaster.wmkeyboard.ime.dynstickers.DynLivePlayer
+import com.wasimaster.wmkeyboard.ime.dynstickers.DynThumbs
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.sin
@@ -104,7 +109,7 @@ data class StickerOfferCallbacks(
 )
 
 /** Height of the tray row: a sticker at a size you can tell apart, and a little air. */
-private val StickerTrayHeight = 64.dp
+internal val StickerTrayHeight = 64.dp
 private val StickerTrayCell = 56.dp
 
 /** Thumbnails the strip style shows before the rest wait behind "+N". */
@@ -135,8 +140,8 @@ private data class Magnified(val pick: StickerOfferItem, val centerX: Int)
  * panel is open; for typed text, on the keys, always in the tray style and in
  * the other two once their chip has opened it.
  */
-internal fun stickerTrayShows(state: KeyboardUiState): Boolean {
-    val offer = state.stickerOffer ?: return false
+internal fun stickerTrayShows(state: KeyboardUiState, offer: StickerOffer?): Boolean {
+    if (offer == null) return false
     return when {
         offer.inEmojiPanel -> state.panel == PanelMode.EMOJI
         state.panel != PanelMode.NONE -> false
@@ -145,9 +150,23 @@ internal fun stickerTrayShows(state: KeyboardUiState): Boolean {
     }
 }
 
-/** How [offer] is drawn on the strip: the sticker setting's style, or the mixes' own for a mix offer. */
-internal fun offerStyle(state: KeyboardUiState, offer: StickerOffer): StickerSuggestStyle =
-    if (offer.mix) state.settings.emoji.mix.suggestStyle else state.settings.gif.stickerSuggestStyle
+/**
+ * Whether the tray's row keeps its height while it has nothing to show
+ * (#1626): the setting is on, something offered while typing opens as the
+ * tray, and the field is one a sticker could go to. With the height kept, an
+ * offer coming or going redraws the row and moves nothing else, the app behind
+ * the keyboard included.
+ */
+internal fun stickerRowHeld(state: KeyboardUiState): Boolean =
+    state.settings.gif.stickerSuggestSteady && state.settings.offersStickerTray &&
+        state.acceptsRichMedia && !state.secureField
+
+/** How [offer] is drawn on the strip: the sticker setting's style, or the mixes' or dynamic stickers' own. */
+internal fun offerStyle(state: KeyboardUiState, offer: StickerOffer): StickerSuggestStyle = when {
+    offer.dynamic -> state.settings.gif.dynamic.style
+    offer.mix -> state.settings.emoji.mix.suggestStyle
+    else -> state.settings.gif.stickerSuggestStyle
+}
 
 /** Whether the suggestion strip draws the offer: the two narrow styles, on the keys. */
 internal fun stickerStripShows(state: KeyboardUiState): Boolean {
@@ -166,13 +185,28 @@ internal fun stickerStripShows(state: KeyboardUiState): Boolean {
  * The offer it last drew is kept for the way out: the service drops the offer
  * in the same update that hides the row, and a row that empties as it starts
  * to shrink would collapse in one step instead of sliding away.
+ *
+ * The offer is read here and not handed down, so this row alone recomposes
+ * when it changes ([rememberLiveStickerOffer]). [offered] false draws no
+ * offer, only the height kept for one ([stickerRowHeld]).
  */
 @Composable
-internal fun ColumnScope.StickerTrayRow(state: KeyboardUiState, callbacks: StickerOfferCallbacks) {
-    val visible = stickerTrayShows(state)
+internal fun ColumnScope.StickerTrayRow(
+    state: KeyboardUiState,
+    callbacks: StickerOfferCallbacks,
+    offered: Boolean = true,
+) {
+    val offer by rememberLiveStickerOffer(state)
+    val visible = offered && stickerTrayShows(state, offer)
     val last = remember { arrayOfNulls<StickerOffer>(1) }
-    if (visible) last[0] = state.stickerOffer
+    if (visible) last[0] = offer
     val motion = LocalKbTheme.current.motion.any
+    if (stickerRowHeld(state)) {
+        HeldStickerTray(visible, motion) {
+            last[0]?.let { StickerOfferTray(it, callbacks, magnify = state.settings.gif.stickerSuggestMagnify) }
+        }
+        return
+    }
     RevealingBarRow(
         visible = visible,
         enter = if (motion) {
@@ -187,6 +221,23 @@ internal fun ColumnScope.StickerTrayRow(state: KeyboardUiState, callbacks: Stick
         },
     ) {
         last[0]?.let { StickerOfferTray(it, callbacks, magnify = state.settings.gif.stickerSuggestMagnify) }
+    }
+}
+
+/**
+ * The tray inside a row whose height is kept: it fades, and the fixed height
+ * around it keeps its measuring to itself.
+ */
+@Composable
+private fun HeldStickerTray(visible: Boolean, motion: Boolean, tray: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth().height(StickerTrayHeight)) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = if (motion) fadeIn(tween(TrayMotionMs)) else EnterTransition.None,
+            exit = if (motion) fadeOut(tween(TrayMotionMs)) else ExitTransition.None,
+        ) {
+            tray()
+        }
     }
 }
 
@@ -340,6 +391,8 @@ private fun MagnifiedStickerPopup(magnified: Magnified, loader: ImageLoader) {
     val kb = LocalKbTheme.current
     val gapPx = with(LocalDensity.current) { MagnifiedGap.roundToPx() }
     val provider = remember(magnified.centerX, gapPx) { MagnifiedPosition(magnified.centerX, gapPx) }
+        // The tray is cut with the other bars, and the sticker is on one half of it.
+        .onHalfAt { Offset(magnified.centerX.toFloat(), 1f) }
     val shape = RoundedCornerShape(16.dp)
     val title = magnified.pick.item.title
     Popup(popupPositionProvider = provider, properties = MagnifiedPopupProperties) {
@@ -351,13 +404,16 @@ private fun MagnifiedStickerPopup(magnified: Magnified, loader: ImageLoader) {
                 .padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AsyncImage(
-                model = magnified.pick.item.previewUrl,
-                contentDescription = null,
-                imageLoader = loader,
-                modifier = Modifier.size(MagnifiedSticker),
-                contentScale = ContentScale.Fit,
-            )
+            Box(contentAlignment = Alignment.Center) {
+                AsyncImage(
+                    model = magnified.pick.item.previewUrl,
+                    contentDescription = null,
+                    imageLoader = loader,
+                    modifier = Modifier.size(MagnifiedSticker),
+                    contentScale = ContentScale.Fit,
+                )
+                if (DynThumbs.live(magnified.pick.item.previewUrl)) DynLivePlayer(magnified.pick.item, Modifier.size(MagnifiedSticker))
+            }
             if (title.isNotBlank()) {
                 Text(
                     text = title,
@@ -597,5 +653,7 @@ private fun StickerThumb(
                 .padding(2.dp),
             contentScale = ContentScale.Fit,
         )
+        // "Moving in the row": a text sticker plays over its still.
+        if (DynThumbs.live(pick.item.previewUrl)) DynLivePlayer(pick.item, Modifier.size(size).padding(2.dp))
     }
 }

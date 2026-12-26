@@ -3,6 +3,7 @@ package com.wasimaster.wmkeyboard.app
 import android.content.Context
 import androidx.annotation.StringRes
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.util.safeString
 
 /**
  * The sentence for each problem the Python tooling can find, by its code, from
@@ -69,6 +70,26 @@ internal val PY_DIAGNOSTICS: Map<String, Int> = mapOf(
     "too_many_tabs" to R.string.py_diag_too_many_tabs,
     "loop_never_ends" to R.string.py_diag_loop_never_ends,
     "unreachable" to R.string.py_diag_unreachable,
+    "permission_missing" to R.string.py_diag_permission_missing,
+    "host_missing" to R.string.py_diag_host_missing,
+    "unknown_provider_tool" to R.string.py_diag_unknown_provider_tool,
+    "provider_tool_typo" to R.string.py_diag_provider_tool_typo,
+    "provider_not_declared" to R.string.py_diag_provider_not_declared,
+    "provider_unanswered" to R.string.py_diag_provider_unanswered,
+    "action_unanswered" to R.string.py_diag_action_unanswered,
+    "unknown_preview" to R.string.py_diag_unknown_preview,
+    "preview_typo" to R.string.py_diag_preview_typo,
+    "preview_unanswered" to R.string.py_diag_preview_unanswered,
+    "thumbnail_not_declared" to R.string.py_diag_thumbnail_not_declared,
+    "thumbnail_unanswered" to R.string.py_diag_thumbnail_unanswered,
+    "keyword_not_declared" to R.string.py_diag_keyword_not_declared,
+    "unknown_setting" to R.string.py_diag_unknown_setting,
+    "setting_typo" to R.string.py_diag_setting_typo,
+    "unknown_argument" to R.string.py_diag_unknown_argument,
+    "argument_typo" to R.string.py_diag_argument_typo,
+    "unknown_value" to R.string.py_diag_unknown_value,
+    "value_typo" to R.string.py_diag_value_typo,
+    "wm_not_imported" to R.string.py_diag_wm_not_imported,
 )
 
 /** The parser's placeholders for what it expected, in the reader's words. */
@@ -95,5 +116,5 @@ internal fun CodeDiagnostic.message(context: Context): String = when {
     note != null -> note.format(context.resources)
     messageRes == 0 -> ""
     arg1 == null && arg2 == null -> context.getString(messageRes)
-    else -> context.getString(messageRes, wordsFor(context, arg1), wordsFor(context, arg2))
+    else -> context.safeString(messageRes, wordsFor(context, arg1), wordsFor(context, arg2))
 }

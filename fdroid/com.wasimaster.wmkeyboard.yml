@@ -283,6 +283,9 @@ Builds:
       - sed -i -e '/libs.mlkit./d' -e '/com.google.android.gms:/d' ../feature/ime/build.gradle.kts
         ../core/intelligence/build.gradle.kts ../feature/translate/build.gradle.kts
         ../feature/handwriting/build.gradle.kts ../feature/googlehome/build.gradle.kts
+      - sed -i -e '/implementation(libs.litert) {/,/^ *}$/d' ../core/content/build.gradle.kts
+        ../core/intelligence/build.gradle.kts ../core/voice/build.gradle.kts
+        ../feature/litert/build.gradle.kts
       - sdkmanager 'ndk;28.2.13676358'
       - sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
     scandelete:
@@ -301,10 +304,15 @@ Builds:
       - core/intelligence/src/tesseract/jniLibs
       - core/input/src/main/jniLibs
       - core/input/src/mozc/jniLibs
+      - core/input/src/chewing/jniLibs
       - core/input/src/kiwi/jniLibs
       - core/intelligence/src/bergamot/jniLibs
       - core/intelligence/src/ct2/jniLibs
       - core/intelligence/src/zinnia/jniLibs
+      - core/language/src/lipi/jniLibs
+      - core/tools/src/numbat/jniLibs
+      - core/content/src/main/jniLibs
+      - core/content/src/skottie/jniLibs
       - core/intelligence/src/llama/jniLibs
       - core/intelligence/src/llamagpu/jniLibs
       - core/intelligence/src/docscan/jniLibs
@@ -359,6 +367,9 @@ Builds:
       - sed -i -e '/libs.mlkit./d' -e '/com.google.android.gms:/d' ../feature/ime/build.gradle.kts
         ../core/intelligence/build.gradle.kts ../feature/translate/build.gradle.kts
         ../feature/handwriting/build.gradle.kts ../feature/googlehome/build.gradle.kts
+      - sed -i -e '/implementation(libs.litert) {/,/^ *}$/d' ../core/content/build.gradle.kts
+        ../core/intelligence/build.gradle.kts ../core/voice/build.gradle.kts
+        ../feature/litert/build.gradle.kts
       - sdkmanager 'ndk;28.2.13676358'
       - sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
     scandelete:
@@ -377,10 +388,15 @@ Builds:
       - core/intelligence/src/tesseract/jniLibs
       - core/input/src/main/jniLibs
       - core/input/src/mozc/jniLibs
+      - core/input/src/chewing/jniLibs
       - core/input/src/kiwi/jniLibs
       - core/intelligence/src/bergamot/jniLibs
       - core/intelligence/src/ct2/jniLibs
       - core/intelligence/src/zinnia/jniLibs
+      - core/language/src/lipi/jniLibs
+      - core/tools/src/numbat/jniLibs
+      - core/content/src/main/jniLibs
+      - core/content/src/skottie/jniLibs
       - core/intelligence/src/llama/jniLibs
       - core/intelligence/src/llamagpu/jniLibs
       - core/intelligence/src/docscan/jniLibs
@@ -417,7 +433,7 @@ Builds:
 AllowedAPKSigningKeys: d6c1f30a6116d33e4e778b372f335faa91dad35f657a84e4e7077b29641e7cad
 
 AutoUpdateMode: Version
-UpdateCheckMode: Tags
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
 VercodeOperation:
   - 10*%c + 1
   - 10*%c + 2

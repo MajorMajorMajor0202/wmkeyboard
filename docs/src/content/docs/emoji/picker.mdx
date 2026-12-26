@@ -37,7 +37,7 @@ Each category has a tab in the strip across the top. With few enough tabs they s
 
 By default each category is a page, and you swipe left or right to go to the next. <SettingsPath path="Emoji / Emoji panel / One long list" /> makes the panel one list instead, with each category's name as a heading, so one long swipe up runs through every emoji. The tabs jump to a heading and follow the list as you scroll.
 
-<SettingsPath path="Emoji / Emoji panel / Panel height" /> opens the emoji, GIF and sticker panels taller than the keyboard, so more fit on screen while the letters stay compact. The three share the height, so switching between them doesn't move the keyboard. A short bar across the top of the panel drags the same height taller or shorter, [as on the GIF panel](/emoji/gifs/#making-the-panel-taller). Full screen panels have no bar.
+<SettingsPath path="Emoji / Emoji panel / Panel height" /> opens the emoji, GIF and sticker panels taller than the keyboard, so more fit on screen while the letters stay compact. The three share the height, so switching between them doesn't move the keyboard. A short bar across the top of the panel drags the same height taller or shorter, [as on the GIF panel](/emoji/gifs/#making-the-panel-taller). While you type a search, the bar sets the height of [panels over the keys](/tools/overview/#making-a-panel-over-the-keys-taller) instead. It sets the panel height again when you [put the keys down](#searching-with-the-keys-down) or close the search.
 
 ### Switching to GIFs and stickers
 
@@ -67,10 +67,17 @@ Search understands more than an exact keyword match, layered in this order, wher
 2. **A shortcode prefix.** `thumb` starts narrowing toward `:thumbsup:` and its neighbors.
 3. **An exact keyword.** `cat` matches every emoji tagged with the word "cat".
 4. **A synonym.** A small hand-curated list expands common searches. `party` also surfaces 🍾 via "celebration", and `happy` also reaches emoji tagged "joy" or "cheerful". Bangla concepts expand the same way (খুশি → হাসি, আনন্দ).
-5. **A keyword prefix.** `cele` starts matching "celebration" before you finish typing it.
-6. **A one-typo fuzzy match.** `hapy` still finds 😀, for query words of four letters or more.
+5. **Another form of the word.** `cats` also finds the emoji filed under "cat", and `dancing` the ones under "dance" ([other forms of a word](/tools/overview/#other-forms-of-a-word)). Always under an exact keyword.
+6. **A keyword prefix.** `cele` starts matching "celebration" before you finish typing it.
+7. **A one-typo fuzzy match.** `hapy` still finds 😀, for query words of four letters or more.
 
-Turn on **Find any character by its Unicode name** under <SettingsPath path="Emoji / Emoji style" /> (off by default) and the same search also reaches tens of thousands of other characters by the words of their official names: `em dash` finds —, `copyright` finds ©, `lambda` finds λ and Λ, `ogonek` finds ą, ę and the rest, and `g clef` finds 𝄞. Music and maths symbols and old scripts are in it. Chinese, Japanese and Korean ideographs are not, because Unicode names them by number only. Those come after the emoji results, and a character the catalogue already knows as an emoji is listed once. Tapping one inserts it like an emoji; a hold shows its name.
+Turn on **Find any character by its Unicode name** under <SettingsPath path="Emoji / Emoji style" /> (off by default) and the same search also reaches tens of thousands of other characters by the words of their official names: `em dash` finds —, `copyright` finds ©, `lambda` finds λ and Λ, `ogonek` finds ą, ę and the rest, and `g clef` finds 𝄞. Music and maths symbols and old scripts are in it. Chinese, Japanese and Korean ideographs are not, because Unicode names them by number only. Those come after the emoji results, and a character the catalogue already knows as an emoji is listed once. Tapping one inserts it like an emoji; a hold shows its name. These characters have no colour of their own, so the panel and the emoji row draw them in the theme's text colour, and they stay readable on a dark theme, in Recent too.
+
+### Searching with the keys down
+
+To see more of the results, [put the keys down](/tools/overview/#putting-the-keys-down). Your query stays in the pill and the results take the room the keys had. The switch to GIFs and stickers comes back too, in the same row of keys as on the panel. If your layout doesn't keep it in a row with only keys, it sits beside the pill, and if your panel has no switch, the search doesn't add one. The other keys in that row, such as space and backspace, still work on the query.
+
+The bar across the top now sets the same **Panel height** as on the panel, and leaves the height you type at alone. Putting the keys down doesn't make the keyboard shorter: the search opens at your panel height when that is taller, and otherwise keeps the height it had. You can't drag it below that height, so if the search is already as tall as it can be, there is no bar until the keys are back.
 
 ### Characters on the suggestion strip
 
@@ -132,6 +139,10 @@ The history tab doesn't reorder while you tap through it. What you pick shows up
 
 Long-press any emoji to star it as a favourite from the same popup used for skin tones: the star toggle sits right above the variant grid. Once you have two or more favourites, a **Reorder favourites** row appears in that popup too, opening a drag-to-reorder list so you can put your most-used ones first.
 
+<SettingsPath path="Emoji / Emoji panel / Favourites tab" />
+
+Off by default. Turn it on and your favourites move out of the history tab into a **Favourites** tab of their own, just before it, in the order you gave them. The history tab then shows only what you used, recent or most used, without the starred ones in front. The tab is there once you have a favourite, and with **One long list** on it's a section of the list. Its icon can be changed like any other tab's.
+
 <PhoneFrame caption="Dragging a favourite into a new position in the reorder list.">
   {/* shot: emoji/favourites-reorder */}
 </PhoneFrame>
@@ -140,7 +151,15 @@ Long-pressing a cell on the history tab specifically also offers **Remove from r
 
 <SettingsPath path="Emoji / Emoji panel / Clear recents button" />
 
-Off by default. Turn it on to add a "Clear recents" button to the Recent tab. It only appears on the Recent view, not Most used, since a frequency ranking isn't something a single tap should wipe.
+Off by default. Turn it on to add a "Clear recents" button to the history tab, or to the history's heading with **One long list** on. It's there when **History tab** is Recent or Both, not Most used, since a frequency ranking isn't something a single tap should wipe. It clears the recents and leaves favourites and the most used ranking as they are.
+
+### Emoji for what you wrote
+
+<SettingsPath path="Emoji / Emoji panel / Suggested tab" />
+
+Off by default. Turn it on and the panel opens on a **Suggested** tab, before your history, with emoji for the words you wrote before the cursor. It reads back about a sentence, up to twelve words, and matches each word the way the [suggestion strip](/smart/suggestions/) finds an emoji for the word you type, so `time is ticking` brings up hourglasses, a watch and clocks. The last word's emoji come first. The words are read once, when the panel opens.
+
+The tab is only there when the words match some emoji, so a panel opened on an empty field looks as it always has. Nothing is read in a password field or in a field that asks for no suggestions, and nothing read is kept. With **One long list** on, the suggestions are the first section of the list. Added in 0.6.8 (#1554).
 
 ## Reordering the tabs and the emoji
 
@@ -150,7 +169,7 @@ The panel ships its category tabs in Unicode's own order. **Emoji categories** i
 
 Hiding a category hides only its tab. Those emoji are still found by search and still offered in the suggestion strip.
 
-The history tab is not in that list: it orders itself, with your favourites pinned first as above. The Kaomoji tab is not either. It is switched on and off by its own toggle, always sits at the end, and sorts its tags on its own page.
+The history tab is not in that list: it orders itself, with your favourites pinned first as above. The Kaomoji tab is, while it is on: it starts at the end, and you can drag it anywhere among the categories, first included. Its own toggle shows and hides it, so its row has no eye, and pressing it opens its own page, where its tags are sorted. The same goes for the Emoticons tab when it is split off.
 
 Full reference: [Emoji categories](/reference/settings/emoji/#emoji-categories).
 
@@ -162,7 +181,7 @@ Full reference: [Emoji categories](/reference/settings/emoji/#emoji-categories).
   {/* shot: emoji/animated-popup */}
 </PhoneFrame>
 
-Around 880 emoji have an animated version published by Google as part of [Noto Animated Emoji](https://googlefonts.github.io/noto-emoji-animation/). Long-press any of them in the panel and the popup loops the animation, with a **Send animated emoji** button under it that sends the 512×512 GIF into the field you're typing in.
+Around 880 emoji have an animated version published by Google as part of [Noto Animated Emoji](https://googlefonts.github.io/noto-emoji-animation/). Long-press any of them in the panel, or in the [emoji row](/emoji/customization/#the-dedicated-emoji-row), and the popup loops the animation, with a **Send animated emoji** button under it that sends the 512×512 GIF into the field you're typing in.
 
 The button normally appears once the animation has loaded, so it doesn't offer to send something you haven't seen. The one exception is when no preview is coming at all, held back by data saving's "ask each time" or lost to a failed fetch. The button still appears there, since pressing it is the only way to answer that. The popup stays open afterward, preview and all, so you can fire off two in a row or pick a skin tone next.
 

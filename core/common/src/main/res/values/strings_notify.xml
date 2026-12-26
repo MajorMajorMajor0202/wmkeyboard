@@ -7,8 +7,8 @@
 -->
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
 
-    <string name="common_notify_channel_downloads_title">Downloads</string>
-    <string name="common_notify_channel_downloads_body">Progress for dictionaries, voice models, add-ons and other files the keyboard fetches, and a line when one finishes or fails.</string>
+    <string name="common_notify_channel_downloads_title">Downloads and file jobs</string>
+    <string name="common_notify_channel_downloads_body">Progress for dictionaries, voice models, add-ons and other files the keyboard fetches, for saving or restoring downloaded files and for sticker imports and exports, and a line when one finishes or fails.</string>
 
     <string name="common_notify_channel_updates_title">App updates</string>
     <string name="common_notify_channel_updates_body">A new version to install, an update waiting for you to press install, and confirmation once one is installed.</string>
@@ -21,8 +21,12 @@
     <string name="common_notify_channel_clock_title">Timers</string>
     <string name="common_notify_channel_stopwatch_title">Stopwatch</string>
     <string name="common_notify_channel_stopwatch_body">The stopwatch while it runs or is paused, with buttons for laps, pausing and resetting.</string>
-    <string name="common_notify_channel_alarms_title">Alarm notices</string>
-    <string name="common_notify_channel_alarms_body">An alarm that is snoozed or about to ring, and one that rang with nobody there. The ringing itself has a channel of its own.</string>
+    <string name="common_notify_channel_alarms_title">Upcoming alarms</string>
+    <string name="common_notify_channel_alarms_body">An alarm about to ring. Snoozed and missed alarms, and the ringing itself, have channels of their own.</string>
+    <string name="common_notify_channel_snoozed_title">Snoozed alarms</string>
+    <string name="common_notify_channel_snoozed_body">An alarm you snoozed, with the time it rings again and a button that ends the snooze.</string>
+    <string name="common_notify_channel_missed_title">Missed alarms</string>
+    <string name="common_notify_channel_missed_body">An alarm that rang with nobody there to answer it. It stays until you swipe it away.</string>
     <string name="common_notify_channel_send_title">Sending and receiving files</string>
     <string name="common_notify_channel_send_body">An upload or a download the Send files tool finished while the keyboard was hidden, with the link to copy, and a file a device nearby sent.</string>
     <string name="common_notify_channel_clock_body">Timers while they run, with buttons to pause, add a minute or stop them.</string>

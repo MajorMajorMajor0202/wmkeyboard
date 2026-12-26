@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">உங்கள் கண்டறிதல்</string>
+    <string name="core_content_clip_entity_custom_tag">பொருந்தும்</string>
     <string name="core_content_clip_entity_email_label">மின்னஞ்சல் முகவரி</string>
     <string name="core_content_clip_entity_email_tag">மின்னஞ்சல்</string>
     <string name="core_content_clip_entity_otp_label">ஒருமுறை பயன்படுத்தும் குறியீடு</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">மோனோ</string>
     <string name="core_content_selection_macro_chat_strike">அடித்தல் (Strike)</string>
     <string name="core_content_selection_macro_colour">நிறம்</string>
+    <string name="core_content_selection_macro_convert_script">ஸ்கிரிப்டை மாற்று</string>
     <string name="core_content_selection_macro_copy">நகலெடு</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">எண்கள்</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">பகிரவும்</string>
     <string name="core_content_selection_macro_sms">செய்தி</string>
     <string name="core_content_selection_macro_snippet">துணுக்கு</string>
+    <string name="core_content_selection_macro_stats">எண்ணிக்கை</string>
     <string name="core_content_selection_macro_strip_trackers">கண்காணிப்பான்களை நீக்கவும்</string>
     <string name="core_content_selection_macro_switch_script">எழுத்துருவை மாற்று</string>
     <string name="core_content_selection_macro_time_zones">மண்டலங்கள்</string>
@@ -207,7 +213,7 @@
         <item quantity="one">விசைப்பலகையால் கவனிக்க முடியாத %1$d தூண்டுதலைச் செயலி நீக்கியது. அதன் துணுக்கு பட்டியலில் இருக்கும்.</item>
         <item quantity="other">விசைப்பலகையால் கவனிக்க முடியாத %1$d தூண்டுதல்களைச் செயலி நீக்கியது. அவற்றின் துணுக்குகள் பட்டியலில் இருக்கும்.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">=== இல் தொடங்குகிறது ஆனால் முழுமையான === தூண்டுதல் === வரி அல்ல. === உடன் உரை வரியைத் தொடங்க, அதற்குப் பதிலாக \=== என எழுதவும்</string>
+    <string name="core_content_snippet_text_bad_header">=== இல் தொடங்குகிறது ஆனால் முழுமையான === தூண்டுதல் === வரி அல்ல. === உடன் உரை வரியைத் தொடங்க, அதற்குப் பதிலாக \\=== என எழுதவும்</string>
     <string name="core_content_snippet_text_bad_pattern">மாதிரியைப் பயன்படுத்த முடியாது: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s ஆனது %2$s ஆக இருக்க முடியாது</string>
     <string name="core_content_snippet_text_before_header">முதல் === தூண்டுதல் === வரிக்கு முந்தைய உரை. ஒன்றைக் கொண்டு ஒரு தொகுதியைத் தொடங்கவும் அல்லது வரியை # உடன் தொடங்கவும்</string>
@@ -220,7 +226,7 @@
     <string name="core_content_snippet_text_skipped_line">வரி %1$d இல் உள்ள துணுக்கு தவிர்க்கப்பட்டது, அதில் பிழை உள்ளது</string>
     <string name="core_content_snippet_text_unknown_link">\@link ஆனது %1$s எனப் பெயரிடுகிறது, மேலும் இங்கு எந்தத் துணுக்குக்கும் அந்தத் தூண்டுதல் இல்லை</string>
     <string name="core_content_snippet_text_unknown_picture">\@picture ஆனது %1$s ஐக் குறிப்பிடுகிறது, இதை எந்தச் துணுக்கும் பயன்படுத்துவதில்லை. துணுக்கின் சொந்த எடிட்டரில் படங்களைச் சேர்க்கவும்</string>
-    <string name="core_content_snippet_text_unknown_setting">விசைப்பலகைக்கு %1$s அமைப்பு தெரியாது. துணுக்கு ஒன்றின் உரை @ உடன் தொடங்க, \@ என எழுதவும்</string>
+    <string name="core_content_snippet_text_unknown_setting">விசைப்பலகைக்கு %1$s அமைப்பு தெரியாது. துணுக்கு ஒன்றின் உரை @ உடன் தொடங்க, \\@ என எழுதவும்</string>
     <string name="core_content_snippet_var_app_info">நீங்கள் தட்டச்சு செய்யும் செயலியின் பெயர்</string>
     <string name="core_content_snippet_var_battery_info">பேட்டரி சார்ஜ், எடுத்துக்காட்டாக 85%</string>
     <string name="core_content_snippet_var_clip_info">மிகப் புதிய கிளிப்போர்டு உள்ளீடு</string>
@@ -256,6 +262,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">ஆப் ஒரு ஸ்டிக்கரை நீக்கியது. அந்த ஸ்டிக்கர் எந்தப் படக் கோப்பையும் குறிப்பிடவில்லை.</string>
     <string name="core_content_sticker_repair_none_listed">பேக் கோப்பில் ஸ்டிக்கர்கள் எதுவும் பட்டியலிடப்படவில்லை.</string>
+    <string name="core_content_sticker_repair_not_downloaded">பயன்பாடு \"%1$s\" ஐ கைவிட்டது. அதைப் பதிவிறக்க முடியவில்லை.</string>
     <string name="core_content_sticker_repair_not_saved">பயன்பாடு \"%1$s\"ஐ நீக்கிவிட்டது. அந்தப் பயன்பாட்டால் அதைச் சேமிக்க முடியவில்லை.</string>
     <string name="core_content_todo_reminder_done">முடிந்தது</string>
     <string name="core_content_todo_reminder_title">செய்ய வேண்டியவை</string>

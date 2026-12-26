@@ -12,7 +12,8 @@
   puts the name in the middle of a sentence, so each name has a second value in
   lower case. A translation cannot make a lower-case form on its own.
 -->
-<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+<resources xmlns:tools="http://schemas.android.com/tools"
+    xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
 
     <!-- ================================================================== -->
     <!-- Dictionary: the words the keyboard learned.                        -->
@@ -40,12 +41,21 @@
     <string name="backup_dictionary_every_language">All languages</string>
     <!-- The filter chip that shows every word, whatever its language. -->
     <string name="backup_dictionary_filter_everything">All words</string>
+    <string name="backup_dictionary_filter_shortcuts">With a shortcut (<xliff:g id="count" example="4">%1$d</xliff:g>)</string>
+    <string name="backup_dictionary_shortcut_subtitle"><xliff:g id="standing" example="You added this word">%1$s</xliff:g> · shortcut <xliff:g id="shortcuts" example="asaik">%2$s</xliff:g></string>
+    <!-- Heading over the shortcuts kept in Android's own personal dictionary
+         (#1706), listed under the "With a shortcut" chip. -->
+    <string name="backup_android_shortcuts_title">In Android\'s personal dictionary</string>
+    <!-- Row subtitle there. %1$s is the shortcut. -->
+    <string name="backup_android_shortcut_subtitle">Shortcut <xliff:g id="shortcut" example="omw">%1$s</xliff:g> · tap to edit it in Android</string>
+    <string name="backup_android_shortcuts_off">The keyboard does not offer these while Expand Android dictionary shortcuts is off</string>
+    <string name="backup_android_dictionary_missing">This phone has no screen for Android\'s personal dictionary</string>
     <!-- A filter chip: %1$s is a language (or "All languages"), %2$d how
          many words are filed under it. -->
     <string name="backup_dictionary_language_chip"><xliff:g id="language" example="Bangla">%1$s</xliff:g> · <xliff:g id="count" example="34">%2$d</xliff:g></string>
     <!-- Heading over the language choice in the add and edit dialogs. -->
     <string name="backup_word_language_label">Language</string>
-    <string name="backup_word_language_info">A word you file under one language is offered less while you type another. Typing it elsewhere does not move it.</string>
+    <string name="backup_word_language_info">While you type another language, a word you file under one is left out, or offered less if you added it yourself. Typing it elsewhere does not move it.</string>
     <!-- Heading over the words moved up or down from the keyboard's word card. -->
     <string name="backup_rank_adjustments_title">Rank adjustments</string>
     <!-- Row subtitles under that heading. %1$d is the number of steps. -->
@@ -117,6 +127,25 @@
         <item quantity="one">Delete %1$d word</item>
         <item quantity="other">Delete %1$d words</item>
     </plurals>
+    <!-- Filing personal words under another language, picked together or
+         one row at a time (words learned while the wrong language was on). -->
+    <string name="backup_move_words_action">Move words to a language</string>
+    <string name="backup_move_words_title">Move words</string>
+    <!-- %1$d is how many ticked words go on to the language choice. -->
+    <plurals name="backup_move_words_next">
+        <item quantity="one">Move %1$d word…</item>
+        <item quantity="other">Move %1$d words…</item>
+    </plurals>
+    <!-- %1$s is the word a row's swipe moves. -->
+    <string name="backup_move_word_desc">Move %1$s to a language</string>
+    <!-- %1$s is the word being moved. -->
+    <string name="backup_move_word_title">Move “%1$s” to</string>
+    <!-- %1$d is how many words are being moved. -->
+    <plurals name="backup_move_words_dialog_title">
+        <item quantity="one">Move %1$d word to</item>
+        <item quantity="other">Move %1$d words to</item>
+    </plurals>
+    <string name="backup_move_words_body">While you type another language they are left out, or offered less if you added them yourself. How often you typed them, their capitals and shortcuts stay.</string>
     <string name="backup_trim_listed_title">Remove words the lists know?</string>
     <!-- %1$d is how many personal words a word list already holds. -->
     <plurals name="backup_trim_listed_body">
@@ -184,6 +213,20 @@
     <string name="backup_downloads_import_title">Restore downloaded files</string>
     <string name="backup_downloads_import_subtitle">From a zip saved here. Restart the keyboard afterwards</string>
     <string name="backup_downloads_import_action">Open</string>
+    <!-- The row and the notification while the zip is being written or read (#1522). -->
+    <string name="backup_export_running">Exporting settings to a file</string>
+    <string name="backup_downloads_export_running">Saving downloaded files</string>
+    <string name="backup_downloads_import_running">Restoring downloaded files</string>
+    <!-- %1$s is the size done so far, %2$s the whole size, both formatted ("120 MB"); %3$d is how many files are done. -->
+    <plurals name="backup_downloads_progress">
+        <item quantity="one">%1$s of %2$s, %3$d file</item>
+        <item quantity="other">%1$s of %2$s, %3$d files</item>
+    </plurals>
+    <!-- The same while the whole size is not known. %1$s is the size read so far. -->
+    <plurals name="backup_downloads_progress_unsized">
+        <item quantity="one">%1$s read, %2$d file</item>
+        <item quantity="other">%1$s read, %2$d files</item>
+    </plurals>
     <string name="backup_downloads_failed">Couldn\'t finish. Check that there is enough free space and try again.</string>
     <plurals name="backup_downloads_exported">
         <item quantity="one">Saved %1$d file.</item>
@@ -314,6 +357,9 @@
     <string name="backup_include_settings_subtitle">Every keyboard setting</string>
     <string name="backup_include_secrets_title">Include API keys</string>
     <string name="backup_include_secrets_subtitle">The keys for translate, GIF, search and AI, and your locked notes</string>
+    <!-- The export's own subtitle, since only the export carries the
+         backup locations; the automatic backup never does. -->
+    <string name="backup_export_secrets_subtitle">The keys for translate, GIF, search and AI, your backup locations with their passwords and sign-ins, and your locked notes</string>
     <string name="backup_include_secrets_info">This setting is off at the start. A backup file is easy to send to yourself or to put in a shared folder. These keys spend real money on your accounts.\n\nTurn it on only for a backup that you keep to yourself. Anyone who opens that file can use your keys.</string>
     <string name="backup_include_themes_subtitle">Your custom themes</string>
     <string name="backup_include_themes_info">The colours, the gradients and the layout of your saved themes. The file does not hold the background image of a theme. It holds only the theme itself.</string>
@@ -350,8 +396,13 @@
     <string name="backup_import_note">An import of settings changes only the settings that the file names. The other settings stay as they are. The dictionary, the clipboard and the snippets in the file replace the ones on your device.</string>
 
     <string name="backup_export_done">The app exported the backup.</string>
+    <!-- #970: Export to file while Protect with a passphrase is on. -->
+    <string name="backup_export_done_encrypted">The app exported the backup, encrypted with your passphrase. You need the passphrase to import it.</string>
     <!-- Shown after an export that holds the keys for the network tools. -->
     <string name="backup_export_done_with_keys">The app exported the backup with your API keys in it. Keep that file as safe as a password.</string>
+    <!-- Shown after an export that left the backup locations out, because
+         Include API keys was off. -->
+    <string name="backup_export_done_without_locations">The app exported the backup. Your backup locations are not in it, because they hold passwords and sign-ins. To take them along, turn on Include API keys under What goes in an export and export again.</string>
     <string name="backup_export_write_error">The app could not write that file.</string>
     <string name="backup_import_read_error">The app could not read that file.</string>
     <string name="backup_not_a_backup">That file is not a WM Keyboard backup.</string>
@@ -378,6 +429,79 @@
     <string name="backup_restore_permissions_note">Permissions are not part of a backup. A feature that needs one, such as the microphone or contacts, asks again on this phone the first time you use it, or you can grant them all now on the Permissions page.</string>
     <string name="backup_restore_nothing">The file has nothing to restore.</string>
     <string name="backup_restore_settings_failed">The app could not apply the settings. Your settings did not change.</string>
+
+    <!-- ================================================================== -->
+    <!-- Choosing what to restore from a backup file (#1796): a full-screen -->
+    <!-- list of its parts, each with the items inside and a check box.     -->
+    <!-- ================================================================== -->
+
+    <!-- The button on the import dialog that opens the list. -->
+    <string name="restore_choose_button">Choose…</string>
+    <string name="restore_choose_title">Choose what to restore</string>
+    <string name="restore_choose_intro">What you leave out stays as it is on this device. An item that is already here takes the copy from the backup.</string>
+    <!-- The button that restores what is selected. -->
+    <string name="restore_choose_action">Restore</string>
+    <!-- Buttons that select many items at once. "Only what is new" leaves out
+         everything that is already on this device. -->
+    <string name="restore_choose_preset_everything">Everything</string>
+    <string name="restore_choose_preset_nothing">Nothing</string>
+    <string name="restore_choose_preset_new">Only what is new</string>
+    <string name="restore_choose_preset_settings">Only settings</string>
+    <string name="restore_choose_preset_content">Everything but settings</string>
+    <!-- How a part goes back: beside what is on this device, or in its place. -->
+    <string name="restore_choose_merge">Add to what is here</string>
+    <string name="restore_choose_replace">Replace what is here</string>
+    <string name="restore_choose_replace_note">What this device has in this part now is removed.</string>
+    <!-- Read by TalkBack. %1$s is a part of the backup, such as "Snippets". -->
+    <string name="restore_choose_show_desc">Show what is in <xliff:g id="part">%1$s</xliff:g></string>
+    <string name="restore_choose_hide_desc">Hide what is in <xliff:g id="part">%1$s</xliff:g></string>
+    <!-- The custom layouts, which a backup keeps among the settings. -->
+    <string name="restore_choose_layouts">Custom layouts</string>
+    <string name="restore_choose_layouts_lowercase">custom layouts</string>
+    <plurals name="restore_choose_layouts_count">
+        <item quantity="one"><xliff:g id="count">%1$d</xliff:g> layout</item>
+        <item quantity="other"><xliff:g id="count">%1$d</xliff:g> layouts</item>
+    </plurals>
+    <!-- Beside an item that is also on this device. -->
+    <string name="restore_choose_here">Already on this device</string>
+    <!-- Beside a part. %1$d is how many of its items are also on this device. -->
+    <string name="restore_choose_here_count" tools:ignore="PluralsCandidate"><xliff:g id="count">%1$d</xliff:g> already here</string>
+    <!-- %1$d of the %2$d items in a part are selected. -->
+    <string name="restore_choose_ticked_count" tools:ignore="PluralsCandidate"><xliff:g id="selected">%1$d</xliff:g> of <xliff:g id="total">%2$d</xliff:g> selected</string>
+    <!-- Beside a group of settings. -->
+    <string name="restore_choose_settings_same">Same as here</string>
+    <string name="restore_choose_settings_different" tools:ignore="PluralsCandidate"><xliff:g id="count">%1$d</xliff:g> set differently here</string>
+    <!-- An item with no name or text of its own. -->
+    <string name="restore_choose_unnamed">No name</string>
+    <string name="restore_choose_clock_options">Clock settings</string>
+    <string name="restore_choose_own_icons">Your own icons</string>
+    <plurals name="restore_choose_steps_count">
+        <item quantity="one"><xliff:g id="count">%1$d</xliff:g> step</item>
+        <item quantity="other"><xliff:g id="count">%1$d</xliff:g> steps</item>
+    </plurals>
+    <plurals name="restore_choose_stickers_count">
+        <item quantity="one"><xliff:g id="count">%1$d</xliff:g> sticker</item>
+        <item quantity="other"><xliff:g id="count">%1$d</xliff:g> stickers</item>
+    </plurals>
+    <plurals name="restore_choose_icons_count">
+        <item quantity="one"><xliff:g id="count">%1$d</xliff:g> icon</item>
+        <item quantity="other"><xliff:g id="count">%1$d</xliff:g> icons</item>
+    </plurals>
+    <!-- Headings over the items of a part. -->
+    <string name="restore_choose_shelf_archived">Archived</string>
+    <string name="restore_choose_shelf_trash">Trash</string>
+    <string name="restore_choose_shelf_done">Done</string>
+    <string name="restore_choose_shelf_alarms">Alarms</string>
+    <string name="restore_choose_shelf_presets">Timer presets</string>
+    <string name="restore_choose_shelf_countdowns">Countdowns</string>
+    <!-- Groups of settings that are not one page of the settings. -->
+    <string name="restore_choose_group_toolbar">Toolbar, toolbox and modes</string>
+    <string name="restore_choose_group_emoji">Emoji, stickers and GIFs</string>
+    <string name="restore_choose_group_clipboard">Clipboard and text expansion</string>
+    <string name="restore_choose_group_privacy">Privacy and data saver</string>
+    <string name="restore_choose_group_app">Backup and this app</string>
+    <string name="restore_choose_group_accounts">API keys and passwords</string>
+    <string name="restore_choose_group_other">Other settings</string>
 
     <!-- ================================================================== -->
     <!-- The import dialog for the older settings-only file.                -->
@@ -409,10 +533,12 @@
     <string name="backup_auto_folder_none">Not set</string>
     <string name="backup_auto_enabled_title">Back up automatically</string>
     <string name="backup_auto_enabled_subtitle">The app writes a backup on a timer.</string>
+    <string name="backup_auto_enabled_info">The app writes a backup by itself on a timer, to every location that has Back up here turned on. You then have a recent backup without having to remember to make one.</string>
     <string name="backup_auto_enabled_needs_folder">Choose a folder first.</string>
     <string name="backup_auto_enabled_needs_sign_in">Sign in first.</string>
     <string name="backup_auto_enabled_needs_details">Fill in the connection details first.</string>
     <string name="backup_auto_interval_title">How often</string>
+    <string name="backup_auto_interval_info">The time between two automatic backups. A shorter interval loses less if the phone is lost, and uses more battery and data.</string>
     <plurals name="backup_auto_interval_hours">
         <item quantity="one">Every hour</item>
         <item quantity="other">Every %d hours</item>
@@ -423,6 +549,7 @@
     </plurals>
     <string name="backup_auto_keep_title">Backups to keep</string>
     <string name="backup_auto_keep_subtitle">The app deletes the oldest backup when there are more than this. It always keeps the newest one. Each device counts only its own backups.</string>
+    <string name="backup_auto_keep_info">How many backups stay in the location. When there are more, the app deletes the oldest. The newest backup is always kept. Each device counts only its own backups, so two phones that share a location do not delete each other\'s.</string>
     <plurals name="backup_auto_keep_value">
         <item quantity="one">%d backup</item>
         <item quantity="other">%d backups</item>
@@ -435,11 +562,15 @@
     <string name="backup_frequent_info">A second automatic backup beside the main one, with its own schedule, sections and number of copies. Use it for what changes often and is small, like your settings and layouts, every hour or so, and leave the bulky and personal things to the main backup once a day. It goes to the same locations under the same conditions, and pausing backups pauses it too. Its files are named apart, so each kind keeps its own copies, and the restore list shows both. It never includes API keys.</string>
     <string name="backup_frequent_enabled_title">Also back up often</string>
     <string name="backup_frequent_enabled_subtitle">A second, smaller backup on its own schedule, to the same locations</string>
+    <string name="backup_frequent_enabled_info">Adds a second backup that runs more often than the main one and holds less, so it is small and fast. It goes to the same locations. Use it for the things that change every day, such as the clipboard or your notes.</string>
     <string name="backup_frequent_interval_title">How often, frequent backup</string>
+    <string name="backup_frequent_interval_info">The time between two frequent backups. It is usually much shorter than the interval of the main backup.</string>
     <string name="backup_frequent_keep_title">Frequent backups to keep</string>
     <string name="backup_frequent_keep_subtitle">Counted apart from the main backups</string>
+    <string name="backup_frequent_keep_info">How many frequent backups stay in each location. They are counted apart from the main backups, so they never push a main backup out.</string>
     <string name="backup_frequent_encrypt_title">Encrypt frequent backups</string>
     <string name="backup_frequent_encrypt_subtitle">With the passphrase under Protect with a passphrase</string>
+    <string name="backup_frequent_encrypt_info">Encrypts the frequent backups too. They use the same passphrase as the main backups, the one set under Protect with a passphrase.</string>
     <string name="backup_frequent_encrypt_needs_passphrase">Set a passphrase under Protect with a passphrase first</string>
     <string name="backup_contents_column_main">Main</string>
     <string name="backup_contents_column_frequent">Frequent</string>
@@ -451,8 +582,8 @@
     <string name="backup_auto_charging_subtitle">Wait until your device is plugged in</string>
     <string name="backup_auto_charging_info">This is what the app always did. Turn it off if you rarely charge your device for long enough, because a backup that never finds a charger never runs, and nothing tells you that it did not. The work itself is a few seconds of copying, so it costs little battery.</string>
     <string name="backup_auto_encrypt_title">Protect with a passphrase</string>
-    <string name="backup_auto_encrypt_subtitle">The app encrypts each backup. You need the passphrase to restore one.</string>
-    <string name="backup_auto_encrypt_info">The app stores the passphrase on this device, because an automatic backup has nobody to type it. This protects the backup file where it goes, for example in a cloud folder. It does not protect it from a person who holds your unlocked device. Write the passphrase down: without it, a backup cannot be restored.</string>
+    <string name="backup_auto_encrypt_subtitle">The app encrypts each backup, Export to a file included. You need the passphrase to restore one.</string>
+    <string name="backup_auto_encrypt_info">The app stores the passphrase on this device, because an automatic backup has nobody to type it. This protects the backup file where it goes, for example in a cloud folder. A file you save with Export to a file is encrypted the same way while this is on, and importing it asks for the passphrase. It does not protect it from a person who holds your unlocked device. Write the passphrase down: without it, a backup cannot be restored.</string>
     <string name="backup_auto_passphrase_label">Passphrase</string>
     <string name="backup_auto_passphrase_show">Show the passphrase</string>
     <string name="backup_auto_passphrase_hide">Hide the passphrase</string>
@@ -495,7 +626,7 @@
     <string name="backup_auto_dest_smb_desc">A shared folder on a Windows computer or a NAS</string>
     <string name="backup_auto_dest_git_desc">A private repository on GitHub, GitLab, Gitea or Forgejo. It needs a token</string>
     <string name="backup_auto_dest_imap_desc">A folder in your email account. It needs the IMAP server and a password</string>
-    <string name="backup_auto_dest_nearby_desc">A computer with WM Keyboard, over KDE Connect on the same network. Made when you pair it</string>
+    <string name="backup_auto_dest_nearby_desc">A computer or phone with WM Keyboard, over KDE Connect on the same network. Made when you pair it</string>
     <string name="backup_auto_dest_profile_desc">WM Keyboard in your private space or work profile, on this phone. For sync only</string>
     <string name="backup_auto_dest_folder">Folder</string>
     <string name="backup_auto_dest_webdav">WebDAV</string>
@@ -506,7 +637,7 @@
     <string name="backup_auto_webdav_user_label">User name</string>
     <string name="backup_auto_webdav_password_label">Password</string>
     <string name="backup_auto_webdav_password_hint">If your server can make app passwords, use one here instead of your account password.</string>
-    <string name="backup_auto_webdav_needs_https">This address is not https. The app sends your user name and password with every upload, and on a plain http address anyone on the network can read them, so the app does not use it. Addresses on your Tailscale network are the exception.</string>
+    <string name="backup_auto_webdav_needs_https">This address is not https. The app sends your user name and password with every upload, and on a plain http address anyone on the network can read them, so the app does not use it. Addresses on your Tailscale network and on this phone are the exceptions. On your own server, use https. A certificate that the server made itself is enough: the app shows it, and you select to trust it.</string>
     <string name="backup_auto_webdav_user_hint">Leave empty for a server that does not ask you to sign in</string>
     <string name="backup_webdav_taildrive_share_label">Share</string>
     <string name="backup_webdav_taildrive_share_hint">As Tailscale shows it: your tailnet, the computer, and the share name, for example example.ts.net/laptop/wmkeyboard</string>
@@ -543,6 +674,7 @@
     <string name="backup_auto_s3_secret_label">Secret access key</string>
     <string name="backup_auto_s3_path_style_title">Put the bucket in the path</string>
     <string name="backup_auto_s3_path_style_subtitle">Turn this on for MinIO, and for any address that is an IP address. Leave it off for Amazon S3 and Cloudflare R2.</string>
+    <string name="backup_auto_s3_path_style_info">Writes the bucket\'s name in the path of the address instead of in the host name. MinIO needs this, and so does any server reached by an IP address. Leave it off for Amazon S3 and Cloudflare R2.</string>
     <string name="backup_auto_s3_cleartext">This endpoint is not https. The app signs every request with your secret key, and on a plain http address anyone on the network can read what is sent.</string>
 
     <string name="backup_auto_ftp_host_label">Server</string>
@@ -553,6 +685,7 @@
     <string name="backup_auto_ftp_path_hint">Leave this empty to use the directory you land in after you sign in.</string>
     <string name="backup_auto_ftp_secure_title">Use TLS</string>
     <string name="backup_auto_ftp_secure_subtitle">Encrypts the connection before the app signs in. Leave this on unless your server cannot do it.</string>
+    <string name="backup_auto_ftp_secure_info">Encrypts the FTP connection with TLS before the app signs in, so the password and the backup are not sent as plain text. Leave this on unless your server cannot do TLS.</string>
     <string name="backup_auto_ftp_cleartext">Without TLS, your password and your backup both cross the network as plain text that anyone in between can read. If you must leave this off, turn on Protect with a passphrase in Automatic backup.</string>
 
     <string name="backup_auto_oauth_signed_in">Signed in.</string>
@@ -620,8 +753,9 @@
     <string name="backup_sync_paired_title">Sync with paired devices</string>
     <string name="backup_sync_wifi_only_title">Sync only on Wi-Fi</string>
     <string name="backup_sync_wifi_only_subtitle">On mobile data, sync waits for Wi-Fi. Sync now still runs</string>
-    <string name="backup_sync_paired_subtitle">A computer with WM Keyboard that you pair over KDE Connect syncs with this phone</string>
-    <string name="backup_sync_paired_info">A paired computer becomes a location here, Nearby device, and is ticked. Sync this device is turned on with it. The two send each other their sync files while both are on the same network and the keyboard is open.</string>
+    <string name="backup_sync_wifi_only_info">Sync waits for Wi-Fi and does not run on mobile data. A sync that you start with Sync now still runs on any connection. This setting is off by default.</string>
+    <string name="backup_sync_paired_subtitle">A computer or phone with WM Keyboard that you pair over KDE Connect syncs with this phone</string>
+    <string name="backup_sync_paired_info">A paired computer or phone becomes a location here, Nearby device, and is ticked. Sync this device is turned on with it. The two send each other their sync files while both are on the same network and the keyboard is open. A change made while the other one is out of reach waits, and goes the next time they meet.</string>
     <string name="backup_auto_needs_target">Tick a location in Back up to.</string>
     <string name="backup_sync_needs_target">Tick a location in Sync through.</string>
     <string name="backup_sync_secrets_unprotected">We strongly suggest that you turn on Protect with a passphrase in Automatic backup first</string>
@@ -643,6 +777,10 @@
     <string name="backup_files_title">Files</string>
     <string name="backup_files_export_title">Export to a file</string>
     <string name="backup_files_export_subtitle">Save a copy that you move yourself</string>
+    <string name="backup_files_protect_on">On. You need the passphrase to import an exported file.</string>
+    <string name="backup_files_protect_no_passphrase">On, but no passphrase is set. Anyone who opens an exported file can read it.</string>
+    <string name="backup_files_protect_off">Off. Anyone who opens an exported file can read it.</string>
+    <string name="backup_files_export_disabled">Nothing is ticked under What goes in an export. Tick something there first.</string>
     <string name="backup_files_import_title">Import a file</string>
     <string name="backup_files_import_subtitle">Restore from a backup or a settings file</string>
     <string name="backup_files_contents_title">What goes in an export</string>
@@ -654,6 +792,7 @@
     <string name="backup_sync_enabled_title">Sync this device</string>
     <string name="backup_sync_enabled_subtitle">Share changes with your other devices</string>
     <string name="backup_sync_mode_title">When to sync</string>
+    <string name="backup_sync_mode_info">When this device sends its changes and gets the changes from your other devices. Soon after a change syncs about a minute after you change something. On a schedule syncs at a fixed interval and uses the least data. Only when I ask syncs when you press Sync now.</string>
     <string name="backup_sync_mode_soon">Soon after a change</string>
     <string name="backup_sync_mode_soon_desc">About a minute after you change something, and every hour for changes from other devices</string>
     <string name="backup_sync_mode_schedule">On a schedule</string>
@@ -661,14 +800,17 @@
     <string name="backup_sync_mode_manual">Only when I ask</string>
     <string name="backup_sync_mode_manual_desc">Only when you press Sync now</string>
     <string name="backup_sync_interval_title">How often</string>
+    <string name="backup_sync_interval_info">The time between two syncs when sync runs on a schedule. A shorter interval keeps your devices closer together and uses more data and battery.</string>
     <string name="backup_sync_secrets_title">Sync API keys and passwords</string>
     <string name="backup_sync_secrets_subtitle">A passphrase protects them</string>
+    <string name="backup_sync_secrets_info">Also syncs your API keys and passwords for services, so you do not type them again on each device. They are encrypted with a passphrase before they leave the phone. This setting is off by default.</string>
     <string name="backup_sync_contents_title">What syncs</string>
     <string name="backup_sync_local_note">Some settings stay on each device, because they only fit that device: the keyboard size and position, one-handed mode, the hardware keyboard, paired computers and the app lock. To keep more on this device, use Keep on this device below.</string>
     <string name="backup_sync_keep_local_title">Keep on this device</string>
     <string name="backup_sync_keep_local_info">Settings you tick here stay as they are on this device. Changes you make to them here are not sent, and changes from your other devices are not taken. Untick one later and this device takes what your other devices have.</string>
     <string name="backup_sync_keep_toolbar_title">Toolbar and toolbox</string>
     <string name="backup_sync_keep_toolbar_subtitle">Which tools, in what order, and how they look</string>
+    <string name="backup_sync_keep_toolbar_info">Keeps this device\'s own toolbar and toolbox: which tools they hold, in what order, and how they look. Sync then does not replace them with the arrangement from another device. This is useful when a phone and a tablet need different toolbars.</string>
     <string name="backup_sync_keep_layouts_title">Languages and layouts</string>
     <string name="backup_sync_keep_layouts_subtitle">The layouts you switch between, extra languages, and the layout for each app</string>
     <string name="backup_sync_keep_theme_title">Theme</string>
@@ -676,6 +818,9 @@
     <string name="backup_sync_first_note">Each device keeps one sync file at a location. Every device reads the files of the others, and the newest change to each setting wins. The first time a device syncs, the settings of your other devices win, and anything that only this device has goes to the others.</string>
     <string name="backup_sync_error_passphrase">Another device uses a different passphrase. Use the same passphrase on every device.</string>
     <string name="backup_sync_error_newer">Another device runs a newer version of WM Keyboard, and its changes are sealed in a way this version cannot open. Update the app on this device.</string>
+    <string name="backup_sync_error_too_big">Too big for this device to sync: %1$s. Everything else synced.</string>
+    <string name="backup_sync_error_too_big_remote">A file from another device is too big for this device to read, so its changes were left out. Untick stickers or themes on that device.</string>
+    <string name="backup_sync_error_memory">This device ran out of memory while syncing. Untick stickers or themes in what syncs, then sync again.</string>
     <string name="backup_sync_done_nothing">Synced. Nothing was new.</string>
     <plurals name="backup_sync_done_changes">
         <item quantity="one">Synced. %1$d change came from your other devices.</item>
@@ -718,6 +863,8 @@
     <!-- Screen reader action name of that button. -->
     <string name="backup_dictionary_sort_reverse">Reverse the order</string>
     <string name="backup_dictionary_no_matches">No learned word matches \"%1$s\".</string>
+    <string name="backup_dictionary_search_regex_desc">Search with a regular expression</string>
+    <string name="backup_dictionary_search_regex_invalid">Not a regular expression this search can read</string>
     <string name="backup_blacklist_scope_title">Blocked from the keyboard</string>
     <string name="backup_blacklist_scope_subtitle">Where a word you block with Never suggest applies</string>
     <string name="backup_blacklist_scope_info">Pressing and holding a suggestion and choosing Never suggest blocks the word. This decides whether it is blocked in every language or only in the language you were typing. Words you add on this screen ask each time.</string>
@@ -773,6 +920,7 @@
 
     <!-- WebDAV services -->
     <string name="backup_webdav_preset_title">Service</string>
+    <string name="backup_webdav_preset_info">The WebDAV service you use. A preset fills in the address pattern that the service needs. Pick Other WebDAV server to type the complete address yourself.</string>
     <string name="backup_webdav_preset_other">Other WebDAV server</string>
     <string name="backup_webdav_server_label">Server</string>
     <string name="backup_webdav_server_hint">The name of your server, for example cloud.example.com</string>
@@ -784,6 +932,7 @@
 
     <!-- S3 services -->
     <string name="backup_s3_preset_title">Service</string>
+    <string name="backup_s3_preset_info">The S3 storage service you use. A preset fills in the endpoint and the options that the service needs. Pick Other S3 service to type them yourself.</string>
     <string name="backup_s3_preset_other">Other S3 service</string>
     <string name="backup_s3_account_id_label">Account ID</string>
     <string name="backup_s3_account_id_hint">The account ID from the dashboard of the service</string>
@@ -798,6 +947,7 @@
 
     <!-- Google Drive: which part of Drive -->
     <string name="backup_drive_space_title">Where in Drive</string>
+    <string name="backup_drive_space_info">Where in Google Drive the backups go. The hidden app folder is out of sight and only this app can read it. A folder you can see shows the backup files in Drive, where you can download, move or delete them yourself.</string>
     <string name="backup_drive_space_hidden">Hidden app folder</string>
     <string name="backup_drive_space_folder">A folder you can see</string>
     <string name="backup_drive_folder_label">Folder in My Drive</string>
@@ -834,20 +984,23 @@
     <string name="backup_profile_copy_command">Copy the command</string>
     <string name="backup_sftp_legacy_title">Allow old algorithms</string>
     <string name="backup_sftp_legacy_subtitle">Also offers SHA-1, for old NAS devices. Keep this off unless the connection fails without it.</string>
+    <string name="backup_sftp_legacy_info">Also offers the older SHA-1 algorithms when the app connects. Some old NAS devices accept nothing newer. These algorithms are weaker, so keep this off unless the connection fails without it.</string>
 
     <!-- SMB -->
     <string name="backup_smb_host_hint">A name or an IP address, for example 192.168.1.20</string>
     <string name="backup_smb_share_label">Share</string>
-    <string name="backup_smb_share_hint">Only the name of the share. For \\nas\backups, type backups.</string>
+    <string name="backup_smb_share_hint">Only the name of the share. For \\\\nas\\backups, type backups.</string>
     <string name="backup_smb_path_hint">A folder in the share. Leave this empty to use the top of the share. The app makes the folder if it is not there.</string>
     <string name="backup_smb_domain_label">Domain</string>
     <string name="backup_smb_domain_hint">Usually empty. Only for a computer in a Windows domain.</string>
     <string name="backup_smb_encrypt_title">Encrypt the connection</string>
     <string name="backup_smb_encrypt_subtitle">Needs SMB 3. Turn this off only for an old server that cannot encrypt.</string>
+    <string name="backup_smb_encrypt_info">Encrypts the connection to the shared folder. The server must support SMB 3. Turn this off only for an old server that cannot encrypt, and only on a network you trust.</string>
     <string name="backup_smb_cleartext">Without encryption, your backup crosses the network as plain bytes. The sign-in stays protected. If you must keep this off, turn on Protect with a passphrase in Automatic backup.</string>
 
     <!-- Git -->
     <string name="backup_git_provider_title">Host</string>
+    <string name="backup_git_provider_info">The kind of server that holds the repository: GitHub, GitLab, or Gitea and Forgejo. Each one has its own way to sign in and its own addresses, so the app needs to know which one it talks to.</string>
     <string name="backup_git_provider_github" translatable="false">GitHub</string>
     <string name="backup_git_provider_gitlab" translatable="false">GitLab</string>
     <string name="backup_git_provider_gitea" translatable="false">Gitea / Forgejo</string>
@@ -871,14 +1024,17 @@
     <string name="backup_git_author_hint">Leave the author empty to use the account of the token.</string>
     <string name="backup_git_skip_ci_title">Add [skip ci]</string>
     <string name="backup_git_skip_ci_subtitle">Stops a backup from starting the CI of the repository</string>
+    <string name="backup_git_skip_ci_info">Adds [skip ci] to the message of each backup commit. A repository that runs automatic jobs on every commit then does not run them for a backup.</string>
     <string name="backup_git_allow_public_title">Allow a public repository</string>
     <string name="backup_git_allow_public_subtitle">Anybody can read a backup in a public repository</string>
+    <string name="backup_git_allow_public_info">Lets the app write backups to a repository that anybody can read. A backup holds your settings and your saved text, so use a public repository only together with a passphrase.</string>
     <string name="backup_git_info">Each backup and each deleted old backup is a commit. The history of the repository keeps all of them. The app refuses a public repository. Turn on Protect with a passphrase in Automatic backup.</string>
     <string name="backup_git_public_warning">Anybody can read a backup in a public repository, and its history keeps every old backup after the app deletes it. Turn on Protect with a passphrase in Automatic backup.</string>
 
     <!-- IMAP -->
     <string name="backup_imap_host_hint">The IMAP server of your mail service, for example imap.gmail.com</string>
     <string name="backup_imap_security_title">Security</string>
+    <string name="backup_imap_security_info">How the connection to the mail server is protected. TLS encrypts from the first byte. STARTTLS starts plain and then changes to an encrypted connection. None sends everything as plain text, your password too, so use it only on your own network.</string>
     <string name="backup_imap_security_tls" translatable="false">TLS</string>
     <string name="backup_imap_security_starttls" translatable="false">STARTTLS</string>
     <string name="backup_imap_security_none">None</string>
@@ -967,6 +1123,7 @@
     <string name="backup_box_info">The app sees your whole Box, because Box has no folder only for apps. It writes only to the folder below. To take this permission back, open the apps list in your Box account settings.</string>
 
     <string name="backup_pcloud_region_title">Data region</string>
+    <string name="backup_pcloud_region_info">The region where your pCloud account keeps its data, Europe or the United States. It is fixed when the account is made. Pick the one your account uses, or the sign-in fails.</string>
     <string name="backup_pcloud_region_us">United States</string>
     <string name="backup_pcloud_region_eu">Europe</string>
     <string name="backup_pcloud_other_region">Your account is in the other data region. The app changed it. Select Sign in again.</string>
@@ -979,6 +1136,7 @@
     <string name="backup_nas_path_hint_qnap">From the top of the NAS, starting with a shared folder, for example /Public/WM Keyboard. The app makes the folders below the share.</string>
     <string name="backup_nas_own_cert_title">Accept the certificate of the NAS</string>
     <string name="backup_nas_own_cert_subtitle">Most NAS boxes on a home network use a certificate that they made themselves. The app remembers the certificate of the first connection and refuses a different one later.</string>
+    <string name="backup_nas_own_cert_info">Most NAS boxes on a home network make their own security certificate, which no authority has signed. With this on, the app accepts that certificate, remembers the one from the first connection, and refuses a different one later. Leave this off for a server that has a signed certificate.</string>
     <string name="backup_nas_cert_title">Certificate</string>
     <!-- %1$s is the start of a SHA-256 fingerprint. -->
     <string name="backup_nas_cert_value">Remembered: %1$s…</string>
@@ -1019,5 +1177,24 @@
     <string name="backup_proton_mailbox_hint">Your account has a second password. Type it here.</string>
     <string name="backup_proton_captcha">Proton wants to check that you are a person. Sign in once on proton.me in a browser on this network, then try again here.</string>
     <string name="backup_proton_info">Proton Drive encrypts every file on this phone, as the Proton apps do. Proton has no public interface for apps like this one yet, so Proton can change it, and backups can then stop until the app is updated. The app keeps the sign-in session and your key password in a protected form, not your password.</string>
+    <!-- The certificate a WebDAV server on somebody's own network made itself (#1834). -->
+    <string name="backup_auto_error_unsafe_webdav">The certificate of the server is not trusted, or it is not the one that you trusted before. Open this location and select Test the connection to look at the certificate.</string>
+    <string name="backup_cert_title">Trust this certificate?</string>
+    <string name="backup_cert_body">Android cannot confirm this server, because no known authority signed its certificate for this address. That is usual for a server of your own. Compare the fingerprint with the one on your server before you trust it. The app has not sent your password. If you trust it, the app accepts only this certificate, and only for this location.</string>
+    <string name="backup_cert_changed_title">The certificate changed</string>
+    <string name="backup_cert_changed_body">The server shows a different certificate from the one that you trusted. A server that renewed its certificate does this, and so does a device that intercepts your connection. Compare the new fingerprint with the one on your server before you trust it.</string>
+    <string name="backup_cert_server">Server</string>
+    <string name="backup_cert_issued_to">Issued to</string>
+    <string name="backup_cert_issued_by">Issued by</string>
+    <string name="backup_cert_valid">Valid</string>
+    <!-- %1$s and %2$s are dates. -->
+    <string name="backup_cert_dates">%1$s to %2$s</string>
+    <string name="backup_cert_dates_out">%1$s to %2$s. Today is not in these dates.</string>
+    <string name="backup_cert_fingerprint">SHA-256 fingerprint</string>
+    <string name="backup_cert_fingerprint_before">Fingerprint that you trusted before</string>
+    <string name="backup_cert_trust">Trust this certificate</string>
+    <string name="backup_cert_trusted_title">Trusted certificate</string>
+    <!-- %1$s is the SHA-256 fingerprint. -->
+    <string name="backup_cert_trusted_value">The app accepts only this certificate from the server. Fingerprint: %1$s</string>
     <string name="backup_auto_error_unsafe_proton">Proton did not prove that it knows your password. The sign-in stopped, because a device between you and Proton can cause this.</string>
 </resources>

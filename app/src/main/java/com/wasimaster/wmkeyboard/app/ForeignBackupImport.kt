@@ -40,8 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
@@ -49,6 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.fonts.FontStore
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Close
@@ -57,6 +59,7 @@ import com.wasimaster.wmkeyboard.core.prediction.CustomDictionaries
 import com.wasimaster.wmkeyboard.core.prediction.UserLexicon
 import com.wasimaster.wmkeyboard.core.script.LanguageRegistry
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.settings.SpaceSwipeAction
 import com.wasimaster.wmkeyboard.core.settings.ThemeMode
 import com.wasimaster.wmkeyboard.core.settings.foreign.ForeignBackup
 import com.wasimaster.wmkeyboard.core.settings.foreign.ForeignKeyboard
@@ -272,9 +275,9 @@ internal fun foreignRows(backup: ForeignBackup): List<ForeignRow> = buildList {
         add(
             ForeignRow("language:$i", ForeignSection.LANGUAGES, { LanguageRegistry.byId(language.langId).displayName }, { ctx ->
                 if (custom != null) {
-                    ctx.getString(R.string.foreign_backup_language_custom, custom.converted.layout.name)
+                    ctx.safeString(R.string.foreign_backup_language_custom, custom.converted.layout.name)
                 } else {
-                    ctx.getString(R.string.foreign_backup_language_layout, resolveLayoutName(emptyList(), language.layoutId))
+                    ctx.safeString(R.string.foreign_backup_language_layout, resolveLayoutName(emptyList(), language.layoutId))
                 }
             }),
         )
@@ -286,18 +289,18 @@ internal fun foreignRows(backup: ForeignBackup): List<ForeignRow> = buildList {
                 "dictionary:$i",
                 ForeignSection.WORDS,
                 { ctx ->
-                    if (dictionary.learned) ctx.getString(R.string.foreign_backup_learned_title, language)
+                    if (dictionary.learned) ctx.safeString(R.string.foreign_backup_learned_title, language)
                     else dictionary.candidate.name.substringAfterLast('/')
                 },
                 { ctx ->
                     val count = dictionary.candidate.words.size
                     val pairs = dictionary.candidate.ngrams.size
-                    var counted = ctx.resources.getQuantityString(R.plurals.foreign_backup_word_count, count, count)
+                    var counted = ctx.resources.safeQuantityString(R.plurals.foreign_backup_word_count, count, count)
                     // A learned list can carry the pairs typed together too.
                     if (pairs > 0) {
-                        counted += ", " + ctx.resources.getQuantityString(R.plurals.customdict_pair_count, pairs, pairs)
+                        counted += ", " + ctx.resources.safeQuantityString(R.plurals.customdict_pair_count, pairs, pairs)
                     }
-                    ctx.getString(R.string.foreign_backup_dictionary_subtitle, language, counted)
+                    ctx.safeString(R.string.foreign_backup_dictionary_subtitle, language, counted)
                 },
             ),
         )
@@ -306,7 +309,7 @@ internal fun foreignRows(backup: ForeignBackup): List<ForeignRow> = buildList {
         add(
             ForeignRow("words", ForeignSection.WORDS, { it.getString(R.string.foreign_backup_personal_title) }, { ctx ->
                 val count = backup.personalWords.size
-                ctx.resources.getQuantityString(R.plurals.foreign_backup_word_count, count, count) + ": " +
+                ctx.resources.safeQuantityString(R.plurals.foreign_backup_word_count, count, count) + ": " +
                     backup.personalWords.take(SAMPLE_WORDS).joinToString { it.word }
             }),
         )
@@ -315,7 +318,7 @@ internal fun foreignRows(backup: ForeignBackup): List<ForeignRow> = buildList {
         add(
             ForeignRow("blacklist", ForeignSection.WORDS, { it.getString(R.string.foreign_backup_blacklist_title) }, { ctx ->
                 val count = backup.blacklist.size
-                ctx.resources.getQuantityString(R.plurals.foreign_backup_word_count, count, count) + ": " +
+                ctx.resources.safeQuantityString(R.plurals.foreign_backup_word_count, count, count) + ": " +
                     backup.blacklist.take(SAMPLE_WORDS).joinToString()
             }),
         )
@@ -324,7 +327,7 @@ internal fun foreignRows(backup: ForeignBackup): List<ForeignRow> = buildList {
         add(
             ForeignRow("snippets", ForeignSection.WORDS, { it.getString(R.string.foreign_backup_snippets_title) }, { ctx ->
                 val count = backup.snippets.size
-                ctx.resources.getQuantityString(R.plurals.foreign_backup_snippet_count, count, count) + ": " +
+                ctx.resources.safeQuantityString(R.plurals.foreign_backup_snippet_count, count, count) + ": " +
                     backup.snippets.take(SAMPLE_WORDS).joinToString { it.trigger ?: it.label }
             }),
         )
@@ -349,13 +352,19 @@ private fun themeSpecOf(theme: ForeignTheme): ThemeSpec? = when (theme) {
 }
 
 @Composable
-private fun ForeignSectionHeader(title: String, state: ToggleableState, onToggle: (Boolean) -> Unit) {
+internal fun ForeignSectionHeader(
+    title: String,
+    state: ToggleableState,
+    onToggle: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val description = stringResource(R.string.foreign_backup_section_toggle_desc, title)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onToggle(state != ToggleableState.On) }
+            .then(modifier)
             .padding(start = 4.dp, end = 16.dp, top = 12.dp),
     ) {
         TriStateCheckbox(
@@ -370,6 +379,18 @@ private fun ForeignSectionHeader(title: String, state: ToggleableState, onToggle
 @Composable
 private fun ForeignItemRow(row: ForeignRow, checked: Boolean, onChecked: (Boolean) -> Unit) {
     val context = LocalContext.current
+    PickItemRow(row.title(context), row.subtitle(context), row.swatch, checked, onChecked)
+}
+
+/** One thing to tick in a list of what a file holds. */
+@Composable
+internal fun PickItemRow(
+    title: String,
+    subtitle: String?,
+    swatch: List<Long>,
+    checked: Boolean,
+    onChecked: (Boolean) -> Unit,
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -379,15 +400,15 @@ private fun ForeignItemRow(row: ForeignRow, checked: Boolean, onChecked: (Boolea
     ) {
         Checkbox(checked = checked, onCheckedChange = onChecked)
         Column(Modifier.weight(1f)) {
-            Text(row.title(context), style = MaterialTheme.typography.bodyLarge)
-            row.subtitle(context)?.let {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            subtitle?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (row.swatch.isNotEmpty()) {
+        if (swatch.isNotEmpty()) {
             Spacer(Modifier.size(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                for (colour in row.swatch) {
+                for (colour in swatch) {
                     Box(
                         Modifier
                             .size(20.dp)
@@ -430,19 +451,56 @@ private fun settingLabelRes(kind: ForeignSettingKind): Int = when (kind) {
     ForeignSettingKind.SPLIT_KEYBOARD -> R.string.foreign_setting_split_keyboard
     ForeignSettingKind.THEME_MODE -> R.string.foreign_setting_theme_mode
     ForeignSettingKind.TOOL_HOLD_ACTIONS -> R.string.foreign_setting_tool_holds
+    ForeignSettingKind.LONG_PRESS_HINTS -> R.string.foreign_setting_long_press_hints
+    ForeignSettingKind.NUMBER_ROW_HINTS -> R.string.foreign_setting_number_row_hints
+    ForeignSettingKind.ARROW_ROW -> R.string.foreign_setting_arrow_row
+    ForeignSettingKind.HAPTIC_ON_LONG_PRESS -> R.string.foreign_setting_haptic_on_long_press
+    ForeignSettingKind.VIBRATE_ON_REPEAT -> R.string.foreign_setting_vibrate_on_repeat
+    ForeignSettingKind.SOUND_ON_REPEAT -> R.string.foreign_setting_sound_on_repeat
+    ForeignSettingKind.HAPTICS_RESPECT_DND -> R.string.foreign_setting_haptics_respect_dnd
+    ForeignSettingKind.SPACE_SWIPE -> R.string.foreign_setting_space_swipe
+    ForeignSettingKind.SPACE_HOLD_SWIPE -> R.string.foreign_setting_space_hold_swipe
+    ForeignSettingKind.BACKSPACE_SWIPE_WORDS -> R.string.foreign_setting_backspace_swipe_words
+    ForeignSettingKind.SYMBOLS_RETURN_ON_SPACE -> R.string.foreign_setting_symbols_return_on_space
+    ForeignSettingKind.VOLUME_CURSOR -> R.string.foreign_setting_volume_cursor
+    ForeignSettingKind.SPACE_AFTER_SUGGESTION -> R.string.foreign_setting_space_after_suggestion
+    ForeignSettingKind.NEXT_WORDS -> R.string.foreign_setting_next_words
+    ForeignSettingKind.BLOCK_OFFENSIVE -> R.string.foreign_setting_block_offensive
+    ForeignSettingKind.INLINE_EMOJI_SEARCH -> R.string.foreign_setting_inline_emoji_search
+    ForeignSettingKind.APP_NAMES -> R.string.foreign_setting_app_names
+    ForeignSettingKind.INLINE_AUTOFILL -> R.string.foreign_setting_inline_autofill
+    ForeignSettingKind.SPACE_AFTER_GLIDE -> R.string.foreign_setting_space_after_glide
+    ForeignSettingKind.GLIDE_SPACE_WORDS -> R.string.foreign_setting_glide_space_words
+    ForeignSettingKind.GLIDE_PREVIEW -> R.string.foreign_setting_glide_preview
+    ForeignSettingKind.CLIPBOARD_HISTORY -> R.string.foreign_setting_clipboard_history
+    ForeignSettingKind.CLIPBOARD_EXPIRY -> R.string.foreign_setting_clipboard_expiry
+    ForeignSettingKind.CLIPBOARD_MAX_ITEMS -> R.string.foreign_setting_clipboard_max_items
+    ForeignSettingKind.CLIPBOARD_SUGGEST -> R.string.foreign_setting_clipboard_suggest
 }
 
 private fun settingValueText(context: Context, setting: MappedSetting): String = when (val value = setting.value) {
     is Boolean -> context.getString(if (value) R.string.foreign_value_on else R.string.foreign_value_off)
-    is Float -> context.getString(R.string.foreign_value_percent, (value * PERCENT).toInt())
+    is Float -> context.safeString(R.string.foreign_value_percent, (value * PERCENT).toInt())
     is Int -> when (setting.kind) {
-        ForeignSettingKind.KEY_HEIGHT -> context.getString(R.string.foreign_value_dp, value)
-        else -> context.getString(R.string.foreign_value_ms, value)
+        ForeignSettingKind.KEY_HEIGHT -> context.safeString(R.string.foreign_value_dp, value)
+        ForeignSettingKind.CLIPBOARD_EXPIRY -> if (value == 0) {
+            context.getString(R.string.foreign_value_never)
+        } else {
+            context.resources.safeQuantityString(R.plurals.foreign_value_minutes, value, value)
+        }
+        ForeignSettingKind.CLIPBOARD_MAX_ITEMS -> if (value == 0) {
+            context.getString(R.string.foreign_value_no_limit)
+        } else {
+            context.resources.safeQuantityString(R.plurals.foreign_value_clips, value, value)
+        }
+        else -> context.safeString(R.string.foreign_value_ms, value)
     }
-    is String -> if (setting.kind == ForeignSettingKind.TOOL_HOLD_ACTIONS) {
-        toolHoldsText(context, value)
-    } else {
-        when (runCatching { ThemeMode.valueOf(value) }.getOrNull()) {
+    is String -> when (setting.kind) {
+        ForeignSettingKind.TOOL_HOLD_ACTIONS -> toolHoldsText(context, value)
+        ForeignSettingKind.SPACE_SWIPE, ForeignSettingKind.SPACE_HOLD_SWIPE -> spaceSwipeText(context, value)
+        // The only next-word value an import writes.
+        ForeignSettingKind.NEXT_WORDS -> context.getString(R.string.foreign_value_off)
+        else -> when (runCatching { ThemeMode.valueOf(value) }.getOrNull()) {
             ThemeMode.SYSTEM -> context.getString(R.string.foreign_value_mode_system)
             ThemeMode.LIGHT -> context.getString(R.string.foreign_value_mode_light)
             ThemeMode.DARK -> context.getString(R.string.foreign_value_mode_dark)
@@ -453,10 +511,20 @@ private fun settingValueText(context: Context, setting: MappedSetting): String =
     else -> value.toString()
 }
 
+/** A space-bar swipe, in the words of the space bar's own setting. */
+private fun spaceSwipeText(context: Context, name: String): String =
+    when (runCatching { SpaceSwipeAction.valueOf(name) }.getOrNull()) {
+        SpaceSwipeAction.NONE -> context.getString(R.string.home_space_swipe_none_label)
+        SpaceSwipeAction.LANGUAGE -> context.getString(R.string.home_space_swipe_language_label)
+        SpaceSwipeAction.CURSOR -> context.getString(R.string.home_space_swipe_cursor_label)
+        SpaceSwipeAction.NUMPAD -> context.getString(R.string.home_space_swipe_numpad_label)
+        else -> name
+    }
+
 /** Each bound tool and what its hold runs, in the toolbar's own words. */
 private fun toolHoldsText(context: Context, csv: String): String =
     ToolHoldActions.decode(csv).entries.joinToString(", ") { (tool, action) ->
-        context.getString(
+        context.safeString(
             R.string.foreign_value_tool_hold,
             context.getString(toolTitle(tool)),
             when (action) {
@@ -464,6 +532,9 @@ private fun toolHoldsText(context: Context, csv: String): String =
                 ToolHoldAction.OpenSettings -> context.getString(R.string.tooldetail_hold_settings_title)
                 ToolHoldAction.Floating -> context.getString(R.string.tooldetail_hold_floating_title)
                 is ToolHoldAction.Run -> context.getString(toolTitle(action.tool))
+                is ToolHoldAction.RunCustom -> com.wasimaster.wmkeyboard.ime.ui.customToolName(
+                    context, com.wasimaster.wmkeyboard.ime.ui.CustomButtonFaces.buttons, action.id,
+                )
             },
         )
     }
@@ -498,7 +569,7 @@ internal suspend fun applyForeignBackup(
     val stamp = System.currentTimeMillis()
     val done = ArrayList<String>()
     fun counted(plural: Int, count: Int) {
-        if (count > 0) done += context.resources.getQuantityString(plural, count, count)
+        if (count > 0) done += context.resources.safeQuantityString(plural, count, count)
     }
 
     // Layouts, keyed by the backup's own name for each.
@@ -616,7 +687,7 @@ internal suspend fun applyForeignBackup(
             if (done.isEmpty()) {
                 context.getString(R.string.foreign_backup_done_nothing)
             } else {
-                context.getString(R.string.foreign_backup_done, done.joinToString())
+                context.safeString(R.string.foreign_backup_done, done.joinToString())
             },
         )
         if (rolledBack) append("\n\n").append(context.getString(R.string.foreign_backup_settings_rolled_back))

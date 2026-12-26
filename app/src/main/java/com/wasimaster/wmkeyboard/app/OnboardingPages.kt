@@ -80,18 +80,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.feedback.HapticPlayer
 import com.wasimaster.wmkeyboard.core.feedback.KeySoundPlayer
 import com.wasimaster.wmkeyboard.core.icons.IconSlots
 import com.wasimaster.wmkeyboard.core.layout.LayoutSpec
 import com.wasimaster.wmkeyboard.core.layout.resolveLayout
+import com.wasimaster.wmkeyboard.core.layout.withKhiproSemicolon
 import com.wasimaster.wmkeyboard.core.layout.resolveLayoutLanguage
 import com.wasimaster.wmkeyboard.core.layout.resolveLayoutName
 import com.wasimaster.wmkeyboard.core.script.LanguageDef
@@ -140,6 +141,10 @@ internal fun WelcomePage(
         restored && !setup.ready -> CaptionText(stringResource(R.string.onboarding_restored_info))
         !setup.ready -> CaptionText(stringResource(R.string.onboarding_welcome_required))
     }
+    // Said before anything else is asked: a keyboard whose settings mention
+    // AI, voice models and API keys reads as one that cannot type without
+    // them, and a store review asked exactly that.
+    OnboardingNotice(stringResource(R.string.onboarding_welcome_offline_info))
     if (canRestore) RestoreBackupButton(repository, onRestored)
 }
 
@@ -329,10 +334,11 @@ private fun AddLanguageSection(repository: SettingsRepository, settings: LiveSet
     layoutChoice?.let { langId ->
         val language = LanguageRegistry.byId(langId)
         val customLayouts = settings.watch { it.customLayouts }
+        val semicolon = settings.watch { it.layoutBehavior.khiproSemicolon }
         LayoutPickerDialog(
             language = language,
             layoutName = { resolveLayoutName(customLayouts, it) },
-            layoutSpec = { resolveLayout(customLayouts, it) },
+            layoutSpec = { resolveLayout(customLayouts, it).withKhiproSemicolon(semicolon) },
             onConfirm = { chosen ->
                 layoutChoice = null
                 query = ""

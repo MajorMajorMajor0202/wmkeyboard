@@ -34,6 +34,25 @@ class EmojiSuggesterTest {
         assertEquals(listOf("🎂", "🎉", "🥳", "🎁"), suggester.suggest("birthday"))
     }
 
+    /** The emoji panel's Suggested tab (#1554): every word of the text, the last one first. */
+    @Test fun textGivesEachWordsEmojiLastWordFirst() {
+        val found = suggester.suggestForText("happy birthday, want coffee")
+        assertEquals("☕", found.first())
+        assertTrue("🎂" in found)
+        assertTrue(found.indexOf("☕") < found.indexOf("🎂"))
+        assertEquals(found.size, found.toSet().size)
+    }
+
+    @Test fun textReadsOnlyItsLastWords() {
+        val found = suggester.suggestForText("coffee " + "x ".repeat(20) + "pizza", maxWords = 5)
+        assertTrue("🍕" in found)
+        assertTrue("☕" !in found)
+    }
+
+    @Test fun textWithNoWordsGivesNothing() {
+        assertTrue(suggester.suggestForText("  ...  ").isEmpty())
+    }
+
     @Test fun coffeeSuggestsTheCup() {
         assertEquals("☕", suggester.suggest("coffee").first())
     }
@@ -123,6 +142,28 @@ class EmojiSuggesterTest {
                 offered.none { "‍♂" in it || "‍♀" in it },
             )
         }
+    }
+
+    /**
+     * "on" offered 🤣 🤬 ❤️‍🔥 🍖 ⛱️ because each has "on" in its name
+     * (Telegram report). A function word fetches nothing from a name, while a
+     * real word of the same names still does.
+     */
+    @Test fun functionWordsFetchNoEmojiFromNames() {
+        for (word in listOf("on", "the", "at", "for", "with", "of", "and", "in", "from", "la", "de")) {
+            assertTrue("$word offers ${suggester.suggest(word)}", suggester.suggest(word).isEmpty())
+        }
+        assertTrue("🍖" in suggester.suggest("meat"))
+        assertTrue("🤣" in suggester.suggest("rofl"))
+        assertTrue("❤️‍🔥" in suggester.suggest("lust", limit = 10))
+        // The hand-picked table still answers its own short words.
+        assertEquals("❌", suggester.suggest("no").first())
+    }
+
+    @Test fun aFunctionWordInAPackFetchesNothing() {
+        val packed = EmojiSuggester(listOf(EmojiEntry("🚶‍➡️", "people", listOf("la", "droite"))))
+        assertTrue(packed.suggest("la").isEmpty())
+        assertEquals(listOf("🚶‍➡️"), packed.suggest("droite"))
     }
 
     @Test fun genderVariantsDoNotFloodResults() {

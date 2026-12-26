@@ -15,38 +15,60 @@
 //! cancel flag is the one piece another thread may touch.
 //!
 //! Additions to PyMini: a dict answers its string keys as attributes
-//! (`e.type`), a minimal `bytes` type, `time.format` with English names, a
-//! cancel flag and deadline polled on the step path, a call-depth cap of 300,
-//! and a parser nesting cap of 100.
+//! (`e.type`), a minimal `bytes` type, `frozenset` and `bytearray` (written in
+//! Python), `time.format` with English names, a cancel flag and deadline
+//! polled on the step path, a call-depth cap of 1000 (CPython's) with a
+//! native stack budget behind it, and a parser nesting cap of 100. Where PyMini and CPython part, this follows CPython: equal numbers
+//! are one dict key, `__hash__` and `__eq__` decide keys, sorting is a stable
+//! merge sort.
 //!
-//! Native stack: deep recursion (300 calls) needs about 1 MB in release builds
-//! and several MB in debug builds. Hosts should run scripts on a thread with
+//! Native stack: 1000 calls deep needs 1.5 to 3 MB in release builds, and
+//! a script that goes past [eval::STACK_BUDGET] of native stack (deep
+//! recursion through deeply nested expressions) stops with a Recursion
+//! abort before it can overflow. Hosts should run scripts on a thread with
 //! at least 8 MB of stack.
 
 mod ast;
+mod bigint;
+mod cmath;
+mod digests;
+mod complex;
+mod hashing;
 mod builtins;
 mod bytes;
+mod charnames;
 mod classes;
+mod compress;
 mod datefmt;
 mod error;
 mod eval;
 mod format;
+mod fxhash;
+mod generators;
 mod host;
 mod json;
 mod lexer;
+mod maths;
+mod mathmod;
 mod methods;
 mod modules;
+mod mt;
 mod parser;
+mod patterns;
 mod regex;
+mod resolve;
+mod scope;
 mod stdlib;
+mod structs;
 mod text;
+mod unparse;
 mod value;
 
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-pub use error::{AbortKind, PyError};
+pub use error::{AbortKind, Frame, PyError, MAX_FRAMES};
 pub use eval::{Limits, MAX_CALL_DEPTH};
 pub use host::{Call, FromPy, HostFunction, HostModule};
 pub use modules::{exports as module_exports, Clock, SystemClock, NAMES as STANDARD_MODULES, VERSION, VERSION_LINE};
@@ -143,7 +165,7 @@ impl Runtime {
         self.interp.cancel = flag;
     }
 
-    /// When the running call must stop. Polled every 32 steps; host calls push it out by their own duration.
+    /// When the running call must stop. Polled every 64 steps; host calls push it out by their own duration.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_deadline(&mut self, deadline: Option<std::time::Instant>) {
         self.interp.deadline = deadline;
@@ -151,7 +173,7 @@ impl Runtime {
 
     /// The step budget for each following call.
     pub fn set_step_limit(&mut self, steps: u64) {
-        self.interp.max_steps = steps;
+        self.interp.set_max_steps(steps);
     }
 
     pub fn step_limit(&self) -> u64 {
@@ -174,6 +196,7 @@ impl Runtime {
     pub fn reset_budget(&mut self) {
         self.interp.reset_budget();
         self.interp.printed.clear();
+        self.interp.print_partial.clear();
     }
 
     /// What `print` wrote during the latest `load`, `run` or `call`, one line per call.
@@ -215,7 +238,7 @@ impl Runtime {
     /// this runtime and on the importing call's budget. A [package] is the
     /// source of `pkg/__init__.py`, which relative imports resolve against.
     pub fn add_source_module(&mut self, name: &str, source: &str, package: bool) {
-        self.interp.source_modules.insert(name.to_string(), Rc::from(source));
+        self.interp.source_modules.insert(name.to_string(), stdlib::ModuleSource::Text(Rc::from(source)));
         if package {
             self.interp.packages.insert(name.to_string());
         }
@@ -226,12 +249,29 @@ impl Runtime {
     /// typing, string, textwrap, html, base64, hashlib, hmac, uuid,
     /// urllib.parse, statistics, abc and copy. Each loads on first import.
     pub fn enable_python_stdlib(&mut self) {
-        if !self.interp.enabled_modules.contains(&"_native") {
-            self.interp.enabled_modules.push("_native");
+        // cmath only computes, as the Python-written modules do.
+        for native in ["_native", "cmath", "_mt"] {
+            if !self.interp.enabled_modules.contains(&native) {
+                self.interp.enabled_modules.push(native);
+            }
         }
+        // The `time` written in Python stands in for the built-in one, which
+        // it reads as `_time`, but only where the host allowed `time`.
+        let time = self.interp.enabled_modules.contains(&"time");
+        if time && !self.interp.enabled_modules.contains(&"_time") {
+            self.interp.enabled_modules.push("_time");
+        }
+        // So does the `random` written in Python (CPython's own, over _mt).
+        let random = self.interp.enabled_modules.contains(&"random");
         for (name, source, package) in stdlib::PYTHON_MODULES {
+            if (*name == "time" && !time) || (matches!(*name, "random" | "_random") && !random) {
+                continue;
+            }
             if !self.interp.source_modules.contains_key(*name) {
-                self.add_source_module(name, source, *package);
+                self.interp.source_modules.insert(name.to_string(), stdlib::ModuleSource::Packed(source));
+                if *package {
+                    self.interp.packages.insert(name.to_string());
+                }
             }
         }
     }
@@ -245,26 +285,52 @@ impl Runtime {
 
     /// Run a module's top level: define its functions, set its globals.
     pub fn load(&mut self, source: &str) -> Result<(), PyError> {
-        let program = parser::parse(source)?;
-        self.perform(|i| i.run(&program))
+        let program = parser::parse(source).map_err(|e| self.in_main_file(e))?;
+        self.perform(|i| {
+            let r = i.run(&program);
+            main_frame(i, r)
+        })
+    }
+
+    /// Name the file a module's source came from (`helpers.py`, or
+    /// `main.py` for `__main__`), so errors and their tracebacks say it.
+    pub fn set_module_file(&mut self, module: &str, file: &str) {
+        self.interp.module_files.insert(module.to_string(), file.to_string());
+        // The script's `__file__`, as CPython gives a script run by path.
+        if module == "__main__" {
+            let path = format!("{}/{}", classes::PLUGIN_ROOT, file.trim_start_matches("./"));
+            self.interp.globals.define(&Rc::from("__file__"), Value::str(path));
+        }
+    }
+
+    fn in_main_file(&self, mut e: PyError) -> PyError {
+        if e.file.is_none() {
+            e.file = self.interp.module_files.get("__main__").cloned();
+        }
+        e
     }
 
     /// Run a chunk of code and return the value of its last line when that line
     /// is an expression, the way an interactive prompt does. Otherwise None.
     pub fn run(&mut self, source: &str) -> Result<Value, PyError> {
-        let program = parser::parse(source)?;
+        let program = parser::parse(source).map_err(|e| self.in_main_file(e))?;
         match program.last() {
-            Some(ast::Stmt { line, kind: ast::StmtKind::Expr(e) }) => {
+            Some(ast::Stmt { line, kind: ast::StmtKind::Expr(e), .. }) => {
                 let line = *line;
                 self.perform(|i| {
-                    i.run(&program[..program.len() - 1])?;
-                    i.current_line = line;
-                    let g = i.globals.clone();
-                    i.eval(e, &g)
+                    let r = i.run(&program[..program.len() - 1]).and_then(|()| {
+                        i.current_line = line;
+                        let g = i.globals.clone();
+                        i.eval(e, &g)
+                    });
+                    main_frame(i, r)
                 })
             }
             _ => {
-                self.perform(|i| i.run(&program))?;
+                self.perform(|i| {
+            let r = i.run(&program);
+            main_frame(i, r)
+        })?;
                 Ok(Value::None)
             }
         }
@@ -316,7 +382,25 @@ impl Runtime {
             self.interp.reset_budget();
             self.interp.printed.clear();
         }
+        // Where the native stack stands as the script starts: how deep it
+        // has gone is measured from here.
+        let marker = 0u8;
+        let saved = std::mem::replace(&mut self.interp.stack_base, std::hint::black_box(&marker) as *const u8 as usize);
+        let digits = bigint::swap_str_digits(self.interp.int_max_str_digits);
         let r = body(&mut self.interp);
+        bigint::swap_str_digits(digits);
+        self.interp.stack_base = saved;
+        // A last `print(..., end="")` still shows, as a line of its own.
+        self.interp.flush_print();
         host::flow_to_error(r, self.interp.current_line)
     }
+}
+
+/// An error leaving the main script's top level gets its `<module>` frame.
+fn main_frame<T>(i: &mut Interp, mut r: Result<T, Exc>) -> Result<T, Exc> {
+    if let Err(Exc::Error(e)) = &mut r {
+        let line = i.current_line;
+        i.note_frame(e, "<module>", "__main__", line);
+    }
+    r
 }

@@ -11,9 +11,11 @@ import com.wasimaster.wmkeyboard.app.STICKER_GENERATOR_ROUTE
 import com.wasimaster.wmkeyboard.app.deleteNeuralPhonetic
 import com.wasimaster.wmkeyboard.app.modules.PlayModules
 import com.wasimaster.wmkeyboard.config.BuildConfig
+import com.wasimaster.wmkeyboard.core.helpvisuals.HelpVisualStore
 import com.wasimaster.wmkeyboard.core.addons.AddonStore
 import com.wasimaster.wmkeyboard.core.aihistory.AiHistoryStore
 import com.wasimaster.wmkeyboard.core.debug.DebugLog
+import com.wasimaster.wmkeyboard.core.dictionaries.PunctuationModelDownloadManager
 import com.wasimaster.wmkeyboard.core.dictionaries.WordlistDownloadManager
 import com.wasimaster.wmkeyboard.core.emoji.EmojiDictDownloadManager
 import com.wasimaster.wmkeyboard.core.feedback.SoundStore
@@ -42,6 +44,7 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Inventory2
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Mic
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.MoreHoriz
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.NetworkCheck
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.OpenInBrowser
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Palette
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PhotoCamera
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Psychology
@@ -59,11 +62,13 @@ import com.wasimaster.wmkeyboard.core.upscale.UpscaleModels
 import com.wasimaster.wmkeyboard.core.input.composer.CjkDictCatalog
 import com.wasimaster.wmkeyboard.core.input.composer.CjkDictDownloadManager
 import com.wasimaster.wmkeyboard.core.input.composer.CjkLearning
+import com.wasimaster.wmkeyboard.core.input.chewing.ChewingRuntime
 import com.wasimaster.wmkeyboard.core.input.mozc.MozcRuntime
 import com.wasimaster.wmkeyboard.core.input.rime.RimeRuntime
 import com.wasimaster.wmkeyboard.core.localllm.LocalLlmCatalog
 import com.wasimaster.wmkeyboard.core.localllm.LocalLlmDownloadManager
 import com.wasimaster.wmkeyboard.core.localllm.LocalLlmStore
+import com.wasimaster.wmkeyboard.core.localllm.NextWordModelDownloads
 import com.wasimaster.wmkeyboard.core.modules.NativeDelivery
 import com.wasimaster.wmkeyboard.core.modules.NativePin
 import com.wasimaster.wmkeyboard.core.netlog.NetLog
@@ -76,6 +81,8 @@ import com.wasimaster.wmkeyboard.core.script.LanguageRegistry
 import com.wasimaster.wmkeyboard.core.semantic.SemanticDownloads
 import com.wasimaster.wmkeyboard.core.semantic.SemanticModels
 import com.wasimaster.wmkeyboard.core.settings.LockedSettings
+import com.wasimaster.wmkeyboard.core.settings.NextWordModelChoice
+import com.wasimaster.wmkeyboard.core.settings.PrivacyShadePhoto
 import com.wasimaster.wmkeyboard.core.settings.SemanticSearchMode
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import com.wasimaster.wmkeyboard.core.stickers.CutoutModel
@@ -83,6 +90,7 @@ import com.wasimaster.wmkeyboard.core.stickers.StickerPackStore
 import com.wasimaster.wmkeyboard.core.tools.PhotoBackgroundManager
 import com.wasimaster.wmkeyboard.core.tools.offlinegif.OfflineGifPacks
 import com.wasimaster.wmkeyboard.core.tools.yomichan.YomichanDictionaries
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.core.vocab.VocabDownloadManager
 import com.wasimaster.wmkeyboard.core.vocab.VocabPacks
 import com.wasimaster.wmkeyboard.core.voice.StrongDenoise
@@ -102,9 +110,13 @@ import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperStore
 import com.wasimaster.wmkeyboard.core.voice.whistle.WhistleModelDownloadManager
 import com.wasimaster.wmkeyboard.core.voice.whistle.WhistleModelStore
 import com.wasimaster.wmkeyboard.core.xlit.IndicXlitLatinDownloads
+import com.wasimaster.wmkeyboard.ime.browser.BrowserData
+import com.wasimaster.wmkeyboard.ime.browser.BrowserStore
 import com.wasimaster.wmkeyboard.ime.ui.mediaImageLoader
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 /**
  * Everything the app keeps on disk, named in words a user recognises.
@@ -225,6 +237,12 @@ internal class StorageCategory(
         paths(env.roots).flatMap { childrenOf(it) }.map { env.namedItem(it) }
 }
 
+/** The local AI models' directories: models/ less the smart punctuation model's. */
+private fun aiModelDirs(files: File): List<File> {
+    val punct = PunctuationModelDownloadManager.modelFile(files).parentFile
+    return childrenOf(LocalLlmStore.modelsDir(files)).filter { it != punct }
+}
+
 /**
  * Deletes what is inside [path] but leaves [path] itself, so anything holding
  * the directory open keeps a valid handle. A plain file is deleted outright.
@@ -252,6 +270,9 @@ internal object StorageCategories {
     const val OTHER_CACHE = "other_cache"
     const val OTHER_DATA = "other_data"
     const val UPDATES = "updates"
+
+    /** Where Android's WebView keeps what sites left in the Browser tool: its own name, next to files/. */
+    private const val WEBVIEW_DIR = "app_webview"
 
     /**
      * The kept sticker sources, listed beside the packs in the sticker
@@ -395,7 +416,12 @@ internal object StorageCategories {
             danger = Danger.REDOWNLOAD,
             manageRoute = "languages",
             note = R.string.storage_note_mapped,
-            pathsOf = { listOf(File(it.files, "dict"), File(it.files, "cjk_dicts"), File(it.files, "rime"), File(it.files, "mozc")) },
+            pathsOf = {
+                listOf(
+                    File(it.files, "dict"), File(it.files, "cjk_dicts"), File(it.files, "rime"),
+                    File(it.files, "mozc"), File(it.files, "chewing"),
+                )
+            },
             itemsOf = { env ->
                 // RIME's unpacked and compiled schemas, with the words it learned:
                 // one item, since they only make sense together.
@@ -421,7 +447,18 @@ internal object StorageCategories {
                         directory = true,
                     )
                 }
-                listOfNotNull(rime, mozc) +
+                // The phrases Chewing learned; its dictionary is a CJK pack too.
+                val chewing = File(env.roots.files, "chewing").takeIf(File::isDirectory)?.let { dir ->
+                    StorageItem(
+                        id = dir.absolutePath,
+                        label = env.context.getString(R.string.storage_chewing_label),
+                        detail = dir.name,
+                        bytes = diskUsage(dir, env.roots.blockSize),
+                        files = listOf(dir),
+                        directory = true,
+                    )
+                }
+                listOfNotNull(rime, mozc, chewing) +
                     languageItems(env, File(env.roots.files, "dict")) +
                     childrenOf(File(env.roots.files, "cjk_dicts")).map { dir ->
                         // These are named after the input method rather than a
@@ -441,6 +478,7 @@ internal object StorageCategories {
                 // A running Mozc keeps its history in memory and would write
                 // it back, so it forgets it as well.
                 if (item.id == File(env.roots.files, "mozc").absolutePath) MozcRuntime.clearHistory(env.context)
+                if (item.id == File(env.roots.files, "chewing").absolutePath) ChewingRuntime.clearHistory(env.context)
                 item.files.forEach { it.deleteRecursively() }
                 refreshWordlists(env)
             },
@@ -450,6 +488,8 @@ internal object StorageCategories {
                 File(env.roots.files, "rime").deleteRecursively()
                 MozcRuntime.clearHistory(env.context)
                 File(env.roots.files, "mozc").deleteRecursively()
+                ChewingRuntime.clearHistory(env.context)
+                File(env.roots.files, "chewing").deleteRecursively()
                 refreshWordlists(env)
             },
         ),
@@ -499,6 +539,26 @@ internal object StorageCategories {
             deleteOne = { env, item ->
                 item.files.forEach { it.deleteRecursively() }
                 VocabDownloadManager.refresh(env.roots.files)
+            },
+        ),
+        // The handwriting engine's models (#43): the stroke reader the
+        // Handwriting tool downloads, once per script. They fell under
+        // "Other app data" before, where nothing said what they were. The
+        // Chinese and Japanese stroke models are dictionary packs and stay
+        // with those.
+        StorageCategory(
+            id = "handwriting_models",
+            title = R.string.storage_handwriting_models_title,
+            subtitle = R.string.storage_handwriting_models_subtitle,
+            icon = Icons.Outlined.Gesture,
+            accent = Color(0xFF5C6BC0),
+            group = StorageGroup.DOWNLOADS,
+            danger = Danger.REDOWNLOAD,
+            manageRoute = "tool/HANDWRITING",
+            pathsOf = { listOf(File(it.files, "handwriting")) },
+            itemsOf = { env ->
+                val dir = File(env.roots.files, "handwriting")
+                dir.walkTopDown().filter { it.isFile }.map { env.namedItem(it) }.toList()
             },
         ),
         StorageCategory(
@@ -585,7 +645,7 @@ internal object StorageCategories {
                         files = listOf(dir),
                     )
                 } + listOfNotNull(
-                    // Read back's Kokoro voices (English and Mandarin), one model.
+                    // Read back's Kokoro voices, every language in one model.
                     KokoroVoices.rootDir(env.roots.files).takeIf { it.isDirectory }?.let { dir ->
                         StorageItem(
                             id = KOKORO_ITEM_ID,
@@ -671,9 +731,12 @@ internal object StorageCategories {
             danger = Danger.REDOWNLOAD,
             manageRoute = "tool/AI",
             note = R.string.storage_note_mapped,
-            pathsOf = { listOf(LocalLlmStore.modelsDir(it.files)) },
+            // Each model directory rather than models/ itself, so the smart
+            // punctuation model under it is counted once, in its own row.
+            pathsOf = { roots -> aiModelDirs(roots.files) },
+            countOf = { roots -> aiModelDirs(roots.files).size },
             itemsOf = { env ->
-                childrenOf(LocalLlmStore.modelsDir(env.roots.files)).map { dir ->
+                aiModelDirs(env.roots.files).map { dir ->
                     StorageItem(
                         id = dir.name,
                         label = LocalLlmCatalog.models.firstOrNull { it.id == dir.name }?.displayName
@@ -689,9 +752,69 @@ internal object StorageCategories {
             },
             clearOf = { env ->
                 env.repository.setAiLocalModelId("")
-                emptyOut(LocalLlmStore.modelsDir(env.roots.files))
+                aiModelDirs(env.roots.files).forEach { it.deleteRecursively() }
                 LocalLlmDownloadManager.refresh(env.roots.files)
             },
+        ),
+        // "Larger next-word model": its models, or what a download has of one.
+        StorageCategory(
+            id = "next_word_model",
+            title = R.string.storage_next_word_model_title,
+            subtitle = R.string.storage_next_word_model_subtitle,
+            icon = Icons.Outlined.Psychology,
+            accent = Color(0xFF7E57C2),
+            group = StorageGroup.DOWNLOADS,
+            danger = Danger.REDOWNLOAD,
+            manageRoute = "typing/corrections",
+            note = R.string.storage_note_mapped,
+            pathsOf = { listOf(NextWordModelDownloads.dir(it.files)) },
+            countOf = { roots -> NextWordModelChoice.entries.count { NextWordModelDownloads.modelFile(roots.files, it).isFile } },
+            itemsOf = { env ->
+                NextWordModelChoice.entries.mapNotNull { model ->
+                    val files = NextWordModelDownloads.filesOf(env.roots.files, model).filter { it.isFile }
+                    if (files.isEmpty()) return@mapNotNull null
+                    StorageItem(
+                        id = model.name,
+                        label = model.label,
+                        bytes = files.sumOf { diskUsage(it, env.roots.blockSize) },
+                        files = files,
+                    )
+                }
+            },
+            deleteOne = { env, item ->
+                NextWordModelChoice.entries.firstOrNull { it.name == item.id }
+                    ?.let { NextWordModelDownloads.delete(env.roots.files, it) }
+            },
+            clearOf = { env -> NextWordModelChoice.entries.forEach { NextWordModelDownloads.delete(env.roots.files, it) } },
+        ),
+        // The smart punctuation key's model (#1513). It lives under models/,
+        // where it used to show as a bare "punct" inside AI models.
+        StorageCategory(
+            id = "punct_model",
+            title = R.string.storage_punct_model_title,
+            subtitle = R.string.storage_punct_model_subtitle,
+            icon = Icons.Outlined.AutoAwesome,
+            accent = Color(0xFF7986CB),
+            group = StorageGroup.DOWNLOADS,
+            danger = Danger.REDOWNLOAD,
+            manageRoute = "typing/writing",
+            pathsOf = { listOfNotNull(PunctuationModelDownloadManager.modelFile(it.files).parentFile) },
+            countOf = { if (PunctuationModelDownloadManager.modelFile(it.files).isFile) 1 else 0 },
+            itemsOf = { env ->
+                val file = PunctuationModelDownloadManager.modelFile(env.roots.files)
+                listOfNotNull(
+                    file.takeIf { it.isFile }?.let {
+                        StorageItem(
+                            id = "punct",
+                            label = env.context.getString(R.string.typing_smart_punctuation_title),
+                            bytes = diskUsage(it, env.roots.blockSize),
+                            files = listOf(it),
+                        )
+                    },
+                )
+            },
+            deleteOne = { env, _ -> PunctuationModelDownloadManager.delete(env.roots.files) },
+            clearOf = { env -> PunctuationModelDownloadManager.delete(env.roots.files) },
         ),
         // Search by meaning: EmbeddingGemma's two packs, and the indexes built
         // from the user's own things with it. The indexes are what make the
@@ -1024,6 +1147,20 @@ internal object StorageCategories {
                 com.wasimaster.wmkeyboard.core.modules.LanguagePackResources.reload(env.context)
             },
         ),
+        // The pictures and clips above a setting's explanation, fetched as a
+        // pack or one at a time. Deleting them also forgets which packs were
+        // here, so the next "?" offers the download again.
+        StorageCategory(
+            id = "help_pictures",
+            title = R.string.storage_help_pictures_title,
+            subtitle = R.string.storage_help_pictures_subtitle,
+            icon = Icons.Outlined.Image,
+            accent = Color(0xFF7986CB),
+            group = StorageGroup.DOWNLOADS,
+            pathsOf = { roots -> listOf(File(roots.noBackupFiles, HelpVisualStore.DIR)) },
+            countOf = { roots -> childrenOf(File(roots.noBackupFiles, "${HelpVisualStore.DIR}/files")).size },
+            clearOf = { env -> com.wasimaster.wmkeyboard.app.HelpVisuals.clear(env.context) },
+        ),
         // Native delivery (GitHub and F-Droid builds): the libraries features
         // fetched the first time they were used. One row per library, named
         // after it rather than its hash directory; a deleted one downloads
@@ -1088,7 +1225,14 @@ internal object StorageCategories {
             group = StorageGroup.LOOKS,
             danger = Danger.PERSONAL,
             manageRoute = "themes",
-            pathsOf = { listOf(File(it.files, "theme_images"), File(it.files, "theme_photos")) },
+            // The privacy shade's photo (#1417) is a look's picture too.
+            pathsOf = {
+                listOf(
+                    File(it.files, "theme_images"),
+                    File(it.files, "theme_photos"),
+                    PrivacyShadePhoto.dir(it.files),
+                )
+            },
             deleteOne = { env, item ->
                 // A photo in the rotation pool is listed in pool.json as well as
                 // being a file, so it has to leave through the pool's own door.
@@ -1163,6 +1307,38 @@ internal object StorageCategories {
                 store.clearOriginals()
                 sweepLeftovers(File(env.roots.files, "stickers"))
                 emptyOut(CutoutModel.dir(env.roots.files))
+            },
+        ),
+        // Dynamic sticker template packs: the user's own, and those feeds and
+        // the addon store installed. The built-in pack is in the app itself.
+        StorageCategory(
+            id = "dynamic_stickers",
+            title = R.string.storage_dynstickers_title,
+            subtitle = R.string.storage_dynstickers_subtitle,
+            icon = SymbolIcons.Sticker,
+            accent = Color(0xFFBA68C8),
+            group = StorageGroup.LOOKS,
+            danger = Danger.PERSONAL,
+            manageRoute = "dynamic_stickers",
+            pathsOf = { listOf(File(it.files, com.wasimaster.wmkeyboard.core.stickers.dynamic.DynStickerStore.DIR_NAME)) },
+            itemsOf = { env ->
+                val store = com.wasimaster.wmkeyboard.core.stickers.dynamic.DynStickerStore.get(env.context)
+                store.packs().mapNotNull { pack ->
+                    val dir = store.packDir(pack.id) ?: return@mapNotNull null
+                    StorageItem(
+                        id = pack.id,
+                        label = pack.name.ifBlank { pack.id },
+                        bytes = diskUsage(dir, env.roots.blockSize),
+                        files = listOf(dir),
+                    )
+                }
+            },
+            deleteOne = { env, item ->
+                com.wasimaster.wmkeyboard.core.stickers.dynamic.DynStickerStore.get(env.context).deletePack(item.id)
+            },
+            clearOf = { env ->
+                val store = com.wasimaster.wmkeyboard.core.stickers.dynamic.DynStickerStore.get(env.context)
+                store.packs().forEach { store.deletePack(it.id) }
             },
         ),
         StorageCategory(
@@ -1366,6 +1542,35 @@ internal object StorageCategories {
             // Through the log, not a raw delete: it holds the rows in memory
             // and would write them straight back.
             clearOf = { NetLog.clear() },
+        ),
+        StorageCategory(
+            id = "browser",
+            title = R.string.storage_browser_title,
+            subtitle = R.string.storage_browser_subtitle,
+            icon = Icons.Outlined.OpenInBrowser,
+            accent = Color(0xFF00897B),
+            group = StorageGroup.PERSONAL,
+            danger = Danger.PERSONAL,
+            manageRoute = "tool/BROWSER",
+            pathsOf = { listOf(File(it.files, BrowserStore.DIR), File(it.dataDir, WEBVIEW_DIR)) },
+            itemsOf = { env ->
+                (childrenOf(File(env.roots.files, BrowserStore.DIR)) + File(env.roots.dataDir, WEBVIEW_DIR))
+                    .filter(File::exists)
+                    .map { env.namedItem(it) }
+            },
+            // Through the browser, not a raw delete: an open page would write
+            // its site's data straight back, and the WebView holds its files open.
+            deleteOne = { env, item ->
+                val name = item.files.firstOrNull()?.name
+                withContext(Dispatchers.Main) {
+                    when (name) {
+                        WEBVIEW_DIR -> BrowserData.clear(env.context)
+                        BrowserStore.TABS_FILE -> BrowserStore.saveTabs(env.context, emptyList())
+                        else -> BrowserStore.clearHistory(env.context)
+                    }
+                }
+            },
+            clearOf = { env -> withContext(Dispatchers.Main) { BrowserData.clear(env.context) } },
         ),
         StorageCategory(
             id = "clipboard",
@@ -1575,7 +1780,7 @@ internal object StorageCategories {
         val model = name.substringBefore(".litertlm").substringBefore(".task")
         return StorageItem(
             id = file.absolutePath,
-            label = if (kind == 0) name else env.context.getString(kind, model),
+            label = if (kind == 0) name else env.context.safeString(kind, model),
             detail = name.takeIf { kind != 0 },
             bytes = diskUsage(file, env.roots.blockSize),
             files = listOf(file),
@@ -1593,8 +1798,10 @@ internal object StorageCategories {
         "keysounds", "diagnostics", "layout-previews", "rboard", "gboard_preview",
         "telegram_stickers", "signal_stickers", "notes", "send", "remote-restore",
         "keyman-rules", "import_preview", "link-import", "offline_import", "emotic-import",
-        "upscale", "imagegen",
-    ).map { File(roots.cache, it) } + childrenOf(roots.cache).filter { it.isFile }
+        "upscale", "imagegen", "dynstickers",
+    ).map { File(roots.cache, it) } + childrenOf(roots.cache).filter { it.isFile } +
+        // The synthesized key sounds, kept device-protected so the lock screen plays them.
+        File(roots.deCache, "keysounds")
 
     // ---- the rest ----
 
@@ -1641,7 +1848,8 @@ internal object StorageCategories {
 
     private fun settingsPaths(roots: StorageRoots): List<File> = listOf(
         File(roots.files, "datastore"),
-        File(roots.dePrefs, "${LockedSettings.FILE_NAME}.xml"),
+        File(roots.deFiles, LockedSettings.FILE_NAME),
+        File(roots.dePrefs, "${LockedSettings.LEGACY_PREFS}.xml"),
     )
 
     /** Sub-directories named by a language id, labelled with the language's name. */
@@ -1731,7 +1939,7 @@ internal object StorageCategories {
         val protected = file.absolutePath.startsWith(env.roots.deDataDir.absolutePath) &&
             env.roots.deDataDir.absolutePath != env.roots.dataDir.absolutePath
         return if (protected) {
-            env.context.getString(R.string.storage_file_direct_boot_detail, name)
+            env.context.safeString(R.string.storage_file_direct_boot_detail, name)
         } else {
             name
         }

@@ -47,6 +47,13 @@ class AppCatalogTest {
         )
     }
 
+    @Test
+    fun `filtering finds an app by the user's own note on it`() {
+        val notes = mapOf("com.bank.two" to "the joint account", "com.bank.two@10" to "never this one")
+        assertEquals(listOf("Two Bank"), AppCatalog.filterApps(apps, "Joint", notes).map { it.label })
+        assertEquals(emptyList<LauncherApp>(), AppCatalog.filterApps(apps, "never", notes))
+    }
+
     // ---- ordering -----------------------------------------------------
 
     @Test
@@ -162,6 +169,21 @@ class AppCatalogTest {
     }
 
     @Test
+    fun `the list is stale once an app's entry point is switched`() {
+        val listed = listOf(
+            LauncherApp("com.wm", "WM Keyboard", "com.wm.LauncherFullName"),
+            LauncherApp("com.wm", "WM Keyboard", "com.wm.Work", profile = 10),
+        )
+        assertEquals(true, AppCatalog.entryChanged(listed, "com.wm", listOf("com.wm.LauncherFullName")))
+        // The whole app turned off or on.
+        assertEquals(true, AppCatalog.entryChanged(listed, "com.wm", listOf("com.wm")))
+        // A receiver, a share target, or the entry of the copy in the work profile.
+        assertEquals(false, AppCatalog.entryChanged(listed, "com.wm", listOf("com.wm.Receiver", "com.wm.Work")))
+        // Not listed: only a look at the package can say.
+        assertEquals(null, AppCatalog.entryChanged(listed, "com.other", listOf("com.other.Main")))
+    }
+
+    @Test
     fun `category groups name by title and skip apps without one`() {
         val catalog = listOf(
             LauncherApp("g.one", "Chess", "g.one.Main", category = 0),
@@ -175,5 +197,26 @@ class AppCatalogTest {
         assertEquals(listOf("Games", "Social"), groups.keys.toList())
         assertEquals(listOf("g.one", "g.two@10"), groups["Games"])
         assertEquals(listOf("s.one"), groups["Social"])
+    }
+
+    // ---- the keyboard's tools in the app list (#1757) -----------------
+
+    @Test
+    fun `a tool's app list entry is told apart and keyed by its activity`() {
+        val keyboard = LauncherApp(
+            packageName = "com.wasimaster.wmkeyboard",
+            label = "WM Keyboard",
+            activityName = "com.wasimaster.wmkeyboard.app.MainActivity",
+        )
+        val clock = LauncherApp(
+            packageName = "com.wasimaster.wmkeyboard",
+            label = "Clock",
+            activityName = "com.wasimaster.wmkeyboard.tool.CLOCK",
+            ownEntry = true,
+        )
+        assertEquals(false, AppCatalog.isToolEntry(keyboard))
+        assertEquals(true, AppCatalog.isToolEntry(clock))
+        assertEquals("com.wasimaster.wmkeyboard", keyboard.key)
+        assertEquals("com.wasimaster.wmkeyboard/com.wasimaster.wmkeyboard.tool.CLOCK", clock.key)
     }
 }

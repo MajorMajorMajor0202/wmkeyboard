@@ -1,6 +1,7 @@
-"""What the keyboard calls: drawing, events, timers and selection actions.
-Plugins never import this."""
+"""What the keyboard calls: drawing, events, timers, selection actions and
+providers. Plugins never import this."""
 
+import json
 import _wm
 from wm import _core, plugin, ui
 
@@ -29,6 +30,9 @@ def _meta():
         "title": page_title or plugin._title[0],
         "actions": sorted(plugin._actions.keys()),
         "keywords": sorted(plugin._keywords.keys()),
+        "providers": sorted(plugin._providers.keys()),
+        "previews": sorted(plugin._previews.keys()),
+        "thumbnails": sorted(plugin._thumbnails.keys()),
         "pending": len(_core._pending),
     }
 
@@ -169,9 +173,26 @@ def _route(kind, e):
     return True
 
 
+# The action id the keyboard calls a provider by. No manifest action id can
+# hold a colon, so the two never meet.
+_PROVIDER = "provider:"
+
+
+def provide(key, request):
+    """One provider call: [request] is the JSON the keyboard sent, and the
+    reply goes back as JSON, wrapped so that None and a bare string survive."""
+    fn = plugin._providers.get(key)
+    if fn is None:
+        raise NotImplementedError("no provider " + key)
+    reply = _core.call_back(fn, json.loads(request) if request else {})
+    return json.dumps({"value": reply})
+
+
 def transform(text, action_id):
     """A selection action: the @plugin.action function for [action_id],
-    else the plugin's own transform()."""
+    else the plugin's own transform(). A provider call comes the same way."""
+    if action_id.startswith(_PROVIDER):
+        return provide(action_id[len(_PROVIDER):], text)
     fn = plugin._actions.get(action_id)
     if fn is not None:
         return _core.call_back(fn, text)
@@ -181,3 +202,39 @@ def transform(text, action_id):
     if _wm.arity(fn) >= 2 or _wm.arity(fn) < 0:
         return fn(text, action_id)
     return fn(text)
+
+
+def preview(key, meta, data):
+    """A file preview: the @plugin.preview function for [key] draws the file
+    [meta] describes, whose first bytes are [data]. Returns the widgets."""
+    fn = plugin._previews.get(key)
+    if fn is None:
+        raise NotImplementedError("no preview " + key)
+    from wm.preview import PreviewFile
+    f = PreviewFile(meta, data)
+    ui._begin()
+    try:
+        returned = fn(f)
+        collected = ui._end()
+    except BaseException:
+        ui._end()
+        raise
+    tree = returned if returned is not None else collected
+    if not isinstance(tree, (list, tuple)):
+        tree = [tree]
+    ui._finish(tree)
+    return tree
+
+
+def thumbnail(key, meta, data):
+    """A grid thumbnail: bytes of a picture, or None."""
+    fn = plugin._thumbnails.get(key)
+    if fn is None:
+        raise NotImplementedError("no thumbnail " + key)
+    from wm.preview import PreviewFile
+    picture = fn(PreviewFile(meta, data))
+    if picture is None:
+        return None
+    if not isinstance(picture, bytes):
+        raise TypeError("a thumbnail is the bytes of a PNG, JPEG or WebP picture, not " + type(picture).__name__)
+    return picture

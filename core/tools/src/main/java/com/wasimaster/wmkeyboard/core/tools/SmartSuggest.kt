@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.core.tools
 
+import com.wasimaster.wmkeyboard.core.phone.PhoneNumbers
 import com.wasimaster.wmkeyboard.core.settings.NumberGrouping
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.vocab.VocabIndex
@@ -56,6 +57,9 @@ sealed interface ToolPrefill {
      */
     data class Translate(val text: String, val target: String?, val textLength: Int, val hintLength: Int) : ToolPrefill
 
+    /** An app the app chip opens (#656), by package and launcher activity. */
+    data class OpenApp(val packageName: String, val activityName: String) : ToolPrefill
+
     /** A sentence the Home Assistant panel sends to Assist as it opens. */
     data class Assist(val sentence: String) : ToolPrefill
 
@@ -108,12 +112,16 @@ object SmartSuggest {
      * the word candidates. [CONTACT] (a saved contact's name) is narrow too,
      * with a call face and a message button, and so is [REPEAT] (the same
      * text typed several times over), which opens the Text repeat tool.
+     * [COLOUR] is an answer too: a colour code written in another format by
+     * WM Chroma, which the keyboard asks once the code is recognised here.
+     * [NOTE_LINE] is a line from the user's notes or clips (#1099): the rest of
+     * the line whose first words were typed, or the line after one already there.
      */
-    enum class Kind { CALC, CURRENCY, UNIT, NUMBER, DATE, WEATHER, TOOL, LOOKUP, INTENT, VOCAB, CONTACT, REPEAT, SEND_LINK, SEARCH }
+    enum class Kind { CALC, CURRENCY, UNIT, NUMBER, DATE, WEATHER, TOOL, LOOKUP, INTENT, VOCAB, CONTACT, REPEAT, SEND_LINK, SEARCH, APP, COLOUR, NOTE_LINE }
 
     /** The kinds that only claim the space their label needs. */
     val narrowKinds: Set<Kind> =
-        setOf(Kind.TOOL, Kind.LOOKUP, Kind.INTENT, Kind.VOCAB, Kind.CONTACT, Kind.REPEAT, Kind.SEND_LINK, Kind.SEARCH)
+        setOf(Kind.TOOL, Kind.LOOKUP, Kind.INTENT, Kind.VOCAB, Kind.CONTACT, Kind.REPEAT, Kind.SEND_LINK, Kind.SEARCH, Kind.APP)
 
     /**
      * A switch under Smart chips, as far as the tools behind it go. The
@@ -217,11 +225,45 @@ object SmartSuggest {
         val tiers: List<ChipTier> = emptyList(),
         /** A date chip with more than one of the user's formats: a hold shows the next (#1089). */
         val moreFormats: Boolean = false,
+        /** A sum's other answer, on a part of the chip of its own; null for every other chip. */
+        val other: OtherAnswer? = null,
+        /** A sum's two chips (#1651), drawn in place of this one; null for every other chip, and unless they are asked for. */
+        val sum: SumAnswers? = null,
+        /** A colour chip's colour, as ARGB, drawn where the tool's icon would be. */
+        val swatch: Int? = null,
+        /** Where a note-line chip's line is; null for every other chip. */
+        val noteLine: NoteLines.Spot? = null,
+        /**
+         * A note-line chip's next line for the same words, when another note
+         * or clip has one too (#1099): pass it back as [Context.noteLineSkip].
+         */
+        val noteLineNext: NoteLines.Skip? = null,
     )
+
+    /**
+     * The other way to type a sum's answer (Telegram 14800). Where the chip's
+     * face leaves the answer alone this keeps the sum in front of it, and
+     * after a typed "=", where the face adds the answer to the sum, this
+     * leaves the answer alone. [replaceSpan] counts as [SmartHit.replaceSpan].
+     */
+    data class OtherAnswer(val label: String, val insert: String, val replaceSpan: Int)
+
+    /** The [OtherAnswer] to [result], for a sum typed as [raw] with or without its "=" ([explicit]). */
+    private fun otherAnswer(raw: String, result: String, explicit: Boolean): OtherAnswer {
+        val typed = raw.trimStart()
+        if (explicit) return OtherAnswer(result, result, typed.length + 1)
+        // Spaced the way the sum is: "2+4=6", "2 + 4 = 6".
+        val equals = if (' ' in typed.trimEnd()) " = " else "="
+        return OtherAnswer("=$result", typed.trimEnd() + equals + result, typed.length)
+    }
 
     /** Everything [detect] needs from settings and live tool state. */
     data class Context(
+        /** `#3b82f6`, `rgb(…)` and the other CSS colours → the same colour in another format (WM Chroma). */
+        val colourChips: Boolean = false,
         val calcEnabled: Boolean = true,
+        /** A sum gets a chip for each of its two answers (#1651). See [SumAnswers]. */
+        val twoForSums: Boolean = false,
         val currencyEnabled: Boolean = true,
         val unitsEnabled: Boolean = true,
         val keywordsEnabled: Boolean = true,
@@ -240,6 +282,11 @@ object SmartSuggest {
         val cryptoDecimals: Int = 0,
         /** Set while the coin table cannot be fetched, so a coin chip gives up rather than spins. */
         val cryptoUnavailable: Boolean = false,
+        /**
+         * Set where no rates can ever be fetched: the offline build. With none
+         * pasted either there is nothing for a currency chip to wait for.
+         */
+        val ratesUnavailable: Boolean = false,
         /**
          * Rates are fetched only when a chip is tapped, and no fetch is
          * running, so a chip missing its rates asks for the tap. See
@@ -267,6 +314,11 @@ object SmartSuggest {
         val dateChips: Boolean = true,
         /** Today as a Julian Day Number; date chips stay off at the default. */
         val todayJdn: Long = -1,
+        /**
+         * The keyboard's languages as locale tags, whose own date words the
+         * date chip reads too ("morgen", "dans 3 jours"). See [DatePhrases].
+         */
+        val dateLanguages: List<String> = emptyList(),
         /** The user's date patterns (#1089); empty keeps the chip's own wording. */
         val dateFormats: List<String> = emptyList(),
         /** Which of [dateFormats] the chip shows, counted from the first and wrapping. */
@@ -319,6 +371,8 @@ object SmartSuggest {
         /** Offer to receive a Send share link typed or pasted into the field (#729). */
         val sendLinkChips: Boolean = false,
         val contacts: ContactPhones? = null,
+        /** The installed apps by name, for the chip that opens one (#656); null while that is off. */
+        val apps: AppNames? = null,
         // ---- repeated text ----
         /** "no no no" → the Text repeat tool, opened on that text. */
         val repeatChips: Boolean = true,
@@ -331,7 +385,34 @@ object SmartSuggest {
         val searchTriggers: List<SearchTrigger> = emptyList(),
         /** Plugin keywords, without the @, to the plugin's id and name; empty while the switch is off. */
         val pluginKeywords: Map<String, Pair<String, String>> = emptyMap(),
+        // ---- lines from notes ----
+        /**
+         * The lines of the user's notes, for a quote typed line by line (#1099);
+         * null while the switch is off. Reads up to [NoteLines.LOOKBEHIND] of the text.
+         */
+        val noteLines: NoteLines? = null,
+        /** The line that chip last put in, to go on from, or null; see [NoteLines.match]. */
+        val noteLineTaken: NoteLines.Spot? = null,
+        /** Lines the user stepped past on that chip, or null; see [NoteLines.Skip]. */
+        val noteLineSkip: NoteLines.Skip? = null,
+        // ---- sums with units ----
+        /**
+         * Numbat, for the sums [CalcEngine] cannot read: "5 ft + 30 cm -> m",
+         * "3 km/h * 20 min". Null when its library is not on the phone, and
+         * then the strip behaves as it always has.
+         */
+        val numbat: NumbatLookup? = null,
     )
+
+    /**
+     * Answers an expression with [Numbat], or says it cannot yet. [answer]
+     * returns null while Numbat is still loading (the caller warms it up and
+     * runs [detect] again once it is ready), never for an expression it read
+     * and refused, which is a [Numbat.Outcome.Failure].
+     */
+    fun interface NumbatLookup {
+        fun answer(expression: String): Numbat.Outcome?
+    }
 
     /** Characters of context the scanners look back over. */
     const val LOOKBEHIND = 48
@@ -354,6 +435,50 @@ object SmartSuggest {
      * a bare number is tried after all three because a number that means
      * something is worth more than a number that is merely long.
      */
+    /**
+     * A colour code just typed: `#` and 3, 4, 6 or 8 hex digits, or a CSS colour function.
+     * Unanswered here: [SmartHit.result] stays null until the keyboard has asked WM Chroma.
+     *
+     * A hashtag is not a colour, so hex made only of letters counts only when it repeats like
+     * one (`#fff`, `#aabbcc`): `#bad`, `#cafe` and `#facade` stay words.
+     */
+    internal fun detectColour(tail: String): SmartHit? {
+        // Neither pattern can match without its "#" or ")", so ordinary text never compiles them.
+        val match = (if ('#' in tail) COLOUR_HEX.find(tail) else null)
+            ?: (if (')' in tail) COLOUR_FUNCTION.find(tail) else null)
+        val code = match?.groupValues?.get(1) ?: return null
+        if (code.startsWith("#") && !hexLooksLikeColour(code.substring(1))) return null
+        return SmartHit(
+            kind = Kind.COLOUR, query = code, result = null, insert = null, replaceSpan = code.length,
+            tool = ToolbarTool.WM_CHROMA, prefill = null,
+        )
+    }
+
+    internal fun hexLooksLikeColour(hex: String): Boolean {
+        val h = hex.lowercase()
+        return h.any { it.isDigit() } || h.toSet().size == 1 ||
+            (h.length % 2 == 0 && h.chunked(2).all { it[0] == it[1] })
+    }
+
+    // Every Regex in this object is `by lazy`, and [detect] only reaches one
+    // once the text could match it. A compiled pattern holds native ICU sets
+    // for the life of the keyboard's process, and the Unicode classes cost
+    // 20-100 KB each: built all at once, these came to about 805 KB, most of
+    // it for sums, amounts and phrases that plain typing never contains.
+    //
+    // A pattern whose match is counted into [SmartHit.replaceSpan] ends in
+    // `\z` and not `$`. `$` also matches in front of a line break that ends
+    // the text (\n, \r\n, U+2028 and more), but a tap counts back from the
+    // caret: "2+4" and Enter lost "+4" and the break, and became "26".
+    // Chips that take no text out keep `$`, so they still show after Enter.
+    private val COLOUR_HEX by lazy { Regex("""(?:^|[\s(:,;="'`])(#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4}))\z""") }
+    private val COLOUR_FUNCTION by lazy {
+        Regex(
+            """(?:^|[\s(:,;="'`])((?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\([^()\n]{1,80}\))\z""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
+
     fun detect(text: String, ctx: Context): SmartHit? {
         if (text.isEmpty()) return null
         // A share link is recognised anywhere in the window, not only at its tail.
@@ -361,14 +486,43 @@ object SmartSuggest {
         // A search shortcut is asked for by name, so it outranks every guess below.
         if (ctx.searchTriggers.isNotEmpty()) detectSearch(text, ctx)?.let { return it }
         if (ctx.pluginKeywords.isNotEmpty()) detectPluginKeyword(text, ctx)?.let { return it }
+        // A line from a note needs two words and a match in the notes, so a
+        // guess below never reads the same text as something it means more.
+        // One raised by less, where the user lets it, waits for the answers:
+        // "tomorrow" is a date first, and only then the start of a line.
+        val line = ctx.noteLines?.match(
+            text,
+            truncated = text.length >= NoteLines.LOOKBEHIND,
+            taken = ctx.noteLineTaken,
+            skip = ctx.noteLineSkip,
+        )
+        if (line != null && !line.short) return noteLineHit(line)
         val tail = text.takeLast(LOOKBEHIND)
-        if (ctx.currencyEnabled) detectCurrency(tail, ctx)?.let { return it }
-        if (ctx.unitsEnabled) detectUnit(tail, ctx)?.let { return it }
-        if (ctx.calcEnabled) detectCalcPhrase(tail, ctx)?.let { return it }
-        if (ctx.calcEnabled) detectCalc(tail, ctx)?.let { return it }
+        // A colour code says what it is: nothing below reads "#3b82f6" or "rgb(…)" as anything else.
+        if (ctx.colourChips) detectColour(tail)?.let { return it }
+        // The amount, unit and sum patterns all need a digit (`\d`), and the
+        // Numbat one a digit or "(": text with neither cannot match them, so
+        // they are skipped, and never compiled for a session of plain words.
+        // A sum also needs a √ or π to stand in for its digits (see calcHit).
+        val digit = hasDecimalDigit(tail)
+        // Ahead of currency and units: "5 ft + 30 cm" ends in "30 cm", which
+        // the unit chip would answer alone, and the sum is what was meant.
+        // A bracketed sum with a unit after it converts (#1536), ahead of the
+        // sums: Numbat would answer "(5 * 5)m" with "25 m" and stop there.
+        if (ctx.unitsEnabled && digit && ')' in tail) detectUnitExpression(tail, ctx)?.let { return it }
+        if (ctx.calcEnabled && ctx.numbat != null && (digit || '(' in tail)) {
+            detectNumbat(tail, ctx, ctx.numbat, text)?.let { return sumHit(it, tail, ctx) }
+        }
+        if (ctx.currencyEnabled && digit) detectCurrency(tail, ctx)?.let { return it }
+        if (ctx.unitsEnabled && digit) detectUnit(tail, ctx)?.let { return it }
+        if (ctx.calcEnabled && digit) detectCalcPhrase(tail, ctx)?.let { return it }
+        if (ctx.calcEnabled && (digit || '√' in tail || 'π' in tail)) {
+            detectCalc(tail, ctx, text)?.let { return sumHit(it, tail, ctx) }
+        }
         if (ctx.numberChips) detectNumber(tail, ctx)?.let { return it }
         if (ctx.dateChips) detectDate(tail, ctx)?.let { return it }
         if (ctx.weatherChips) detectWeather(tail, ctx)?.let { return it }
+        if (line != null) return noteLineHit(line)
         if (ctx.lookupChips) detectLookup(tail, ctx)?.let { return it }
         if (ctx.intentChips) detectIntent(tail, ctx)?.let { return it }
         if (ctx.keywordsEnabled) detectKeyword(tail, ctx)?.let { return it }
@@ -381,12 +535,58 @@ object SmartSuggest {
         ctx.contacts?.let { contacts ->
             detectContact(tail, contacts, truncated)?.let { return it }
         }
+        ctx.apps?.let { apps ->
+            detectApp(tail, apps, truncated)?.let { return it }
+        }
         // Last: a nudge is advice, and every explicit trigger above outranks it.
         if (ctx.vocabChips) detectVocab(tail, ctx)?.let { return it }
         return null
     }
 
+    /** A sum's [hit], with its two chips when they are asked for. */
+    private fun sumHit(hit: SmartHit, tail: String, ctx: Context): SmartHit =
+        if (ctx.twoForSums) SumAnswers.split(hit, tail) else hit
+
     private fun toolOn(tool: ToolbarTool, ctx: Context): Boolean = tool in ctx.enabledTools
+
+    /**
+     * A line from the user's notes or clips (#1099; see [NoteLines]). The chip
+     * shows the words typed, or the note's name for the line after one already
+     * in the field, then the line; a tap types it in their place. Its tool is
+     * the one the line came from. Only the face is cut, and the whole line is
+     * typed: text layout measures all it is handed, and one line of a clip can
+     * hold half a million characters.
+     */
+    private fun noteLineHit(hit: NoteLines.Hit): SmartHit {
+        val shown = hit.typed.ifEmpty { hit.source }
+        val short = if (shown.length > NOTE_LINE_SHOWN) shown.take(NOTE_LINE_SHOWN).trimEnd() + "…" else shown
+        // Words found far into a line would be past the end of the strip, so
+        // the face starts at them instead.
+        val at = if (hit.typed.isEmpty()) -1 else hit.line.indexOf(hit.typed, ignoreCase = true)
+        val shownLine = if (at > NOTE_LINE_LEAD) "…" + hit.line.substring(at) else hit.line
+        val face = if (shownLine.length > NOTE_LINE_FACE) shownLine.take(NOTE_LINE_FACE) + "…" else shownLine
+        return SmartHit(
+            kind = Kind.NOTE_LINE,
+            query = shown,
+            result = face,
+            insert = hit.insert,
+            replaceSpan = hit.replaceSpan,
+            tool = if (hit.spot.clip) ToolbarTool.CLIPBOARD else ToolbarTool.NOTES,
+            prefill = null,
+            tiers = listOf(ChipTier(shown, face), ChipTier(short, face)),
+            noteLine = hit.spot,
+            noteLineNext = hit.next,
+        )
+    }
+
+    /** How much of the typed words or the note's name a note-line chip keeps once the line needs the room. */
+    private const val NOTE_LINE_SHOWN = 12
+
+    /** How far into a line the typed words may be before the chip's face starts at them. */
+    private const val NOTE_LINE_LEAD = 24
+
+    /** How much of a line its chip's face is handed: more than the widest strip can show. */
+    private const val NOTE_LINE_FACE = 400
 
     /**
      * A search shortcut at the end of the text (#1242; see [SearchTriggers]).
@@ -421,7 +621,8 @@ object SmartSuggest {
             return SmartHit(
                 kind = Kind.CONTACT,
                 query = contact.name,
-                result = contact.number,
+                // Shown the way the phone writes numbers; the prefill keeps the contact's own spelling.
+                result = com.wasimaster.wmkeyboard.core.phone.PhoneNumbers.format(contact.number) ?: contact.number,
                 insert = null,
                 replaceSpan = 0,
                 tool = ToolbarTool.SELECTION_ACTIONS,
@@ -495,7 +696,7 @@ object SmartSuggest {
     private const val MAG_END = """(?![\p{L}])"""
 
     /** One number with an optional multiplier after it. */
-    private val CHUNK = Regex("""($NUM)(?:\s?($MAG)$MAG_END)?""", RegexOption.IGNORE_CASE)
+    private val CHUNK by lazy { Regex("""($NUM)(?:\s?($MAG)$MAG_END)?""", RegexOption.IGNORE_CASE) }
 
     /** A run of such numbers: "1500", "1.5k", "1 thousand 500". */
     private val AMOUNT = """(?:$NUM)(?:\s?(?:$MAG)$MAG_END)?""" +
@@ -535,10 +736,21 @@ object SmartSuggest {
 
     // ---- currency ----
 
-    private val CURRENCY_SUFFIX =
-        Regex("""(?<![\w.,])($AMOUNT)\s?([\p{L}]{2,8}|[^\s\w])$""", RegexOption.IGNORE_CASE)
-    private val CURRENCY_PREFIX =
-        Regex("""(?<![\w])([\p{L}]{0,2}[^\s\w])\s?($AMOUNT)$""", RegexOption.IGNORE_CASE)
+    private val CURRENCY_SUFFIX by lazy {
+        Regex("""(?<![\w.,])($AMOUNT)\s?([\p{L}]{2,8}|[^\s\w])\z""", RegexOption.IGNORE_CASE)
+    }
+    private val CURRENCY_PREFIX by lazy {
+        Regex("""(?<![\w])([\p{L}]{0,2}[^\s\w])\s?($AMOUNT)\z""", RegexOption.IGNORE_CASE)
+    }
+
+    /**
+     * The end of "1 USD to CAD", "$20 in euros", "5k bdt to $" (Telegram
+     * 16493): the currency to answer in, named the way [UNIT_TO_TAIL] lets a
+     * unit be. What stands before it is read as an amount on its own.
+     */
+    private val CURRENCY_ASKED by lazy {
+        Regex("""\s+(?:to|in|into|as)\s+([\p{L}]{2,8}|[\p{L}]{0,2}[^\s\w])\z""", RegexOption.IGNORE_CASE)
+    }
 
     /** How the trigger was typed, kept so the chip can echo it back. */
     private data class CurrencyMatch(
@@ -550,7 +762,20 @@ object SmartSuggest {
     )
 
     private fun detectCurrency(tail: String, ctx: Context): SmartHit? {
-        val m = run {
+        CURRENCY_ASKED.find(tail)?.let { asked ->
+            resolveCurrency(asked.groupValues[1], ctx)?.let { (target, _) ->
+                currencyHit(tail.substring(0, asked.range.first), ctx, target, asked.value.length)?.let { return it }
+            }
+        }
+        return currencyHit(tail, ctx)
+    }
+
+    /**
+     * The chip for the amount [tail] ends in: in [target] when the text went
+     * on to name one, in [asked] more characters, else in the pair's other side.
+     */
+    private fun currencyHit(tail: String, ctx: Context, target: String? = null, asked: Int = 0): SmartHit? {
+        val typed = run {
             CURRENCY_SUFFIX.find(tail)?.let { match ->
                 val parsed = parseAmount(match.groupValues[1]) ?: return null
                 return@run CurrencyMatch(
@@ -566,11 +791,13 @@ object SmartSuggest {
             }
             return null
         }
+        val m = typed.copy(span = typed.span + asked)
         val (from, scale) = resolveCurrency(m.token, ctx) ?: return null
         // "100000 sats" is a thousandth of a bitcoin: the token carries its
         // own scale, and everything downstream works in whole coins.
         val amount = m.amount.value * scale
-        val to = targetCurrency(from, ctx) ?: return null
+        val to = if (target != null) target.takeIf { it != from } else targetCurrency(from, ctx)
+        if (to == null) return null
         val fromCrypto = isCryptoCode(from, ctx)
         val toCrypto = isCryptoCode(to, ctx)
 
@@ -585,7 +812,7 @@ object SmartSuggest {
             pending = true, pendingCrypto = onCoins, awaitingTap = ctx.ratesOnTap,
         )
 
-        val rates = ctx.rates ?: return pendingHit(fromCrypto || toCrypto)
+        val rates = ctx.rates ?: return if (ctx.ratesUnavailable) null else pendingHit(fromCrypto || toCrypto)
         // A coin the table does not carry yet is worth waiting for — the
         // fiat rates arriving first must not make the chip disappear. A coin
         // source that is down gives up instead, so the chip never spins for
@@ -600,16 +827,30 @@ object SmartSuggest {
         // insert its name ("Taka") rather than the ISO code ("BDT"). Coins
         // keep their ticker, since their names shorten badly.
         val amountText = cryptoAware(converted, toCrypto, ctx)
-        val result = if (toCrypto) "$amountText $to" else labelled(amountText, to, ctx.currencyLabel)
+        val label = ctx.currencyLabel.takeUnless { it == CurrencyLabel.NAME && nameIsVague(from, to, asked = target != null) }
+            ?: CurrencyLabel.CODE
+        val result = if (toCrypto) "$amountText $to" else labelled(amountText, to, label)
         return SmartHit(
             kind = Kind.CURRENCY, query = query, result = result, insert = result,
             replaceSpan = m.span, tool = ToolbarTool.CURRENCY, prefill = prefill,
             tiers = if (toCrypto) {
                 cryptoTiers(m, fromLabel, to, converted, ctx)
             } else {
-                currencyTiers(m, from, to, converted, ctx.currencyDecimals, ctx.currencyLabel)
+                currencyTiers(m, from, to, converted, ctx.currencyDecimals, label)
             },
         )
+    }
+
+    /**
+     * True when [to]'s name would not say which currency it is: "1 USD" in
+     * Canadian dollars is not "1.37 Dollar". The saved pair's own name is
+     * known to whoever picked it, so it only counts against one named in the
+     * text ([asked]), or where both sides go by the same word.
+     */
+    private fun nameIsVague(from: String, to: String, asked: Boolean): Boolean {
+        val name = CurrencyClient.unitName(to)
+        return CurrencyClient.unitName(from) == name ||
+            asked && CurrencyClient.names.keys.any { it != to && CurrencyClient.unitName(it) == name }
     }
 
     /**
@@ -760,6 +1001,9 @@ object SmartSuggest {
         return null
     }
 
+    /** The code a currency sign or an everyday word stands for ("$", "rmb", "quid"), or null. */
+    fun currencyNamed(word: String): String? = currencySymbols[word] ?: currencyWords[word.lowercase(Locale.ROOT)]
+
     private val currencySymbols: Map<String, String> = mapOf(
         "$" to "USD", "US$" to "USD", "C$" to "CAD", "A$" to "AUD", "S$" to "SGD",
         "NZ$" to "NZD", "R$" to "BRL", "HK$" to "HKD", "NT$" to "TWD",
@@ -828,7 +1072,7 @@ object SmartSuggest {
     private val UNIT_AMOUNT = """(?:$NUM)(?:\s?(?i:$MAG_WORDS)$MAG_END)?""" +
         """(?:\s+(?:$NUM)(?:\s?(?i:$MAG_WORDS)$MAG_END)?)*"""
 
-    private val UNIT_TAIL = Regex("""(?<![\w.,])($UNIT_AMOUNT)(\s?)([\p{L}°²³/]{1,9})$""")
+    private val UNIT_TAIL by lazy { Regex("""(?<![\w.,])($UNIT_AMOUNT)(\s?)([\p{L}°²³/]{1,9})\z""") }
 
     /**
      * "1 mile in cm", "5 kg to lb", "30c as f" (#970): the amount and unit,
@@ -836,16 +1080,65 @@ object SmartSuggest {
      * converter knows, the one-letter ones included, since nobody types
      * "to c" meaning anything but the unit.
      */
-    private val UNIT_TO_TAIL = Regex(
-        """(?<![\w.,])($UNIT_AMOUNT)(\s?)([\p{L}°²³/]{1,9})\s+(?i:to|in|into|as)\s+([\p{L}°²³/]{1,12})$""",
-    )
+    private val UNIT_TO_TAIL by lazy {
+        Regex(
+            """(?<![\w.,])($UNIT_AMOUNT)(\s?)([\p{L}°²³/]{1,9})\s+(?i:to|in|into|as)\s+([\p{L}°²³/]{1,12})\z""",
+        )
+    }
 
     private fun detectUnit(tail: String, ctx: Context): SmartHit? {
         UNIT_TO_TAIL.find(tail)?.let { asked ->
-            unitHit(asked, ctx, asked.groupValues[4])?.let { return it }
+            unitHit(tail, asked, ctx, asked.groupValues[4])?.let { return it }
         }
         val match = UNIT_TAIL.find(tail) ?: return null
-        return unitHit(match, ctx, target = null)
+        return unitHit(tail, match, ctx, target = null)
+    }
+
+    /**
+     * A sum in brackets with a unit after it (#1536): "(5 * 5)m", "(2+3) kg
+     * to lb". The brackets are worked out first, and the answer converts as
+     * a typed amount would.
+     */
+    private val UNIT_EXPR_TAIL by lazy { Regex("""(?<![\w.,)])(\([^()\n]{1,40}\))(\s?)([\p{L}°²³/]{1,9})\z""") }
+
+    private val UNIT_EXPR_TO_TAIL by lazy {
+        Regex(
+            """(?<![\w.,)])(\([^()\n]{1,40}\))(\s?)([\p{L}°²³/]{1,9})\s+(?i:to|in|into|as)\s+([\p{L}°²³/]{1,12})\z""",
+        )
+    }
+
+    private const val BRACKET_SUM_OPERATORS = "+-−*×/÷^%"
+
+    private fun detectUnitExpression(tail: String, ctx: Context): SmartHit? {
+        // The sum in the brackets, as the calculator reads it; one it can't read is no amount.
+        val amountOf: (String) -> Amount? = { bracketed ->
+            val inner = bracketed.substring(1, bracketed.length - 1)
+            // A sum, not a number in brackets: "(1)st" and "(2)s" are list items.
+            if (inner.none { it in BRACKET_SUM_OPERATORS }) {
+                null
+            } else {
+                runCatching { CalcEngine.evaluate(inner, ctx.degrees) }.getOrNull()?.let { Amount(it, bracketed, 0) }
+            }
+        }
+        UNIT_EXPR_TO_TAIL.find(tail)?.let { asked ->
+            unitHit(tail, asked, ctx, asked.groupValues[4], amountOf)?.let { return it }
+        }
+        val match = UNIT_EXPR_TAIL.find(tail) ?: return null
+        return unitHit(tail, match, ctx, target = null, amountOf = amountOf)
+    }
+
+    /** What may stand in front of a minus that is a sign: "(-5C", "it's -5C", but never "10-5C". */
+    private const val SIGN_OPENERS = "([{\"'“‘~≈"
+
+    /**
+     * The minus that makes the amount starting at [start] of [text] a negative
+     * one, or null. A hyphen between two numbers is a range or a sum, so the
+     * sign has to start a word of its own.
+     */
+    private fun signBefore(text: String, start: Int): Char? {
+        val sign = text.getOrNull(start - 1)?.takeIf { it == '-' || it == '−' } ?: return null
+        val before = text.getOrNull(start - 2) ?: return sign
+        return sign.takeIf { before.isWhitespace() || before in SIGN_OPENERS }
     }
 
     /**
@@ -853,12 +1146,26 @@ object SmartSuggest {
      * when the text named one and it measures the same thing, else in the
      * unit [targetUnit] picks.
      */
-    private fun unitHit(match: MatchResult, ctx: Context, target: String?): SmartHit? {
-        val amount = parseAmount(match.groupValues[1]) ?: return null
+    private fun unitHit(
+        tail: String,
+        match: MatchResult,
+        ctx: Context,
+        target: String?,
+        amountOf: (String) -> Amount? = { parseAmount(it) },
+    ): SmartHit? {
+        val unsigned = amountOf(match.groupValues[1]) ?: return null
         val spaced = match.groupValues[2].isNotEmpty()
         val token = match.groupValues[3]
         val from = resolveUnit(token, spaced) ?: return null
         val category = UnitConvert.categories.first { cat -> cat.units.any { it.symbol == from.symbol } }
+        // Only a temperature goes below zero (Telegram 14712). The amount may
+        // start part of the way into the match, past other words' numbers.
+        val sign = if (category.id == UnitConvert.TEMPERATURE) {
+            signBefore(tail, match.range.first + unsigned.start)
+        } else {
+            null
+        }
+        val amount = if (sign == null) unsigned else unsigned.copy(value = -unsigned.value, text = sign + unsigned.text)
         val to = if (target != null) {
             resolveUnit(target, spaced = false)
                 ?.takeIf { asked -> asked.symbol != from.symbol && category.units.any { it.symbol == asked.symbol } }
@@ -887,7 +1194,7 @@ object SmartSuggest {
             insert = result,
             // Like currency, prose to the left of the amount that happened to
             // end in a number ("in 2020 500 miles") stays outside the span.
-            replaceSpan = match.value.length - amount.start,
+            replaceSpan = match.value.length - amount.start + (if (sign == null) 0 else 1),
             tool = ToolbarTool.UNIT_CONVERT,
             prefill = ToolPrefill.Units(
                 category = category.id,
@@ -1098,6 +1405,7 @@ object SmartSuggest {
         // Volume
         alias("mL", "ml", "millilitre", "millilitres", "milliliter", "milliliters")
         alias("L", "l", "litre", "litres", "liter", "liters")
+        alias("cL", "cl", "centilitre", "centilitres", "centiliter", "centiliters")
         alias("m³", "m3")
         alias("tsp", "teaspoon", "teaspoons")
         alias("tbsp", "tablespoon", "tablespoons")
@@ -1183,7 +1491,7 @@ object SmartSuggest {
         "°C" to "°F", "°F" to "°C", "K" to "°C",
         "m²" to "ft²", "ft²" to "m²", "ha" to "ac", "ac" to "ha",
         "km²" to "mi²", "mi²" to "km²", "katha" to "m²", "bigha" to "ac",
-        "mL" to "fl oz", "L" to "gal", "gal" to "L", "fl oz" to "mL",
+        "mL" to "fl oz", "cL" to "fl oz", "L" to "gal", "gal" to "L", "fl oz" to "mL",
         "cup" to "mL", "tsp" to "mL", "tbsp" to "mL", "pt" to "L", "qt" to "L",
         "m/s" to "km/h", "km/h" to "mph", "mph" to "km/h", "kn" to "km/h",
         "ft/s" to "m/s", "Mach" to "km/h",
@@ -1203,14 +1511,14 @@ object SmartSuggest {
 
     // ---- arithmetic ----
 
-    private val CALC_TAIL = Regex("""(?<![\w.])([\d.,()+\-*/^%×÷−√πePpCc ]{2,40}?)(=?)$""")
+    private val CALC_TAIL by lazy { Regex("""(?<![\w.])([\d.,()+\-*/^%×÷−√πePpCc ]{2,40}?)(=?)\z""") }
     private const val CALC_OPERATORS = "+-*/^%×÷−√"
     /** nPr and nCr, the only letters the strip reads as operators. */
     private const val CHOOSE_OPS = "pPcC"
     /** A written date: "12/04/2025", "2025-01-02", "3.4.26". */
-    private val DATE_LIKE = Regex("""^\d{1,4}([/.\-])\d{1,2}\1\d{1,4}$""")
+    private val DATE_LIKE by lazy { Regex("""^\d{1,4}([/.\-])\d{1,2}\1\d{1,4}$""") }
     /** "12/04" — a zero-padded pair is a date, not a division. */
-    private val PADDED_PAIR = Regex("""^0\d+/\d+$|^\d+/0\d+$""")
+    private val PADDED_PAIR by lazy { Regex("""^0\d+/\d+$|^\d+/0\d+$""") }
 
     /**
      * Arithmetic at the cursor. Spaces and "." are part of what a sum may be
@@ -1221,15 +1529,48 @@ object SmartSuggest {
      * left to right and the first that reads as a sum wins — so the longest
      * genuine expression is still preferred, and a second sum on the same line
      * is found instead of being shadowed by the first one's result.
+     *
+     * A start inside a number the engine cannot read, or joined to one by
+     * operators, is passed over: see [SplitNumbers].
      */
-    private fun detectCalc(tail: String, ctx: Context): SmartHit? {
+    private fun detectCalc(tail: String, ctx: Context, text: String = tail): SmartHit? {
+        // [tail] is the end of [text]; the link check reads [text] so it can
+        // still see a scheme the 48-character window has cut off.
+        val offset = text.length - tail.length
         var from = 0
         while (from <= tail.length) {
             val match = CALC_TAIL.find(tail, from) ?: return null
-            calcHit(match, ctx)?.let { return it }
+            val start = offset + match.range.first
+            if (!insideLink(text, start)) {
+                val hit = calcHit(match, ctx)
+                // The match may open with the space before the sum.
+                val sum = start + match.value.indexOfFirst { it != ' ' }
+                if (hit != null && !SplitNumbers.cutBefore(text, sum)) return hit
+            }
             from = match.range.first + 1
         }
         return null
+    }
+
+    /**
+     * What, earlier in the same word, says the digits belong to a link or a
+     * path: a scheme, "www.", a domain followed by its path or query, or a
+     * letter before a slash. "nature.com/articles/d41586-026-03638-3" ends in
+     * a run the sum scanner reads as "026-03638-3", which is part of an
+     * address and not a subtraction.
+     */
+    private val LINK_PREFIX by lazy {
+        Regex(
+            """://|^www\.|\p{L}[\p{L}\d-]*\.\p{L}{2,}[/:?#]|\p{L}[^/\s]*/""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
+
+    /** True when the word holding [start] in [text] reads as a link before it. */
+    private fun insideLink(text: String, start: Int): Boolean {
+        var wordStart = start
+        while (wordStart > 0 && !text[wordStart - 1].isWhitespace()) wordStart--
+        return wordStart < start && LINK_PREFIX.containsMatchIn(text.substring(wordStart, start))
     }
 
     private fun calcHit(match: MatchResult, ctx: Context): SmartHit? {
@@ -1270,8 +1611,75 @@ object SmartSuggest {
             tool = ToolbarTool.CALCULATOR,
             prefill = ToolPrefill.Calc(expression),
             tiers = tiers,
+            other = otherAnswer(raw, result, explicit),
         )
     }
+
+    // ---- sums with units ----
+
+    /**
+     * A run that starts with a number and holds letters: "3 km/h * 20 min",
+     * "5 ft + 30 cm -> m", optionally closed by "=". [CalcRouting.routeChip]
+     * decides which of these are sums at all.
+     */
+    private val NUMBAT_TAIL by lazy { Regex("""(?<![\w.,])([(\d][\d.,()+\-*/^×÷−·→>²³µ°\s\p{L}]{2,60}?)(=?)\z""") }
+
+    /**
+     * A sum with units at the cursor, answered by Numbat. Like [detectCalc],
+     * every start the pattern offers is tried left to right, so prose before
+     * the sum ("it is 5 then 3 km/h * 20 min") falls away, Numbat refusing
+     * each start that is not one. Only quantities make a chip: a date or a
+     * string at the end of a sentence was not asked for.
+     */
+    private fun detectNumbat(tail: String, ctx: Context, lookup: NumbatLookup, text: String): SmartHit? {
+        val offset = text.length - tail.length
+        var from = 0
+        while (from <= tail.length) {
+            val match = NUMBAT_TAIL.find(tail, from) ?: return null
+            from = match.range.first + 1
+            if (insideLink(text, offset + match.range.first)) continue
+            val raw = match.groupValues[1]
+            // The pattern's `\s` takes line breaks too. One after the sum would
+            // be deleted with it, and no sum runs over one.
+            if (raw.any(::breaksLine)) continue
+            val expression = raw.trim()
+            if (CalcRouting.routeChip(expression, ctx.degrees) != CalcRouting.Route.NUMBAT) continue
+            // Numbat reads "1,500 m" whole. This is what is left of a number it
+            // can't read, such as the "000 m + 2 km" of "1'000 m + 2 km".
+            if (SplitNumbers.cutBefore(text, offset + match.range.first)) continue
+            // Still loading: nothing more to try until it is ready.
+            val outcome = lookup.answer(CalcRouting.forNumbat(expression)) ?: return null
+            val answer = outcome as? Numbat.Outcome.Answer ?: continue
+            if (!answer.isQuantity) continue
+            val value = answer.value ?: continue
+            val result = Numbat.format(answer, ctx.precision)
+            // "3 km/h" coming back as "3 km/h" is not an answer.
+            if (result.replace(" ", "") == expression.replace(" ", "")) continue
+            val unit = if (answer.unit.isEmpty()) "" else " ${answer.unit}"
+            val short = CalcEngine.format(value, 2) + unit
+            val explicit = match.groupValues[2] == "="
+            return SmartHit(
+                kind = Kind.CALC,
+                query = expression,
+                result = result,
+                insert = result,
+                // As for arithmetic: a typed "=" appends, and otherwise the
+                // span is the sum as typed, trailing space included.
+                replaceSpan = if (explicit) 0 else raw.trimStart().length,
+                tool = ToolbarTool.CALCULATOR,
+                prefill = ToolPrefill.Calc(expression),
+                other = otherAnswer(raw, result, explicit),
+                tiers = buildList {
+                    add(ChipTier(expression, result))
+                    if (short != result) add(ChipTier(expression, "~$short"))
+                },
+            )
+        }
+        return null
+    }
+
+    /** Whether [c] is one of the line breaks `$` matches in front of, in Java's regexes or in Android's. */
+    private fun breaksLine(c: Char): Boolean = c in '\n'..'\r' || c == '\u0085' || c == '\u2028' || c == '\u2029'
 
     // ---- plain numbers ----
 
@@ -1321,7 +1729,9 @@ object SmartSuggest {
      * offers nothing.
      */
     private fun detectNumber(tail: String, ctx: Context): SmartHit? {
-        val glyphs = ctx.numberDigits
+        // Read char by char, so a system outside the BMP (Warang Citi) is left
+        // out: its digits are not offered back, ASCII ones still are.
+        val glyphs = ctx.numberDigits?.takeIf { it.length == 10 }
         fun digitsLeftOf(index: Int): Int {
             var i = index
             while (i > 0 && digitValue(tail[i - 1], glyphs) >= 0) i--
@@ -1421,43 +1831,111 @@ object SmartSuggest {
         if (DATE_LIKE.matches(compact)) return false
         if (PADDED_PAIR.matches(compact)) return false
 
-        // "555-1234" is a phone number, "2024-25" a season and "2024-07" a
-        // month, far more often than subtractions. A lone dash between plain
-        // integers is a sum only when neither side is that shape — "12-4" is.
-        if (operators == "-") {
+        // Plain numbers with nothing but dashes between them are often not a
+        // subtraction at all.
+        if (operators.all { it == '-' }) {
             val parts = compact.split('-')
-            if (parts.size == 2 && parts.all { it.isNotEmpty() && it.all(Char::isDigit) } &&
-                parts.any { it.length >= 4 || it.length > 1 && it[0] == '0' }
-            ) {
-                return false
+            if (parts.all { it.isNotEmpty() && it.all(Char::isDigit) }) {
+                val spaced = SPACED_DASH.findAll(expression).count() == parts.size - 1
+                if (dashedNumbers(parts, spaced)) return false
             }
         }
         return true
     }
 
+    /** A dash with a space on each side, the way a sum is spaced and a phone number is not. */
+    private val SPACED_DASH by lazy { Regex(" - ") }
+
+    /**
+     * Whether [parts], numbers joined by dashes, read as something other than
+     * a subtraction: a month (2024-07), a season (2024-25), a run of years
+     * (2020-2024) or a phone number (555-1234). Dashes typed with a space on
+     * each side ([spaced]) are a sum, the run of years aside.
+     */
+    private fun dashedNumbers(parts: List<String>, spaced: Boolean): Boolean {
+        if (parts.size == 2) {
+            val (left, right) = parts
+            if (parts.any { it.length > 1 && it[0] == '0' }) return true
+            if (isYear(left) && isYear(right) && left < right) return true
+            if (spaced) return false
+            if (isYear(left) && right.length <= 2) return true
+        } else if (spaced) {
+            return false
+        }
+        return dashedPhone(parts)
+    }
+
+    private fun isYear(digits: String): Boolean = digits.length == 4 && (digits.startsWith("19") || digits.startsWith("20"))
+
+    /**
+     * How a number is written without its area code in the countries that put
+     * one dash in it, by dial code: the digits before the dash and after it.
+     */
+    private val LOCAL_PHONE_SHAPES: Map<String, Set<Pair<Int, Int>>> = mapOf(
+        "1" to setOf(3 to 4),
+        "52" to setOf(3 to 4, 4 to 4),
+        "54" to setOf(3 to 4, 4 to 4),
+        "55" to setOf(4 to 4, 5 to 4),
+        "57" to setOf(3 to 4),
+        "58" to setOf(3 to 4),
+        "63" to setOf(3 to 4, 4 to 4),
+        "81" to setOf(3 to 4, 4 to 4),
+        "82" to setOf(3 to 4, 4 to 4),
+        "886" to setOf(3 to 4, 4 to 4),
+        "972" to setOf(3 to 4),
+    )
+
+    /** From this many digits a real number may well be written without its leading 0: India's 98765-43210. */
+    private const val PHONE_WITHOUT_TRUNK_DIGITS = 9
+
+    /**
+     * Whether dashed [parts] are a phone number where the phone is. 466-4565
+     * is one in the United States and a subtraction in Bangladesh, where no
+     * number is written that way, so the numbering plan of the phone's country
+     * decides. With no country to go by, four digits on either side are enough.
+     */
+    private fun dashedPhone(parts: List<String>): Boolean {
+        val longest = parts.maxOf { it.length }
+        if (parts.size == 2 && longest < 4) return false
+        val region = PhoneNumbers.defaultRegion
+        val plan = region?.let { PhoneNumbers.metadata()?.plan(it) } ?: return parts.size == 2
+        if (parts.size == 2 && (parts[0].length to parts[1].length) in LOCAL_PHONE_SHAPES[plan.countryCode].orEmpty()) return true
+        val digits = parts.sumOf { it.length }
+        return (plan.nationalPrefix.isEmpty() || digits >= PHONE_WITHOUT_TRUNK_DIGITS) &&
+            PhoneNumbers.isValid(parts.joinToString(""), region)
+    }
+
     // ---- spoken arithmetic ----
 
     /** "15% of 200", "15% tip on 4500" — a share of an amount. */
-    private val PERCENT_OF = Regex(
-        """(?<![\w.,])($NUM)\s?%\s(?:tip\s)?(?:of|on)\s($NUM)$""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val PERCENT_OF by lazy {
+        Regex(
+            """(?<![\w.,])($NUM)\s?%\s(?:tip\s)?(?:of|on)\s($NUM)\z""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     /** "20% off 1500" — the amount after the discount. */
-    private val PERCENT_OFF = Regex(
-        """(?<![\w.,])($NUM)\s?%\soff\s(?:of\s)?($NUM)$""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val PERCENT_OFF by lazy {
+        Regex(
+            """(?<![\w.,])($NUM)\s?%\soff\s(?:of\s)?($NUM)\z""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     /** "split 4500 between 3", "split 4500 3 ways", "4500 split 3 ways". */
-    private val SPLIT_LEAD = Regex(
-        """(?<![\p{L}])split\s($NUM)\s(?:(?:between|among|by)\s)?($NUM)(?:\s?(?:ways|people|persons|friends))?$""",
-        RegexOption.IGNORE_CASE,
-    )
-    private val SPLIT_TRAIL = Regex(
-        """(?<![\w.,])($NUM)\ssplit\s(?:(?:between|among|by)\s)?($NUM)(?:\s?(?:ways|people|persons|friends))?$""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val SPLIT_LEAD by lazy {
+        Regex(
+            """(?<![\p{L}])split\s($NUM)\s(?:(?:between|among|by)\s)?($NUM)(?:\s?(?:ways|people|persons|friends))?\z""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
+    private val SPLIT_TRAIL by lazy {
+        Regex(
+            """(?<![\w.,])($NUM)\ssplit\s(?:(?:between|among|by)\s)?($NUM)(?:\s?(?:ways|people|persons|friends))?\z""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     /**
      * The arithmetic people write as prose rather than as a sum: percentages
@@ -1516,7 +1994,7 @@ object SmartSuggest {
 
     private fun detectDate(tail: String, ctx: Context): SmartHit? {
         if (ctx.todayJdn <= 0 || !toolOn(ToolbarTool.CALENDAR, ctx)) return null
-        val d = DateSuggest.find(tail, ctx.todayJdn) ?: return null
+        val d = DateSuggest.find(tail, ctx.todayJdn, ctx.dateLanguages) ?: return null
         val date = CalendarSystems.jdnToGregorian(d.jdn)
         // The user's own format, when one is set and reads (#1089): it is both
         // what the chip shows and what a tap writes.
@@ -1548,14 +2026,16 @@ object SmartSuggest {
 
     // ---- weather ----
 
-    private val WEATHER_PHRASE = Regex(
-        "(?:will it rain|is it (?:going to |gonna )?rain(?:ing)?|gonna rain|" +
-            "how(?:'s| is) the weather|hows the weather|what(?:'s| is) the weather(?: like)?|" +
-            "how (?:hot|cold|warm) is it(?: outside)?|" +
-            "temperature (?:outside|now|today|tomorrow)|chance of rain)" +
-            "(?:\\s(?:today|tomorrow|tonight))?\\s?\\??$",
-        RegexOption.IGNORE_CASE,
-    )
+    private val WEATHER_PHRASE by lazy {
+        Regex(
+            "(?:will it rain|is it (?:going to |gonna )?rain(?:ing)?|gonna rain|" +
+                "how(?:'s| is) the weather|hows the weather|what(?:'s| is) the weather(?: like)?|" +
+                "how (?:hot|cold|warm) is it(?: outside)?|" +
+                "temperature (?:outside|now|today|tomorrow)|chance of rain)" +
+                "(?:\\s(?:today|tomorrow|tonight))?\\s?\\??$",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     /**
      * A question the weather tool can answer on the spot. The chip never
@@ -1616,18 +2096,35 @@ object SmartSuggest {
 
     // ---- lookups ----
 
-    private val DEFINE_TAIL = Regex(
-        """(?<![\p{L}])(?:define|definition of|meaning of)\s+([\p{L}]{2,24})\s?\??$""",
-        RegexOption.IGNORE_CASE,
-    )
-    private val WHAT_MEAN_TAIL = Regex(
-        """(?<![\p{L}])what does\s+([\p{L}]{2,24})\s+mean\s?\??$""",
-        RegexOption.IGNORE_CASE,
-    )
-    private val WIKI_TAIL = Regex(
-        """(?<![\p{L}])(?:who (?:is|was)|what (?:is|are)|tell me about)\s+([\p{L}][\p{L} .'\-]{1,40}?)\s?\??$""",
-        RegexOption.IGNORE_CASE,
-    )
+    // Each lookup pattern below is costly for its \p{L} classes (17-25 KB)
+    // and runs on every keystroke, so it waits behind a cheap pattern (about
+    // 2 KB) cut out of its own text with the same flags: whatever the whole
+    // pattern matches contains a match of the part, so the part finding
+    // nothing means the whole would have found nothing too.
+    private const val DEFINE_LEAD = """(?:define|definition of|meaning of)\s+"""
+    private const val WHAT_MEAN_END = """\s+mean\s?\??$"""
+    private const val WIKI_LEAD = """(?:who (?:is|was)|what (?:is|are)|tell me about)\s+"""
+    private val DEFINE_SEEN by lazy { Regex(DEFINE_LEAD, RegexOption.IGNORE_CASE) }
+    private val WHAT_MEAN_SEEN by lazy { Regex(WHAT_MEAN_END, RegexOption.IGNORE_CASE) }
+    private val WIKI_SEEN by lazy { Regex(WIKI_LEAD, RegexOption.IGNORE_CASE) }
+    private val DEFINE_TAIL by lazy {
+        Regex(
+            """(?<![\p{L}])""" + DEFINE_LEAD + """([\p{L}]{2,24})\s?\??$""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
+    private val WHAT_MEAN_TAIL by lazy {
+        Regex(
+            """(?<![\p{L}])what does\s+([\p{L}]{2,24})""" + WHAT_MEAN_END,
+            RegexOption.IGNORE_CASE,
+        )
+    }
+    private val WIKI_TAIL by lazy {
+        Regex(
+            """(?<![\p{L}])""" + WIKI_LEAD + """([\p{L}][\p{L} .'\-]{1,40}?)\s?\??$""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     /**
      * Words a "what is …" has not finished saying yet. Not stopwords in
@@ -1648,14 +2145,14 @@ object SmartSuggest {
     private fun detectLookup(tail: String, ctx: Context): SmartHit? {
         val dictOn = toolOn(ToolbarTool.DICTIONARY, ctx)
         if (dictOn) {
-            val word = DEFINE_TAIL.find(tail)?.groupValues?.get(1)
-                ?: WHAT_MEAN_TAIL.find(tail)?.groupValues?.get(1)
+            val word = (if (DEFINE_SEEN.containsMatchIn(tail)) DEFINE_TAIL.find(tail) else null)?.groupValues?.get(1)
+                ?: (if (WHAT_MEAN_SEEN.containsMatchIn(tail)) WHAT_MEAN_TAIL.find(tail) else null)?.groupValues?.get(1)
             if (word != null && word.lowercase(Locale.ROOT) !in lookupNoise) {
                 return lookupHit(ToolbarTool.DICTIONARY, word)
             }
         }
         if (toolOn(ToolbarTool.WIKIPEDIA, ctx)) {
-            val term = WIKI_TAIL.find(tail)?.groupValues?.get(1)?.trim()
+            val term = (if (WIKI_SEEN.containsMatchIn(tail)) WIKI_TAIL.find(tail) else null)?.groupValues?.get(1)?.trim()
             if (term != null && term.length >= 3 &&
                 term.last().isLetter() &&
                 term.lowercase(Locale.ROOT) !in lookupNoise &&
@@ -1679,12 +2176,14 @@ object SmartSuggest {
 
     // ---- intents ----
 
-    private val TRANSLATE_TAIL = Regex(
-        "(?:how do (?:you|i) say|translate (?:this|it)|" +
-            "in (?:english|bengali|bangla|hindi|urdu|arabic|spanish|french|german|" +
-            "chinese|japanese|korean|italian|portuguese|russian|turkish))\\s?\\??$",
-        RegexOption.IGNORE_CASE,
-    )
+    private val TRANSLATE_TAIL by lazy {
+        Regex(
+            "(?:how do (?:you|i) say|translate (?:this|it)|" +
+                "in (?:english|bengali|bangla|hindi|urdu|arabic|spanish|french|german|" +
+                "chinese|japanese|korean|italian|portuguese|russian|turkish))\\s?\\??$",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     /** The language names [TRANSLATE_TAIL] knows, as the translator's codes. */
     private val TRANSLATE_LANGUAGES = mapOf(
@@ -1728,23 +2227,30 @@ object SmartSuggest {
      * end of the typed text. Only the common verbs, and only with a target
      * after them: "turn" alone is not a command.
      */
-    private val HA_TAIL = Regex(
-        """(?i)\b(?:(?:turn|switch|put|set)\s+(?:on|off)\s+(?:the\s+)?\S.*|(?:turn|switch|set)\s+(?:the\s+)?\S.*\s+(?:on|off|to\s+\S.*)|dim\s+(?:the\s+)?\S.*|(?:lock|unlock)\s+(?:the\s+)?\S.*|(?:open|close)\s+(?:the\s+)?(?:garage|blinds?|curtains?|shutters?|gate|door)\b.*|start\s+(?:the\s+)?(?:vacuum|robot|cleaning)\b.*|(?:play|pause|resume|stop)\s+(?:the\s+)?(?:music|tv|radio|speaker|player)\b.*|(?:arm|disarm)\s+(?:the\s+)?(?:alarm|house|home)\b.*)$""",
-    )
+    private val HA_TAIL by lazy {
+        Regex(
+            """(?i)\b(?:(?:turn|switch|put|set)\s+(?:on|off)\s+(?:the\s+)?\S.*|(?:turn|switch|set)\s+(?:the\s+)?\S.*\s+(?:on|off|to\s+\S.*)|dim\s+(?:the\s+)?\S.*|(?:lock|unlock)\s+(?:the\s+)?\S.*|(?:open|close)\s+(?:the\s+)?(?:garage|blinds?|curtains?|shutters?|gate|door)\b.*|start\s+(?:the\s+)?(?:vacuum|robot|cleaning)\b.*|(?:play|pause|resume|stop)\s+(?:the\s+)?(?:music|tv|radio|speaker|player)\b.*|(?:arm|disarm)\s+(?:the\s+)?(?:alarm|house|home)\b.*)$""",
+        )
+    }
     private const val HA_MIN_LENGTH = 8
 
-    private val LOCATION_TAIL = Regex(
-        "(?:^|[^\\p{L}])(?:i'?m at|i am at|i'?m here|i am here|my (?:current )?location|where i am|" +
-            "(?:send|share|here'?s|here is) (?:you )?my (?:current )?location)\\s?[:?!.]?$",
-        RegexOption.IGNORE_CASE,
-    )
+    // The place and song phrases cost 69 KB each for one [^\p{L}] at their
+    // front, and run on every keystroke while their tool is on. The rest of
+    // each pattern, with the same flags, costs 5-6 KB and has to match the end
+    // of the text before the whole could, so it goes first (see DEFINE_LEAD).
+    private const val LOCATION_PHRASE =
+        "(?:i'?m at|i am at|i'?m here|i am here|my (?:current )?location|where i am|" +
+            "(?:send|share|here'?s|here is) (?:you )?my (?:current )?location)\\s?[:?!.]?$"
+    private const val MUSIC_PHRASE =
+        "(?:what(?:'?s| is) (?:this|that) (?:song|track|tune|music)|what song is (?:this|that|playing)|" +
+            "which song is (?:this|that|playing)|name (?:this|that) (?:song|tune)|shazam (?:this|it))\\s?[:?!.]?$"
+    private val LOCATION_SEEN by lazy { Regex(LOCATION_PHRASE, RegexOption.IGNORE_CASE) }
+    private val MUSIC_SEEN by lazy { Regex(MUSIC_PHRASE, RegexOption.IGNORE_CASE) }
+
+    private val LOCATION_TAIL by lazy { Regex("(?:^|[^\\p{L}])" + LOCATION_PHRASE, RegexOption.IGNORE_CASE) }
 
     /** "what song is this", "what's this song", "name that tune": the Music ID tool, keeping the words. */
-    private val MUSIC_TAIL = Regex(
-        "(?:^|[^\\p{L}])(?:what(?:'?s| is) (?:this|that) (?:song|track|tune|music)|what song is (?:this|that|playing)|" +
-            "which song is (?:this|that|playing)|name (?:this|that) (?:song|tune)|shazam (?:this|it))\\s?[:?!.]?$",
-        RegexOption.IGNORE_CASE,
-    )
+    private val MUSIC_TAIL by lazy { Regex("(?:^|[^\\p{L}])" + MUSIC_PHRASE, RegexOption.IGNORE_CASE) }
 
     /** A celebratory phrase → the search the GIF panel opens on. */
     private val gifPhrases: List<Pair<String, String>> = listOf(
@@ -1794,12 +2300,14 @@ object SmartSuggest {
         }
         if (toolOn(ToolbarTool.LOCATION, ctx)) {
             // Straight quotes and curly ones both: phones type ’ in "I’m".
-            LOCATION_TAIL.find(tail.replace('’', '\''))?.let {
+            val said = tail.replace('’', '\'')
+            (if (LOCATION_SEEN.containsMatchIn(said)) LOCATION_TAIL.find(said) else null)?.let {
                 return intentHit(ToolbarTool.LOCATION, it.value.trimStart { c -> !c.isLetter() }.trimEnd(' ', '?', '!', '.', ':'))
             }
         }
         if (toolOn(ToolbarTool.MUSIC_ID, ctx)) {
-            MUSIC_TAIL.find(tail.replace('’', '\''))?.let {
+            val said = tail.replace('’', '\'')
+            (if (MUSIC_SEEN.containsMatchIn(said)) MUSIC_TAIL.find(said) else null)?.let {
                 return intentHit(ToolbarTool.MUSIC_ID, it.value.trimStart { c -> !c.isLetter() }.trimEnd(' ', '?', '!', '.', ':'))
             }
         }
@@ -1831,7 +2339,7 @@ object SmartSuggest {
     // A keyword only reads as one once the user has finished typing it, and
     // finishing it usually means hitting space — anchoring hard at the end
     // took the chip away on the very keystroke that confirmed the word.
-    private val KEYWORD_TAIL = Regex("""(?<![\w])([\p{L}]{2,16})\s*$""")
+    private val KEYWORD_TAIL by lazy { Regex("""(?<![\w])([\p{L}]{2,16})\s*\z""") }
 
     /** The tool [word] is a keyword of, or null. What a reading is checked against on a conversion strip (#1029). */
     fun keywordTool(word: String, ctx: Context): ToolbarTool? {
@@ -1940,20 +2448,24 @@ object SmartSuggest {
      * arrives as one keystroke with the punctuation. Combining marks count
      * as letters: in Bengali or Hindi a vowel sign is part of the word.
      */
-    private val VOCAB_TAIL = Regex("""(?<![\p{L}\p{M}\d'’-])([\p{L}\p{M}][\p{L}\p{M}'’-]{0,22}[\p{L}\p{M}])([\s\p{Punct}]{0,2})$""")
+    private val VOCAB_TAIL by lazy {
+        Regex("""(?<![\p{L}\p{M}\d'’-])([\p{L}\p{M}][\p{L}\p{M}'’-]{0,22}[\p{L}\p{M}])([\s\p{Punct}]{0,2})$""")
+    }
 
     /**
      * Up to [VocabIndex.MAX_TRIGGER_WORDS] words before the separators, for
      * glosses of more than one word ("হেয় করা"); tried longest first so the
      * phrase wins over its last word.
      */
-    private val VOCAB_PHRASE_TAIL = Regex(
-        """((?:[\p{L}\p{M}][\p{L}\p{M}'’-]*[ ]+){0,${VocabIndex.MAX_TRIGGER_WORDS - 1}}""" +
-            """[\p{L}\p{M}][\p{L}\p{M}'’-]*[\p{L}\p{M}])([\s\p{Punct}]{0,2})$""",
-    )
+    private val VOCAB_PHRASE_TAIL by lazy {
+        Regex(
+            """((?:[\p{L}\p{M}][\p{L}\p{M}'’-]*[ ]+){0,${VocabIndex.MAX_TRIGGER_WORDS - 1}}""" +
+                """[\p{L}\p{M}][\p{L}\p{M}'’-]*[\p{L}\p{M}])([\s\p{Punct}]{0,2})$""",
+        )
+    }
 
     /** A word a name can be made of: letters, with the marks names carry. */
-    private val NAME_WORD = Regex("""[\p{L}\p{M}][\p{L}\p{M}'’.\-]*""")
+    private val NAME_WORD by lazy { Regex("""[\p{L}\p{M}][\p{L}\p{M}'’.\-]*""") }
 
     /**
      * A saved contact's name just typed: the chip offers to call them, and its
@@ -1982,13 +2494,51 @@ object SmartSuggest {
             return SmartHit(
                 kind = Kind.CONTACT,
                 query = contact.name,
-                result = contact.number,
+                // Shown the way the phone writes numbers; the prefill keeps the contact's own spelling.
+                result = com.wasimaster.wmkeyboard.core.phone.PhoneNumbers.format(contact.number) ?: contact.number,
                 insert = null,
                 replaceSpan = 0,
                 // No tool of its own; the selection macros are the other place
                 // the keyboard calls or texts a number.
                 tool = ToolbarTool.SELECTION_ACTIONS,
                 prefill = ToolPrefill.Contact(contact.name, contact.number),
+            )
+        }
+        return null
+    }
+
+    /**
+     * An installed app's name just typed: the chip offers to open it (#656).
+     * The longest run of trailing words that names an app wins ("google
+     * maps", not "maps"), with one trailing space allowed, as for a contact.
+     * [SmartHit.replaceSpan] covers the name and that space: opening the app
+     * takes them out of the field, as a tool chip's open does, unless the
+     * user keeps the text (#1908).
+     */
+    private fun detectApp(tail: String, apps: AppNames, truncated: Boolean): SmartHit? {
+        if (apps.isEmpty) return null
+        val body = if (tail.endsWith(' ')) tail.dropLast(1) else tail
+        if (body.isEmpty() || body.last().isWhitespace()) return null
+        val tokens = body.split(' ', '\t', '\n')
+        val words = ArrayList<String>()
+        for (index in tokens.indices.reversed()) {
+            val token = tokens[index]
+            if (truncated && index == 0) break
+            if (token.isEmpty() || token.any { it.isWhitespace() }) break
+            words.add(0, token)
+            if (words.size == AppNames.MAX_WORDS) break
+        }
+        for (n in words.size downTo 1) {
+            val name = words.takeLast(n).joinToString(" ")
+            val app = apps.match(name) ?: continue
+            return SmartHit(
+                kind = Kind.APP,
+                query = app.label,
+                result = null,
+                insert = null,
+                replaceSpan = name.length + (tail.length - body.length),
+                tool = ToolbarTool.APP_LAUNCHER,
+                prefill = ToolPrefill.OpenApp(app.packageName, app.activityName),
             )
         }
         return null
@@ -2007,7 +2557,10 @@ object SmartSuggest {
         if (index.isEmpty) return null
         val match = VOCAB_TAIL.find(tail) ?: return null
         var typed = match.groupValues[1]
-        val trail = match.groupValues[2]
+        // Everything after the word, not the pattern's own separators: its `$`
+        // stops before a last line break, as after "hate. " and Enter, and a
+        // swap puts all of it back.
+        val trail = tail.substring(match.groups[1]!!.range.last + 1)
         var key = VocabIndex.foldKey(typed)
         if (key in ctx.vocabRetired) return null
         var hit = index.hitsFor(key, ctx.vocabMinGap).firstOrNull { vocabInScope(it.lemma, ctx) }
@@ -2050,7 +2603,7 @@ object SmartSuggest {
         )
     }
 
-    private val SPACES = Regex("""\s+""")
+    private val SPACES by lazy { Regex("""\s+""") }
 
     /** The longest run of words before the cursor that is a gloss in the index, with its hit. */
     private fun phraseHit(tail: String, index: VocabIndex, ctx: Context): Pair<String, VocabIndex.TriggerHit>? {
@@ -2124,6 +2677,10 @@ object SmartSuggest {
         ToolbarTool.FIND_REPLACE to listOf("replace", "查找替换", "尋找取代", "検索置換", "찾기바꾸기"),
         ToolbarTool.NOTES to listOf("note", "notes", "笔记", "筆記", "备忘录", "備忘錄", "メモ", "ノート", "메모"),
         ToolbarTool.WM_PASS to listOf("wm pass", "wmpass", "vault", "password manager"),
+        ToolbarTool.WM_CHROMA to listOf("wm chroma", "wmchroma", "colour picker", "color picker", "palette"),
+        // Not "remote" alone: "remote work" is everyday prose.
+        ToolbarTool.REMOTE to listOf("tv remote", "tvremote", "remote control"),
+        ToolbarTool.BROWSER to listOf("browser", "webbrowser", "浏览器", "瀏覽器", "ブラウザ", "브라우저"),
         ToolbarTool.TODO to listOf("todo", "todos", "tasks", "待办", "待辦", "待办事项", "待辦事項", "やること", "할일"),
         ToolbarTool.TRACKPAD to listOf("trackpad", "触控板", "觸控板", "トラックパッド", "트랙패드"),
         // Not "send" alone: it is the commonest verb in a chat. The compound forms are meant.
@@ -2253,4 +2810,22 @@ object SmartSuggest {
         if (sensitive) tools += tool else tools -= tool
         return encodeCaseSensitive(tools)
     }
+}
+
+/**
+ * Whether [text] holds a character regex `\d` matches: on Android's ICU that
+ * is any Unicode decimal digit (Nd), outside the BMP too, which is what
+ * [Character.isDigit] on a code point answers from the same data. The JVM's
+ * own `\d` is ASCII only, a subset, so a pattern that needs a `\d` can be
+ * skipped on either engine when this is false, and never compiled for text
+ * that has no number in it.
+ */
+internal fun hasDecimalDigit(text: CharSequence): Boolean {
+    var i = 0
+    while (i < text.length) {
+        val cp = Character.codePointAt(text, i)
+        if (Character.isDigit(cp)) return true
+        i += Character.charCount(cp)
+    }
+    return false
 }

@@ -34,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.wasimaster.wmkeyboard.R
@@ -54,6 +53,7 @@ import com.wasimaster.wmkeyboard.app.formatBytes
 import com.wasimaster.wmkeyboard.app.lock.AppLockTargets
 import com.wasimaster.wmkeyboard.app.stateSwapTransform
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -172,7 +172,7 @@ private fun StorageCategoryBody(
                         // Keyed by the item, so a deleted one closes out of its
                         // place and the rows under it slide up into the gap,
                         // where a row matched by position would jump.
-                        item(visible = stored.id !in leaving, key = stored.id) {
+                        item(visible = stored.id !in leaving, key = stored.id, waitsOnSetting = false) {
                             StorageItemRow(
                                 item = stored,
                                 accent = category.accent,

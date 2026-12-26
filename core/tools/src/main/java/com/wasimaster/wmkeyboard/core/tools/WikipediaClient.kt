@@ -2,10 +2,12 @@ package com.wasimaster.wmkeyboard.core.tools
 
 import com.wasimaster.wmkeyboard.core.endpoints.ServiceEndpoints
 import com.wasimaster.wmkeyboard.core.netlog.NetSource
+import com.wasimaster.wmkeyboard.tools.R
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.Locale
 
 /**
  * Wikipedia client for the encyclopedia tool: search, page summaries, a
@@ -28,6 +30,44 @@ object WikipediaClient {
     /** The wiki for [lang]: `<lang>.wikipedia.org`, or the MediaWiki set for `ServiceEndpoint.WIKIPEDIA`. */
     private fun apiBase(lang: String) = ServiceEndpoints.wikipedia(lang)
 
+    /**
+     * [url]'s body. Wikimedia counts requests by network address, so behind a
+     * mobile network's or a VPN's shared address the very first one can be
+     * turned away with HTTP 429 (Telegram 17723). One that names a short wait
+     * in Retry-After is asked again once after it; one that still fails says
+     * what happened in Wikimedia's terms rather than as an API key's quota.
+     */
+    private fun fetch(url: String, route: String): String {
+        try {
+            return ToolHttp.getWithHeaders(url, wantHeaders = setOf(RETRY_AFTER), source = NetSource.WIKIPEDIA, route = route).body
+        } catch (e: ToolHttpException) {
+            val wait = retryWaitMs(e) ?: throw busy(e)
+            Thread.sleep(wait)
+            try {
+                return ToolHttp.get(url, source = NetSource.WIKIPEDIA, route = route)
+            } catch (again: ToolHttpException) {
+                throw busy(again)
+            }
+        }
+    }
+
+    /** How long to wait before the one retry after [e]: only a 429 that asks for [MAX_RETRY_WAIT_S] seconds or less. */
+    internal fun retryWaitMs(e: ToolHttpException): Long? {
+        if (e.status != TOO_MANY) return null
+        val header = e.headers.entries.firstOrNull { it.key.equals(RETRY_AFTER, ignoreCase = true) }?.value?.trim()
+        // No header, or a date instead of seconds: a second, the least a busy server is owed.
+        val seconds = if (header.isNullOrEmpty()) 1L else header.toLongOrNull() ?: 1L
+        return if (seconds in 0L..MAX_RETRY_WAIT_S) seconds.coerceAtLeast(1L) * 1000 else null
+    }
+
+    /** A 429 worded for Wikipedia, which has no key or quota of the user's to run out of. */
+    private fun busy(e: ToolHttpException): ToolHttpException =
+        if (e.status == TOO_MANY) ToolHttpException(R.string.core_tools_error_wikipedia_rate_limit, e.status, headers = e.headers) else e
+
+    private const val RETRY_AFTER = "Retry-After"
+    private const val TOO_MANY = 429
+    private const val MAX_RETRY_WAIT_S = 5L
+
     /** Canonical article URL for inserting/sharing. */
     fun articleUrl(title: String, lang: String): String =
         "${apiBase(lang)}/wiki/${ToolHttp.encode(title.replace(' ', '_'))}"
@@ -35,7 +75,7 @@ object WikipediaClient {
     fun search(query: String, lang: String, limit: Int = 12): List<SearchResult> {
         val url = "${apiBase(lang)}/w/api.php?action=query&list=search&format=json" +
             "&srlimit=$limit&srprop=snippet&srsearch=${ToolHttp.encode(query)}"
-        return parseSearch(ToolHttp.get(url, source = NetSource.WIKIPEDIA, route = "/w/api.php"))
+        return parseSearch(fetch(url, "/w/api.php"))
     }
 
     fun parseSearch(body: String): List<SearchResult> {
@@ -53,7 +93,7 @@ object WikipediaClient {
             ToolHttp.encode(title.replace(' ', '_'))
         return parseSummary(
             // The title is a path segment here, so the route stops before it.
-            ToolHttp.get(url, source = NetSource.WIKIPEDIA, route = "/api/rest_v1/page/summary"),
+            fetch(url, "/api/rest_v1/page/summary"),
             fallbackUrl = articleUrl(title, lang))
     }
 
@@ -73,7 +113,7 @@ object WikipediaClient {
         val url = "${apiBase(lang)}/w/api.php?action=query&prop=links&format=json" +
             "&plnamespace=0&pllimit=${limit.coerceAtMost(500)}" +
             "&titles=${ToolHttp.encode(title)}"
-        return parseLinks(ToolHttp.get(url, source = NetSource.WIKIPEDIA, route = "/w/api.php"))
+        return parseLinks(fetch(url, "/w/api.php"))
     }
 
     fun parseLinks(body: String): List<String> {
@@ -90,7 +130,7 @@ object WikipediaClient {
     fun fullText(title: String, lang: String): String {
         val url = "${apiBase(lang)}/w/api.php?action=query&prop=extracts&format=json" +
             "&explaintext=1&redirects=1&titles=${ToolHttp.encode(title)}"
-        return parseFullText(ToolHttp.get(url, source = NetSource.WIKIPEDIA, route = "/w/api.php"))
+        return parseFullText(fetch(url, "/w/api.php"))
     }
 
     fun parseFullText(body: String): String {
@@ -143,6 +183,33 @@ object WikipediaClient {
     fun plainMath(text: String): String =
         if (!hasMath(text)) text else INLINE_MATH.replace(text) { LatexMath.plain(it.groupValues[1]) }
 
+    /** [text] for a voice to read: formulas written out, and a heading's `==` marks gone, its line ended as a sentence. */
+    fun spoken(text: String): String =
+        plainMath(text).lineSequence().joinToString("\n") { line ->
+            val mark = line.trim()
+            if (!mark.startsWith("==") || !mark.endsWith("==")) return@joinToString line
+            mark.trim('=').trim().let { if (it.isEmpty() || it.last() in ".?!:") it else "$it." }
+        }.trim()
+
+    /**
+     * The language a voice reads an article in: [code] is a wiki's subdomain,
+     * or what an offline file says it is in (`spa`, or several as `eng,spa`).
+     */
+    fun speechLocale(code: String): Locale {
+        val first = code.substringBefore(',').trim().lowercase(Locale.ROOT)
+        val tag = when {
+            first == "simple" -> "en"
+            // The Norwegian wiki is in Bokmål, the name voices go by.
+            first == "no" -> "nb"
+            first.length == ISO3 -> Locale.getISOLanguages().firstOrNull { two ->
+                runCatching { Locale(two).isO3Language }.getOrNull() == first
+            } ?: first
+            else -> first
+        }
+        return Locale.forLanguageTag(tag).takeIf { it.language.isNotEmpty() } ?: Locale.getDefault()
+    }
+
+    private const val ISO3 = 3
     private val INLINE_MATH = Regex("\\\\\\((.*?)\\\\\\)")
     private const val DISPLAY_STYLE = "{\\displaystyle"
     private const val MATH_MARK = '\u0001'

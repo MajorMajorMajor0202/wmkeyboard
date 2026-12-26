@@ -1,6 +1,8 @@
 package com.wasimaster.wmkeyboard.core.modules
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.system.Os
 import com.wasimaster.wmkeyboard.core.debug.DebugLog
 import com.wasimaster.wmkeyboard.core.netlog.InternetPermission
@@ -14,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
 
 /**
  * Native delivery for the builds Play Feature Delivery does not reach: the
@@ -45,7 +48,7 @@ object NativeDelivery {
     private const val TAG = "NativeDelivery"
 
     /** The libraries [preload] also hands to `System.load`: checked to carry no JNI_OnLoad. */
-    private val REGISTERED_WITH_ART = setOf("tensorflowlite_jni", "litertlm_jni")
+    private val REGISTERED_WITH_ART = setOf("LiteRt", "litert_jni", "litertlm_jni", "digitalink")
 
     @Volatile
     var active: Boolean = false
@@ -93,7 +96,7 @@ object NativeDelivery {
         this.dlopen = dlopen
         synchronized(gates) {
             for ((name, gatePins) in mine.groupBy { it.gate }) {
-                gates[name] = DownloadedModuleGate(name, gatePins, nativeStore, scope)
+                gates[name] = DownloadedModuleGate(name, gatePins, nativeStore, scope) { online(app) }
             }
         }
         // Every FeatureModules gate the pins name. The others (llm and
@@ -102,7 +105,13 @@ object NativeDelivery {
         for (name in FeatureModules.names) gate(name)?.let { FeatureModules.set(name, it) }
         FeatureModules.loadLibrary = { name ->
             val file = fileFor(name)
-            if (file != null) System.load(file.path) else System.loadLibrary(name)
+            try {
+                if (file != null) System.load(file.path) else System.loadLibrary(name)
+            } catch (e: UnsatisfiedLinkError) {
+                // The callers only keep that it failed; the linker's reason is what a report needs.
+                DebugLog.w(TAG, "lib$name.so (${file?.length() ?: "from the APK"}) did not load: ${e.message}")
+                throw e
+            }
         }
         active = true
         // A library a previous build pinned and this one does not is dead weight.
@@ -145,12 +154,12 @@ object NativeDelivery {
             }
             // Registered with ART as well, so the dependency's native methods
             // resolve whatever its own System.loadLibrary finds. The class
-            // loader's search also walks /system/lib64, and a phone that ships
-            // a libtensorflowlite_jni.so of its own (Samsung) hands LiteRT that
-            // path, which the app may not open: the soname lookup the dlopen
-            // above sets up is never asked, and LiteRT failed to load (#994).
-            // Only libraries with no JNI_OnLoad, which a second load by another
-            // name would run twice.
+            // loader's search also walks /system/lib64, and a device that ships
+            // its own copy there (Samsung's libtensorflowlite_jni.so in #994,
+            // BOOX's libdigitalink.so) hands the library that path, which the
+            // app may not open: the soname lookup the dlopen above sets up is
+            // never asked, and loading fails. Only libraries with no
+            // JNI_OnLoad, which a second load by another name would run twice.
             if (name in REGISTERED_WITH_ART) {
                 runCatching { System.load(file.path) }
                     .onFailure { DebugLog.w(TAG, "System.load lib$name.so failed: $it") }
@@ -159,6 +168,13 @@ object NativeDelivery {
             return true
         }
     }
+
+    /**
+     * [preload] for LiteRT: libLiteRt.so (the runtime, and the classic
+     * interpreter's JNI) first, then liblitert_jni.so, CompiledModel's JNI,
+     * which opens libLiteRt.so by name and so finds the one loaded here.
+     */
+    fun preloadLitert(): Boolean = preload("LiteRt") && preload("litert_jni")
 
     /**
      * A directory holding every library of [gates] under its own name, for a
@@ -243,6 +259,16 @@ object NativeDelivery {
     }
 
     /**
+     * Whether Android found the internet on the network in use. False when it
+     * cannot say, so a failure then reads as the connection's, as before.
+     */
+    private fun online(context: Context): Boolean = runCatching {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        manager?.getNetworkCapabilities(manager.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }.getOrDefault(false)
+
+    /**
      * `arm64` → `arm64-v8a`: the ABI this process loads its own libraries for.
      * The directory is unset under Robolectric, which then reads as the first
      * supported ABI.
@@ -266,6 +292,8 @@ class DownloadedModuleGate(
     private val pins: List<NativePin>,
     private val store: NativeStore,
     private val scope: CoroutineScope,
+    /** Whether the phone has working internet, asked when a download failed on its connection. */
+    private val online: () -> Boolean = { false },
 ) : ModuleGate {
 
     private val mutable = MutableStateFlow<ModuleState>(current())
@@ -317,8 +345,10 @@ class DownloadedModuleGate(
         mutable.value = ModuleState.Installing(0, total)
         job = scope.launch {
             var done = 0L
+            var fetching: NativePin? = null
             mutable.value = try {
                 for (pin in todo) {
+                    fetching = pin
                     NativeDownloader.fetch(pin, store) { bytes -> mutable.value = ModuleState.Installing(done + bytes, total) }
                     done += pin.size
                 }
@@ -327,7 +357,19 @@ class DownloadedModuleGate(
                 throw e
             } catch (@Suppress("TooGenericExceptionCaught") t: Throwable) {
                 DebugLog.w("NativeDelivery", "fetching $name failed: ${t.javaClass.simpleName}: ${t.message}")
-                ModuleState.Missing(failed = true)
+                val fault = ModuleFailure.faultOf(t)
+                // Online, and still no answer from that one server: GitHub
+                // and its storage are blocked or throttled on some networks,
+                // and "check the connection" sent people looking at Wi-Fi
+                // that was fine.
+                val host = fetching?.takeIf { fault == null && t is IOException && online() }
+                    ?.let(NativeDelivery::publishedUrl)?.substringAfter("://")?.substringBefore('/')
+                ModuleState.Missing(
+                    failed = true,
+                    fault = fault?.first ?: LibraryFault.UNREACHABLE.takeIf { host != null },
+                    faultCode = fault?.second,
+                    faultHost = host,
+                )
             }
         }
     }

@@ -45,6 +45,17 @@ class VoiceChoicesTest {
         assertTrue(choices("de").any { it.engine == "parakeet" })
     }
 
+    @Test fun thePickedEngineStandsInFirst() {
+        assertEquals(VoiceChoices.ON_DEVICE, VoiceChoices.standInOrder(""))
+        assertEquals("whistle", VoiceChoices.standInOrder("").first())
+        val order = VoiceChoices.standInOrder("whisper")
+        assertEquals("whisper", order.first())
+        assertEquals(VoiceChoices.ON_DEVICE.toSet(), order.toSet())
+        assertEquals(VoiceChoices.ON_DEVICE.size, order.size)
+        // An engine that is no on-device one cannot stand in.
+        assertEquals(VoiceChoices.ON_DEVICE, VoiceChoices.standInOrder("server"))
+    }
+
     @Test fun sherpaOffersOnlyTheModelForTheLanguage() {
         assertFalse(choices("en").any { it.modelId == sherpaBangla.id })
         assertFalse(choices("bn").any { it.modelId == sherpaEnglish.id })
@@ -58,9 +69,11 @@ class VoiceChoicesTest {
         assertEquals(listOf("system"), withPunct.map { it.key })
     }
 
-    @Test fun everySherpaModelCarriesSileroAndAWholeModel() {
-        for (model in EtCatalog.forEngine(EtEngine.SHERPA).filterNot { it.punctuation }) {
-            val names = model.files.map { it.name }
+    @Test fun everyStreamingSherpaModelCarriesSileroAndAWholeModel() {
+        val streaming = EtCatalog.forEngine(EtEngine.SHERPA).filterNot { it.punctuation || it.sherpaKind.offline }
+        for (model in streaming) {
+            // Amharic's encoder keeps its weights in encoder.onnx.data beside it.
+            val names = model.files.map { it.name }.filterNot { it.endsWith(".data") }
             assertTrue(model.id, "silero_vad.onnx" in names && "tokens.txt" in names)
             for (part in listOf("encoder", "decoder")) {
                 assertEquals(model.id + part, 1, names.count { it.startsWith(part) })
@@ -71,7 +84,7 @@ class VoiceChoicesTest {
     }
 
     @Test fun omnilingualReachesLanguagesNoOtherEngineDoes() {
-        val omni = EtCatalog.forEngine(EtEngine.OMNILINGUAL).single()
+        val omni = EtCatalog.byId("omnilingual-300m")!!
         val yoruba = VoiceChoices.forLanguage("yo", false, emptyList(), listOf(parakeet, omni), false)
         assertEquals(listOf("system", "omnilingual:${omni.id}"), yoruba.map { it.key })
         for (language in listOf("en_GB", "hi", "bn", "sw", "ta", "ar", "fa", "zh", "nus-Latn", "ckb")) {

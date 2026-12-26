@@ -1,5 +1,8 @@
 package com.wasimaster.wmkeyboard.app
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -20,10 +23,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.DatePickerState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardType
 import com.wasimaster.wmkeyboard.core.clock.ClockConfig
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import kotlin.math.abs
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -35,6 +46,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -50,14 +62,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.clock.Alarm
 import com.wasimaster.wmkeyboard.core.clock.AlarmMath
 import com.wasimaster.wmkeyboard.core.clock.ClockActions
@@ -65,10 +76,17 @@ import com.wasimaster.wmkeyboard.core.clock.ClockData
 import com.wasimaster.wmkeyboard.core.clock.ClockEngine
 import com.wasimaster.wmkeyboard.core.clock.ClockFormats
 import com.wasimaster.wmkeyboard.core.clock.ClockPrefs
+import com.wasimaster.wmkeyboard.core.clock.ClockSounds
 import com.wasimaster.wmkeyboard.core.clock.ClockStore
 import com.wasimaster.wmkeyboard.core.clock.HistoryKind
 import com.wasimaster.wmkeyboard.core.clock.IcuZoneNames
 import com.wasimaster.wmkeyboard.core.clock.LocalDay
+import com.wasimaster.wmkeyboard.core.clock.OnlinePlaces
+import com.wasimaster.wmkeyboard.core.netlog.InternetPermission
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.wasimaster.wmkeyboard.core.clock.RunningTimer
 import com.wasimaster.wmkeyboard.core.clock.Weekdays
 import com.wasimaster.wmkeyboard.core.clock.WorldZone
@@ -78,8 +96,10 @@ import com.wasimaster.wmkeyboard.core.clock.utcOffsetLabel
 import com.wasimaster.wmkeyboard.core.script.DeviceLocales
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Close
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Keyboard
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Pause
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PlayArrow
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Schedule
 import com.wasimaster.wmkeyboard.ime.clock.ClockText
 import kotlinx.coroutines.delay
 import java.text.DateFormatSymbols
@@ -87,10 +107,15 @@ import java.text.NumberFormat
 import java.util.Calendar
 import java.util.TimeZone
 import com.wasimaster.wmkeyboard.ime.R as ImeR
+import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.tools.weekStartDay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
-/** The Clock screen's sections; the keyboard panel has the planner and date maths besides. */
+/** The Clock screen's sections, the keyboard panel's tabs with date maths and countdowns apart. */
 internal enum class ClockSection(val tab: String) {
-    ALARMS("alarms"), TIMERS("timers"), STOPWATCH("stopwatch"), CLOCKS("clocks"), COUNTDOWNS("dates"), HISTORY("history");
+    ALARMS("alarms"), TIMERS("timers"), STOPWATCH("stopwatch"), CLOCKS("clocks"), PLANNER("planner"),
+    DATE_MATHS("date-maths"), COUNTDOWNS("dates"), HISTORY("history");
 
     companion object {
         fun of(tab: String?): ClockSection = entries.firstOrNull { it.tab == tab } ?: ALARMS
@@ -180,14 +205,18 @@ internal fun ClockScreen(initialTab: String?, onNavigate: (String) -> Unit) {
             ClockSection.TIMERS -> TimersSection(data, hour24)
             ClockSection.STOPWATCH -> StopwatchSection(data)
             ClockSection.CLOCKS -> ClocksSection(config.shownZones(), config.zones, hour24)
+            ClockSection.PLANNER -> PlannerSection(config, hour24)
+            ClockSection.DATE_MATHS -> DateMathsSection()
             ClockSection.COUNTDOWNS -> CountdownsSection(data)
             ClockSection.HISTORY -> HistorySection(data, hour24)
         }
-    }
-    SettingsGroup {
-        item {
-            NavRow(R.string.clock_settings_title, stringResource(R.string.clock_settings_subtitle)) {
-                onNavigate(toolRoute(com.wasimaster.wmkeyboard.core.settings.ToolbarTool.CLOCK))
+        // Inside the area, so what a short section leaves of its height is
+        // under this row and not between the two (#970).
+        SettingsGroup {
+            item {
+                NavRow(R.string.clock_settings_title, stringResource(R.string.clock_settings_subtitle)) {
+                    onNavigate(toolRoute(com.wasimaster.wmkeyboard.core.settings.ToolbarTool.CLOCK))
+                }
             }
         }
     }
@@ -203,6 +232,8 @@ private fun sectionLabel(s: ClockSection): Int = when (s) {
     ClockSection.TIMERS -> ImeR.string.ime_clock_tab_timers
     ClockSection.STOPWATCH -> ImeR.string.ime_clock_tab_stopwatch
     ClockSection.CLOCKS -> ImeR.string.ime_clock_tab_clocks
+    ClockSection.PLANNER -> ImeR.string.ime_clock_tab_planner
+    ClockSection.DATE_MATHS -> R.string.clock_section_date_maths
     ClockSection.COUNTDOWNS -> ImeR.string.ime_clock_dates_countdowns
     ClockSection.HISTORY -> ImeR.string.ime_clock_tab_history
 }
@@ -247,8 +278,46 @@ private fun AlarmsSection(data: ClockData, hour24: Boolean) {
             }
         }
     }
+    // Alarms that share a label, on and off together (#1732).
+    val groups = ClockActions.labelGroups(data.alarms)
+    if (groups.isNotEmpty()) {
+        SettingsGroup(title = stringResource(R.string.clock_groups_title)) {
+            for ((label, members) in groups) {
+                item(key = "group:$label") {
+                    val on = members.count { it.enabled }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                stringResource(R.string.clock_group_subtitle, on, members.size),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = on == members.size,
+                            onCheckedChange = { checked ->
+                                ClockEngine.update(context) { ClockActions.setLabelEnabled(it, label, checked) }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
     RegisterAddFab(stringResource(ImeR.string.ime_clock_new_alarm)) { creating = true }
-    val target = editing ?: if (creating) Alarm(id = 0, hour = 7, minute = 0) else null
+    // A new one starts an hour from now, as it does in the keyboard's tool,
+    // rather than at seven whatever the time is (#1571).
+    val fresh = remember(creating) {
+        val (hour, minute) = AlarmMath.inMinutes(System.currentTimeMillis(), 60)
+        Alarm(id = 0, hour = hour, minute = minute - minute % 5)
+    }
+    val target = editing ?: fresh.takeIf { creating }
     if (target != null) {
         AlarmDialog(
             alarm = target,
@@ -284,15 +353,11 @@ private fun AlarmRow(alarm: Alarm, now: Long, hour24: Boolean, onClick: () -> Un
         set(Calendar.HOUR_OF_DAY, alarm.hour)
         set(Calendar.MINUTE, alarm.minute)
     }.timeInMillis
-    val days = when (alarm.days) {
-        0 -> stringResource(ImeR.string.ime_clock_once)
-        Weekdays.ALL -> stringResource(ImeR.string.ime_clock_every_day)
-        Weekdays.WORKDAYS -> stringResource(ImeR.string.ime_clock_weekdays)
-        Weekdays.WEEKEND -> stringResource(ImeR.string.ime_clock_weekends)
-        else -> {
-            val names = DateFormatSymbols.getInstance().shortWeekdays
-            (0 until 7).filter { Weekdays.has(alarm.days, it) }.joinToString(", ") { names[Weekdays.calendarDay(it)] }
-        }
+    val dated = AlarmMath.dateAt(alarm, zone)
+    val days = when {
+        // A day of its own (#1733).
+        dated != null -> stringResource(ImeR.string.ime_clock_on_date, ClockFormats.shortDate(dated, zone))
+        else -> weekdaysText(alarm.days)
     }
     val note = when {
         alarm.snoozedUntil > now -> stringResource(ImeR.string.ime_clock_snoozed_until, ClockFormats.time(alarm.snoozedUntil, zone, hour24))
@@ -324,6 +389,19 @@ private fun AlarmRow(alarm: Alarm, now: Long, hour24: Boolean, onClick: () -> Un
     }
 }
 
+/** The days a repeating alarm rings on, in words; "Once" for none. */
+@Composable
+private fun weekdaysText(days: Int): String = when (days) {
+    0 -> stringResource(ImeR.string.ime_clock_once)
+    Weekdays.ALL -> stringResource(ImeR.string.ime_clock_every_day)
+    Weekdays.WORKDAYS -> stringResource(ImeR.string.ime_clock_weekdays)
+    Weekdays.WEEKEND -> stringResource(ImeR.string.ime_clock_weekends)
+    else -> {
+        val names = DateFormatSymbols.getInstance().shortWeekdays
+        (0 until 7).filter { Weekdays.has(days, it) }.joinToString(", ") { names[Weekdays.calendarDay(it)] }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AlarmDialog(
@@ -339,18 +417,31 @@ private fun AlarmDialog(
     var label by remember { mutableStateOf(alarm.label) }
     var vibrate by remember { mutableStateOf(alarm.vibrate) }
     var autoSnoozes by remember { mutableStateOf(alarm.autoSnoozes) }
+    // Its own sound (#1791): null for the tool's, empty for none.
+    var sound by remember { mutableStateOf(alarm.sound) }
+    // One calendar day instead of weekdays (#1733), as an epoch day; null for none.
+    var date by remember { mutableStateOf(alarm.date) }
+    var pickingDate by remember { mutableStateOf(false) }
+    // The same time in number boxes, for typing it (#1571).
+    var typingTime by rememberSaveable { mutableStateOf(false) }
     val letters = remember {
         val names = DateFormatSymbols.getInstance().shortWeekdays
         (0 until 7).map { names[Weekdays.calendarDay(it)].take(2) }
     }
+    // The week starts where the calendar's does (#1717): Tools › Calendar › First day of the week.
+    val context = LocalContext.current
+    val weekStartSetting by remember {
+        SettingsRepository(context.applicationContext).settings.map { it.calendarTool.weekStart }.distinctUntilChanged()
+    }.collectAsState(initial = -1)
+    val weekStart = remember(weekStartSetting) { weekStartDay(weekStartSetting) }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = {
                 onSave(
                     alarm.copy(
-                        hour = time.hour, minute = time.minute, days = days, label = label.trim(), vibrate = vibrate,
-                        autoSnoozes = autoSnoozes,
+                        hour = time.hour, minute = time.minute, days = if (date != null) 0 else days, label = label.trim(),
+                        vibrate = vibrate, autoSnoozes = autoSnoozes, date = date, sound = sound,
                     ),
                 )
             }) { Text(stringResource(ImeR.string.ime_clock_save)) }
@@ -372,17 +463,51 @@ private fun AlarmDialog(
                     .animateContentSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TimePicker(state = time)
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (typingTime) TimeInput(state = time) else TimePicker(state = time)
+                }
+                TextButton(onClick = { typingTime = !typingTime }) {
+                    Icon(
+                        if (typingTime) Icons.Outlined.Schedule else Icons.Outlined.Keyboard,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(if (typingTime) R.string.clock_time_use_dial else R.string.clock_time_type))
+                }
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    for (i in 0 until 7) {
+                    for (i in Weekdays.order(weekStart)) {
                         FilterChip(
-                            selected = Weekdays.has(days, i),
-                            onClick = { days = Weekdays.toggle(days, i) },
+                            selected = date == null && Weekdays.has(days, i),
+                            onClick = {
+                                days = Weekdays.toggle(if (date != null) 0 else days, i)
+                                date = null
+                            },
                             label = { Text(letters[i]) },
                         )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val zone = TimeZone.getDefault()
+                    FilterChip(
+                        selected = date != null,
+                        onClick = { pickingDate = true },
+                        label = {
+                            Text(
+                                date?.let { d ->
+                                    val day = LocalDay.ofEpochDay(d)
+                                    stringResource(ImeR.string.ime_clock_on_date, ClockFormats.longDate(day.startMillis(zone), zone))
+                                } ?: stringResource(ImeR.string.ime_clock_on_a_date),
+                            )
+                        },
+                    )
+                    if (date != null) {
+                        IconButton(onClick = { date = null }) {
+                            Icon(Icons.Outlined.Close, contentDescription = stringResource(ImeR.string.ime_clock_cancel))
+                        }
                     }
                 }
                 OutlinedTextField(
@@ -414,8 +539,9 @@ private fun AlarmDialog(
                         label = { Text(stringResource(R.string.clock_auto_snooze_forever)) },
                     )
                 }
-                // Only the ring service can vibrate per alarm; see ChannelFeatures.
+                // Only the ring service can ring or vibrate per alarm; see ChannelFeatures.
                 if (ChannelFeatures.CLOCK_RING_SERVICE) {
+                    AlarmSoundRow(sound) { sound = it }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(ImeR.string.ime_clock_vibrate_desc), modifier = Modifier.weight(1f))
                         Switch(checked = vibrate, onCheckedChange = { vibrate = it })
@@ -424,6 +550,114 @@ private fun AlarmDialog(
             }
         },
     )
+    if (pickingDate) {
+        // The picker works in midnight UTC of the day picked, which is an
+        // epoch day times a day's length; days before today can't be picked.
+        val today = LocalDay.of(System.currentTimeMillis(), TimeZone.getDefault()).epochDay
+        // The picker takes its first weekday from its locale: the same one,
+        // with the week's first day set in it the Unicode way (#1717).
+        val baseLocale = LocalConfiguration.current.locales[0]
+        val state = remember(weekStartSetting) {
+            DatePickerState(
+                locale = weekStartLocale(baseLocale, weekStartSetting),
+                initialSelectedDateMillis = (date ?: today) * DAY_MS,
+                selectableDates = object : SelectableDates {
+                    override fun isSelectableDate(utcTimeMillis: Long): Boolean = Math.floorDiv(utcTimeMillis, DAY_MS) >= today
+                },
+            )
+        }
+        DatePickerDialog(
+            onDismissRequest = { pickingDate = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { date = Math.floorDiv(it, DAY_MS) }
+                    pickingDate = false
+                }) { Text(stringResource(CommonR.string.common_ok)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pickingDate = false }) { Text(stringResource(ImeR.string.ime_clock_cancel)) }
+            },
+        ) {
+            DatePicker(state = state)
+        }
+    }
+}
+
+/**
+ * [base] with its first day of the week set to [weekStart] (0 = Sunday to
+ * 6 = Saturday), or [base] itself while the setting follows the phone (-1).
+ */
+private fun weekStartLocale(base: java.util.Locale, weekStart: Int): java.util.Locale {
+    val code = WEEK_START_CODES.getOrNull(weekStart) ?: return base
+    return runCatching {
+        java.util.Locale.Builder().setLocale(base).setUnicodeLocaleKeyword("fw", code).build()
+    }.getOrDefault(base)
+}
+
+/** The Unicode `fw` values, Sunday first. */
+private val WEEK_START_CODES = listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+
+/** One alarm's own sound (#1791): the clock's, one of the phone's, any audio file, or none. */
+@Composable
+private fun AlarmSoundRow(sound: String?, onPick: (String?) -> Unit) {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    val phone = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) onPick(ClockSounds.pickedFrom(result.data))
+    }
+    val file = rememberLauncherForActivityResult(OpenDocumentAt(PickerPlaces.CLOCK_SOUND)) { uri ->
+        if (uri != null) {
+            ClockSounds.keep(context, uri)
+            PickerPlaces.remember(context, PickerPlaces.CLOCK_SOUND, uri)
+            onPick(uri.toString())
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(ImeR.string.ime_clock_sound_desc))
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+            TextButton(onClick = { open = true }) {
+                Text(
+                    when {
+                        sound == null -> stringResource(ImeR.string.ime_clock_sound_usual)
+                        sound.isEmpty() -> stringResource(ImeR.string.ime_clock_sound_silent)
+                        else -> remember(sound) { ClockSounds.title(context, sound) } ?: stringResource(ImeR.string.ime_clock_sound_missing)
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(ImeR.string.ime_clock_sound_usual)) },
+                    onClick = {
+                        open = false
+                        onPick(null)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(ImeR.string.ime_clock_sound_phone)) },
+                    onClick = {
+                        open = false
+                        runCatching { phone.launch(ClockSounds.phonePicker(sound ?: ClockPrefs.get(context).alarmSound)) }
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(ImeR.string.ime_clock_sound_file)) },
+                    onClick = {
+                        open = false
+                        runCatching { file.launch(ClockSounds.FILE_TYPES) }
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(ImeR.string.ime_clock_sound_silent)) },
+                    onClick = {
+                        open = false
+                        onPick("")
+                    },
+                )
+            }
+        }
+    }
 }
 
 // ---- Timers ---------------------------------------------------------------
@@ -602,10 +836,16 @@ private fun ClocksSection(zones: List<WorldZone>, stored: List<WorldZone>, hour2
 private fun ZonePickerDialog(onDismiss: () -> Unit, onPick: (ZoneEntry) -> Unit) {
     var query by remember { mutableStateOf("") }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val catalog = remember {
         ZoneCatalog(IcuZoneNames(viewerRegion = DeviceLocales.read(context).regionCodes.firstOrNull()))
     }
-    val results = remember(query) { catalog.search(query) }
+    // A town the zone list lacks, looked up online on a press only (the
+    // typed text leaves the phone); a new keystroke drops the hits again.
+    var online by remember(query) { mutableStateOf<List<ZoneEntry>?>(null) }
+    var searching by remember(query) { mutableStateOf(false) }
+    var failed by remember(query) { mutableStateOf(false) }
+    val results = remember(query, online) { ((online ?: emptyList()) + catalog.search(query)).distinctBy { it.key } }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {},
@@ -620,6 +860,32 @@ private fun ZonePickerDialog(onDismiss: () -> Unit, onPick: (ZoneEntry) -> Unit)
                     placeholder = { Text(stringResource(ImeR.string.ime_clock_search_hint)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (query.isNotBlank() && online == null && InternetPermission.granted) {
+                    TextButton(
+                        enabled = !searching,
+                        onClick = {
+                            searching = true
+                            failed = false
+                            val asked = query
+                            scope.launch {
+                                val found = withContext(Dispatchers.IO) { runCatching { OnlinePlaces.search(asked) }.getOrNull() }
+                                if (asked != query) return@launch
+                                searching = false
+                                if (found == null) failed = true else online = found
+                            }
+                        },
+                    ) {
+                        Text(
+                            stringResource(
+                                when {
+                                    searching -> ImeR.string.ime_clock_search_online_busy
+                                    failed -> ImeR.string.ime_clock_search_online_failed
+                                    else -> ImeR.string.ime_clock_search_online
+                                },
+                            ),
+                        )
+                    }
+                }
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(results, key = { it.key }) { e ->
                         Column(
@@ -727,4 +993,5 @@ private fun kindLabel(kind: HistoryKind): Int = when (kind) {
 
 private const val LABEL_MAX = 60
 private const val MINUTE_MS = 60_000L
+private const val DAY_MS = 86_400_000L
 private const val HISTORY_SHOWN = 200

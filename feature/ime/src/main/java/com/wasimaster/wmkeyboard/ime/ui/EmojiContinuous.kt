@@ -1,28 +1,30 @@
 package com.wasimaster.wmkeyboard.ime.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.DeleteSweep
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,6 +35,7 @@ import com.wasimaster.wmkeyboard.core.emoji.Kaomoji
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Add
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Label
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Search
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.kaomoji.KaomojiAction
 import com.wasimaster.wmkeyboard.ime.kaomoji.KaomojiUi
 import com.wasimaster.wmkeyboard.core.settings.EmojiTabMode
@@ -62,7 +65,7 @@ internal sealed class EmojiListItem(val key: String) {
     class SubHeader(tabId: String, val name: String) : EmojiListItem("§s\u0000$tabId\u0000$name")
 
     /** An emoji cell. [history] cells are exact sequences, as on the history page. */
-    class Emoji(tabId: String, val emoji: String, val history: Boolean) : EmojiListItem("e\u0000$tabId\u0000$emoji")
+    class Emoji(val tabId: String, val emoji: String, val history: Boolean) : EmojiListItem("e\u0000$tabId\u0000$emoji")
 
     /** A face from the kaomoji library, under [group]: the tag shown, or the heading it sits under. */
     class Art(tabId: String, group: String, val face: Kaomoji) :
@@ -108,6 +111,10 @@ internal class EmojiSections(val items: List<EmojiListItem>, val starts: IntArra
             catalog: List<EmojiEntry>,
             emojiOrder: Map<String, List<String>>,
             hidden: Set<String>,
+            /** The Suggested tab's emoji (#1554). */
+            suggested: List<String> = emptyList(),
+            /** The Favourites tab's emoji (#1723), exact sequences like the history's. */
+            favourites: List<String> = emptyList(),
             /** A text-art tab's rows; see [kaomojiListItems]. */
             textArt: (String) -> List<EmojiListItem> = { emptyList() },
         ): EmojiSections {
@@ -120,6 +127,8 @@ internal class EmojiSections(val items: List<EmojiListItem>, val starts: IntArra
                 items += EmojiListItem.Header(tab, index)
                 when (tab) {
                     RECENT_TAB -> history.distinct().forEach { items += EmojiListItem.Emoji(tab, it, history = true) }
+                    SUGGESTED_TAB -> suggested.distinct().forEach { items += EmojiListItem.Emoji(tab, it, history = false) }
+                    FAVOURITES_TAB -> favourites.distinct().forEach { items += EmojiListItem.Emoji(tab, it, history = true) }
                     KAOMOJI_TAB, EMOTICON_TAB -> items += textArt(tab)
                     else -> layout[tab].orEmpty()
                         .forEach { items += EmojiListItem.Emoji(tab, it, history = false) }
@@ -163,8 +172,9 @@ internal fun ContinuousEmojiGrid(
             }
         },
     )
-    ScrollFocusIntoView(focused) { grid.animateScrollToItem(it) }
-    val clearRecents = state.settings.emojiClearRecentsButton && session.historyMode == EmojiTabMode.RECENTS
+    ScrollFocusIntoView(focused) { grid.revealItem(it) }
+    // With Both as well, whose history here is the recents; the paged tab has it in both too.
+    val clearRecents = state.settings.emojiClearRecentsButton && session.historyMode != EmojiTabMode.MOST_USED
     LazyVerticalGrid(
         state = grid,
         columns = session.columns,
@@ -240,7 +250,8 @@ internal fun ContinuousEmojiGrid(
                         onLongPressEnd = callbacks.onLongPressEnd,
                         onAnimatedSend = callbacks.onAnimatedSend,
                         onStickerSend = callbacks.onStickerSend,
-                        onRemove = callbacks.onRecentRemove,
+                        // A favourite is not a recent: nothing to remove it from.
+                        onRemove = if (item.tabId == FAVOURITES_TAB) null else callbacks.onRecentRemove,
                         focused = index == focused,
                     )
                 } else {
@@ -272,7 +283,7 @@ private fun SectionHeader(title: String, onClear: (() -> Unit)?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(SectionHeaderHeight)
+            .heightIn(min = SectionHeaderHeight)
             .padding(start = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -285,22 +296,50 @@ private fun SectionHeader(title: String, onClear: (() -> Unit)?) {
             overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (onClear != null) {
-            TextButton(onClick = onClear) {
-                Icon(Icons.Outlined.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
-                Box(modifier = Modifier.width(4.dp))
-                Text(stringResource(R.string.ime_emoji_clear_recents), fontSize = 12.sp)
-            }
-        }
+        if (onClear != null) SectionClearButton(onClear)
     }
 }
 
-/** A heading's height: a line of small text with room above it, short of a row of emoji. */
+/**
+ * Clears the history, from its heading. As tall as the heading and no taller
+ * than its words need: a Material button keeps 16 dp of its height as padding,
+ * which left 12 dp of the heading for a 20 sp line and cut the words off
+ * (#1636). A finger still has the 48 dp every Compose button gets.
+ */
+@Composable
+private fun SectionClearButton(onClear: () -> Unit) {
+    val colour = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = Modifier
+            .heightIn(min = SectionHeaderHeight)
+            .clip(RoundedCornerShape(SectionHeaderHeight / 2))
+            .clickable(role = Role.Button, onClick = onClear)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.DeleteSweep, contentDescription = null, tint = colour, modifier = Modifier.size(16.dp))
+        Box(modifier = Modifier.width(4.dp))
+        Text(
+            stringResource(R.string.ime_emoji_clear_recents),
+            color = colour,
+            fontSize = 12.sp,
+            // The style a Material button gives its label, as on the Recent page.
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
+}
+
+/**
+ * A heading's height: a line of small text with room above it, short of a row
+ * of emoji. A large font makes it taller, so its words are never cut off.
+ */
 private val SectionHeaderHeight = 28.dp
 
 /** A tab's spoken name, which the continuous list also prints as the section's heading. */
 @Composable
 internal fun emojiTabTitle(tab: String, mostUsed: Boolean): String = when (tab) {
+    SUGGESTED_TAB -> stringResource(R.string.ime_emoji_tab_suggested)
+    FAVOURITES_TAB -> stringResource(R.string.ime_emoji_tab_favourites)
     KAOMOJI_TAB -> stringResource(R.string.ime_emoji_tab_kaomoji)
     EMOTICON_TAB -> stringResource(R.string.ime_emoji_tab_emoticons)
     RECENT_TAB -> stringResource(

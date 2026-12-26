@@ -105,32 +105,61 @@ pub const MODULES: &[&str] = &["math", "random", "time", "json", "re", "sys"];
 /// Standard library modules written in Python that API 5 plugins can import.
 /// Their members are not modelled, so code using them is not checked name by name.
 pub const LIBRARY: &[&str] = &[
-    "abc", "base64", "collections", "copy", "dataclasses", "datetime", "enum", "functools", "hashlib", "hmac",
-    "html", "itertools", "statistics", "string", "textwrap", "typing", "urllib", "urllib.parse", "uuid",
+    "abc", "argparse", "array", "ast", "asyncio", "asyncio.base_events", "asyncio.base_futures", "asyncio.constants",
+    "asyncio.coroutines", "asyncio.events", "asyncio.exceptions", "asyncio.format_helpers", "asyncio.futures",
+    "asyncio.locks", "asyncio.log", "asyncio.protocols", "asyncio.queues", "asyncio.runners", "asyncio.streams",
+    "asyncio.subprocess", "asyncio.taskgroups", "asyncio.tasks", "asyncio.timeouts", "asyncio.transports", "atexit",
+    "base64", "binascii", "bisect", "builtins", "calendar", "cmath", "codecs", "collections", "collections.abc",
+    "colorsys", "concurrent", "concurrent.futures", "configparser", "contextlib", "contextvars", "copy", "copyreg",
+    "cProfile", "csv", "dataclasses", "datetime", "decimal", "difflib", "dis", "email", "email.charset", "email.errors",
+    "email.feedparser", "email.generator", "email.header", "email.message", "email.mime", "email.mime.application", "email.mime.audio",
+    "email.mime.base", "email.mime.image", "email.mime.message", "email.mime.multipart", "email.mime.nonmultipart",
+    "email.mime.text", "email.parser", "email.policy", "email.utils", "encodings", "encodings.aliases",
+    "encodings.ascii", "encodings.cp1252", "encodings.idna", "encodings.latin_1", "encodings.punycode", "encodings.raw_unicode_escape",
+    "encodings.unicode_escape", "encodings.utf_16", "encodings.utf_32", "encodings.utf_8", "enum", "errno", "fcntl",
+    "fnmatch", "fractions", "functools", "gc", "genericpath", "getopt", "getpass", "gettext", "glob", "graphlib",
+    "gzip", "hashlib", "heapq", "hmac", "html", "html.entities", "html.parser", "http", "http.client",
+    "http.cookiejar", "http.cookies", "http.server", "importlib", "importlib.abc", "importlib.machinery", "importlib.metadata", "importlib.resources",
+    "importlib.util", "inspect", "io", "ipaddress", "itertools", "json.decoder", "json.encoder", "json.scanner",
+    "keyword", "linecache", "locale", "marshal", "logging", "logging.config", "logging.handlers", "mimetypes", "mmap",
+    "multiprocessing", "multiprocessing.managers", "multiprocessing.pool", "netrc", "ntpath", "numbers", "opcode", "operator", "optparse", "os", "os.path",
+    "pathlib", "pickle", "pkgutil", "platform", "posixpath", "pprint", "profile", "pstats", "queue", "reprlib", "re._constants", "re._parser", "runpy", "secrets",
+    "select", "selectors", "shlex", "shutil", "signal", "site", "socket", "socketserver", "sre_constants", "sre_parse", "ssl", "stat", "statistics",
+    "string", "stringprep", "struct", "subprocess", "sysconfig", "tarfile", "tempfile", "textwrap", "_thread",
+    "threading", "timeit", "token", "tokenize", "tomllib", "traceback", "types", "typing", "unicodedata", "unittest",
+    "unittest.case", "unittest.mock", "urllib", "urllib.parse", "uuid", "warnings", "wave", "weakref", "webbrowser", "wsgiref",
+    "wsgiref.handlers", "wsgiref.headers", "wsgiref.simple_server", "wsgiref.types", "wsgiref.util",
+    "wsgiref.validate", "xml", "xml.dom", "xml.dom.minidom", "xml.dom.pulldom", "xml.etree", "xml.etree.ElementPath",
+    "xml.etree.ElementTree", "xml.parsers", "xml.parsers.expat", "xml.sax", "xml.sax.handler", "xml.sax.saxutils",
+    "xml.sax.xmlreader", "zipfile", "zipimport", "zlib", "zoneinfo",
 ];
 pub const CONTRACT: &[&str] = &["render", "on_event", "transform"];
 
 /// The value types whose methods are listed, in the order a guess prefers them.
-pub const VALUE_TYPES: &[&str] = &["str", "list", "dict", "bytes", "set", "tuple", "Match"];
+pub const VALUE_TYPES: &[&str] = &["str", "list", "dict", "bytes", "set", "tuple", "Match", "Pattern"];
 
 /// Exception names PyMini raises or matches, usable in `except` and `raise`.
 pub const EXCEPTIONS: &[&str] = &[
     "Exception", "ValueError", "TypeError", "KeyError", "IndexError", "NameError", "ZeroDivisionError",
     "AttributeError", "RuntimeError", "StopIteration", "LookupError", "ArithmeticError", "OverflowError",
     "ImportError", "AssertionError", "NotImplementedError", "UnicodeError", "UnicodeDecodeError", "OSError",
-    "PermissionError", "TimeoutError", "ConnectionError", "FileNotFoundError",
+    "PermissionError", "TimeoutError", "ConnectionError", "FileNotFoundError", "UnboundLocalError", "GeneratorExit",
+    "BaseException", "SystemExit", "KeyboardInterrupt", "RecursionError", "ModuleNotFoundError", "UnicodeEncodeError",
+    "EOFError", "FloatingPointError", "SyntaxError", "IndentationError", "FileExistsError", "IsADirectoryError",
+    "NotADirectoryError", "BlockingIOError", "ConnectionRefusedError", "ConnectionResetError", "ConnectionAbortedError",
+    "BrokenPipeError", "StopAsyncIteration", "Warning", "UserWarning", "DeprecationWarning", "PendingDeprecationWarning", "RuntimeWarning",
+    "SyntaxWarning", "FutureWarning", "ImportWarning", "UnicodeWarning", "BytesWarning", "ResourceWarning",
+    "ChildProcessError", "InterruptedError", "ProcessLookupError", "BufferError", "MemoryError", "ReferenceError",
+    "SystemError", "PythonFinalizationError", "TabError", "UnicodeTranslateError", "EncodingWarning",
+    "BaseExceptionGroup", "ExceptionGroup",
 ];
 
 /// Builtins taken out because they reach outside the script.
-pub const REMOVED_BUILTINS: &[&str] = &[
-    "open", "input", "eval", "exec", "compile", "__import__", "globals", "locals", "breakpoint", "exit", "quit",
-    "help",
-];
+/// They are there to call, and refuse: open() raises PermissionError, input() EOFError.
+pub const REMOVED_BUILTINS: &[&str] = &["open", "input", "breakpoint", "exit", "quit", "help"];
 
-/// Builtins Python has and PyMini does not.
-pub const MISSING_BUILTINS: &[&str] = &[
-    "frozenset", "bytearray", "memoryview", "complex", "slice", "ascii", "dir", "aiter", "anext",
-];
+/// Builtins Python has and plugins do not: the interactive interpreter's notices.
+pub const MISSING_BUILTINS: &[&str] = &["copyright", "credits", "license"];
 
 /// `wm` members that do not exist and never will: plugins have no way to read
 /// typed text or reach the file system. (The network, the clipboard and the
@@ -162,9 +191,6 @@ pub const USE_INSTEAD: &[(&str, &str)] = &[
     ("json.stringify", "json.dumps"),
     ("json.load", "json.loads"),
     ("json.dump", "json.dumps"),
-    ("time.strftime", "time.format"),
-    ("time.localtime", "time.parts"),
-    ("time.mktime", "wm.timestamp"),
     ("wm.print", "print"),
     ("wm.time", "time.time"),
 ];
@@ -197,7 +223,7 @@ pub fn model() -> &'static Model {
 }
 
 pub fn is_builtin(name: &str) -> bool {
-    model().find(name).is_some_and(|e| matches!(e.kind, ApiKind::Builtin | ApiKind::Exception))
+    model().find(name).is_some_and(|e| matches!(e.kind, ApiKind::Builtin | ApiKind::Exception) || (e.kind == ApiKind::Constant && !e.path.contains('.')))
 }
 
 /// The model path an import names; `from wm import plugin` is the API 5 package's `wm5.plugin`.
@@ -319,35 +345,40 @@ fn build() -> Model {
     add("ui.page", Function, Some("page(title, *children)"), None, "One page of ui.tabs: its title, then its widgets.");
 
     // ---- builtins ---------------------------------------------------------
-    add("print", Builtin, Some("print(*values)"), None, "Writes the values, separated by spaces, as one line of the plugin log, the same log wm.log writes.");
+    add("print", Builtin, Some("print(*values, sep=\" \", end=\"\\n\")"), None, "Writes the values, separated by sep, as one line of the plugin log, the same log wm.log writes. With an end other than a line break, the next print carries on the same line.");
     add("len", Builtin, Some("len(value)"), None, "How many items a list, tuple, dict or set holds, or how many characters a string has. Characters are what a person sees, so an emoji or a conjunct counts once.");
-    add("str", Builtin, Some("str(value=\"\")"), None, "value as text.");
+    add("str", Builtin, Some("str(value=\"\", encoding=None)"), None, "value as text. With an encoding, bytes decoded: str(data, \"utf-8\").");
     add("repr", Builtin, Some("repr(value)"), None, "value as Python would write it: strings in quotes.");
-    add("int", Builtin, Some("int(value=0, base=10)"), None, "value as a whole number. Text like \"3.5\" reads as 3; a base reads text in base 2 to 36.");
+    add("ascii", Builtin, Some("ascii(value)"), None, "repr(value) with every character past ASCII written as an escape: ascii(\"é\") gives '\\xe9'.");
+    add("int", Builtin, Some("int(value=0, base=10)"), None, "value as a whole number. Text may have _ between digits and digits of any script; \"3.5\" reads as 3. A base reads text in base 2 to 36, and base 0 reads a 0x, 0o or 0b prefix.");
     add("float", Builtin, Some("float(value=0.0)"), None, "value as a floating-point number.");
+    add("complex", Builtin, Some("complex(real=0, imag=0)"), None, "A complex number: complex(1, 2) is (1+2j), as is 1 + 2j. Text reads too: complex(\"1+2j\"). Its parts are .real and .imag; cmath has its functions.");
     add("bool", Builtin, Some("bool(value=False)"), None, "Whether value is true: not zero, not empty, not None.");
     add("bytes", Builtin, Some("bytes(values)"), None, "Bytes from a list of numbers from 0 to 255. str.encode() gives the UTF-8 bytes of text, and bytes.fromhex() reads hex.");
+    add("bytearray", Builtin, Some("bytearray(values=b\"\")"), None, "Bytes you can change: b[0] = 65, append, extend, pop. Takes bytes, a list of numbers from 0 to 255, a length, or text and an encoding.");
+    add("frozenset", Builtin, Some("frozenset(values=())"), None, "A set that cannot change, so it can be a dict key or a member of another set.");
+    add("slice", Builtin, Some("slice(start, stop, step=None)"), None, "What items[1:3] uses: slice(1, 3) picks the same items, and an object's __getitem__ receives one for obj[1:3].");
     add("abs", Builtin, Some("abs(x)"), None, "The absolute value of x.");
     add("round", Builtin, Some("round(x, ndigits=None)"), None, "x rounded to the nearest whole number, an int; with ndigits, to that many decimals, a float. Halves round to even.");
     add("min", Builtin, Some("min(*values, key=None, default=None)"), None, "The smallest of the values, or of one list of them. key picks what to compare; default is returned for an empty list.");
     add("max", Builtin, Some("max(*values, key=None, default=None)"), None, "The largest of the values, or of one list of them. key picks what to compare; default is returned for an empty list.");
     add("sum", Builtin, Some("sum(values, start=0)"), None, "start plus every item of values.");
-    add("range", Builtin, Some("range(start, stop, step=1)"), None, "A list of whole numbers from start up to but not including stop. range(n) counts from 0. At most 10,000 items.");
-    add("sorted", Builtin, Some("sorted(values, key=None, reverse=False)"), None, "A new sorted list of the items. key picks what to sort by.");
-    add("reversed", Builtin, Some("reversed(values)"), None, "A new list of the items in reverse order.");
+    add("range", Builtin, Some("range(start, stop, step=1)"), None, "The whole numbers from start up to but not including stop, made one at a time as a loop takes them. range(n) counts from 0. len, in and indexing work without making them.");
+    add("sorted", Builtin, Some("sorted(values, key=None, reverse=False)"), None, "A new sorted list of the items. key picks what to sort by. The sort is stable: items that compare equal keep their order, reverse=True too.");
+    add("reversed", Builtin, Some("reversed(values)"), None, "An iterator over the items in reverse order.");
     add("list", Builtin, Some("list(values=())"), None, "A new list of the items of values, or an empty list.");
-    add("dict", Builtin, Some("dict(pairs=())"), None, "A new dict, empty, copied from another dict, or built from (key, value) pairs.");
+    add("dict", Builtin, Some("dict(pairs=(), **values)"), None, "A new dict, empty, copied from another dict, or built from (key, value) pairs, with key=value arguments on top.");
     add("set", Builtin, Some("set(values=())"), None, "A new set of the items of values, each once.");
     add("tuple", Builtin, Some("tuple(values=())"), None, "A new tuple of the items of values.");
     add("enumerate", Builtin, Some("enumerate(values, start=0)"), None, "(index, item) pairs: for i, item in enumerate(items).");
-    add("zip", Builtin, Some("zip(*lists)"), None, "Tuples of the items at the same position in each list, as long as the shortest.");
+    add("zip", Builtin, Some("zip(*lists, strict=False)"), None, "Tuples of the items at the same position in each list, as long as the shortest. An endless iterator such as itertools.count() gives only as many as the others have.");
     add("ord", Builtin, Some("ord(character)"), None, "The code point of a one-code-point character.");
     add("chr", Builtin, Some("chr(code)"), None, "The character with that code point.");
     add("any", Builtin, Some("any(values)"), None, "Whether any item is true.");
     add("all", Builtin, Some("all(values)"), None, "Whether every item is true.");
-    add("type", Builtin, Some("type(value)"), None, "The type of value as text: \"int\", \"str\", \"list\" and so on.");
-    add("map", Builtin, Some("map(function, *lists)"), None, "A list of function applied to each item.");
-    add("filter", Builtin, Some("filter(function, values)"), None, "A list of the items function returns true for. With None, the true items.");
+    add("type", Builtin, Some("type(value)"), None, "The type of value: type(1) is int, and type(x).__name__ is its name as text. type(name, bases, namespace) makes a new class.");
+    add("map", Builtin, Some("map(function, *lists)"), None, "An iterator of function applied to each item, one at a time. list(map(...)) makes the list.");
+    add("filter", Builtin, Some("filter(function, values)"), None, "An iterator of the items function returns true for. With None, the true items.");
     add("divmod", Builtin, Some("divmod(a, b)"), None, "(a // b, a % b).");
     add("pow", Builtin, Some("pow(base, exp, mod=None)"), None, "base to the power exp, and modulo mod when given.");
     add("hex", Builtin, Some("hex(x)"), None, "A whole number as hexadecimal text: \"0xff\".");
@@ -363,6 +394,10 @@ fn build() -> Model {
     add("vars", Builtin, Some("vars(obj)"), None, "An object's attributes as a dict.");
     add("iter", Builtin, Some("iter(values)"), None, "An iterator over values, which next() takes items from.");
     add("next", Builtin, Some("next(iterator, default)"), None, "The next item, or default when there is none left; without a default, StopIteration.");
+    add("aiter", Builtin, Some("aiter(async_iterable)"), None, "An async iterator over async_iterable, which anext() takes items from.");
+    add("anext", Builtin, Some("anext(async_iterator, default)"), None, "Awaited, the next item, or default when there is none left; without a default, StopAsyncIteration.");
+    add("memoryview", Builtin, Some("memoryview(data)"), None, "A view of bytes or a bytearray that indexes and slices like them: memoryview(b\"ab\")[0] is 97.");
+    add("__import__", Builtin, Some("__import__(name, globals=None, locals=None, fromlist=(), level=0)"), None, "The module the import statement would load: the top package, or the named module itself when fromlist is given.");
     add("property", Builtin, Some("property(fget, fset=None)"), None, "A computed attribute. Usually written as @property above a method, and @name.setter for the setter.");
     add("staticmethod", Builtin, Some("staticmethod(function)"), None, "A method that takes neither self nor the class. Usually written as @staticmethod.");
     add("classmethod", Builtin, Some("classmethod(function)"), None, "A method that takes the class as its first argument. Usually written as @classmethod.");
@@ -371,6 +406,14 @@ fn build() -> Model {
     add("issubclass", Builtin, Some("issubclass(cls, classinfo)"), None, "Whether a class is classinfo or descends from it.");
     add("id", Builtin, Some("id(value)"), None, "A number that is the same for the same object and different for another one alive at the same time.");
     add("hash", Builtin, Some("hash(value)"), None, "The hash of a value that can be a dict key.");
+    add("eval", Builtin, Some("eval(source, globals=None, locals=None)"), None, "The value of one Python expression written as text, run in the plugin's own interpreter: eval(\"2 * x\") reads x where it is called.");
+    add("compile", Builtin, Some("compile(source, filename, mode)"), None, "source checked to be Python, kept for eval() (mode \"eval\") or exec() (\"exec\") to run. A SyntaxError if it does not parse.");
+    add("__debug__", Constant, None, None, "True: assert statements are checked.");
+    add("exec", Builtin, Some("exec(source, globals=None, locals=None)"), None, "Runs Python statements written as text in the plugin's own interpreter. Names they assign land in globals, a dict, when one is given.");
+    add("globals", Builtin, Some("globals()"), None, "The module's names and their values, as a dict.");
+    add("locals", Builtin, Some("locals()"), None, "The names of the function it is called in and their values, as a dict.");
+    add("dir", Builtin, Some("dir(obj=None)"), None, "The sorted names of obj's attributes; with no argument, the names defined where it is called.");
+    add("Ellipsis", Constant, None, None, "The value written ..., often a placeholder: def todo(): ...");
     add("NotImplemented", Constant, None, None, "Returned by an operator method such as __eq__ to say it does not handle the other operand.");
     add("Exception", Exception, Some("Exception(message)"), None, "The base of every error. except Exception catches them all.");
     add("ValueError", Exception, Some("ValueError(message)"), None, "A value of the right type but the wrong content. wm.storage.set and wm.reminders.set raise it.");
@@ -395,6 +438,54 @@ fn build() -> Model {
     add("TimeoutError", Exception, Some("TimeoutError(message)"), None, "A request that took too long.");
     add("ConnectionError", Exception, Some("ConnectionError(message)"), None, "A request that could not reach its server.");
     add("FileNotFoundError", Exception, Some("FileNotFoundError(message)"), None, "A file that is not there.");
+    for (name, doc) in [
+        ("BaseException", "The base of every exception, SystemExit and KeyboardInterrupt included. except Exception leaves those two out."),
+        ("UnboundLocalError", "A local variable read before the function assigns it. A NameError."),
+        ("GeneratorExit", "Raised inside a generator when its close() is called."),
+        ("SystemExit", "What sys.exit() raises."),
+        ("KeyboardInterrupt", "An interruption from outside. Plugins never see one; it is here for code that catches it."),
+        ("RecursionError", "Calls nested past the recursion limit, 1,000 deep. A RuntimeError."),
+        ("ModuleNotFoundError", "An import of a module that is not there. An ImportError; its name is the module's."),
+        ("BaseExceptionGroup", "Several exceptions raised together, in .exceptions. split() and subgroup() pick it apart; except* is not there."),
+        ("ExceptionGroup", "A BaseExceptionGroup of Exceptions only, which except Exception catches."),
+        ("UnicodeEncodeError", "Text that cannot be written in the encoding asked for."),
+        ("EOFError", "Input ended before it was expected to."),
+        ("FloatingPointError", "A failed floating-point operation. An ArithmeticError."),
+        ("SyntaxError", "Code that is not valid Python, from eval, exec or an import."),
+        ("IndentationError", "Code indented wrongly. A SyntaxError."),
+        ("FileExistsError", "A file that is already there. An OSError."),
+        ("IsADirectoryError", "A folder where a file was expected. An OSError."),
+        ("NotADirectoryError", "A file where a folder was expected. An OSError."),
+        ("BlockingIOError", "An operation that would have had to wait. An OSError."),
+        ("ConnectionRefusedError", "A server that refused the connection. A ConnectionError."),
+        ("ConnectionResetError", "A connection the server closed. A ConnectionError."),
+        ("ConnectionAbortedError", "A connection given up on. A ConnectionError."),
+        ("BrokenPipeError", "Writing to a connection already closed. A ConnectionError."),
+        ("ChildProcessError", "A failed operation on a child process. An OSError."),
+        ("InterruptedError", "A system call interrupted by a signal. An OSError."),
+        ("ProcessLookupError", "A process that does not exist. An OSError."),
+        ("BufferError", "A buffer operation that cannot be done."),
+        ("MemoryError", "An operation that ran out of memory."),
+        ("ReferenceError", "A weak reference used after its object went away."),
+        ("SystemError", "An internal error in the interpreter."),
+        ("PythonFinalizationError", "An operation not allowed while the interpreter shuts down. A RuntimeError."),
+        ("TabError", "Tabs and spaces mixed in indentation. An IndentationError."),
+        ("UnicodeTranslateError", "A failed str.translate in a codec. A UnicodeError."),
+        ("Warning", "The base of the warnings warnings.warn() issues."),
+        ("UserWarning", "The warning warnings.warn() issues when given no category."),
+        ("DeprecationWarning", "Something that will go away. Not shown unless a filter asks for it."),
+        ("PendingDeprecationWarning", "Something that will go away later. Not shown unless a filter asks for it."),
+        ("RuntimeWarning", "Doubtful behaviour while running."),
+        ("SyntaxWarning", "Doubtful syntax."),
+        ("FutureWarning", "Behaviour that will change."),
+        ("ImportWarning", "Doubtful imports. Not shown unless a filter asks for it."),
+        ("UnicodeWarning", "Doubtful text handling."),
+        ("BytesWarning", "Doubtful handling of bytes."),
+        ("ResourceWarning", "A resource left open. Not shown unless a filter asks for it."),
+        ("EncodingWarning", "Text opened without naming its encoding."),
+    ] {
+        add(leak(name.to_string()), Exception, Some(leak(format!("{name}(message)"))), None, doc);
+    }
 
     // ---- modules ----------------------------------------------------------
     add("math", Module, None, None, "Mathematical functions and constants. import math.");
@@ -421,14 +512,41 @@ fn build() -> Model {
         ("hypot", "hypot(*xs)", "The length of a vector: the square root of the sum of squares."),
         ("gcd", "gcd(*xs)", "The greatest common divisor."),
         ("lcm", "lcm(*xs)", "The least common multiple."),
-        ("factorial", "factorial(n)", "n!, for n from 0 to 20."),
+        ("factorial", "factorial(n)", "n!, an int of any size."),
         ("isnan", "isnan(x)", "Whether x is not a number."),
         ("isinf", "isinf(x)", "Whether x is infinite."),
         ("isfinite", "isfinite(x)", "Whether x is neither infinite nor not a number."),
         ("copysign", "copysign(x, y)", "x with the sign of y."),
         ("fmod", "fmod(x, y)", "The remainder of x / y, with the sign of x."),
         ("comb", "comb(n, k)", "How many ways to choose k of n."),
-        ("prod", "prod(values)", "The product of the items."),
+        ("perm", "perm(n, k=None)", "How many ways to arrange k of n in order."),
+        ("prod", "prod(values, *, start=1)", "The product of the items, times start."),
+        ("isclose", "isclose(a, b, rel_tol=1e-09, abs_tol=0.0)", "Whether a and b are equal within a tolerance: isclose(0.1 + 0.2, 0.3) is True."),
+        ("isqrt", "isqrt(n)", "The whole-number square root: the largest r with r * r <= n."),
+        ("fsum", "fsum(values)", "The sum of floats without the rounding a plain sum gathers."),
+        ("dist", "dist(p, q)", "The distance between two points given as lists of coordinates."),
+        ("sinh", "sinh(x)", "The hyperbolic sine of x."),
+        ("cosh", "cosh(x)", "The hyperbolic cosine of x."),
+        ("tanh", "tanh(x)", "The hyperbolic tangent of x."),
+        ("asinh", "asinh(x)", "The inverse hyperbolic sine of x."),
+        ("acosh", "acosh(x)", "The inverse hyperbolic cosine of x."),
+        ("atanh", "atanh(x)", "The inverse hyperbolic tangent of x."),
+        ("log1p", "log1p(x)", "The natural logarithm of 1 + x, exact for small x."),
+        ("expm1", "expm1(x)", "e to the power x, minus 1, exact for small x."),
+        ("modf", "modf(x)", "(fraction, whole part) of x, both floats."),
+        ("cbrt", "cbrt(x)", "The cube root of x."),
+        ("exp2", "exp2(x)", "2 to the power x."),
+        ("remainder", "remainder(x, y)", "x minus the multiple of y nearest to it."),
+        ("ldexp", "ldexp(x, i)", "x times 2 to the power i."),
+        ("frexp", "frexp(x)", "(mantissa, exponent) with x = mantissa * 2 ** exponent."),
+        ("erf", "erf(x)", "The error function at x."),
+        ("erfc", "erfc(x)", "1 - erf(x), exact where erf(x) is near 1."),
+        ("gamma", "gamma(x)", "The gamma function at x: gamma(n) is (n - 1)! for whole n."),
+        ("lgamma", "lgamma(x)", "The natural logarithm of abs(gamma(x))."),
+        ("nextafter", "nextafter(x, y, *, steps=None)", "The next float after x towards y, or the one steps floats along."),
+        ("ulp", "ulp(x)", "The gap between abs(x) and the next float away from zero."),
+        ("fma", "fma(x, y, z)", "x * y + z, rounded once."),
+        ("sumprod", "sumprod(p, q)", "The sum of the products of matching items of p and q, with little rounding."),
     ] {
         add(leak(format!("math.{name}")), Function, Some(leak(sig.to_string())), None, doc);
     }
@@ -452,16 +570,69 @@ fn build() -> Model {
     ] {
         add(leak(format!("random.{name}")), Function, Some(leak(sig.to_string())), None, doc);
     }
+    // With the Python standard library (API 5), random is CPython's: the same
+    // numbers for the same seed, and the rest of its functions.
+    for (name, sig, doc) in [
+        ("getrandbits", "getrandbits(k)", "An int of k random bits."),
+        ("randbytes", "randbytes(n)", "n random bytes."),
+        ("getstate", "getstate()", "The generator's state, to give back to setstate()."),
+        ("setstate", "setstate(state)", "Puts back a state getstate() gave."),
+        ("triangular", "triangular(low=0.0, high=1.0, mode=None)", "A float from a triangular distribution."),
+        ("gauss", "gauss(mu=0.0, sigma=1.0)", "A float from a normal distribution."),
+        ("normalvariate", "normalvariate(mu=0.0, sigma=1.0)", "A float from a normal distribution."),
+        ("lognormvariate", "lognormvariate(mu, sigma)", "A float from a log-normal distribution."),
+        ("expovariate", "expovariate(lambd=1.0)", "A float from an exponential distribution."),
+        ("vonmisesvariate", "vonmisesvariate(mu, kappa)", "An angle from a von Mises distribution."),
+        ("gammavariate", "gammavariate(alpha, beta)", "A float from a gamma distribution."),
+        ("betavariate", "betavariate(alpha, beta)", "A float from a beta distribution, between 0 and 1."),
+        ("paretovariate", "paretovariate(alpha)", "A float from a Pareto distribution."),
+        ("weibullvariate", "weibullvariate(alpha, beta)", "A float from a Weibull distribution."),
+        ("binomialvariate", "binomialvariate(n=1, p=0.5)", "How many of n trials succeed, each with chance p."),
+    ] {
+        add(leak(format!("random.{name}")), Function, Some(leak(sig.to_string())), None, doc);
+    }
+    add("random.Random", Type, Some("Random(seed=None)"), None, "A generator of its own, with every function of the module as a method.");
+    add("random.SystemRandom", Type, Some("SystemRandom()"), None, "A generator drawing on the system's randomness; it cannot be seeded.");
 
     add("time", Module, None, None, "The clock. import time.");
     add("time.time", Function, Some("time()"), None, "Seconds since the epoch, now, as a float.");
     add("time.monotonic", Function, Some("monotonic()"), None, "Seconds from a clock that only moves forward, for measuring how long something takes.");
     add("time.parts", Function, Some("parts(seconds=None)"), None, "A dict of year, month, day, hour, minute, second, weekday (Monday is 0) and yearday for seconds, or for now, in the phone's time zone.");
     add("time.format", Function, Some("format(pattern, seconds=None)"), None, "seconds, or now, as text in a Unicode date pattern such as \"yyyy-MM-dd HH:mm\" or \"EEE d MMM\", with English names.");
+    add("time.sleep", Function, Some("sleep(seconds)"), None, "sleep(0) returns. Anything longer raises RuntimeError: the keyboard has to keep answering keys, so a plugin waits with plugin.after(seconds, fn) instead.");
+    for (name, sig, doc) in [
+        ("time_ns", "time_ns()", "time() in whole nanoseconds, an int."),
+        ("monotonic_ns", "monotonic_ns()", "monotonic() in whole nanoseconds, an int."),
+        ("perf_counter", "perf_counter()", "The same clock as monotonic(), for timing code."),
+        ("perf_counter_ns", "perf_counter_ns()", "perf_counter() in whole nanoseconds."),
+        ("process_time", "process_time()", "The same clock as monotonic(): the plugin has no clock of its own."),
+        ("process_time_ns", "process_time_ns()", "process_time() in whole nanoseconds."),
+        ("thread_time", "thread_time()", "The same clock as monotonic()."),
+        ("thread_time_ns", "thread_time_ns()", "thread_time() in whole nanoseconds."),
+        ("struct_time", "struct_time(values)", "A date and time as nine numbers (year, month, day, hour, minute, second, weekday, yearday, dst) that unpack and index like a tuple, with names: t.tm_year, t.tm_mon."),
+        ("gmtime", "gmtime(seconds=None)", "seconds, or now, as a struct_time in UTC."),
+        ("localtime", "localtime(seconds=None)", "seconds, or now, as a struct_time in the phone's time zone."),
+        ("mktime", "mktime(t)", "The seconds since the epoch of a struct_time or 9-tuple in the phone's time zone, a float."),
+        ("strftime", "strftime(format, t=None)", "A struct_time, or now, as text in a % format: strftime(\"%Y-%m-%d %H:%M\")."),
+        ("strptime", "strptime(text, format=\"%a %b %d %H:%M:%S %Y\")", "Text read with a % format, as a struct_time. Raises ValueError when it does not fit."),
+        ("asctime", "asctime(t=None)", "A struct_time, or now, as text such as \"Tue Nov 14 22:13:20 2023\"."),
+        ("ctime", "ctime(seconds=None)", "asctime(localtime(seconds))."),
+    ] {
+        add(leak(format!("time.{name}")), Function, Some(leak(sig.to_string())), None, doc);
+    }
+    add("time.timezone", Constant, None, None, "Seconds west of UTC of the phone's time zone: -3600 for UTC+1.");
+    add("time.altzone", Constant, None, None, "The same as timezone: summer time is not told apart.");
+    add("time.daylight", Constant, None, None, "0: summer time is not told apart.");
+    add("time.tzname", Constant, None, None, "The time zone's name twice, as a tuple, such as (\"+06\", \"+06\").");
 
     add("json", Module, None, None, "JSON text to and from Python values. import json.");
-    add("json.dumps", Function, Some("dumps(value, indent=None)"), None, "value written as JSON text. Dicts keep their order.");
-    add("json.loads", Function, Some("loads(text)"), None, "JSON text read as Python values. Raises ValueError on bad JSON.");
+    add("json.dumps", Function, Some("dumps(value, *, skipkeys=False, ensure_ascii=False, check_circular=True, allow_nan=True, cls=None, indent=None, separators=None, default=None, sort_keys=False)"), None, "value written as JSON text. Dicts keep their order unless sort_keys. Characters past ASCII are written as they are; ensure_ascii=True escapes them. separators=(\",\", \":\") writes it compactly. default(o) turns a value JSON has no form for into one it has; cls is a JSONEncoder subclass to write with.");
+    add("json.loads", Function, Some("loads(text, *, cls=None, object_hook=None, parse_float=None, parse_int=None, parse_constant=None, object_pairs_hook=None)"), None, "JSON text (str or bytes) read as Python values. object_hook(d) replaces each object read, object_pairs_hook(pairs) gets its (key, value) pairs instead, parse_float(text) reads each number with a point (decimal.Decimal keeps it exact). Raises JSONDecodeError on bad JSON.");
+    add("json.JSONEncoder", Type, Some("JSONEncoder(*, skipkeys=False, ensure_ascii=False, check_circular=True, allow_nan=True, sort_keys=False, indent=None, separators=None, default=None)"), None, "What dumps writes with. Subclass it and override default(self, o) to write values JSON has no form for, then pass cls= to dumps.");
+    add("json.JSONDecoder", Type, Some("JSONDecoder(*, object_hook=None, parse_float=None, parse_int=None, parse_constant=None, strict=True, object_pairs_hook=None)"), None, "What loads reads with. decode(text) reads all of it; raw_decode(text, idx=0) reads one value and says where it ended.");
+    add("json.JSONDecodeError", Type, Some("JSONDecodeError(msg, doc, pos)"), None, "The ValueError bad JSON raises: msg, and where it is, pos (a character), lineno and colno.");
+    add("json.dump", Function, Some("dump(value, fp, **options)"), None, "dumps(value, **options) written to fp, a file-like object with write(), such as io.StringIO.");
+    add("json.load", Function, Some("load(fp, **options)"), None, "loads(fp.read()): JSON read from a file-like object."); 
 
     add("re", Module, None, None, "Regular expressions, on a budgeted matcher. import re.");
     for (name, sig, doc) in [
@@ -474,18 +645,94 @@ fn build() -> Model {
         ("subn", "subn(pattern, replacement, text, count=0, flags=0)", "Like sub, and how many were replaced, as a tuple."),
         ("split", "split(pattern, text, maxsplit=0, flags=0)", "text split at each match."),
         ("escape", "escape(text)", "text with every special character escaped."),
+        ("compile", "compile(pattern, flags=0)", "A Pattern to use again: p = re.compile(r\"\\d+\"), then p.findall(text)."),
     ] {
         add(leak(format!("re.{name}")), Function, Some(leak(sig.to_string())), None, doc);
     }
+    add("Pattern", Type, None, None, "What re.compile returns. Its methods are re's, without the pattern argument.");
+    add("re.Pattern", Type, None, None, "The type of what re.compile returns, for isinstance() and annotations.");
+    add("re.Match", Type, None, None, "The type of what re.search, re.match and re.fullmatch return, for isinstance() and annotations.");
+    add("re.error", Type, None, None, "What a pattern that does not compile raises. Here it is ValueError.");
+    add("re.Scanner", Type, Some("Scanner(lexicon, flags=0)"), None, "A lexer: lexicon is (pattern, action) pairs; scan(text) gives (results, rest), each action called with (scanner, token)."); 
+    for (name, sig, doc) in [
+        ("search", "search(text, pos=0, endpos=None)", "The first match anywhere in text, or None."),
+        ("match", "match(text, pos=0, endpos=None)", "A match at the start of text, or None."),
+        ("fullmatch", "fullmatch(text, pos=0, endpos=None)", "A match covering all of text, or None."),
+        ("findall", "findall(text, pos=0, endpos=None)", "Every match: the whole match with no groups, the group with one, tuples with several."),
+        ("finditer", "finditer(text, pos=0, endpos=None)", "A list of every match object."),
+        ("sub", "sub(replacement, text, count=0)", "text with matches replaced."),
+        ("subn", "subn(replacement, text, count=0)", "Like sub, and how many were replaced, as a tuple."),
+        ("split", "split(text, maxsplit=0)", "text split at each match."),
+    ] {
+        add(leak(format!("Pattern.{name}")), Method, Some(leak(sig.to_string())), None, doc);
+    }
+    add("Pattern.pattern", Constant, None, None, "The pattern text.");
+    add("Pattern.flags", Constant, None, None, "The flags, as a number.");
+    add("Pattern.groups", Constant, None, None, "How many capturing groups the pattern has.");
+    add("Pattern.groupindex", Constant, None, None, "The named groups, as a dict of name to number.");
     add("re.I", Constant, None, None, "Flag: ignore case.");
     add("re.IGNORECASE", Constant, None, None, "Flag: ignore case.");
     add("re.M", Constant, None, None, "Flag: ^ and $ match at each line.");
     add("re.MULTILINE", Constant, None, None, "Flag: ^ and $ match at each line.");
     add("re.S", Constant, None, None, "Flag: . matches a line break too.");
     add("re.DOTALL", Constant, None, None, "Flag: . matches a line break too.");
+    add("re.X", Constant, None, None, "Flag: whitespace and # comments in the pattern are ignored.");
+    add("re.VERBOSE", Constant, None, None, "Flag: whitespace and # comments in the pattern are ignored.");
+    add("re.A", Constant, None, None, "Flag: \\d, \\w and \\s match ASCII characters only.");
+    add("re.ASCII", Constant, None, None, "Flag: \\d, \\w and \\s match ASCII characters only.");
+    add("re.U", Constant, None, None, "Flag: Unicode matching, which is already the default.");
+    add("re.UNICODE", Constant, None, None, "Flag: Unicode matching, which is already the default.");
+    add("re.NOFLAG", Constant, None, None, "No flags: 0.");
 
     add("sys", Module, None, None, "About the interpreter. import sys.");
     add("sys.version", Constant, None, None, "The interpreter's version line.");
+    for (name, doc) in [
+        ("version_info", "The Python version this interpreter follows, (3, 13, 0, \"final\", 0), with names: sys.version_info.major. Compare it with a tuple: sys.version_info >= (3, 10)."),
+        ("hexversion", "version_info as one number."),
+        ("maxsize", "The largest int: 2 ** 63 - 1."),
+        ("maxunicode", "The largest code point: 0x10FFFF."),
+        ("byteorder", "\"little\"."),
+        ("platform", "\"android\"."),
+        ("executable", "An empty string: there is no interpreter program."),
+        ("argv", "An empty list: a plugin has no command line."),
+        ("path", "The places imports look, as a list."),
+        ("modules", "The modules imported so far, as a dict of name to module."),
+        ("stdout", "Standard output: write() goes to the plugin log, as print() does. Assign another object with a write method to catch what print() writes."),
+        ("stderr", "Standard error, the same log as stdout."),
+        ("stdin", "Standard input, which is always empty."),
+        ("meta_path", "The finders import asks, in order, for a module nothing else has: objects with find_spec(name, path, target)."),
+        ("path_hooks", "An empty list: imports do not read folders."),
+        ("path_importer_cache", "An empty dict."),
+        ("prefix", "An empty string: there is no installation on disk."),
+        ("base_prefix", "An empty string."),
+        ("exec_prefix", "An empty string."),
+        ("base_exec_prefix", "An empty string."),
+        ("flags", "The command-line flags CPython would have: none set, readable by name (sys.flags.optimize)."),
+        ("implementation", "The implementation, as CPython names it: sys.implementation.name is \"cpython\"."),
+        ("float_info", "The float type's limits: sys.float_info.max, .epsilon and the rest."),
+        ("int_info", "How ints are stored, as CPython reports it."),
+        ("hash_info", "How hash() works, as CPython reports it."),
+        ("warnoptions", "An empty list: there are no -W options."),
+        ("stdlib_module_names", "CPython 3.13's standard library, as a set of top-level names. Plugins do not have all of it."),
+        ("builtin_module_names", "The modules written in the interpreter itself, as a tuple."),
+    ] {
+        add(leak(format!("sys.{name}")), Constant, None, None, doc);
+    }
+    for (name, sig, doc) in [
+        ("getrecursionlimit", "getrecursionlimit()", "How deep calls may nest: 1,000 unless setrecursionlimit changed it."),
+        ("setrecursionlimit", "setrecursionlimit(limit)", "How deep calls may nest, up to 100,000. The phone's stack can still stop deep calls sooner, with RecursionError."),
+        ("exit", "exit(status=None)", "Raises SystemExit, which ends the plugin's run unless something catches it."),
+        ("intern", "intern(text)", "text itself."),
+        ("getdefaultencoding", "getdefaultencoding()", "\"utf-8\"."),
+        ("getfilesystemencoding", "getfilesystemencoding()", "\"utf-8\"."),
+        ("getfilesystemencodeerrors", "getfilesystemencodeerrors()", "\"surrogateescape\", as CPython answers on Android."),
+        ("exception", "exception()", "The exception being handled, or None outside an except."),
+        ("excepthook", "excepthook(type, value, traceback)", "Writes an exception to the plugin log. Nothing calls one put in its place: the keyboard reports what the plugin does not catch."),
+        ("exc_info", "exc_info()", "The exception being handled, as (type, value, None), or (None, None, None) outside an except."),
+        ("getsizeof", "getsizeof(value)", "About how many bytes value takes, as 64-bit CPython counts them."),
+    ] {
+        add(leak(format!("sys.{name}")), Function, Some(leak(sig.to_string())), None, doc);
+    }
 
     // ---- methods ----------------------------------------------------------
     add("Match", Type, None, None, "What re.search, re.match and re.fullmatch return when they match.");
@@ -539,7 +786,15 @@ fn build() -> Model {
         ("removeprefix", "removeprefix(prefix)", "The text without prefix at its start."),
         ("removesuffix", "removesuffix(suffix)", "The text without suffix at its end."),
         ("format", "format(*args, **named)", "The text with {} fields filled, as an f-string would."),
+        ("format_map", "format_map(mapping)", "Like format, with the named fields from a dict."),
         ("encode", "encode(encoding=\"utf-8\")", "The UTF-8 bytes of the text."),
+        ("translate", "translate(table)", "The text with each character the table maps replaced, or dropped where it maps to None. str.maketrans builds the table."),
+        ("maketrans", "maketrans(x, y=None, drop=None)", "str.maketrans(\"ab\", \"xy\", \"z\"): a table for translate, from two strings of equal length (and characters to drop), or from a dict."),
+        ("expandtabs", "expandtabs(tabsize=8)", "The text with each tab replaced by spaces up to the next tab stop."),
+        ("isidentifier", "isidentifier()", "Whether the text could be a Python name."),
+        ("isascii", "isascii()", "Whether every character is ASCII."),
+        ("isdecimal", "isdecimal()", "Whether every character is a decimal digit, in any script."),
+        ("isprintable", "isprintable()", "Whether no character is a control or other invisible character."),
     ] {
         add(leak(format!("str.{name}")), Method, Some(leak(sig.to_string())), None, doc);
     }
@@ -566,7 +821,8 @@ fn build() -> Model {
         ("pop", "pop(key, default)", "Removes key and returns its value, or default. Raises KeyError when there is neither."),
         ("popitem", "popitem()", "Removes and returns the last (key, value) pair."),
         ("setdefault", "setdefault(key, default=None)", "The value under key, first setting it to default when there is none."),
-        ("update", "update(other)", "Copies every key and value of other in."),
+        ("update", "update(other, **values)", "Copies every key and value of other in, then the key=value arguments."),
+        ("fromkeys", "fromkeys(keys, value=None)", "dict.fromkeys(keys, 0): a new dict with each key set to value."),
         ("clear", "clear()", "Removes every key."),
         ("copy", "copy()", "A new dict with the same keys and values."),
     ] {
@@ -605,6 +861,8 @@ fn build() -> Model {
     }
 
     entries.extend(crate::package::entries(&leak));
+    // requests, httpx and urllib.request, which the host gives plugins beside the package.
+    entries.extend(crate::package::library_entries(&leak));
 
     let mut by_path = HashMap::new();
     let mut by_parent: HashMap<&'static str, Vec<usize>> = HashMap::new();

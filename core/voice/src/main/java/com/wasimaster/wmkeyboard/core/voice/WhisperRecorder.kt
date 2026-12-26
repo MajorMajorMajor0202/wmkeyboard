@@ -78,6 +78,11 @@ class WhisperRecorder(
      * two words rather than through one. 0 runs every clip to the full window.
      */
     pauseCutSeconds: Int = 0,
+    /**
+     * The audio source and the gain the capture is made
+     * with (#1722). The default is the voice recognition source untouched.
+     */
+    private val capture: MicCapture = MicCapture.DEFAULT,
 ) {
     private class Listener(
         val onLevel: (Float) -> Unit,
@@ -89,7 +94,9 @@ class WhisperRecorder(
     private enum class End { NONE, FULL, SILENCE }
 
     private val maxSamples = WhisperMel.SAMPLE_RATE * maxSeconds
-    private val buffer = FloatArray(maxSamples)
+
+    /** Room for [START_SECONDS] at first, and [makeRoom] for a clip that runs longer. */
+    @Volatile private var buffer = FloatArray(min(maxSamples, WhisperMel.SAMPLE_RATE * START_SECONDS))
     private val pauseCutFrom = maxSamples - WhisperMel.SAMPLE_RATE * pauseCutSeconds.coerceIn(0, maxSeconds)
     private val pauseCut = pauseCutSeconds > 0
 
@@ -107,6 +114,14 @@ class WhisperRecorder(
     private var quiet = 0L
     private var record: AudioRecord? = null
     private var thread: Thread? = null
+    private val gain = capture.gain
+
+    /**
+     * The source the capture came from: [capture]'s, or the voice
+     * recognition source when the phone would not open that one.
+     */
+    var sourceUsed: MicCapture.Source = capture.source
+        private set
 
     val isRecording: Boolean get() = running
 
@@ -134,7 +149,11 @@ class WhisperRecorder(
      * the front of the buffer, far below where a reader of the old one is,
      * with [sampleCount] back at 0 so a read past it returns nothing.
      */
-    fun samples(from: Int, to: Int): FloatArray = buffer.copyOfRange(from, minOf(to, count).coerceAtLeast(from))
+    fun samples(from: Int, to: Int): FloatArray {
+        // The count before the buffer: one that has grown since holds it too.
+        val end = minOf(to, count).coerceAtLeast(from)
+        return buffer.copyOfRange(from, end)
+    }
 
     /** Whole seconds of room left in the clip, rounded up: 1 until the very end. */
     val secondsLeft: Int
@@ -148,21 +167,12 @@ class WhisperRecorder(
             AudioFormat.ENCODING_PCM_16BIT,
         )
         if (minBuf <= 0) return failed()
-        val r = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                WhisperMel.SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minBuf * 4,
-            )
-        } catch (_: Throwable) {
-            return failed()
-        }
-        if (r.state != AudioRecord.STATE_INITIALIZED) {
-            runCatching { r.release() }
-            return failed()
-        }
+        // A source the phone does not offer (unprocessed audio, above all)
+        // falls back to the one dictation has always used.
+        val fallback = capture.source != MicCapture.Source.RECOGNITION
+        val r = open(capture.source, minBuf)
+            ?: (if (fallback) open(MicCapture.Source.RECOGNITION, minBuf) else null)
+            ?: return failed()
         if (preferredDevice != null) runCatching { r.setPreferredDevice(preferredDevice) }
         record = r
         count = 0
@@ -198,6 +208,28 @@ class WhisperRecorder(
         held = false
     }
 
+    /** An initialised capture from [source], or null; sets [sourceUsed]. */
+    @SuppressLint("MissingPermission") // caller verifies RECORD_AUDIO
+    private fun open(source: MicCapture.Source, minBuf: Int): AudioRecord? {
+        val r = try {
+            AudioRecord(
+                source.android,
+                WhisperMel.SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuf * 4,
+            )
+        } catch (_: Throwable) {
+            return null
+        }
+        if (r.state != AudioRecord.STATE_INITIALIZED) {
+            runCatching { r.release() }
+            return null
+        }
+        sourceUsed = source
+        return r
+    }
+
     /** A capture that never started: the denoiser it was handed is done with too. */
     private fun failed(): Boolean {
         denoise?.close()
@@ -210,6 +242,11 @@ class WhisperRecorder(
         } finally {
             denoise?.close()
         }
+    }
+
+    /** Grows [buffer] for [samples] of them, up to the whole window. Under [lock]. */
+    private fun makeRoom(samples: Int) {
+        if (samples > buffer.size) buffer = buffer.copyOf(min(maxOf(samples, buffer.size * 2), maxSamples))
     }
 
     /** Starts the next clip at the front of the buffer. Under [lock]. */
@@ -230,6 +267,7 @@ class WhisperRecorder(
         synchronized(lock) {
             val room = min(tail.size, maxSamples - count)
             if (room <= 0) return
+            makeRoom(count + room)
             tail.copyInto(buffer, count, 0, room)
             count += room
         }
@@ -259,7 +297,8 @@ class WhisperRecorder(
             if (n == 0) continue
             var rawSq = 0.0
             for (i in 0 until n) {
-                val s = chunk[i] / 32768f
+                // The gain asked for (#1722), clipped where it would overflow.
+                val s = if (gain == 1f) chunk[i] / 32768f else (chunk[i] / 32768f * gain).coerceIn(-1f, 1f)
                 raw[i] = s
                 rawSq += (s * s).toDouble()
             }
@@ -303,6 +342,7 @@ class WhisperRecorder(
     private fun take(clean: FloatArray, got: Int, quietLimit: Long): End {
         var sumSq = 0.0
         val room = min(got, maxSamples - count)
+        makeRoom(count + room)
         for (i in 0 until room) {
             val s = clean[i]
             buffer[count + i] = s
@@ -342,6 +382,9 @@ class WhisperRecorder(
     }
 
     private companion object {
+        /** The clip the buffer starts with room for: the longest any engine gets by itself. */
+        const val START_SECONDS = 120
+
         /**
          * The RMS a 100 ms chunk must reach to count as speech for the
          * silence stop. Speech into a phone held normally reads 0.03 and up

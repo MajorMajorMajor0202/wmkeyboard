@@ -26,13 +26,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.layout.FlickDirection
 import com.wasimaster.wmkeyboard.core.layout.KeyAction
@@ -102,7 +102,7 @@ internal fun KeySwipeSettings(
                 stringResource(R.string.typing_key_swipe_preset_subtitle),
             ) { choosingPreset = true }
         }
-        item(visible = on && swipes.isNotEmpty()) {
+        item(visible = on && swipes.isNotEmpty(), waitsOnSetting = false) {
             NavRow(
                 R.string.typing_key_swipes_reset_title,
                 stringResource(R.string.typing_key_swipes_reset_subtitle),
@@ -133,6 +133,10 @@ internal fun KeySwipeSettings(
                 layouts = layouts,
                 modes = modes,
                 onPick = { picking = it },
+                onClear = {
+                    editing = null
+                    scope.launch { repository.editKeySwipes { it - token } }
+                },
                 onDismiss = { editing = null },
             )
         } else {
@@ -183,6 +187,7 @@ private fun KeySwipeArmsDialog(
     layouts: List<LayoutSpec>,
     modes: List<KeyboardMode>,
     onPick: (FlickDirection) -> Unit,
+    onClear: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val nothing = stringResource(R.string.typing_finger_swipe_nothing_value)
@@ -250,6 +255,12 @@ private fun KeySwipeArmsDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(CommonR.string.common_done)) }
+        },
+        // This key alone; the group's own row takes the swipes off every key.
+        dismissButton = {
+            if (arms.isNotEmpty()) {
+                TextButton(onClick = onClear) { Text(stringResource(R.string.typing_key_swipe_clear_action)) }
+            }
         },
     )
 }

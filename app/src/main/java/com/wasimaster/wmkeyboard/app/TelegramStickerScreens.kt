@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -32,13 +31,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil3.compose.AsyncImage
 import com.wasimaster.wmkeyboard.BuildConfig
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.content.R as ContentR
 import com.wasimaster.wmkeyboard.core.addons.ImportLink
@@ -49,7 +49,11 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Add
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Link
 import com.wasimaster.wmkeyboard.core.settings.MeteredDecision
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.notify.BackgroundTasks
+import com.wasimaster.wmkeyboard.core.notify.TaskState
+import com.wasimaster.wmkeyboard.core.stickers.StickerImportResult
 import com.wasimaster.wmkeyboard.core.stickers.StickerPack
+import com.wasimaster.wmkeyboard.core.stickers.StickerPackAdoption
 import com.wasimaster.wmkeyboard.core.stickers.StickerPackStore
 import com.wasimaster.wmkeyboard.core.stickers.telegram.TelegramSticker
 import com.wasimaster.wmkeyboard.core.stickers.telegram.TelegramStickerFormat
@@ -229,8 +233,8 @@ private sealed interface SetLoad {
     data class Failed(val text: String, val needsToken: Boolean = false) : SetLoad
 }
 
-/** An import in flight: which half of it, and how far along. */
-private data class SetProgress(val phase: TelegramStickerDownloads.Phase, val done: Int, val total: Int)
+/** The [BackgroundTasks] key of one set's import (#1522). */
+private fun telegramImportTask(setName: String): String = "telegram-stickers/$setName"
 
 /**
  * One Telegram set, shown before it is added.
@@ -257,15 +261,41 @@ internal fun TelegramPackScreen(
     var load by remember { mutableStateOf<SetLoad>(SetLoad.Waiting) }
     var askMetered by remember { mutableStateOf(false) }
     var blockedMetered by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf<SetProgress?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var revision by remember { mutableIntStateOf(0) }
+    // The import runs as a background task (#1522): leaving this page leaves
+    // it running, and coming back shows where it is.
+    val startTask = rememberTaskStarter()
+    val taskKey = telegramImportTask(setName)
+    val task = rememberTaskState(taskKey)
+    val progress = task as? TaskState.Running
+    if (task is TaskState.Ended) {
+        LaunchedEffect(task) {
+            revision++
+            message = task.message
+            BackgroundTasks.dismiss(taskKey)
+        }
+    }
     val mine = remember(revision) {
         store.packs().firstOrNull { it.source == StickerPack.telegramSource(setName) }
+    }
+    // What the user's copy of the set does not have: the stickers an import
+    // could not download, the ones left unticked, and the ones Telegram has
+    // got since.
+    val missing = remember(mine, load) {
+        val set = (load as? SetLoad.Loaded)?.set
+        val pack = mine
+        if (set == null || pack == null) {
+            emptySet<String>()
+        } else {
+            StickerPackAdoption.missingFrom(pack, set.stickers.map { it.uniqueId to it.emoji })
+                .mapTo(HashSet()) { set.stickers[it].uniqueId }
+        }
     }
     // The stickers ticked for adding (#965), by unique id: all of them once
     // the set loads, and only those are downloaded and converted.
     var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(missing) { if (mine != null) chosen = missing }
 
     val notFound = stringResource(R.string.import_telegram_error_not_found)
     val badToken = stringResource(R.string.import_telegram_error_bad_token)
@@ -309,21 +339,30 @@ internal fun TelegramPackScreen(
     }
 
     fun add(set: TelegramStickerSet) {
+        val app = context.applicationContext
         val fallbackName = context.getString(ContentR.string.core_content_sticker_pack_imported_label)
         val only = chosen
-        progress = SetProgress(TelegramStickerDownloads.Phase.DOWNLOADING, 0, only.size)
-        scope.launch {
-            val text = try {
-                TelegramStickerDownloads.import(
-                    store, token, set, fallbackName, cacheDir, only,
-                ) { phase, done, total -> progress = SetProgress(phase, done, total) }
-                    .describe(context)
+        val into = mine?.id
+        startTask(
+            taskKey,
+            context.safeString(R.string.import_stickers_task_title, set.title.ifBlank { setName }),
+            StickerImportResult.Failed.describe(context),
+        ) { report ->
+            report.update(0, only.size.toLong(), app.safeString(R.string.import_telegram_downloading, 0, only.size))
+            try {
+                val result = TelegramStickerDownloads.import(
+                    store, token, set, fallbackName, cacheDir, only, into,
+                ) { phase, done, total ->
+                    val line = when (phase) {
+                        TelegramStickerDownloads.Phase.DOWNLOADING -> R.string.import_telegram_downloading
+                        TelegramStickerDownloads.Phase.ADDING -> R.string.import_telegram_adding
+                    }
+                    report.update(done.toLong(), total.toLong(), app.safeString(line, done, total))
+                }
+                BackgroundTasks.Outcome(result.describe(app), ok = result is StickerImportResult.Imported)
             } catch (e: IOException) {
-                ToolHttp.friendlyMessage(context, e)
+                BackgroundTasks.Outcome(ToolHttp.friendlyMessage(app, e), ok = false)
             }
-            progress = null
-            revision++
-            message = text
         }
     }
 
@@ -338,6 +377,7 @@ internal fun TelegramPackScreen(
                 if (current.needsToken) {
                     WmRow(
                         title = stringResource(R.string.import_telegram_open_settings),
+                        icon = SettingsRowIcons[R.string.import_telegram_open_settings],
                         onClick = { onNavigate(TELEGRAM_STICKERS_ROUTE) },
                     )
                 } else {
@@ -354,6 +394,7 @@ internal fun TelegramPackScreen(
             token = token,
             cacheDir = cacheDir,
             mine = mine,
+            missing = missing,
             progress = progress,
             chosen = chosen,
             onChosenChange = { chosen = it },
@@ -398,15 +439,17 @@ private fun LoadedSet(
     token: String,
     cacheDir: File,
     mine: StickerPack?,
-    progress: SetProgress?,
+    missing: Set<String>,
+    progress: TaskState.Running?,
     chosen: Set<String>,
     onChosenChange: (Set<String>) -> Unit,
     onAdd: () -> Unit,
     onOpenMine: () -> Unit,
 ) {
     val count = set.stickers.size
-    // Ticking is for a set that is not in yet and not on its way in.
-    val picking = mine == null && progress == null
+    // Ticking is for what is not in yet and not on its way in.
+    val pickable = if (mine == null) set.stickers.mapTo(HashSet()) { it.uniqueId } else missing
+    val picking = progress == null && pickable.isNotEmpty()
     val moving = set.stickers.any { it.format != TelegramStickerFormat.STATIC }
     SettingsGroup(set.title.ifBlank { stringResource(R.string.import_telegram_untitled) }) {
         item {
@@ -420,26 +463,11 @@ private fun LoadedSet(
     SettingsGroup {
         item {
             when {
-                progress != null -> WmRow(
-                    title = stringResource(
-                        when (progress.phase) {
-                            TelegramStickerDownloads.Phase.DOWNLOADING -> R.string.import_telegram_downloading
-                            TelegramStickerDownloads.Phase.ADDING -> R.string.import_telegram_adding
-                        },
-                        progress.done,
-                        progress.total,
-                    ),
+                progress != null -> TaskProgressRow(
+                    title = progress.text.orEmpty(),
+                    task = progress.copy(text = null),
                     icon = Icons.Outlined.Add,
                     accent = routeAccent("sticker_packs"),
-                    enabled = false,
-                    supporting = {
-                        LinearProgressIndicator(
-                            progress = { if (progress.total > 0) progress.done.toFloat() / progress.total else 0f },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp),
-                        )
-                    },
                 )
 
                 mine != null -> WmRow(
@@ -464,13 +492,25 @@ private fun LoadedSet(
                 )
             }
         }
+        if (mine != null && picking) {
+            item {
+                WmRow(
+                    title = pluralStringResource(R.plurals.import_stickers_add_chosen, chosen.size, chosen.size),
+                    subtitle = stringResource(R.string.import_telegram_missing_subtitle, mine.name),
+                    icon = Icons.Outlined.Add,
+                    accent = routeAccent("sticker_packs"),
+                    enabled = chosen.isNotEmpty(),
+                    onClick = onAdd,
+                )
+            }
+        }
     }
 
-    if (picking && count > 0) {
+    if (picking) {
         StickerPickBar(
             chosen = chosen.size,
-            total = count,
-            onAll = { onChosenChange(set.stickers.mapTo(HashSet()) { it.uniqueId }) },
+            total = pickable.size,
+            onAll = { onChosenChange(pickable) },
             onNone = { onChosenChange(emptySet()) },
             modifier = Modifier.padding(start = 16.dp, end = 8.dp),
         )
@@ -491,9 +531,10 @@ private fun LoadedSet(
             val preview by produceState<SetPreview?>(null, set.name, sticker.uniqueId) {
                 value = withContext(Dispatchers.IO) { runCatching { preview(token, set.name, sticker, cacheDir) }.getOrNull() }
             }
+            val tickable = picking && sticker.uniqueId in pickable
             StickerPickCell(
-                checked = if (picking) sticker.uniqueId in chosen else null,
-                onClick = if (picking) ({ onChosenChange(chosen.withToggled(sticker.uniqueId)) }) else null,
+                checked = if (tickable) sticker.uniqueId in chosen else null,
+                onClick = if (tickable) ({ onChosenChange(chosen.withToggled(sticker.uniqueId)) }) else null,
             ) {
                 val label = sticker.emoji.ifBlank { unnamed }
                 when (val shown = preview) {

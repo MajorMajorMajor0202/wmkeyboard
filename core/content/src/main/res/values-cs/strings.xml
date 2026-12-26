@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">Vaše detekce</string>
+    <string name="core_content_clip_entity_custom_tag">SHODA</string>
     <string name="core_content_clip_entity_email_label">E-mailová adresa</string>
     <string name="core_content_clip_entity_email_tag">E-MAIL</string>
     <string name="core_content_clip_entity_otp_label">Jednorázový kód</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Neproporcionální</string>
     <string name="core_content_selection_macro_chat_strike">Přeškrtnutí</string>
     <string name="core_content_selection_macro_colour">Barva</string>
+    <string name="core_content_selection_macro_convert_script">Konvertovat skript</string>
     <string name="core_content_selection_macro_copy">Kopírovat</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">Číslice</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Sdílet</string>
     <string name="core_content_selection_macro_sms">Zpráva</string>
     <string name="core_content_selection_macro_snippet">Úryvek</string>
+    <string name="core_content_selection_macro_stats">Počet</string>
     <string name="core_content_selection_macro_strip_trackers">Odstranit sledovače</string>
     <string name="core_content_selection_macro_switch_script">Přepnout písmo</string>
     <string name="core_content_selection_macro_time_zones">Časová pásma</string>
@@ -207,7 +213,7 @@
         <item quantity="one">Aplikace odebrala %1$d spouštěč, který klávesnice nemůže sledovat. Jeho úryvek zůstává v seznamu.</item>
         <item quantity="other">Aplikace odebrala %1$d spouštěčů, které klávesnice nemůže sledovat. Jejich úryvky zůstávají v seznamu.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">Začíná na ===, ale nejedná se o celý řádek spouštěče === ===. Chcete-li začít řádek textu pomocí ===, napište místo toho \===</string>
+    <string name="core_content_snippet_text_bad_header">Začíná na ===, ale nejedná se o celý řádek spouštěče === ===. Chcete-li začít řádek textu pomocí ===, napište místo toho \\===</string>
     <string name="core_content_snippet_text_bad_pattern">Vzor nelze použít: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s nemůže být %2$s</string>
     <string name="core_content_snippet_text_before_header">Text před prvním řádkem spouštěče ===. Začněte blok jedním nebo začněte řádek znakem #</string>
@@ -220,7 +226,7 @@
     <string name="core_content_snippet_text_skipped_line">Úryvek na řádku %1$d byl vynechán, protože obsahuje chybu</string>
     <string name="core_content_snippet_text_unknown_link">Odkaz @link pojmenovává %1$s a žádný zdejší úryvek takový spouštěč nemá</string>
     <string name="core_content_snippet_text_unknown_picture">Prvek @picture se jmenuje %1$s, což žádný úryvek nepoužívá. Přidejte obrázky v editoru samotného úryvku.</string>
-    <string name="core_content_snippet_text_unknown_setting">Klávesnice nezná nastavení %1$s. Chcete-li začít text úryvku znakem @, napište místo toho \@</string>
+    <string name="core_content_snippet_text_unknown_setting">Klávesnice nezná nastavení %1$s. Chcete-li začít text úryvku znakem @, napište místo toho \\@</string>
     <string name="core_content_snippet_var_app_info">Název aplikace, ve které píšete</string>
     <string name="core_content_snippet_var_battery_info">Stav nabití baterie, například 85 %</string>
     <string name="core_content_snippet_var_clip_info">Nejnovější položka schránky</string>
@@ -256,6 +262,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">Aplikace zahodila nálepku. Nálepka neobsahuje název žádného souboru obrázku.</string>
     <string name="core_content_sticker_repair_none_listed">Soubor balíčku neobsahuje žádné nálepky.</string>
+    <string name="core_content_sticker_repair_not_downloaded">Aplikace odstranila položku „%1$s“. Nepodařilo se ji stáhnout.</string>
     <string name="core_content_sticker_repair_not_saved">Aplikace zahodila \"%1$s\". Aplikace jej nemůže uložit.</string>
     <string name="core_content_todo_reminder_done">Hotovo</string>
     <string name="core_content_todo_reminder_title">Úkoly</string>

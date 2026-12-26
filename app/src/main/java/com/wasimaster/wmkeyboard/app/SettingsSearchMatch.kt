@@ -2,7 +2,12 @@ package com.wasimaster.wmkeyboard.app
 
 import android.content.res.Resources
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.engine.SearchStems
+import com.wasimaster.wmkeyboard.core.text.StemMatch
+import com.wasimaster.wmkeyboard.core.util.StartedActivities
 import java.text.Normalizer
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -64,7 +69,21 @@ internal enum class MatchField(val percent: Int, val correctsSpelling: Boolean) 
 internal class SearchText(val field: MatchField, raw: String) {
     val text: String = normalizeForSearch(raw)
     val words: List<String> = text.split(' ').filter { it.isNotEmpty() }
-    val stemmedWords: List<String> = words.map { stem(it) }
+
+    /**
+     * The words' stems from the engine's light stemmers, set for the whole
+     * index at once by [resolveStems]. Null until then, and for good when the
+     * library is missing; [stemmedWords] is the plural rule then.
+     */
+    @Volatile
+    internal var engineStems: List<String>? = null
+
+    @Volatile
+    internal var stemsTried: Boolean = false
+
+    private val pluralStems: List<String> by lazy { words.map { stem(it) } }
+
+    val stemmedWords: List<String> get() = engineStems ?: pluralStems
 
     /**
      * The words run together. It is what lets "2d" find "2-D cursor touchpad"
@@ -86,7 +105,11 @@ private const val TIER_WORD_EXACT = 70
 /** A word of the field starts with it: "sugg" on "Suggestions". */
 private const val TIER_WORD_PREFIX = 60
 
-/** A word of the field with the plural or the -y/-ies ending taken off. */
+/**
+ * A word of the field with the same stem: "themes" and "Theme", "typing" and
+ * "Type", "dictionaries" and "Dictionary". Under a whole word, so the row
+ * named with the word as typed comes first.
+ */
 private const val TIER_WORD_STEM = 65
 
 /** The word is inside the field, across word boundaries and all. */
@@ -121,6 +144,15 @@ private const val PHRASE_TITLE_BONUS = 15
 private const val PHRASE_KEYWORD_BONUS = 9
 
 /**
+ * Points for a tool's own page when every word of the query lands, spelt
+ * right and whole or as a start, on the tool's name or its search words, but
+ * the query is not the tool's name: "calc", "torch", "speedtest". Half the
+ * name bonus ([EntryWeight.TOOL]), so it lifts the tool over the rows that
+ * merely carry the same word and leaves it under a screen named by it.
+ */
+private const val TOOL_WORDS_BONUS = 15
+
+/**
  * Below this many letters a word inside another word is not a hit, whether in
  * the text or in the text with its spaces removed. "row" is in "arrow",
  * "narrow", "browser" and "grow the bubble"; "key" is in "monkey". Four letters
@@ -139,8 +171,6 @@ private const val FUZZY_MIN_LENGTH = 5
 /** Two edits are allowed only once a word is long enough for two to be a slip. */
 private const val FUZZY_TWO_EDITS_LENGTH = 8
 
-private val COMBINING_MARKS = Regex("\\p{Mn}+")
-
 /**
  * Lower case, no accents, and one space between runs of letters and digits.
  *
@@ -149,8 +179,7 @@ private val COMBINING_MARKS = Regex("\\p{Mn}+")
  * punctuation to match a name that has some.
  */
 internal fun normalizeForSearch(raw: String): String {
-    val folded = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
-        .replace(COMBINING_MARKS, "")
+    val folded = withoutNonspacingMarks(Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD))
     val out = StringBuilder(folded.length)
     var pendingSpace = false
     for (ch in folded) {
@@ -161,6 +190,24 @@ internal fun normalizeForSearch(raw: String): String {
         } else {
             pendingSpace = true
         }
+    }
+    return out.toString()
+}
+
+/**
+ * [text] without its nonspacing marks (General_Category Mn), the accents NFD
+ * splits off: what `replace(Regex("\\p{Mn}+"), "")` did, code point by code
+ * point. Not the regex, because a compiled `\p{Mn}` keeps a native set of
+ * every such mark in Unicode, 22 KB measured with ICU, for the rest of the
+ * process once settings were searched, and the process is the keyboard's.
+ */
+private fun withoutNonspacingMarks(text: String): String {
+    val out = StringBuilder(text.length)
+    var i = 0
+    while (i < text.length) {
+        val point = text.codePointAt(i)
+        if (Character.getType(point) != Character.NON_SPACING_MARK.toInt()) out.appendCodePoint(point)
+        i += Character.charCount(point)
     }
     return out.toString()
 }
@@ -213,9 +260,50 @@ internal fun settingsSearchVocabulary(res: Resources): SettingsSearchVocabulary 
     settingsSearchVocabulary(ResourceSearchStrings(res))
 
 /**
+ * The words of every field of [index] stemmed by the engine ([SearchStems]),
+ * in the language the app is drawn in, in one crossing for every field not
+ * yet stemmed. A field whose stems do not line up with its words, which only
+ * a word the two tokenizers split differently can cause, keeps the plural
+ * rule, and so does every field when the library is missing.
+ */
+internal fun resolveStems(index: List<SettingsSearchEntry>) {
+    val pending = ArrayList<SearchText>()
+    for (entry in index) for (text in entry.searchText) if (!text.stemsTried) pending.add(text)
+    if (pending.isEmpty()) return
+    val stems = SearchStems.stemAll(stemLanguage(), pending.map { it.text })
+    for ((i, text) in pending.withIndex()) {
+        val words = stems?.get(i)?.let(StemMatch::words)
+        if (words != null && words.size == text.words.size) text.engineStems = words
+        text.stemsTried = true
+    }
+}
+
+private fun stemLanguage(): String = Locale.getDefault().toLanguageTag()
+
+/**
+ * Query words' engine stems, for the length of a screen's searching, and
+ * emptied once the settings app has gone ([StartedActivities.onAllStopped]):
+ * up to [TOKEN_STEMS_MAX] pairs that the next search stems again.
+ */
+private val tokenStems = ConcurrentHashMap<String, String>().also { stems ->
+    StartedActivities.onAllStopped("settings.searchTokenStems") { stems.clear() }
+}
+
+/** [token]'s stem the way the engine stems a field's words, or the plural rule without it. */
+private fun engineStem(token: String): String {
+    tokenStems[token]?.let { return it }
+    val stemmed = SearchStems.cached(stemLanguage(), token)?.takeIf { it.isNotEmpty() && ' ' !in it } ?: stem(token)
+    if (tokenStems.size > TOKEN_STEMS_MAX) tokenStems.clear()
+    tokenStems[token] = stemmed
+    return stemmed
+}
+
+private const val TOKEN_STEMS_MAX = 512
+
+/**
  * The plural taken off, so "themes" finds "Theme" and "dictionaries" finds
- * "Dictionary". Deliberately only the plural: an -ing or -ed rule turns real
- * words into each other and costs more accuracy than it buys.
+ * "Dictionary": the stem a field's words get when the engine's stemmers are
+ * not there ([resolveStems]).
  */
 private fun stem(word: String): String = when {
     word.length > 4 && word.endsWith("ies") -> word.dropLast(3) + "y"
@@ -277,7 +365,7 @@ private fun SearchText.tier(token: String, spellCorrect: Boolean = true): Int {
     if (text == token) return TIER_FIELD_EXACT
     if (text.startsWith(token)) return TIER_FIELD_PREFIX
     var best = 0
-    val tokenStemmed = stem(token)
+    val tokenStemmed = stemOf(token)
     for (i in words.indices) {
         val word = words[i]
         if (word == token) return TIER_WORD_EXACT
@@ -294,10 +382,39 @@ private fun SearchText.tier(token: String, spellCorrect: Boolean = true): Int {
     return 0
 }
 
+/** [token]'s stem by the rule this field's words were stemmed by. */
+private fun SearchText.stemOf(token: String): String = if (engineStems != null) engineStem(token) else stem(token)
+
+/**
+ * Whether [tokens] are this title: the same letters run together ("todo list"
+ * for To-do list), or the same words by stem, in order ("calculators"). A
+ * query of several words that one of the entry's search words runs together
+ * counts as well: "to do" for the to-do list, whose search words say todo.
+ * [words] is the query before its common words were dropped, since "to" is
+ * one of them.
+ */
+private fun SettingsSearchEntry.isNamed(tokens: List<String>, words: List<String>): Boolean {
+    val title = searchText[0]
+    if (title.compact == tokens.joinToString("")) return true
+    if (words.size > 1 && words.joinToString("") in searchText[1].words) return true
+    return title.words.size == tokens.size &&
+        tokens.indices.all { title.stemmedWords[it] == title.stemOf(tokens[it]) }
+}
+
 /** Where one query word landed on an entry, and what that is worth. */
-private class Hit(val points: Int, val where: MatchField?, val direct: Boolean, val fuzzy: Boolean = false) {
+private class Hit(
+    val points: Int,
+    val where: MatchField?,
+    val direct: Boolean,
+    val fuzzy: Boolean = false,
+    /** The [SearchText.tier] behind [points], before the field's share. */
+    val tier: Int = 0,
+) {
     /** A hit on what the row is called, or on the words it is searched by. */
     val onName: Boolean get() = where == MatchField.TITLE || where == MatchField.KEYWORDS
+
+    /** The word as typed, whole or as a start, on what the row is called or searched by. */
+    val namesIt: Boolean get() = onName && direct && !fuzzy && tier >= TIER_WORD_PREFIX
 
     companion object {
         val NONE = Hit(0, null, direct = true)
@@ -310,7 +427,7 @@ private fun rawHit(entry: SettingsSearchEntry, token: String, spellCorrect: Bool
     for (text in entry.searchText) {
         val tier = text.tier(token, spellCorrect)
         val points = tier * text.field.percent / 100
-        if (points > best.points) best = Hit(points, text.field, direct = spellCorrect, fuzzy = tier == TIER_FUZZY)
+        if (points > best.points) best = Hit(points, text.field, direct = spellCorrect, fuzzy = tier == TIER_FUZZY, tier = tier)
     }
     return best
 }
@@ -333,7 +450,7 @@ private fun tokenHit(
         if (hit.points > alias.points) alias = hit
     }
     val aliasPoints = alias.points * ALIAS_PERCENT / 100
-    return if (aliasPoints > direct.points) Hit(aliasPoints, alias.where, direct = false) else direct
+    return if (aliasPoints > direct.points) Hit(aliasPoints, alias.where, direct = false, tier = alias.tier) else direct
 }
 
 /**
@@ -399,11 +516,14 @@ internal class SearchResults(val hits: List<SettingsSearchEntry>, val mentions: 
  * The screen bonus wants the *word as typed* on the title: a screen whose
  * search words merely include your word is not more relevant than the row
  * named after it. The primary bonus takes a synonym too, because that is the
- * case it is for.
+ * case it is for. A tool that opens on its own gets its bonus only when the
+ * query is its name ([isNamed]), and [TOOL_WORDS_BONUS] when every word lands
+ * on its name or search words without being it.
  */
 private fun rank(
     entry: SettingsSearchEntry,
     tokens: List<String>,
+    words: List<String>,
     phrase: String,
     vocabulary: SettingsSearchVocabulary,
     boost: SearchBoost,
@@ -414,9 +534,11 @@ private fun rank(
     var spelledOnName = false
     var titleDirect = false
     var onTitle = 0
+    var named = 0
     for (token in tokens) {
         val hit = tokenHit(entry, token, vocabulary)
         if (hit.points == 0) continue
+        if (hit.namesIt) named++
         matched++
         points += hit.points
         onName = onName || hit.onName
@@ -431,9 +553,14 @@ private fun rank(
     val bonusApplies = when (entry.weight) {
         EntryWeight.SECTION -> titleDirect
         EntryWeight.PRIMARY -> titleAny
+        EntryWeight.TOOL -> entry.opensTool && entry.isNamed(tokens, words)
         else -> false
     }
-    if (bonusApplies) points += entry.weight.titleBonus
+    if (bonusApplies) {
+        points += entry.weight.titleBonus
+    } else if (entry.opensTool && named == tokens.size) {
+        points += TOOL_WORDS_BONUS
+    }
     if (tokens.size > 1) {
         val fields = entry.searchText
         if (fields[0].text.contains(phrase) || fields[0].compact.contains(phrase.replace(" ", ""))) {
@@ -474,8 +601,10 @@ internal fun rankSettings(
 ): SearchResults {
     val tokens = searchTokens(query, vocabulary)
     if (tokens.isEmpty()) return SearchResults.EMPTY
+    resolveStems(index)
+    val words = normalizeForSearch(query).split(' ').filter { it.isNotEmpty() }
     val phrase = tokens.joinToString(" ")
-    val scored = index.mapNotNull { rank(it, tokens, phrase, vocabulary, boost) }
+    val scored = index.mapNotNull { rank(it, tokens, words, phrase, vocabulary, boost) }
     if (scored.isEmpty()) return SearchResults.EMPTY
     val bestMatched = scored.maxOf { it.matched }
     if (bestMatched * 2 < tokens.size) return SearchResults.EMPTY

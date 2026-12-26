@@ -24,10 +24,11 @@ Open **Apps** from the [toolbar, or the toolbox](/tools/overview/) if you haven'
 
 ## The grid
 
-- **Search** sits in the header. Tap it and the keys come back under a shortened panel, filtering live over app names and package names as you type.
+- **Search** sits in the header. Tap it and the keys come back under a shortened panel, filtering live over app names, package names and your own [notes](#notes-on-apps) as you type.
 - **Split screen pairs**, if you saved any, get their own row on top. See [split screen pairs](#split-screen-pairs) below.
 - **Folders** come first in the grid, before the apps that are in none. Tap one to open it. See [folders](#folders) below.
 - **Work apps** sit in the grid with a briefcase on their icon. See [work apps](#work-apps) below.
+- **Keyboard tools you put in the app list** (with **Show in the app list** on a tool's page, or under **Tools › Shortcuts to tools**) show up here as well, each under its own name and icon. A tap opens that tool full screen, the way its icon in the phone's app list does.
 - **Pinned and recent apps** lead the grid in their own row. Pin and unpin from the menu a hold opens, from the grid or from the shortcut row alike. Recents track the last apps you opened from this tool, ten by default and adjustable from 4 to 20, and they never leave your device.
 - **Tap** launches the app, the way **Open apps** in the options says: normally by default. The panel closes itself, since you are about to leave the app you were typing in anyway.
 - **Hold** opens the app's menu, described next.
@@ -44,13 +45,14 @@ Hold any app, in the grid or in the shortcut row, and a small menu opens over th
 - **Pin app** or **Unpin app**.
 - **Put on the toolbar** or **Take off the toolbar**: gives the app a button of its own on the keyboard's toolbar. See [Apps on the toolbar](#apps-on-the-toolbar).
 - **Add to folder**, or **Take out of folder** for an app that is in one. See [folders](#folders).
+- **Add a note**, or **Edit note** for an app that has one. See [notes on apps](#notes-on-apps).
 - **Screens, hide and App info…**: the app's page, below. With **Open screens inside apps** off it reads **Hide and App info…**.
 
 The two split screen items show wherever the keyboard has a way into split screen: Android 12L (API 32) or later, Huawei's own split screen, the [split screen helper](#split-screen-helper), or [Shizuku](#shizuku-and-root). They hide once the [check](#how-the-keyboard-finds-what-works) has found that none of them works on your phone, and they never show for a work app.
 
 ## Apps on the toolbar
 
-The apps you open all the time can sit on the toolbar itself, one tap from the keys with no panel to open first. Hold the app in the panel and pick **Put on the toolbar**. Its icon joins the toolbar after your pinned tools and [folders](/tools/overview/), in the panel's icon shape, on a button the same shape and size as the tools' own, so it follows **Tool button width** and **Tool button height** under <SettingsPath path="Appearance / Toolbar" />. Its name goes under it when the toolbar shows names. To move it, hold it until it buzzes and drag it along the toolbar: let go between two tools and it stays there. **Rearrange by dragging** under the same screen switches this off along with the tools' own drag. A tap opens the app the way **Open apps** below says, normally unless you picked a floating window or split screen. Hold the app in the panel again and pick **Take off the toolbar** to remove it.
+The apps you open all the time can sit on the toolbar itself, one tap from the keys with no panel to open first. Hold the app in the panel and pick **Put on the toolbar**. Its icon joins the toolbar after your pinned tools and [folders](/tools/overview/), in the panel's icon shape, on a button the same shape and size as the tools' own, so it follows **Tool button width** and **Tool button height** under <SettingsPath path="Appearance / Toolbar" />. Its name goes under it when the toolbar shows names. To move it, hold it until it buzzes and drag it along the toolbar: the app follows your finger over the whole keyboard, an outline shows the place it will take, and if you let go between two tools it stays there. On a toolbar that scrolls, hold it near either end and the bar scrolls along. Let go off the toolbar and it goes back where it was. **Rearrange by dragging** under the same screen switches this off along with the tools' own drag. A tap opens the app the way **Open apps** below says, normally unless you picked a floating window or split screen. Hold the app in the panel again and pick **Take off the toolbar** to remove it.
 
 The toolbar takes up to six apps, in the order you put them there, and says so when it's full. An app you uninstall drops off the toolbar on its own. To take every app off at once, use **Apps on the toolbar** in the options below. With **Tools in landscape** standing the tools in a [column down one side](/typing/size-position/#what-landscape-starts-at), the apps follow them there in the same order.
 
@@ -81,6 +83,14 @@ A work app opens normally or in a floating window. Split screen and pairs aren't
 
 The keyboard needs no extra permission for any of this. Android lets any app list and open the apps of the other profiles of the same person, through the same launcher list the home screen uses. Android 15's private space is the exception: only the default home screen app can see it, so its apps never show here. Turn **Work apps** off in the options to keep the grid to your personal apps.
 
+## Notes on apps
+
+An app's name doesn't always say what you keep it for. Hold the app and pick **Add a note**, then type a line about it: "the joint account", "old version, keep for exports", "work phone only". Press <KeyCap>Enter</KeyCap>, **Save** or the check to keep it. **Cancel** or Back leaves the note as it was. A note takes up to 200 characters.
+
+From then on the note shows under the app's name whenever you hold the app, and on [the app's page](#an-apps-page), where a tap on it opens it for editing. The search finds the app by any word in the note. To take a note off, pick **Edit note**, clear the box and save. A work app has a note of its own, separate from its personal twin.
+
+Notes stay on this device like folders do: not part of settings sync, but part of a backup. Since 0.6.9.
+
 ## An app's page
 
 The last item of the hold menu opens the app's page: the app's icon, name and package, a pin toggle, a hide toggle, an **App info** shortcut to the system settings page, and, with **Open screens inside apps** on, every screen (activity) the app declares.
@@ -95,9 +105,9 @@ Every phone maker opens apps floating or side by side its own way, and Android g
 
 ### How the keyboard finds what works
 
-The first time you open an app floating, or in split screen, the keyboard checks. It opens a small test window of its own, **Checking how this phone opens apps…**, the way it would open your app, and looks at where Android put it: a window smaller than the screen counts as floating, half the screen as split. It goes down the list for your phone until one works, keeps that one, and then opens your app. This takes a second or two, once. After that every floating or split launch goes straight the way that worked.
+The first time you open an app floating, or in split screen, the keyboard checks. It opens a small test window of its own, **Checking how this phone opens apps…**, the way it would open your app, and looks at where Android put it: a window smaller than the screen counts as floating, even when it is only shorter (ColorOS keeps a floating app at full width and shrinks it on screen), and half the screen as split. It goes down the list for your phone until one works, keeps that one, and then opens your app. This takes a second or two, once. After that every floating or split launch goes straight the way that worked.
 
-**Check what works on this phone**, in the options, runs the same check on demand and shows the result, for example "Floating: ColorOS floating window. Split screen: Android split screen". It also copies a line with your phone's model, Android version and result to the clipboard, which helps a lot in a bug report from a phone the keyboard hasn't met yet. The keyboard checks again by itself after a system update, or when you turn on the split screen helper, Shizuku or root, since any of those can change the answer.
+**Check what works on this phone**, in the options, runs the same check on demand and shows the result, for example "Floating: ColorOS floating window. Split screen: Android split screen". It also copies a line with your phone's model, Android version and result to the clipboard, which helps a lot in a bug report from a phone the keyboard hasn't met yet. The keyboard checks again by itself after a system update, after the keyboard itself updates, or when you turn on the split screen helper, Shizuku or root, since any of those can change the answer.
 
 If nothing works, the app opens normally and a short message says so. On a phone where the check found no floating window, the hold menu says "Opens full screen on this phone" under that item.
 
@@ -106,15 +116,16 @@ If nothing works, the app opens normally and a short message says so. On a phone
 | Phone | Floating window | Split screen |
 |---|---|---|
 | Stock Android 12L and later (Pixel, Nothing, Motorola, LineageOS and others) | Only with [Android's freeform windows](#androids-freeform-windows) on, [Shizuku or root](#shizuku-and-root), or the [emulated window](#emulated-window-experimental) | Android's split screen |
-| OPPO, OnePlus, realme (ColorOS, OxygenOS, realme UI) | ColorOS's floating window, the same one the Smart Sidebar opens | Android's split screen, then the [split screen helper](#split-screen-helper) |
+| OPPO, OnePlus, realme (ColorOS, OxygenOS, realme UI) | ColorOS's floating window, the same one the Smart Sidebar opens | Only with [Shizuku or root](#shizuku-and-root), then the [split screen helper](#split-screen-helper) |
 | Samsung (One UI) | Pop-up view | Android's split screen |
 | Xiaomi, Redmi, POCO (MIUI, HyperOS) | Xiaomi's small window, asked for the way its own sidebar does, then sized for it | Android's split screen, then the helper |
 | Huawei and Honor | Their floating window | Their own split screen, then Android's |
 | vivo and iQOO | vivo's small window, then Android's freeform window | Android's split screen, then the helper |
 | Meizu, Nubia and RedMagic | Their own floating window | Android's split screen |
+| Infinix, Tecno, itel (XOS, HiOS) | On Android 16 with [Shizuku or root](#shizuku-and-root), their own floating window ("Thunderback"), opened by asking the system to put the app there first. Otherwise Android's freeform window, kept only if the check sees it really float | Android's split screen |
 | Chromebooks, Samsung DeX, tablets in desktop mode | A normal resizable window | Android's split screen |
 
-Android's split screen means one thing on paper and three in practice. On Android 12L and early 13 the keyboard asks for it directly. From Android 13's first quarterly update, Android ignores that request unless it comes from a screen of an app, and a keyboard has none, so the keyboard opens an invisible screen of its own for a split second, which makes the request and closes. Android sometimes needs the two apps opened in the other order, so the check tries both.
+Android's split screen means one thing on paper and three in practice. On Android 12L and early 13 the keyboard asks for it directly. From Android 13's first quarterly update, Android ignores that request unless it comes from a screen of an app, and a keyboard has none, so the keyboard opens an invisible screen of its own for a split second, which makes the request and closes. Android sometimes needs the two apps opened in the other order, so the check tries both. ColorOS is the exception: it builds its own split around that invisible screen, which leaves your app full screen once the screen closes, so on OPPO, OnePlus and realme phones split screen goes through [Shizuku or root](#shizuku-and-root) instead.
 
 ### Split screen helper
 
@@ -159,7 +170,7 @@ Pairs need split screen, so they only show where split screen does. From Android
 
 <SettingsPath path="Tools / App launcher / App icons" />
 
-An icon pack made for a home screen launcher, such as [Arcticons](https://github.com/Arcticons-team/Arcticons), can dress the keyboard's app icons as well. Install the pack on the phone as usual, open **App icons** and pick it under **Icon pack**. The grid, the pinned and recent row, apps on the toolbar and the [floating button](/reference/settings/floating-button/)'s apps then draw each app with the pack's icon. An app the pack has no icon for keeps its own. Packs for Nova, Lawnchair, ADW, Apex, Go and Smart Launcher all work, since they share one format.
+An icon pack made for a home screen launcher, such as [Arcticons](https://github.com/Arcticons-team/Arcticons), can dress the keyboard's app icons as well. Install the pack on the phone as usual, open **App icons** and pick it under **Icon pack**. The grid, the pinned and recent row, apps on the toolbar and the [floating button](/reference/settings/floating-button/)'s apps then draw each app with the pack's icon. [Work apps](#work-apps) get the pack's icon too, with the briefcase still on it on the floating button. An app the pack has no icon for keeps its own. Packs for Nova, Lawnchair, ADW, Apex, Go and Smart Launcher all work, since they share one format.
 
 Below that, every app on the phone is listed with the icon it gets now. Tap one to give it a different icon from any installed pack: the icons the pack itself made for that app come first, and the search box finds the rest. **Use the default** puts the app back on the pack's icon, or its own. **Reset picked icons** drops every single-app choice at once and leaves the pack in place. Both settings stay on this phone and are not synced, since the packs are installed here.
 
@@ -200,11 +211,12 @@ Then the launcher's own group:
 - **Work apps**: on by default. Lists the apps of your work profile too. Off keeps the grid to your personal profile. Without a work profile it changes nothing.
 - **Open the only match**: off by default. When a search leaves a single app, it opens once you stop typing for a moment, without a tap. A key typed in that moment restarts the wait, so a name you are still spelling doesn't open half-way. It waits while you are choosing the second app of a pair.
 - **App folders**: says how many folders you have. Tap it to remove all of them at once and put their apps back in the grid. Folders are made and changed in the panel itself.
+- **App notes**: says how many apps have a note. Tap it to delete all of them, after it asks. One at a time goes through **Edit note** in the app's menu.
 
 ## Privacy notes
 
 - The app list is read from the system on your device and never leaves it.
-- Recents, pins, hidden apps, folders and split screen pairs are stored as plain package names in the keyboard's own settings, nowhere else. A work app's entry adds the work profile's number to its package name.
+- Recents, pins, hidden apps, folders, notes and split screen pairs are stored as plain package names in the keyboard's own settings, nowhere else. A work app's entry adds the work profile's number to its package name.
 - The tool is unavailable before the first unlock after a reboot, like every tool that starts other apps.
 - The check's answer is kept on this device only and never synced: it is a fact about your phone, not a preference.
 - Through Shizuku or root the keyboard runs only window commands: starting an app in a window mode, resizing or moving its task, reading the task list to find it, and the two freeform settings. The emulated window adds a second screen of the keyboard's own and the touches you make on it.

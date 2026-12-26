@@ -7,7 +7,9 @@ import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Display
@@ -21,14 +23,16 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.wasimaster.wmkeyboard.core.settings.FloatingAction
@@ -36,16 +40,21 @@ import com.wasimaster.wmkeyboard.core.settings.FloatingCategory
 import com.wasimaster.wmkeyboard.core.settings.FlickDirection
 import com.wasimaster.wmkeyboard.core.settings.activeFlicks
 import com.wasimaster.wmkeyboard.core.settings.flickDirectionOf
+import com.wasimaster.wmkeyboard.core.settings.flickReachPx
 import com.wasimaster.wmkeyboard.core.settings.SummonButtonSettings
 import com.wasimaster.wmkeyboard.core.settings.categoryOf
 import com.wasimaster.wmkeyboard.core.settings.doubleTapFor
+import com.wasimaster.wmkeyboard.core.settings.floatingVersion
 import com.wasimaster.wmkeyboard.core.settings.floatsOverKeyboard
 import com.wasimaster.wmkeyboard.core.settings.gestureActions
 import com.wasimaster.wmkeyboard.core.settings.pillTouchWidthDp
+import com.wasimaster.wmkeyboard.core.settings.staysTucked
 import com.wasimaster.wmkeyboard.core.settings.tapFor
 import com.wasimaster.wmkeyboard.core.settings.tucks
 import com.wasimaster.wmkeyboard.ime.KeyboardViewLifecycleOwner
 import com.wasimaster.wmkeyboard.ime.R
+import com.wasimaster.wmkeyboard.ime.ui.ResolvedIcon
+import com.wasimaster.wmkeyboard.ime.ui.resolveSystemPackIcon
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -58,17 +67,19 @@ import kotlin.math.sin
  * run a [FloatingAction]; the quick menu fans more of them out round it, and a
  * hold that opens the menu can pick a slot by sliding onto it and letting go.
  *
- * Three windows, all overlays that never take the focus:
+ * Three windows, all overlays, and only the quick menu ever takes the focus:
  *
  * - the button, a disc with room round it for its shadow;
  * - the quick menu, the whole screen while it is open, so a tap anywhere
- *   else closes it;
+ *   else closes it. With the keyboard down it takes the key focus, for Back
+ *   (#938), and gives it back before the action picked in it runs
+ *   ([fireAfterMenu]);
  * - the drop target, shown at the bottom while the button is dragged, that
  *   puts the button away when it is let go there.
  *
- * Never focusable is the reason the button works at all: pressing it changes
- * nothing about who is focused, so the keyboard's show request lands on the
- * window the user was looking at. See [com.wasimaster.wmkeyboard.ime.KeyboardControls].
+ * A button that is never focusable is the reason it works at all: pressing it
+ * changes nothing about who is focused, so the keyboard's show request lands
+ * on the window the user was looking at. See [com.wasimaster.wmkeyboard.ime.KeyboardControls].
  *
  * Drawn with Compose under an owner of its own: the keyboard's lifecycle owner
  * is stopped whenever the keyboard is hidden, which is when this is most often
@@ -154,6 +165,10 @@ internal class FloatingButton(
     private var button: TouchHost? = null
     private var buttonParams: WindowManager.LayoutParams? = null
     private var menuView: android.view.View? = null
+    private var menuParams: WindowManager.LayoutParams? = null
+
+    /** The menu's window has the key focus, or has asked for it; see [focusMenu]. */
+    private var menuFocused = false
     private var targetView: ComposeView? = null
 
     /** The drop target's centre on screen, once its window has been laid out. */
@@ -246,6 +261,7 @@ internal class FloatingButton(
         face.label = name(tap)
         face.style = setting.style
         face.shape = setting.shape
+        face.roundness = setting.cornerRoundness
         face.sizeDp = setting.sizeDp
         face.pill = setting.edgePill
         face.pillThicknessDp = setting.pillThicknessDp
@@ -257,19 +273,22 @@ internal class FloatingButton(
         menu.speed = setting.animationSpeed
         menu.labels = setting.menuLabels
         menu.buttonSizeDp = setting.sizeDp
+        menu.itemSizeDp = setting.menuItemSizeDp
+        menu.roundness = setting.cornerRoundness
+        menu.holdFloats = setting.menuHoldFloats
         val view = button ?: return
         view.contentDescription = face.label
         // A change is worth seeing: the button wakes, then fades again as set.
         idle = false
-        view.animate().alpha(setting.opacity).setDuration(FADE_IN_MS).start()
+        if (appeared) view.animate().alpha(setting.opacity).setDuration(FADE_IN_MS).start()
         if (resized) {
             buttonParams?.let {
                 it.width = windowW
                 it.height = windowH
             }
             place()
-        } else if (!view.dragging && menuView == null && buttonParams?.x != restX()) {
-            animateX(restX(), overshoot = false)
+        } else if (!view.dragging && menuView == null && buttonParams?.x != homeX()) {
+            animateX(homeX(), overshoot = false)
         }
         scheduleIdle()
     }
@@ -303,14 +322,48 @@ internal class FloatingButton(
         val added = runCatching { windowManager.addView(view, layout) }.isSuccess
         if (added) {
             button = view
-            if (onPanel) view.post { checkPanelOrigin(view) }
             view.alpha = 0f
             view.scaleX = 0.6f
             view.scaleY = 0.6f
-            view.animate().alpha(setting.opacity).scaleX(1f).scaleY(1f)
-                .setInterpolator(OvershootInterpolator(1.6f)).setDuration(paced(APPEAR_MS)).start()
+            appeared = false
+            // Over the keys, unseen until the corner it counts from is known to
+            // be right (#1238): where Android puts a panel is measured, not
+            // assumed, and a button seen at the guess and then moved is the jump.
+            if (onPanel) view.post { checkPanelOrigin(view) } else appear(view)
             scheduleIdle()
         } else {
+            buttonParams = null
+            lifecycle.onStop()
+        }
+    }
+
+    /** The button has had its appearing animation since it was put up. */
+    private var appeared = false
+
+    private fun appear(view: TouchHost) {
+        if (appeared || button !== view) return
+        appeared = true
+        view.animate().alpha(setting.opacity).scaleX(1f).scaleY(1f)
+            .setInterpolator(OvershootInterpolator(1.6f)).setDuration(paced(APPEAR_MS)).start()
+    }
+
+    /**
+     * Puts the button back on top of an overlay window opened after it.
+     * Android stacks windows of one type in the order they were added, so a
+     * floating box opened while the button was up covered the button once
+     * dragged over it, and the button could not be reached through it
+     * (Telegram 10316). Not over the keys, where the button is a panel of the
+     * keyboard's window, nor mid-drag or with its menu open, which the
+     * re-add would cut short.
+     */
+    fun bringToFront() {
+        if (onPanel || menuView != null) return
+        val view = button ?: return
+        val layout = buttonParams ?: return
+        if (view.dragging || view.touching) return
+        runCatching { windowManager.removeViewImmediate(view) }
+        if (runCatching { windowManager.addView(view, layout) }.isFailure) {
+            button = null
             buttonParams = null
             lifecycle.onStop()
         }
@@ -327,6 +380,7 @@ internal class FloatingButton(
         button = null
         buttonParams = null
         xAnimator?.cancel()
+        yAnimator?.cancel()
         current.cancelPress()
         current.animate().cancel()
         runCatching { windowManager.removeViewImmediate(current) }
@@ -342,7 +396,56 @@ internal class FloatingButton(
         if (topPx == ceilingPx) return
         ceilingPx = topPx
         val current = button ?: return
-        if (!current.dragging) place()
+        if (current.dragging) return
+        // Over the keys the button is a panel of the keyboard's window, which
+        // grows and shrinks from the bottom of the screen as the toolbar, a
+        // tool or the number row come and go. Where Android counts the panel
+        // from can move with it, so it is measured again rather than leaving
+        // the button wherever the window's last size put it (#1238).
+        if (onPanel) {
+            originChecks = 0
+            // A fixed button is out of sight until it is back where it was
+            // put (#926), so a keyboard growing or shrinking under it never
+            // shows it wandering while its corner is measured again.
+            if (setting.docked && appeared) {
+                current.animate().cancel()
+                current.alpha = 0f
+                appeared = false
+            }
+            place()
+            return
+        }
+        // Over the apps the button is lifted clear of the keyboard, or let
+        // back down to where it was put, and glides there with the keyboard
+        // rather than jumping (#1238).
+        glideY(current)
+    }
+
+    private var yAnimator: ValueAnimator? = null
+
+    /** Moves [view] to the height [positionFromFractions] gives it now, over [LIFT_MS]. */
+    private fun glideY(view: TouchHost) {
+        val layout = buttonParams ?: return
+        val from = layout.y
+        positionFromFractions(layout)
+        val to = layout.y
+        layout.y = from
+        yAnimator?.cancel()
+        if (from == to || setting.animationSpeed <= 0f) {
+            layout.y = to
+            runCatching { windowManager.updateViewLayout(view, layout) }
+            return
+        }
+        yAnimator = ValueAnimator.ofInt(from, to).apply {
+            duration = paced(LIFT_MS)
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                if (button !== view || view.dragging) return@addUpdateListener
+                layout.y = it.animatedValue as Int
+                runCatching { windowManager.updateViewLayout(view, layout) }
+            }
+            start()
+        }
     }
 
     /** The screen changed shape (rotation, fold): put the button back on it, and shut a menu laid out for the old one. */
@@ -357,6 +460,7 @@ internal class FloatingButton(
         val layout = buttonParams ?: return
         val current = button ?: return
         xAnimator?.cancel()
+        yAnimator?.cancel()
         positionFromFractions(layout)
         runCatching { windowManager.updateViewLayout(current, layout) }
         if (onPanel) current.post { checkPanelOrigin(current) }
@@ -376,7 +480,11 @@ internal class FloatingButton(
      * most, so a window Android will not put where asked cannot loop.
      */
     private fun checkPanelOrigin(view: TouchHost) {
-        if (!onPanel || button !== view || view.dragging || originChecks >= MAX_ORIGIN_CHECKS) return
+        if (!onPanel || button !== view || view.dragging) return
+        if (originChecks >= MAX_ORIGIN_CHECKS) {
+            appear(view)
+            return
+        }
         val layout = buttonParams ?: return
         if (!view.isAttachedToWindow) return
         val at = IntArray(2).also(view::getLocationOnScreen)
@@ -385,6 +493,7 @@ internal class FloatingButton(
         val measured = intArrayOf(drawnX - layout.x, drawnY - layout.y)
         if (measured.contentEquals(origin())) {
             rememberPanelOrigin(measured)
+            appear(view)
             return
         }
         originChecks++
@@ -409,7 +518,7 @@ internal class FloatingButton(
     private fun positionFromFractions(layout: WindowManager.LayoutParams) {
         val (roomX, roomY) = room()
         face.pillOnLeft = onLeft
-        layout.x = if (idle && setting.tucks) tuckedX() else restX()
+        layout.x = if (idle && setting.tucks) tuckedX() else homeX()
         val rest = (yFraction.coerceIn(0f, 1f) * roomY).roundToInt()
         val ceiling = ceiling()
         layout.y = (if (ceiling != null && rest > ceiling) ceiling.coerceAtLeast(0) else rest) - origin()[1]
@@ -429,6 +538,14 @@ internal class FloatingButton(
     private fun restX(): Int = (xFraction.coerceIn(0f, 1f) * room().first).roundToInt() - origin()[0]
 
     /**
+     * Where the button sits while awake: its resting place, or half off its
+     * edge for a fixed button that tucks (#1370), which stays there through
+     * every touch rather than sliding out and back, so it is always the same
+     * target in the same place.
+     */
+    private fun homeX(): Int = if (setting.staysTucked) tuckedX() else restX()
+
+    /**
      * The lowest the button's window may sit, clear of a docked keyboard; null
      * over the keys (#926) or with none. The gap counts from the disc, not
      * the window: the window's shadow room below the disc can sit behind the
@@ -436,7 +553,8 @@ internal class FloatingButton(
      * the gap together left the button floating well clear of the keys (#1126).
      */
     private fun ceiling(): Int? =
-        if (onPanel) null else ceilingPx?.let { it - windowH + shadowRoomPx - dp(KEYBOARD_GAP_DP) }
+        // Fixed in place, it is never lifted (#926).
+        if (onPanel || setting.docked) null else ceilingPx?.let { it - windowH + shadowRoomPx - dp(KEYBOARD_GAP_DP) }
 
     private val onLeft: Boolean get() = xFraction < 0.5f
 
@@ -452,14 +570,21 @@ internal class FloatingButton(
         return (width - windowW).coerceAtLeast(0) to (height - windowH).coerceAtLeast(0)
     }
 
+    /**
+     * The screen's size, read the same way over the keys and over the apps
+     * (#926): through the overlay's window context either way. Read through
+     * the keyboard's own window manager while the button was a panel, the
+     * room a place's fractions are measured in could differ from the
+     * overlay's, and the same saved place came out somewhere else.
+     */
     private fun screenSize(): Pair<Int, Int> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = windowManager.currentWindowMetrics.bounds
+            val bounds = overlayManager.currentWindowMetrics.bounds
             bounds.width() to bounds.height()
         } else {
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")
-            windowManager.defaultDisplay.getRealMetrics(metrics)
+            overlayManager.defaultDisplay.getRealMetrics(metrics)
             metrics.widthPixels to metrics.heightPixels
         }
 
@@ -554,7 +679,8 @@ internal class FloatingButton(
         view.animate().alpha(setting.opacity).setDuration(FADE_IN_MS).start()
         if (!idle) return
         idle = false
-        if (!setting.tucks) return
+        // Fixed and tucked (#1370): it brightens where it is, and stays tucked.
+        if (!setting.tucks || setting.staysTucked) return
         if (snap) {
             xAnimator?.cancel()
             buttonParams?.let {
@@ -584,18 +710,14 @@ internal class FloatingButton(
         floatingActionName(context, action, keyboardUp, setting.categories)
 
     /** An app slot's own icon (#922), for a disc of [sizeDp]; null for the rest, or an app that is gone. */
-    private fun appIcon(action: FloatingAction, sizeDp: Int): ImageBitmap? = when (action) {
+    private fun appIcon(action: FloatingAction, sizeDp: Int): ResolvedIcon? = when (action) {
         is FloatingAction.App -> FloatingAppIcons.icon(context, action, dp(sizeDp.toFloat()))
-        // A shortcut button's own picture (#1213); a switch or a page has none.
+            ?.let { ResolvedIcon(bitmap = it, monochrome = false) }
+        // A shortcut button's own picture (#1213), or the icon picked for any button.
         is FloatingAction.Custom -> com.wasimaster.wmkeyboard.ime.ui.CustomButtonFaces.byId(action.id)
-            ?.let { com.wasimaster.wmkeyboard.ime.ui.CustomButtonFaces.icon(context, it, dp(sizeDp.toFloat())) }
+            ?.let { com.wasimaster.wmkeyboard.ime.ui.CustomButtonFaces.picture(context, it, dp(sizeDp.toFloat())) }
         // A category wearing an icon out of an installed icon pack (#1275).
-        is FloatingAction.Category -> setting.categoryOf(action)?.icon
-            ?.let(com.wasimaster.wmkeyboard.core.icons.SystemIconPacks::parseSource)
-            ?.let { (pkg, name) ->
-                com.wasimaster.wmkeyboard.core.icons.SystemIconPacks.drawable(context, pkg, name, dp(sizeDp.toFloat()))
-                    ?.asImageBitmap()
-            }
+        is FloatingAction.Category -> setting.categoryOf(action)?.icon?.let { resolveSystemPackIcon(context, it) }
         else -> null
     }
 
@@ -641,6 +763,8 @@ internal class FloatingButton(
         haptic(HapticFeedbackConstants.LONG_PRESS)
         val existing = menuView
         if (existing != null) {
+            // Caught on its way closed, when it had given the focus back.
+            focusMenu(!keyboardUp)
             menu.open = true
             return
         }
@@ -653,6 +777,7 @@ internal class FloatingButton(
                     onClose = ::closeMenu,
                     onBack = ::backFromCategory,
                     onClosed = { if (!menu.open) removeMenuWindow() },
+                    onFloat = ::pickFloating,
                 )
             }
         }
@@ -661,11 +786,50 @@ internal class FloatingButton(
         // service asks [closeMenuFromBack]; with it down, the menu's window
         // takes focus to see the key, never as an input-method target, so the
         // field behind keeps its keyboard state.
+        //
+        // The app has predictive back on, so from Android 13 Back goes to the
+        // focused window's callback. With none, 13 drops the gesture, 14 and 15
+        // never pass the key to a view, and 16 passes only a cancelled one. The
+        // key is for Android 12 and older. The cancelled check also stops 16
+        // closing two rings at once: its cancelled key still follows the callback.
         val content = object : FrameLayout(viewContext) {
+            private var backCallback: Any? = null
+
+            override fun onAttachedToWindow() {
+                super.onAttachedToWindow()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) listenForBack()
+            }
+
+            override fun onDetachedFromWindow() {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) stopListeningForBack()
+                super.onDetachedFromWindow()
+            }
+
+            @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+            private fun listenForBack() {
+                val callback = OnBackInvokedCallback { closeMenuFromBack() }
+                findOnBackInvokedDispatcher()
+                    ?.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+                backCallback = callback
+            }
+
+            @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+            private fun stopListeningForBack() {
+                (backCallback as? OnBackInvokedCallback)?.let {
+                    findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(it)
+                }
+                backCallback = null
+            }
+
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
                 if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) closeMenuFromBack()
                 return true
+            }
+
+            override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+                super.onWindowFocusChanged(hasWindowFocus)
+                if (!hasWindowFocus) menuFocusGone()
             }
         }.apply {
             addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -678,13 +842,12 @@ internal class FloatingButton(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             title = "WM Keyboard floating menu"
-            if (!keyboardUp) {
-                flags = (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
-                    WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
-            }
+            takeKeys(!keyboardUp)
         }
         if (runCatching { windowManager.addView(content, layout) }.isFailure) return
         menuView = content
+        menuParams = layout
+        menuFocused = !keyboardUp
         host.floatingMenuChanged(true)
         // Where the window really starts (a status bar or a cutout can move
         // it), so screen points land where they are meant to; open once known.
@@ -695,6 +858,79 @@ internal class FloatingButton(
             menu.windowOrigin = Offset(origin[0].toFloat(), origin[1].toFloat())
             menu.open = true
         }
+    }
+
+    /**
+     * Makes a window one the Back key reaches, or one no key does. Never an
+     * input-method target either way, which takes two flags to say and one
+     * to unsay: both at once would mean the opposite.
+     */
+    private fun WindowManager.LayoutParams.takeKeys(focusable: Boolean) {
+        val notFocusable = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val notForIme = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        flags = if (focusable) {
+            (flags and notFocusable.inv()) or notForIme
+        } else {
+            (flags and notForIme.inv()) or notFocusable
+        }
+    }
+
+    /** Gives the open menu's window the key focus, or hands it back to the app under it. */
+    private fun focusMenu(focused: Boolean) {
+        val view = menuView ?: return
+        val layout = menuParams ?: return
+        if (focused == menuFocused) return
+        menuFocused = focused
+        layout.takeKeys(focused)
+        runCatching { windowManager.updateViewLayout(view, layout) }
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** The action picked in the menu, waiting for the app to have the focus back; see [fireAfterMenu]. */
+    private var afterMenu: FloatingAction? = null
+
+    private val runAfterMenu = Runnable {
+        val action = afterMenu ?: return@Runnable
+        afterMenu = null
+        fire(action)
+    }
+
+    /**
+     * Closes the menu and runs [action], once the app under the menu has the
+     * focus again if the menu had taken it.
+     *
+     * An action that brings the keyboard up has to wait for that. Run at once
+     * it showed the keyboard while the menu still had the focus, and when the
+     * menu's window went, a moment later, the app's window took the focus
+     * back with no field in it, which is when Android puts the keyboard away.
+     * So the keyboard came up, the tool opened, both went down and came back
+     * up (#1616). It never happened from a menu opened with the keyboard up,
+     * which leaves the focus alone. An action that reads the screen or presses
+     * Back wants the app in front as well.
+     *
+     * The wait is for the menu's window to hear that it lost the focus and
+     * then [MENU_FOCUS_SETTLE_MS], for the app to hear that it has it. A
+     * window that never hears runs it after [MENU_FOCUS_TIMEOUT_MS] all the
+     * same.
+     */
+    private fun fireAfterMenu(action: FloatingAction) {
+        if (menuView == null || !menuFocused) {
+            closeMenu()
+            fire(action)
+            return
+        }
+        afterMenu = action
+        handler.removeCallbacks(runAfterMenu)
+        handler.postDelayed(runAfterMenu, MENU_FOCUS_TIMEOUT_MS)
+        closeMenu()
+    }
+
+    /** The menu's window lost the focus, or is gone: an action waiting for that runs in a moment. */
+    private fun menuFocusGone() {
+        if (afterMenu == null) return
+        handler.removeCallbacks(runAfterMenu)
+        handler.postDelayed(runAfterMenu, MENU_FOCUS_SETTLE_MS)
     }
 
     /**
@@ -721,15 +957,18 @@ internal class FloatingButton(
         val (width, height) = screenSize()
         val anchor = ringAnchor(view)
         val labels = setting.menuLabels
-        val itemHalf = FLOATING_MENU_ITEM_DP * density / 2f
+        val item = setting.menuItemSizeDp
+        val itemHalf = item * density / 2f
         menu.anchor = anchor
+        menu.floatArmed = false
+        armedByHold = false
         menu.centers = floatingRings(
             count = slots.size,
             anchor = anchor,
             width = width.toFloat(),
             height = height.toFloat(),
-            radius = (setting.sizeDp / 2f + setting.menuGapDp + FLOATING_MENU_ITEM_DP / 2f) * density,
-            spacing = (if (labels) LABELLED_SPACING_DP else BARE_SPACING_DP) * density,
+            radius = (setting.sizeDp / 2f + setting.menuGapDp + item / 2f) * density,
+            spacing = floatingSlotSpacingDp(item, labels) * density,
             margin = itemHalf + MENU_MARGIN_DP * density +
                 if (labels) MENU_LABEL_ROOM_DP * density else 0f,
         )
@@ -740,10 +979,16 @@ internal class FloatingButton(
                 action = action,
                 icon = floatingActionIcon(action, keyboardUp, setting.categories),
                 label = name(action),
-                image = appIcon(action, FLOATING_MENU_ITEM_DP),
+                image = appIcon(action, item),
+                active = isOn(action),
+                floatLabel = action.floatingVersion?.let(::name),
             )
         }
     }
+
+    /** A phone switch's slot shows whether the switch is on (#1364); the rest are never "on". */
+    private fun isOn(action: FloatingAction): Boolean =
+        action is FloatingAction.Device && DeviceControls.isOn(context, action.control) == true
 
     /**
      * Swaps the open quick menu's ring for [category]'s (#923), the slots of
@@ -789,8 +1034,19 @@ internal class FloatingButton(
             return
         }
         haptic(confirmHaptic)
-        closeMenu()
-        fire(action)
+        fireAfterMenu(action)
+    }
+
+    /**
+     * Slot [index]'s tool in its floating box rather than in the keyboard
+     * (#1401): a swipe off the slot, or a hold on it with the setting on.
+     * A slot with no box version runs as a pick.
+     */
+    private fun pickFloating(index: Int) {
+        val action = menu.items.getOrNull(index)?.action ?: return
+        val floating = action.floatingVersion ?: return pick(index)
+        haptic(confirmHaptic)
+        fireAfterMenu(floating)
     }
 
     private fun closeMenu() {
@@ -798,6 +1054,10 @@ internal class FloatingButton(
         cancelDwell()
         if (menuView == null) return
         menu.hovered = null
+        menu.floatArmed = false
+        armedByHold = false
+        // Before the fold, not after it: the app has the focus back while the slots go.
+        focusMenu(false)
         if (menu.open) menu.open = false else removeMenuWindow()
         scheduleIdle()
     }
@@ -815,12 +1075,15 @@ internal class FloatingButton(
     private fun removeMenuWindow() {
         val view = menuView ?: return
         menuView = null
+        menuParams = null
+        menuFocused = false
         ring = null
         ringFromMenu = false
         menu.canGoBack = false
         host.floatingMenuChanged(false)
         menu.open = false
         runCatching { windowManager.removeViewImmediate(view) }
+        menuFocusGone()
         scheduleIdle()
     }
 
@@ -829,21 +1092,41 @@ internal class FloatingButton(
     /** The category slot a hold's finger is resting on, waiting out [CATEGORY_DWELL_MS]. */
     private var dwellSlot: Int? = null
 
+    /** The hovered slot was set to open in its box by resting on it (#1401), not by sliding past it. */
+    private var armedByHold = false
+
     private val dwell = Runnable {
         val index = dwellSlot ?: return@Runnable
         dwellSlot = null
-        val category = menu.items.getOrNull(index)?.action?.let(setting::categoryOf) ?: return@Runnable
-        openCategory(category)
+        val action = menu.items.getOrNull(index)?.action ?: return@Runnable
+        val category = setting.categoryOf(action)
+        if (category != null) {
+            openCategory(category)
+        } else if (action.floatingVersion != null && menu.hovered == index) {
+            // Held there with the setting on (#1401): letting go opens the box.
+            menu.floatArmed = true
+            armedByHold = true
+            haptic(HapticFeedbackConstants.LONG_PRESS)
+        }
     }
 
-    /** A sliding finger came to rest on slot [index]: a category opens if it stays a moment (#923). */
+    /**
+     * A sliding finger came to rest on slot [index]: a category opens if it
+     * stays a moment (#923), and with [SummonButtonSettings.menuHoldFloats]
+     * a tool that floats is set to open in its box if it stays a long press
+     * (#1401).
+     */
     private fun dwellOn(index: Int?) {
         if (index == dwellSlot) return
         cancelDwell()
         val action = index?.let { menu.items.getOrNull(it)?.action } ?: return
-        if (setting.categoryOf(action) == null) return
+        val wait = when {
+            setting.categoryOf(action) != null -> CATEGORY_DWELL_MS
+            setting.menuHoldFloats && action.floatingVersion != null -> ViewConfiguration.getLongPressTimeout().toLong()
+            else -> return
+        }
         dwellSlot = index
-        button?.postDelayed(dwell, CATEGORY_DWELL_MS)
+        button?.postDelayed(dwell, wait)
     }
 
     private fun cancelDwell() {
@@ -866,8 +1149,9 @@ internal class FloatingButton(
         if (flicks.isEmpty()) return
         val anchor = ringAnchor(view)
         val (width, height) = screenSize()
-        val radius = (setting.sizeDp / 2f + setting.menuGapDp + FLOATING_MENU_ITEM_DP / 2f) * density
-        val margin = (FLOATING_MENU_ITEM_DP / 2f + MENU_MARGIN_DP) * density
+        val item = setting.menuItemSizeDp
+        val radius = (setting.sizeDp / 2f + setting.menuGapDp + item / 2f) * density
+        val margin = (item / 2f + MENU_MARGIN_DP) * density
         flickGuide.slots = flicks.entries.sortedBy { it.key.ordinal }.map { (direction, action) ->
             val angle = Math.toRadians(direction.degrees.toDouble())
             FloatingFlickSlot(
@@ -878,13 +1162,16 @@ internal class FloatingButton(
                 ),
                 icon = floatingActionIcon(action, keyboardUp, setting.categories),
                 label = name(action),
-                image = appIcon(action, FLOATING_MENU_ITEM_DP),
+                image = appIcon(action, item),
+                active = isOn(action),
             )
         }
         flickGuide.anchor = anchor
         flickGuide.radius = radius
         flickGuide.style = setting.style
         flickGuide.shape = setting.shape
+        flickGuide.roundness = setting.cornerRoundness
+        flickGuide.itemSizeDp = item
         flickGuide.hovered = null
         flickGuide.shown = false
         val content = ComposeView(viewContext).apply {
@@ -1154,7 +1441,7 @@ internal class FloatingButton(
                             // Flat against its edge; the rest of the window is touch area (#1137).
                             Box(
                                 Modifier.fillMaxSize(),
-                                contentAlignment = if (face.pillOnLeft) Alignment.CenterStart else Alignment.CenterEnd,
+                                contentAlignment = if (face.pillOnLeft) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight,
                             ) {
                                 FloatingEdgePill(
                                     style = face.style,
@@ -1175,6 +1462,7 @@ internal class FloatingButton(
                                     shape = face.shape,
                                     sizeDp = face.sizeDp,
                                     pressed = face.pressed,
+                                    roundness = face.roundness,
                                 )
                             }
                         }
@@ -1199,6 +1487,8 @@ internal class FloatingButton(
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touching = true
+                    // A finger on it stops a lift mid-glide where it is (#1238).
+                    yAnimator?.cancel()
                     wake(snap = true)
                     downRawX = event.rawX
                     downRawY = event.rawY
@@ -1303,8 +1593,22 @@ internal class FloatingButton(
                 // What each direction runs, round the button (#1270).
                 showFlickGuide()
             }
-            val far = dx * dx + dy * dy >= (FLICK_MIN_DP * density).let { it * it }
-            val direction = if (far) flickDirectionOf(dx, dy, setting.activeFlicks.keys) else null
+            // How far, and how wide each direction's fan, are the user's (#1171),
+            // the distance cut short toward an edge too near to swipe that far (Telegram 17736).
+            val pointed = flickDirectionOf(dx, dy, setting.activeFlicks.keys, setting.flickAngles)
+            val (screenW, screenH) = screenSize()
+            val reach = pointed?.let {
+                flickReachPx(
+                    distancePx = setting.flickDistanceDp * density,
+                    direction = it,
+                    toLeft = downRawX,
+                    toTop = downRawY,
+                    toRight = screenW - downRawX,
+                    toBottom = screenH - downRawY,
+                    floorPx = slop * 2f,
+                )
+            }
+            val direction = pointed?.takeIf { reach != null && dx * dx + dy * dy >= reach * reach }
             if (direction == flickDirection) return
             flickDirection = direction
             flickGuide.hovered = direction
@@ -1330,15 +1634,51 @@ internal class FloatingButton(
             hideFlickGuide()
         }
 
-        /** The hold's finger is on its way to a slot. */
+        /**
+         * The hold's finger is on its way to a slot. Carried on out past a
+         * slot whose tool floats, away from the button, it keeps that slot
+         * and sets it to open in its box (#1401), a badge on the slot saying
+         * so; back onto a slot, it is a plain pick again.
+         */
         private fun hover(rawX: Float, rawY: Float) {
-            val reach = (FLOATING_MENU_ITEM_DP / 2f + HOVER_SLACK_DP) * density
-            val slot = floatingSlotAt(Offset(rawX, rawY), menu.centers, reach)
+            val point = Offset(rawX, rawY)
+            val reach = (setting.menuItemSizeDp / 2f + HOVER_SLACK_DP) * density
+            var slot = floatingSlotAt(point, menu.centers, reach)
+            // Still on the slot a hold set to float: it stays set.
+            var floating = slot != null && slot == menu.hovered && armedByHold
+            if (slot == null) {
+                val last = menu.hovered
+                if (last != null && pastSlot(point, last, reach)) {
+                    slot = last
+                    floating = true
+                }
+            }
             if (slot != menu.hovered) {
                 menu.hovered = slot
+                armedByHold = false
                 if (slot != null) haptic(HapticFeedbackConstants.CLOCK_TICK)
             }
-            dwellOn(slot)
+            if (floating != menu.floatArmed) {
+                menu.floatArmed = floating
+                if (floating) haptic(HapticFeedbackConstants.CLOCK_TICK)
+            }
+            if (!floating) dwellOn(slot) else cancelDwell()
+        }
+
+        /**
+         * Whether [point] is beyond slot [index] as seen from the button,
+         * within its width either side and no further than [FLOAT_REACH_DP]:
+         * where a finger that slid onto the slot and kept going ends up.
+         * Only for a slot whose tool floats.
+         */
+        private fun pastSlot(point: Offset, index: Int, reach: Float): Boolean {
+            if (menu.items.getOrNull(index)?.floatLabel == null) return false
+            val center = menu.centers.getOrNull(index) ?: return false
+            val out = center - menu.anchor
+            val length = out.getDistance().takeIf { it > 0f } ?: return false
+            val along = (point - menu.anchor).let { (it.x * out.x + it.y * out.y) / length }
+            val across = abs(((point - menu.anchor).x * out.y - (point - menu.anchor).y * out.x) / length)
+            return along > length && along - length <= FLOAT_REACH_DP * density && across <= reach
         }
 
         /**
@@ -1349,8 +1689,10 @@ internal class FloatingButton(
         private fun releaseHold() {
             if (!menuFromPress) return
             val slot = menu.hovered
+            val floating = menu.floatArmed
             menuFromPress = false
             when {
+                slot != null && floating -> pickFloating(slot)
                 slot != null -> pick(slot)
                 travelled -> closeMenu()
                 else -> Unit
@@ -1472,15 +1814,11 @@ internal class FloatingButton(
         /** Room left between the button's disc and the top of a docked keyboard. */
         const val KEYBOARD_GAP_DP = 4f
 
-        /** How far a swipe from the fixed button goes before it counts as one (#1171). */
-        const val FLICK_MIN_DP = 28f
-
         /** How long a hold's finger rests on a category before its ring opens (#923). */
         const val CATEGORY_DWELL_MS = 380L
 
-        /** Along the arc, slot centre to slot centre, with names under the slots and without. */
-        const val LABELLED_SPACING_DP = 86f
-        const val BARE_SPACING_DP = 64f
+        /** How far past a slot a hold's finger may go and still open its tool's box (#1401). */
+        const val FLOAT_REACH_DP = 120f
 
         /** Kept clear of the screen's edge round each slot. */
         const val MENU_MARGIN_DP = 8f
@@ -1491,6 +1829,13 @@ internal class FloatingButton(
         /** How far outside a slot's disc a sliding finger still picks it. */
         const val HOVER_SLACK_DP = 18f
 
+        /**
+         * See [fireAfterMenu]: how long the app gets, once the menu has lost
+         * the focus, to be told it has it, and the longest an action waits.
+         */
+        const val MENU_FOCUS_SETTLE_MS = 80L
+        const val MENU_FOCUS_TIMEOUT_MS = 400L
+
         const val TARGET_WINDOW_DP = 96f
         const val TARGET_LIFT_DP = 72f
 
@@ -1498,6 +1843,9 @@ internal class FloatingButton(
         const val TARGET_SNAP_DP = 84f
 
         const val APPEAR_MS = 260L
+
+        /** How long the button takes to rise clear of the keyboard, or settle back (#1238). */
+        const val LIFT_MS = 220L
         const val SNAP_MS = 260L
         private val NO_OFFSET = IntArray(2)
         const val MAX_ORIGIN_CHECKS = 3

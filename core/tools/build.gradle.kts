@@ -1,5 +1,8 @@
 plugins {
     alias(libs.plugins.android.library)
+    // This module's jniLibs of on-demand gates, per channel (native/gates.json):
+    // Numbat's, in src/numbat/jniLibs.
+    id("wmkeyboard.native-libs")
     id("wmkeyboard.detekt")
     alias(libs.plugins.kotlin.compose)
     id("wmkeyboard.compose-metrics")
@@ -47,6 +50,8 @@ dependencies {
     implementation(project(":core:send"))
     // Speech out: the speaker buttons read with a downloaded MMS voice first.
     implementation(project(":core:voice"))
+    // The Live API's WebSocket, for Gemini voice typing ([GeminiTranscribe]).
+    implementation(libs.okhttp)
     api(project(":core:common"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)

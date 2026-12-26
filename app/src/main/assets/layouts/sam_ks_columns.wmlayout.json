@@ -3,8 +3,8 @@
   "version": 1,
   "layout": {
     "id": "asset_sam_ks_columns",
-    "name": "کٲشُر columns (Samsung)",
-    "langId": "ks",
+    "name": "Kashmiri (Devanagari) columns (Samsung)",
+    "langId": "ks-Deva",
     "version": 2,
     "layers": {
       "letters": {

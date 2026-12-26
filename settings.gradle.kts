@@ -16,18 +16,51 @@ plugins {
 }
 // Convention plugins (per-module type-resolved detekt).
 includeBuild("build-logic")
+
+val localProperties = java.util.Properties()
+file("local.properties").takeIf { it.exists() }?.inputStream()?.use(localProperties::load)
+
+// Same precedence as `flag()` in app/build.gradle.kts: -P, then
+// local.properties, then the environment, then the default.
+fun wmkbFlag(name: String, env: String, default: Boolean): Boolean =
+    (providers.gradleProperty(name).orNull
+        ?: localProperties.getProperty(name)
+        ?: System.getenv(env)
+        ?: default.toString()).toBoolean()
+
+// The BOOX repository is present only for an explicitly enabled non-Play
+// build; ordinary and F-Droid resolution never contacts it.
+val onyxPen = wmkbFlag("wmkb.enableOnyxPen", "WMKB_ENABLE_ONYX_PEN", default = false) &&
+    !wmkbFlag("wmkb.enablePlayStore", "WMKB_ENABLE_PLAY_STORE", default = false)
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         // The Google Home APIs SDK, unpacked under feature/ime/libs/googlehome/m2
         // (see the README there): only its two artifacts come from here.
+        // F-Droid's recipe deletes from this val to the brace that closes
+        // `run`: its scanner reads this file as text and refuses any repository
+        // it does not know, so every optional one belongs inside.
         val googleHomeM2 = rootDir.resolve("feature/ime/libs/googlehome/m2")
-        if (googleHomeM2.isDirectory) {
-            maven {
-                url = uri(googleHomeM2)
-                content {
-                    includeModule("com.google.android.gms", "play-services-home")
-                    includeModule("com.google.android.gms", "play-services-home-types")
+        run {
+            if (googleHomeM2.isDirectory) {
+                maven {
+                    url = uri(googleHomeM2)
+                    content {
+                        includeModule("com.google.android.gms", "play-services-home")
+                        includeModule("com.google.android.gms", "play-services-home-types")
+                    }
+                }
+            }
+            if (onyxPen) {
+                maven {
+                    url = uri("https://repo.boox.com/repository/maven-public/")
+                    content {
+                        includeGroup("com.onyx.android.sdk")
+                        // Legacy runtime dependencies mirrored by Onyx's repository.
+                        includeModule("pub.devrel", "easypermissions")
+                        includeModule("com.tencent", "mmkv")
+                    }
                 }
             }
         }
@@ -78,17 +111,6 @@ include(":feature:ime")
 // when the channel that consumes them is. Developers who want them in the IDE
 // have wmkb.enablePlayStore=true in local.properties already, since that is
 // what building for Play needs.
-val localProperties = java.util.Properties()
-file("local.properties").takeIf { it.exists() }?.inputStream()?.use(localProperties::load)
-
-// Same precedence as `flag()` in app/build.gradle.kts: -P, then
-// local.properties, then the environment, then the default.
-fun wmkbFlag(name: String, env: String, default: Boolean): Boolean =
-    (providers.gradleProperty(name).orNull
-        ?: localProperties.getProperty(name)
-        ?: System.getenv(env)
-        ?: default.toString()).toBoolean()
-
 if (wmkbFlag("wmkb.enablePlayStore", "WMKB_ENABLE_PLAY_STORE", default = false)) {
     @Suppress("UNCHECKED_CAST")
     val gates = (groovy.json.JsonSlurper().parse(file("native/gates.json")) as Map<String, Any?>)["gates"] as List<Map<String, Any?>>

@@ -153,6 +153,11 @@ dependencies {
     // on Play none of the libraries below that used to bring it along are in
     // the base any more.
     if (googleSdks) implementation(libs.mlkit.common)
+    // Gemini Nano through Android AICore (GeminiNano.kt): only a client
+    // that binds AICore's service, so it is in the base on every channel
+    // with Google's SDKs. Its AARs say minSdk 26; the manifest overrides
+    // that and GeminiNano checks the version before calling in.
+    if (googleSdks) implementation(libs.mlkit.genai.prompt)
     // InkPackImports serves imported handwriting packs to ML Kit's own OkHttp
     // client, so it speaks OkHttp's interceptor API.
     implementation(libs.okhttp)
@@ -173,7 +178,12 @@ dependencies {
         // The scanner's PaddleOCR reader and search by meaning. The same
         // interpreter :core:voice links for Whisper, so this adds nothing to
         // the APK.
-        implementation(libs.litert)
+        implementation(libs.litert) {
+            // Play's AI pack delivery, for a model provider this app never uses:
+            // it brings asset-delivery's services and a data-sync foreground
+            // service permission. See the litert entry in libs.versions.toml.
+            exclude(group = "com.google.android.play", module = "ai-delivery")
+        }
     }
     // Always, whatever the channel: OnDeviceTranslatorCatalogueTest pins the
     // hand-written language table to the library's own, and the table is

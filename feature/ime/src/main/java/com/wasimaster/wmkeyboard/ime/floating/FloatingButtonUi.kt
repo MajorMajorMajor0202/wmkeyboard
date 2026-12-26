@@ -16,13 +16,13 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,25 +36,33 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,14 +72,23 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.AutoAwesome
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Block
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Bluetooth
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Close
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.EditNote
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Folder
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Keyboard
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.KeyboardHide
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.OpenInNew
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PictureInPictureAlt
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PlayArrow
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PowerSettingsNew
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.GridView
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Home
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Lock
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Notifications
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.NotificationsActive
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SignalCellularAlt
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SkipNext
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SkipPrevious
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Subtitles
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ToggleOn
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.VerticalSplit
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ViewCarousel
@@ -88,9 +105,13 @@ import com.wasimaster.wmkeyboard.core.settings.FloatingCategory
 import com.wasimaster.wmkeyboard.core.settings.FloatingMenuAnimation
 import com.wasimaster.wmkeyboard.core.settings.SystemButton
 import com.wasimaster.wmkeyboard.core.settings.categoryById
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.ui.IconDefaults
 import com.wasimaster.wmkeyboard.ime.ui.ModeIcons
+import com.wasimaster.wmkeyboard.ime.ui.ResolvedIcon
+import com.wasimaster.wmkeyboard.ime.ui.resolvedPainter
 import com.wasimaster.wmkeyboard.ime.ui.toolLabelRes
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -110,6 +131,9 @@ data class FloatingPalette(
     val outline: Color,
     /** The ring round a slot the finger is on, and the accent style's fill. */
     val accent: Color,
+    /** A phone switch's slot while the switch is on (#1364): the accent, and on the accent style white. */
+    val activeContainer: Color = accent,
+    val activeContent: Color = Color.White,
 )
 
 @Composable
@@ -122,7 +146,14 @@ fun floatingPalette(style: FloatingButtonStyle): FloatingPalette {
         FloatingButtonStyle.AUTO -> if (dark) darkFace.copy(container = Color(0xF02E3036)) else lightFace
         FloatingButtonStyle.DARK -> darkFace
         FloatingButtonStyle.LIGHT -> lightFace
-        FloatingButtonStyle.ACCENT -> FloatingPalette(accent.copy(alpha = 0.96f), Color.White, Color(0x33FFFFFF), accent)
+        FloatingButtonStyle.ACCENT -> FloatingPalette(
+            accent.copy(alpha = 0.96f),
+            Color.White,
+            Color(0x33FFFFFF),
+            accent,
+            activeContainer = Color.White,
+            activeContent = accent,
+        )
     }
 }
 
@@ -153,6 +184,9 @@ fun floatingActionIcon(
     FloatingAction.Keyboard -> if (keyboardUp) Icons.Outlined.KeyboardHide else Icons.Outlined.Keyboard
     FloatingAction.AskAi -> Icons.Outlined.AutoAwesome
     FloatingAction.LookUp -> com.wasimaster.wmkeyboard.core.icons.SymbolIcons.Dictionary
+    // Text over the screen, and not the Translate tool's own glyph, which can be in the same menu.
+    FloatingAction.TranslateScreen -> Icons.Outlined.Subtitles
+    FloatingAction.WriteClip -> Icons.Outlined.EditNote
     FloatingAction.Menu -> Icons.Outlined.Apps
     FloatingAction.Hide -> Icons.Outlined.VisibilityOff
     is FloatingAction.Tool -> IconDefaults.forTool(action.tool)
@@ -181,6 +215,9 @@ fun systemButtonIcon(button: SystemButton): ImageVector = when (button) {
     SystemButton.APP_DRAWER -> Icons.Outlined.GridView
     SystemButton.NOTIFICATIONS -> Icons.Outlined.Notifications
     SystemButton.QUICK_SETTINGS -> Icons.Outlined.ToggleOn
+    SystemButton.HOME -> Icons.Outlined.Home
+    SystemButton.LOCK_SCREEN -> Icons.Outlined.Lock
+    SystemButton.POWER_DIALOG -> Icons.Outlined.PowerSettingsNew
 }
 
 /** The glyph of one of the phone's controls (#1326). */
@@ -191,6 +228,9 @@ fun deviceControlIcon(control: DeviceControl): ImageVector = when (control) {
     DeviceControl.MOBILE_DATA -> Icons.Outlined.SignalCellularAlt
     DeviceControl.BLUETOOTH -> Icons.Outlined.Bluetooth
     DeviceControl.HOTSPOT -> Icons.Outlined.WifiTethering
+    DeviceControl.PLAY_PAUSE -> Icons.Outlined.PlayArrow
+    DeviceControl.PREVIOUS_TRACK -> Icons.Outlined.SkipPrevious
+    DeviceControl.NEXT_TRACK -> Icons.Outlined.SkipNext
 }
 
 /** What one of Android's system buttons is called (#1170). */
@@ -200,6 +240,9 @@ fun systemButtonLabelRes(button: SystemButton): Int = when (button) {
     SystemButton.APP_DRAWER -> R.string.ime_floating_system_app_drawer
     SystemButton.NOTIFICATIONS -> R.string.ime_floating_system_notifications
     SystemButton.QUICK_SETTINGS -> R.string.ime_floating_system_quick_settings
+    SystemButton.HOME -> R.string.ime_floating_system_home
+    SystemButton.LOCK_SCREEN -> R.string.ime_floating_system_lock_screen
+    SystemButton.POWER_DIALOG -> R.string.ime_floating_system_power_dialog
 }
 
 /**
@@ -228,12 +271,12 @@ fun floatingActionName(
 ): String = when (action) {
     is FloatingAction.App -> FloatingAppIcons.label(context, action)
     // Told apart from the same tool opened in the keyboard (#1155).
-    is FloatingAction.Applet -> context.getString(
+    is FloatingAction.Applet -> context.safeString(
         R.string.ime_floating_applet_name,
         context.getString(toolLabelRes(action.tool)),
     )
     // Both names, so a pair reads as what it opens (#1140).
-    is FloatingAction.AppPair -> context.getString(
+    is FloatingAction.AppPair -> context.safeString(
         R.string.ime_floating_pair_name,
         FloatingAppIcons.label(context, action.first) ?: action.first,
         FloatingAppIcons.label(context, action.second) ?: action.second,
@@ -251,6 +294,8 @@ internal fun floatingActionLabelRes(action: FloatingAction, keyboardUp: Boolean)
     FloatingAction.Keyboard -> if (keyboardUp) R.string.ime_summon_button_hide_label else R.string.ime_summon_button_label
     FloatingAction.AskAi -> R.string.ime_ai_button_label
     FloatingAction.LookUp -> R.string.ime_floating_lookup_label
+    FloatingAction.TranslateScreen -> R.string.ime_floating_translate_screen_label
+    FloatingAction.WriteClip -> R.string.ime_floating_write_clip_label
     FloatingAction.Menu -> R.string.ime_floating_menu_label
     FloatingAction.Hide -> R.string.ime_floating_hide_label
     is FloatingAction.Tool -> toolLabelRes(action.tool)
@@ -266,19 +311,33 @@ internal fun floatingActionLabelRes(action: FloatingAction, keyboardUp: Boolean)
 
 /**
  * The glyph or the picture inside a disc: an app's own icon (#922), which
- * fills most of the disc as a launcher's does, or a tinted glyph.
+ * fills most of the disc as a launcher's does, or a tinted glyph, [image]
+ * among them when it is drawn in one colour.
  */
 @Composable
-private fun FloatingGlyph(icon: ImageVector, image: ImageBitmap?, tint: Color, sizeDp: Float) {
-    if (image != null) {
+private fun FloatingGlyph(
+    icon: ImageVector,
+    image: ResolvedIcon?,
+    tint: Color,
+    sizeDp: Float,
+    shape: FloatingButtonShape,
+    boxDp: Float,
+) {
+    // In the shape's own middle, not its box's (#1372).
+    val shift = remember(shape) { floatingIconOffset(shape) }
+    val at = Modifier.offset((shift.x * boxDp).dp, (shift.y * boxDp).dp)
+    val painter = image?.let { resolvedPainter(it) }
+    if (painter != null && image?.monochrome == true) {
+        Icon(painter, contentDescription = null, tint = tint, modifier = at.size(sizeDp.dp))
+    } else if (painter != null) {
         Image(
-            image,
+            painter,
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.size((sizeDp * APP_ICON_SCALE / ICON_SCALE).dp),
+            modifier = at.size((sizeDp * APP_ICON_SCALE / ICON_SCALE).dp),
         )
     } else {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(sizeDp.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = at.size(sizeDp.dp))
     }
 }
 
@@ -302,10 +361,11 @@ fun FloatingButtonFace(
     pressed: Boolean = false,
     contentDescription: String? = null,
     shape: FloatingButtonShape = FloatingButtonShape.CIRCLE,
-    image: ImageBitmap? = null,
+    image: ResolvedIcon? = null,
+    roundness: Int = 0,
 ) {
     val palette = floatingPalette(style)
-    val outline = remember(shape) { floatingShape(shape) }
+    val outline = remember(shape, roundness) { floatingShape(shape, roundness) }
     val scale by animateFloatAsState(
         if (pressed) 0.9f else 1f,
         spring(dampingRatio = 0.55f, stiffness = 700f),
@@ -321,7 +381,7 @@ fun FloatingButtonFace(
             .semantics { if (contentDescription != null) this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        FloatingGlyph(icon, image, palette.content, sizeDp * floatingIconScale(shape))
+        FloatingGlyph(icon, image, palette.content, sizeDp * floatingIconScale(shape), shape, sizeDp.toFloat())
     }
 }
 
@@ -380,7 +440,10 @@ const val FLOATING_MENU_LABEL_DP = 84
 /**
  * One quick menu slot: its disc, ringed while [hovered], and with [label] its
  * name under it. In the button's [shape] (#933), with an app's [image] in
- * place of the glyph (#922).
+ * place of the glyph (#922). [sizeDp] across (#1372), its corners rounded by
+ * [roundness]. A phone switch that is on is filled with the accent while
+ * [active] (#1364); one about to open in its floating box ([floating], #1401)
+ * wears the box's badge on its corner.
  */
 @Composable
 fun FloatingMenuItem(
@@ -391,29 +454,54 @@ fun FloatingMenuItem(
     modifier: Modifier = Modifier,
     hovered: Boolean = false,
     shape: FloatingButtonShape = FloatingButtonShape.CIRCLE,
-    image: ImageBitmap? = null,
+    image: ResolvedIcon? = null,
+    sizeDp: Int = FLOATING_MENU_ITEM_DP,
+    roundness: Int = 0,
+    active: Boolean = false,
+    floating: Boolean = false,
 ) {
     val palette = floatingPalette(style)
-    val outline: Shape = remember(shape) { floatingShape(shape) }
+    val outline: Shape = remember(shape, roundness) { floatingShape(shape, roundness) }
     val grow by animateFloatAsState(
         if (hovered) 1.16f else 1f,
         spring(dampingRatio = 0.5f, stiffness = 800f),
         label = "floating-hover",
     )
+    val fill = if (active) palette.activeContainer else palette.container
+    val ink = if (active) palette.activeContent else palette.content
     Column(
-        modifier.width(FLOATING_MENU_LABEL_DP.dp),
+        modifier.width(floatingSlotWidthDp(sizeDp).dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier
-                .size(FLOATING_MENU_ITEM_DP.dp)
-                .scale(grow)
-                .shadow(4.dp, outline)
-                .background(palette.container, outline)
-                .border(if (hovered) 2.5.dp else 1.dp, if (hovered) palette.accent else palette.outline, outline),
-            contentAlignment = Alignment.Center,
-        ) {
-            FloatingGlyph(icon, image, palette.content, FLOATING_MENU_ITEM_DP * floatingIconScale(shape))
+        Box(Modifier.size(sizeDp.dp).scale(grow)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .shadow(4.dp, outline)
+                    .background(fill, outline)
+                    .border(if (hovered) 2.5.dp else 1.dp, if (hovered) palette.accent else palette.outline, outline),
+                contentAlignment = Alignment.Center,
+            ) {
+                FloatingGlyph(icon, image, ink, sizeDp * floatingIconScale(shape), shape, sizeDp.toFloat())
+            }
+            if (floating) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(4.dp, (-4).dp)
+                        .size(20.dp)
+                        .shadow(2.dp, CircleShape)
+                        .background(palette.accent, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.PictureInPictureAlt,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+            }
         }
         if (showLabel) {
             Spacer(Modifier.height(4.dp))
@@ -435,11 +523,26 @@ fun FloatingMenuItem(
 }
 
 /**
+ * Slot centre to slot centre along a ring, in dp, for slots [itemDp] across
+ * (#1372): room for their names side by side with [labels], else for the
+ * discs and a gap. 86 and 64 for the 52 dp slots the menu always had.
+ */
+fun floatingSlotSpacingDp(itemDp: Int, labels: Boolean): Float =
+    if (labels) maxOf(86f, itemDp + 34f) else itemDp + 12f
+
+/** How wide a slot's column is, in dp: room for its name, or its disc where that is wider (#1372). */
+fun floatingSlotWidthDp(sizeDp: Int): Int = maxOf(FLOATING_MENU_LABEL_DP, sizeDp)
+
+/**
  * The open quick menu, filling its window: a light scrim, the slots coming
  * out of the button as [FloatingMenuState.animation] has them (#923), and in
  * the button's place a close disc, or inside a category a back one.
  * [anchor] and the slots' [FloatingMenuState.centers] are in the window's own
- * pixels.
+ * pixels, counted from its left edge in every language: that is how the
+ * button is placed and how a sliding finger finds a slot. So everything here
+ * starts from the top left and moves by an absolute offset. Placed from the
+ * start edge instead, an Arabic or Hebrew phone drew the ring mirrored, away
+ * from the button, while a slide still picked the slots where they belonged.
  */
 @Composable
 internal fun FloatingMenuContent(
@@ -448,6 +551,7 @@ internal fun FloatingMenuContent(
     onClose: () -> Unit,
     onBack: () -> Unit,
     onClosed: () -> Unit,
+    onFloat: (Int) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val opening = state.open
@@ -476,6 +580,7 @@ internal fun FloatingMenuContent(
             .graphicsLayer { alpha = scrim.value }
             .background(Color.Black.copy(alpha = 0.28f))
             .clickable(interactionSource = noRipple, indication = null, onClick = onClose),
+        contentAlignment = AbsoluteAlignment.TopLeft,
     ) {
         val origin = state.windowOrigin
         val anchor = state.anchor - origin
@@ -504,18 +609,23 @@ internal fun FloatingMenuContent(
                 }
             }
             val target = state.centers.getOrNull(index)?.minus(origin) ?: anchor
-            val labelHalf = with(density) { (FLOATING_MENU_LABEL_DP.dp / 2).toPx() }
-            val itemHalf = with(density) { (FLOATING_MENU_ITEM_DP.dp / 2).toPx() }
+            val labelHalf = with(density) { (floatingSlotWidthDp(state.itemSizeDp).dp / 2).toPx() }
+            val itemHalf = with(density) { (state.itemSizeDp.dp / 2).toPx() }
+            val floating = state.floatArmed && state.hovered == index
             FloatingMenuItem(
                 icon = item.icon,
                 image = item.image,
-                label = item.label,
+                label = if (floating) item.floatLabel ?: item.label else item.label,
                 style = state.style,
                 shape = state.shape,
                 showLabel = state.labels,
                 hovered = state.hovered == index,
+                sizeDp = state.itemSizeDp,
+                roundness = state.roundness,
+                active = item.active,
+                floating = floating,
                 modifier = Modifier
-                    .offset {
+                    .absoluteOffset {
                         val at = floatingSlotPosition(animation, anchor, target, travel.value)
                         IntOffset((at.x - labelHalf).roundToInt(), (at.y - itemHalf).roundToInt())
                     }
@@ -526,10 +636,28 @@ internal fun FloatingMenuContent(
                         scaleX = s
                         scaleY = s
                     }
-                    .semantics { contentDescription = item.label }
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                        onPick(index)
-                    },
+                    .semantics {
+                        contentDescription = item.label
+                        onClick(item.label) {
+                            onPick(index)
+                            true
+                        }
+                        // The box version too, for a screen reader (#1401).
+                        val box = item.floatLabel
+                        if (box != null) {
+                            customActions = listOf(CustomAccessibilityAction(box) { onFloat(index); true })
+                        }
+                    }
+                    .slotGestures(
+                        floatable = item.floatLabel != null,
+                        holdFloats = state.holdFloats,
+                        onPick = { onPick(index) },
+                        onFloat = { onFloat(index) },
+                        onArmed = { armed ->
+                            state.floatArmed = armed
+                            state.hovered = if (armed) index else null
+                        },
+                    ),
             )
         }
         // Without names under the slots, the one under the finger is named here.
@@ -537,17 +665,20 @@ internal fun FloatingMenuContent(
         if (!state.labels && hovered != null) {
             val palette = floatingPalette(state.style)
             Text(
-                hovered.label,
+                if (state.floatArmed) hovered.floatLabel ?: hovered.label else hovered.label,
                 color = palette.content,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .offset {
-                        val gap = with(density) { (state.buttonSizeDp.dp / 2 + 22.dp).toPx() }
-                        IntOffset((anchor.x - 60 * density.density).roundToInt(), (anchor.y - gap - 24 * density.density).roundToInt())
+                    .labelAt(anchor.x) { height ->
+                        val gap = (state.buttonSizeDp.dp / 2 + 22.dp).toPx()
+                        val above = anchor.y - gap - height
+                        // Too near the top of the screen for it: below the button.
+                        if (above >= LABEL_TOP_DP.dp.toPx()) above else anchor.y + gap
                     }
-                    .width(120.dp)
-                    .wrapContentSize()
                     .background(palette.container, RoundedCornerShape(12.dp))
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             )
@@ -560,9 +691,10 @@ internal fun FloatingMenuContent(
             style = state.style,
             sizeDp = state.buttonSizeDp,
             shape = state.shape,
+            roundness = state.roundness,
             contentDescription = stringResource(if (back) R.string.ime_floating_back_menu else R.string.ime_floating_close_menu),
             modifier = Modifier
-                .offset {
+                .absoluteOffset {
                     val half = with(density) { (state.buttonSizeDp.dp / 2).toPx() }
                     IntOffset((anchor.x - half).roundToInt(), (anchor.y - half).roundToInt())
                 }
@@ -571,6 +703,125 @@ internal fun FloatingMenuContent(
         )
     }
 }
+
+/**
+ * Draws a label beside the button, centred on [centerX] and slid in from
+ * whichever edge of the window it would cross (#1614): the button rests
+ * against an edge, so a long name centred over it ran off the screen. [top]
+ * is asked for the label's top, given its height.
+ */
+private fun Modifier.labelAt(centerX: Float, top: Density.(height: Int) -> Float): Modifier = layout { measurable, constraints ->
+    val margin = LABEL_MARGIN_DP.dp.roundToPx()
+    val roomX = constraints.maxWidth
+    val roomY = constraints.maxHeight
+    val widest = minOf(LABEL_MAX_WIDTH_DP.dp.roundToPx(), roomX - 2 * margin).coerceAtLeast(0)
+    val label = measurable.measure(Constraints(maxWidth = widest))
+    val x = floatingLabelStart(centerX, label.width, roomX, margin)
+    val y = top(label.height).roundToInt().coerceIn(0, (roomY - label.height).coerceAtLeast(0))
+    // As large as the window, so where it sits in it is never the parent's say.
+    layout(roomX, roomY) { label.place(x, y) }
+}
+
+/** Kept clear of the screen's sides round the name of the action under the finger. */
+private const val LABEL_MARGIN_DP = 8
+
+/** As wide as that name runs before it takes a second line. */
+private const val LABEL_MAX_WIDTH_DP = 200
+
+/** How near the top of the screen that name may come: clear of the status bar. */
+private const val LABEL_TOP_DP = 28
+
+/** What a touch on an open menu's slot came to before it moved, let go, or held. */
+private enum class SlotTouch { TAP, MOVED, CANCEL }
+
+/**
+ * A slot's touches in the open menu (#1401): a tap picks it; a swipe off a
+ * slot whose tool floats opens the tool in its floating box once the finger
+ * is [FLOAT_SWIPE_DP] from where it came down, marked on the slot as it
+ * goes ([onArmed]); and with [holdFloats] a press and hold does the same. A
+ * swipe off any other slot does nothing, as a finger slid off a button does.
+ */
+private fun Modifier.slotGestures(
+    floatable: Boolean,
+    holdFloats: Boolean,
+    onPick: () -> Unit,
+    onFloat: () -> Unit,
+    onArmed: (Boolean) -> Unit,
+): Modifier = pointerInput(floatable, holdFloats) {
+    // Keyed on the two flags alone: the callbacks are new lambdas on every
+    // recomposition, which a hovered slot causes mid-swipe, and a restart
+    // would drop the finger. They act on the same slot by the same index.
+    val away = FLOAT_SWIPE_DP.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        down.consume()
+        val slop = viewConfiguration.touchSlop
+        val first = if (floatable && holdFloats) {
+            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { untilMovedOrUp(down.id, down.position, slop) }
+        } else {
+            untilMovedOrUp(down.id, down.position, slop)
+        }
+        when (first) {
+            SlotTouch.TAP -> onPick()
+            SlotTouch.CANCEL -> Unit
+            // Held still for a long press: the floating box, at once.
+            null -> {
+                onFloat()
+                untilUp(down.id)
+            }
+            SlotTouch.MOVED -> {
+                var armed = false
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    change.consume()
+                    val far = floatable && (change.position - down.position).getDistance() >= away
+                    if (far != armed) {
+                        armed = far
+                        onArmed(far)
+                    }
+                    if (!change.pressed) {
+                        if (armed) {
+                            armed = false
+                            onArmed(false)
+                            onFloat()
+                        }
+                        break
+                    }
+                }
+                if (armed) onArmed(false)
+            }
+        }
+    }
+}
+
+/** Waits until the finger [id] lifts (a tap), or moves past [slop] from [start]. */
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.untilMovedOrUp(
+    id: androidx.compose.ui.input.pointer.PointerId,
+    start: Offset,
+    slop: Float,
+): SlotTouch {
+    while (true) {
+        val event = awaitPointerEvent()
+        val change = event.changes.firstOrNull { it.id == id } ?: return SlotTouch.CANCEL
+        change.consume()
+        if (!change.pressed) return SlotTouch.TAP
+        if ((change.position - start).getDistance() > slop) return SlotTouch.MOVED
+    }
+}
+
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.untilUp(
+    id: androidx.compose.ui.input.pointer.PointerId,
+) {
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == id } ?: return
+        change.consume()
+        if (!change.pressed) return
+    }
+}
+
+/** How far a finger goes from a slot before letting go opens the tool's floating box (#1401), in dp. */
+const val FLOAT_SWIPE_DP = 36
 
 /**
  * Where a slot is drawn [progress] of the way out (#923), from the button's
@@ -680,16 +931,17 @@ internal fun FloatingPickHint(label: String) {
  * finger: above the ring, or below it for a swipe upward. Up from the moment
  * the finger leaves the button until it lets go, in a window that takes no
  * touches. [FloatingFlickGuideState.anchor] and the slots' centres are in
- * screen pixels, drawn less the window's own corner.
+ * screen pixels, drawn less the window's own corner, from the left in every
+ * language as in [FloatingMenuContent].
  */
 @Composable
 internal fun FloatingFlickGuide(state: FloatingFlickGuideState) {
     val density = LocalDensity.current
     val shown by animateFloatAsState(if (state.shown) 1f else 0f, tween(140), label = "flick-guide")
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
         val origin = state.windowOrigin
-        val labelHalf = with(density) { (FLOATING_MENU_LABEL_DP.dp / 2).toPx() }
-        val itemHalf = with(density) { (FLOATING_MENU_ITEM_DP.dp / 2).toPx() }
+        val labelHalf = with(density) { (floatingSlotWidthDp(state.itemSizeDp).dp / 2).toPx() }
+        val itemHalf = with(density) { (state.itemSizeDp.dp / 2).toPx() }
         val hovered = state.hovered
         state.slots.forEach { slot ->
             key(slot.direction) {
@@ -704,8 +956,11 @@ internal fun FloatingFlickGuide(state: FloatingFlickGuideState) {
                     shape = state.shape,
                     showLabel = false,
                     hovered = on,
+                    sizeDp = state.itemSizeDp,
+                    roundness = state.roundness,
+                    active = slot.active,
                     modifier = Modifier
-                        .offset { IntOffset((at.x - labelHalf).roundToInt(), (at.y - itemHalf).roundToInt()) }
+                        .absoluteOffset { IntOffset((at.x - labelHalf).roundToInt(), (at.y - itemHalf).roundToInt()) }
                         .graphicsLayer {
                             alpha = shown * dim
                             val grow = 0.7f + 0.3f * shown
@@ -721,8 +976,7 @@ internal fun FloatingFlickGuide(state: FloatingFlickGuideState) {
             val anchor = state.anchor - origin
             // Clear of the finger: a swipe upward has it above the button.
             val upward = kotlin.math.sin(Math.toRadians(named.direction.degrees.toDouble())) < -0.3
-            val gap = with(density) { (FLOATING_MENU_ITEM_DP.dp + 30.dp).toPx() } + state.radius
-            val pillHalfW = with(density) { 90.dp.toPx() }
+            val gap = with(density) { (state.itemSizeDp.dp + 30.dp).toPx() } + state.radius
             val pillH = with(density) { 30.dp.toPx() }
             Text(
                 named.label,
@@ -733,12 +987,7 @@ internal fun FloatingFlickGuide(state: FloatingFlickGuideState) {
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .offset {
-                        val y = if (upward) anchor.y + gap - pillH / 2 else anchor.y - gap - pillH / 2
-                        IntOffset((anchor.x - pillHalfW).roundToInt(), y.roundToInt())
-                    }
-                    .width(180.dp)
-                    .wrapContentSize()
+                    .labelAt(anchor.x) { if (upward) anchor.y + gap - pillH / 2 else anchor.y - gap - pillH / 2 }
                     .graphicsLayer { alpha = shown }
                     .shadow(4.dp, RoundedCornerShape(50))
                     .background(palette.container, RoundedCornerShape(50))
@@ -761,6 +1010,8 @@ internal class FloatingFlickGuideState {
     var shown by mutableStateOf(false)
     var style by mutableStateOf(FloatingButtonStyle.AUTO)
     var shape by mutableStateOf(FloatingButtonShape.CIRCLE)
+    var roundness by mutableStateOf(0)
+    var itemSizeDp by mutableStateOf(FLOATING_MENU_ITEM_DP)
 }
 
 @Immutable
@@ -769,7 +1020,9 @@ internal class FloatingFlickSlot(
     val center: Offset,
     val icon: ImageVector,
     val label: String,
-    val image: ImageBitmap? = null,
+    val image: ResolvedIcon? = null,
+    /** A phone switch that is on (#1364). */
+    val active: Boolean = false,
 )
 
 /** What the open menu shows; written by [FloatingButton], read by [FloatingMenuContent]. */
@@ -791,6 +1044,16 @@ internal class FloatingMenuState {
     var labels by mutableStateOf(true)
     var buttonSizeDp by mutableStateOf(52)
 
+    /** The slots across (#1372), and how far every outline's corners are rounded. */
+    var itemSizeDp by mutableStateOf(FLOATING_MENU_ITEM_DP)
+    var roundness by mutableStateOf(0)
+
+    /** A hold on a slot opens its floating box (#1401), as a swipe off it does. */
+    var holdFloats by mutableStateOf(false)
+
+    /** The slot [hovered] is set to open in its floating box when the finger lets go (#1401). */
+    var floatArmed by mutableStateOf(false)
+
     /** A category opened from the quick menu (#923): the disc in the middle goes back to it. */
     var canGoBack by mutableStateOf(false)
 }
@@ -801,7 +1064,11 @@ internal class FloatingMenuSlot(
     val action: FloatingAction,
     val icon: ImageVector,
     val label: String,
-    val image: ImageBitmap? = null,
+    val image: ResolvedIcon? = null,
+    /** A phone switch that is on (#1364), filled with the accent. */
+    val active: Boolean = false,
+    /** The name of the slot's floating box version (#1401), or null for a slot that has none. */
+    val floatLabel: String? = null,
 )
 
 internal class FloatingDismissState {
@@ -813,9 +1080,10 @@ internal class FloatingDismissState {
 internal class FloatingFaceState {
     var icon by mutableStateOf<ImageVector>(Icons.Outlined.Keyboard)
     var label by mutableStateOf("")
-    var image by mutableStateOf<ImageBitmap?>(null)
+    var image by mutableStateOf<ResolvedIcon?>(null)
     var style by mutableStateOf(FloatingButtonStyle.AUTO)
     var shape by mutableStateOf(FloatingButtonShape.CIRCLE)
+    var roundness by mutableStateOf(0)
     var sizeDp by mutableStateOf(52)
     var pressed by mutableStateOf(false)
 

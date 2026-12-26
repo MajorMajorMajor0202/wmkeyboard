@@ -17,7 +17,7 @@
     <string name="stickergen_metered_blocked">Data saver keeps online AI off this connection, so only the phone\'s model can draw. Its Cloud AI row decides this.</string>
 
     <string name="stickergen_model_title">Model</string>
-    <string name="stickergen_model_info">The model runs on this phone, in a process of its own, and nothing you type leaves it unless the prompt needs an online translator. SDXS draws in one step on any phone. Stable Diffusion 1.5 (NPU) runs on the Snapdragon 8 Gen 3, 8 Elite and 8 Elite Gen 5 neural processors and takes a negative prompt and guidance.</string>
+    <string name="stickergen_model_info">The model runs on this phone, in a process of its own, and nothing you type leaves it unless the prompt needs an online translator. SDXS draws in one step on any phone. Stable Diffusion 1.5 (NPU) runs on the Snapdragon 8 Gen 2, 8 Gen 3, 8 Elite and 8 Elite Gen 5 neural processors and takes a negative prompt and guidance.</string>
     <string name="stickergen_model_sdxs">One step, every phone</string>
     <string name="stickergen_model_npu">20 steps on the NPU, negative prompts</string>
     <string name="stickergen_model_ready">%1$s · Downloaded</string>
@@ -29,6 +29,14 @@
     <string name="stickergen_need_model">Download a model above first.</string>
     <string name="stickergen_model_unreadable">This model\'s files could not be read. Delete it and import or download it again.</string>
     <string name="stickergen_model_unreadable_reason">What went wrong: %1$s</string>
+
+    <string name="stickergen_filter_title">Get the picture filter</string>
+    <string name="stickergen_filter_subtitle">Safety filter checks every picture with it · %1$s download</string>
+    <string name="stickergen_filter_subtitle_offline">Safety filter checks every picture with it. Opens the download of %1$s (%2$s) in your browser; then pick the file with Import a model.</string>
+    <string name="stickergen_filter_fetching">Downloading the picture filter…</string>
+    <string name="stickergen_filter_ok">The picture filter is ready.</string>
+    <string name="stickergen_filter_failed">Could not download the picture filter.</string>
+    <string name="stickergen_need_filter">Safety filter is on, but its picture filter is not on this phone. Get it under Model, or turn off Safety filter under Advanced.</string>
 
     <string name="stickergen_import_title">Import a model</string>
     <string name="stickergen_import_subtitle">A converted model: a zip, or its five files picked together</string>
@@ -95,6 +103,7 @@
     <string name="stickergen_seed_label">Seed</string>
     <string name="stickergen_seed_lock_title">Keep the seed</string>
     <string name="stickergen_seed_lock_subtitle">The same prompt and seed draw the same picture; off, every tap tries a new one</string>
+    <string name="stickergen_seed_lock_info">The seed is the number that the picture starts from. With this on, the same prompt and the same seed draw the same picture again, so you can change one word and compare. With this off, every tap draws a new picture.</string>
     <string name="stickergen_steps_title">Steps</string>
     <string name="stickergen_guidance_title">Guidance</string>
     <string name="stickergen_default_value">Default (%1$d)</string>
@@ -103,11 +112,14 @@
     <string name="stickergen_no_guidance">This model draws in one step without guidance, so it has no negative prompt or step count to set.</string>
     <string name="stickergen_cutout_title">Remove the background</string>
     <string name="stickergen_cutout_subtitle">Lift the subject off the background before the editor opens</string>
+    <string name="stickergen_cutout_info">After a picture is drawn, the subject is cut out of its background before the sticker editor opens, so the sticker has a clear background.</string>
     <string name="stickergen_cutout_unsupported">This build has no background remover; the editor\'s eraser still works</string>
     <string name="stickergen_gpu_title">Draw on the GPU</string>
     <string name="stickergen_gpu_subtitle">Run the model on the phone\'s graphics chip instead of its processor. Often faster, but the first picture waits while the GPU compiles its code, and on some phones the processor is quicker. Where the GPU cannot run it, the processor draws instead.</string>
+    <string name="stickergen_gpu_info">Runs the image model on the phone\'s graphics chip instead of its processor. This is often faster. The first picture takes longer, because the GPU must first compile its code, and on some phones the processor is the quicker one. Where the GPU cannot run the model, the processor draws instead.</string>
     <string name="stickergen_safety_title">Safety filter</string>
     <string name="stickergen_safety_subtitle">Check every picture with an on-device classifier and hold back unsafe ones. Prompts are always checked.</string>
+    <string name="stickergen_safety_info">Asks the image service to hold back unsafe pictures, where the service has a switch for that. Your prompt is always checked before it is sent, whatever this says.</string>
     <string name="stickergen_safety_subtitle_online">Ask the service to hold back unsafe pictures, where it has a switch for that. Prompts are always checked first.</string>
     <string name="stickergen_negative_online">Not every service reads one: Gemini, GPT Image and Grok Imagine leave it out.</string>
 </resources>

@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.settings.AutomationExport
@@ -18,6 +17,7 @@ import com.wasimaster.wmkeyboard.core.settings.AutomationExportRecord
 import com.wasimaster.wmkeyboard.core.settings.AutomationPermission
 import com.wasimaster.wmkeyboard.core.settings.AutomationSettings
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import kotlinx.coroutines.launch
 
 /**
@@ -88,7 +88,7 @@ private fun ExportGroup(repository: SettingsRepository, automation: AutomationSe
                     ?: stringResource(R.string.automation_export_folder_none),
             ) { pick.launch(null) }
         }
-        item(visible = shown && automation.exportLog.isEmpty()) {
+        item(visible = shown && automation.exportLog.isEmpty(), waitsOnSetting = automation.exportLog.isEmpty()) {
             WmRow(stringResource(R.string.automation_export_log_none))
         }
         for (record in automation.exportLog) {

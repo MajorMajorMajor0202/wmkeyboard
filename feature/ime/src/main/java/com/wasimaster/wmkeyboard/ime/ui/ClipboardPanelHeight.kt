@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.ime.ui
 
+import com.wasimaster.wmkeyboard.core.settings.PanelHeightKind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -25,13 +26,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import kotlin.math.roundToInt
 import com.wasimaster.wmkeyboard.core.settings.PanelOverKeysExtraHeightRange
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
@@ -252,19 +253,16 @@ internal class PanelOverKeysSize(
  */
 @Composable
 internal fun panelOverKeysSize(state: KeyboardUiState, wanted: Dp, floor: Dp): PanelOverKeysSize {
-    val setting = state.settings.layoutBehavior.panelOverKeysExtraHeightDp
+    val setting = panelExtraHeight(state, PanelHeightKind.OVER_KEYS, state.settings.layoutBehavior.panelOverKeysExtraHeightDp)
     val resize = rememberClipPanelResize(setting)
-    val base = toolPanelHeight(state, wanted = wanted + ClipPanelBarHeight, floor = floor + ClipPanelBarHeight)
-    val maxPanel = toolPanelHeight(
-        state,
-        wanted = wanted + ClipPanelBarHeight + PanelOverKeysExtraHeightRange.last.dp,
-        floor = base,
-    )
-    val maxExtra = (maxPanel - base).coerceAtLeast(0.dp)
+    val putDown = if (state.captureKeysLowered) keyRowsHeight(state) else 0.dp
+    val fit = overKeysFit(wanted, floor, putDown) { most, least -> toolPanelHeight(state, wanted = most, floor = least) }
+    val base = fit.base
+    val maxExtra = fit.maxExtra
     val probe = remember(resize) { Modifier.clipPanelHeightProbe(resize) }
-    if (maxExtra < 1.dp) return PanelOverKeysSize(base - ClipPanelBarHeight, null, probe)
+    if (!fit.growable) return PanelOverKeysSize(base - ClipPanelBarHeight, null, probe)
     val extra = resize.shownDp(setting).dp.coerceIn(0.dp, maxExtra)
-    val maxPanelPx = with(LocalDensity.current) { maxPanel.roundToPx() }
+    val maxPanelPx = with(LocalDensity.current) { fit.maxPanel.roundToPx() }
     SideEffect { resize.maxPanelPx = maxPanelPx }
     val onCommit = LocalPanelOverKeysHeight.current
     val description = stringResource(R.string.ime_panel_over_keys_height_desc)
@@ -274,6 +272,41 @@ internal fun panelOverKeysSize(state: KeyboardUiState, wanted: Dp, floor: Dp): P
         probe = probe,
     )
 }
+
+/** A panel over the keys fitted to the screen, its bar's band counted: as it opens, and at its tallest. */
+internal data class OverKeysFit(val base: Dp, val maxPanel: Dp) {
+    val maxExtra: Dp get() = (maxPanel - base).coerceAtLeast(0.dp)
+
+    /** Whether there is room to grow. Without it the bar would drag nothing, and isn't drawn. */
+    val growable: Boolean get() = maxExtra >= 1.dp
+}
+
+/**
+ * [OverKeysFit] for [panelOverKeysSize], [fit] being [toolPanelHeight]. With
+ * the keys put down (#961) that adds their rows, [putDown], to the floor as
+ * well, and the base has them already.
+ */
+internal inline fun overKeysFit(wanted: Dp, floor: Dp, putDown: Dp, fit: (wanted: Dp, floor: Dp) -> Dp): OverKeysFit {
+    val base = fit(wanted + ClipPanelBarHeight, floor + ClipPanelBarHeight)
+    val tallest = wanted + ClipPanelBarHeight + PanelOverKeysExtraHeightRange.last.dp
+    return OverKeysFit(base, maxPanel = fit(tallest, base - putDown))
+}
+
+/**
+ * [panelOverKeysSize] for a search that had no bar before it (#1637): exactly
+ * as tall as it was, [wanted] fitted to the screen, where there is no room
+ * for one. [panelOverKeysSize] alone can be the bar's band shorter there.
+ */
+@Composable
+internal fun searchOverKeysSize(state: KeyboardUiState, wanted: Dp, floor: Dp): PanelOverKeysSize {
+    val plain = toolPanelHeight(state, wanted, floor)
+    if (!keyRowsUnderPanelOrPutDown(state)) return PanelOverKeysSize(plain, null, Modifier)
+    return panelOverKeysSize(state, wanted, floor).orPlain(plain)
+}
+
+/** This size if it has a bar, or [plain] if it hasn't. */
+internal fun PanelOverKeysSize.orPlain(plain: Dp): PanelOverKeysSize =
+    if (bar != null) this else PanelOverKeysSize(plain, null, probe)
 
 /**
  * Where the bar on a full-bleed tool commits what it lands on: how many dp
@@ -300,7 +333,7 @@ internal val LocalFullBleedHeight = staticCompositionLocalOf<(Int) -> Unit> { {}
  */
 @Composable
 internal fun fullBleedSize(state: KeyboardUiState, wanted: Dp, floor: Dp): PanelOverKeysSize {
-    val setting = state.settings.layoutBehavior.fullBleedExtraHeightDp
+    val setting = panelExtraHeight(state, PanelHeightKind.FULL_BLEED, state.settings.layoutBehavior.fullBleedExtraHeightDp)
     val resize = rememberClipPanelResize(setting)
     val base = toolPanelHeight(state, wanted = wanted, floor = floor)
     val maxPanel = toolPanelHeight(
@@ -323,6 +356,14 @@ internal fun fullBleedSize(state: KeyboardUiState, wanted: Dp, floor: Dp): Panel
         probe = probe,
     )
 }
+
+/**
+ * How much taller the open panel opens for its [kind] of height, given the
+ * [shared] value for every panel of that kind: the panel's own while each tool
+ * keeps its own height (#1381), else the shared one.
+ */
+internal fun panelExtraHeight(state: KeyboardUiState, kind: PanelHeightKind, shared: Int): Int =
+    state.settings.layoutBehavior.panelExtraHeight(kind, state.panel.name, shared)
 
 /**
  * The shortest a full-bleed tool can be dragged: its header, the bar over it

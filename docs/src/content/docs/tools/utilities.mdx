@@ -22,16 +22,87 @@ For Wikipedia, web/image search, and the AI writing tools (also reachable from t
 
 Open **Calculator** from the toolbar or toolbox. It isn't pinned by default. On a hardware keyboard, double-tap <KeyCap>Ctrl</KeyCap> for the [leader key](/reference/shortcuts/), then press <KeyCap>L</KeyCap>.
 
+The panel's header holds eight tabs: **Calculator**, **Scientific**, **Equations**, **Constants**, **Formulas**, **Graph**, **Chart** and **Elements**. It always opens on **Calculator**, the plain calculator described here; the other seven are [math pages](#math-pages) a tap away. In a [floating box](/tools/overview/#tools-in-a-floating-box) or full screen the tabs are a row above the page. A box too short for them shows the plain calculator alone, and the tabs appear once you make it taller. Added in 0.6.8 (#1574).
+
 The panel evaluates your expression live as you type. It takes `+ - × ÷ * / mod % ^ ( )`, implicit multiplication (`2π`, `3(4+1)`), and the constants `π`/`pi` and `e`. A scrolling function row offers `C`, `sin`, `cos`, `tan`, `π`, `e`, `^`, `√`, `ln`, `log` (base 10), `abs` and `mod` as one-tap chips. Typed out by name, `asin`/`acos`/`atan`/`sinh`/`cosh`/`tanh`/`sqrt`/`cbrt`/`exp`/`floor`/`ceil`/`round` all work too. A trailing `%` reads the way it does on a pocket calculator: added or subtracted it is a share of what came before, so `100+20%` is `120` and `1500-20%` is `1200`, and a second one compounds on the new total. On its own, or multiplied and divided, it is a plain hundredth: `20%` is `0.2`, `100×20%` is `20`, `100÷20%` is `500`. Wrap it in brackets to force that reading where you don't want the share: `100+(20%)` is `100.2`. A `%` followed by a number is modulo, same as `mod`. Permutations and combinations use the keypad shorthand, `5p3` and `4c2`.
 
 - The **deg**/**rad** chip in the scrolling function row flips trig between degrees and radians, and remembers your choice.
 - **=** replaces the expression with its result, so `12*4` becomes `48` and the next thing you type carries on from that number.
 - An **Insert** chip appears next to the live result whenever it evaluates successfully, and types the formatted number at the cursor.
 - Opening Calculator from a [smart chip](/smart/chips/) (the inline `96` that appears when you type `12*8` on the strip) prefills the expression with what you already typed.
+- **=** and **Insert** work the same on a [sum with units](#sums-with-units): `=` leaves `1.824 m` in the display, and **Insert** types it.
 
 The custom keypad (`7 8 9 ÷ ⌫`, `4 5 6 × (`, `1 2 3 − )`, `0 . % + =`, or `1 2 3` on top with **Phone layout**) replaces the letter rows entirely while the panel is open. There's nothing to type past what the calculator itself accepts.
 
+The expression has a caret. On an empty display it sits after the `0`, where the digits will appear. Tap between two characters to put it there, and the next key, function or backspace works at that spot, so a wrong digit early in a long sum can be fixed without deleting back to it. A hardware keyboard's arrow keys move it too, and a long press selects, so the next key replaces the selection. `C` and `=` still work on the whole expression. Added in 0.6.8 (#1536).
+
 On a phone turned sideways there's no room for a row of chips over the keypad, so the functions move beside it instead: `C`, the eleven functions and the **deg**/**rad** toggle become keys, four to a row, to the keypad's left.
+
+### Math pages
+
+The seven tabs after **Calculator** work entirely on the device. What you leave on them (the memory, a half-filled formula, the graph's functions, the chart's numbers, the open element) is still there when you come back, until the keyboard restarts. The lines on [**Equations**](#equations) are kept for good.
+
+**Scientific** shows the same expression and result as the calculator, caret included, over a bigger keypad: `sin`, `cos`, `tan`, `ln`, `log`, `x²`, `xʸ`, `√`, `x!`, `π`, `e`, `x⁻¹`, `|x|`, `nPr`, `nCr`, `mod`, `%`, `eˣ`, `10ˣ` and `×10ˣ`, beside the digits and operators. The chips above the keys are:
+
+- **2nd**, which turns the trig keys into their inverses (`sin⁻¹` and so on), `x²` into `x³` and `√` into `∛`.
+- **hyp**, which turns the trig keys into `sinh`, `cosh` and `tanh`. With **2nd** as well they become the inverse hyperbolic functions.
+- **deg**/**rad**, the same switch as on the calculator.
+- **MC**, **MR**, **M+** and **M−**, a memory. **M+** adds the current result to it, **M−** takes it away, **MR** types the stored number at the caret and **MC** empties it.
+
+With [**Write sums as on paper**](#options) on, this tab draws the sum the way you'd write it by hand. A division becomes a stacked fraction, `x^2` becomes x², `e^pi` is e with a raised π, and roots go under a bar. `abs`, `floor` and `ceil` get their own bars, `asin` reads sin⁻¹, and `5C2` puts its numbers either side of the C. It draws exactly what gets worked out: `1/2x` shows as ½ followed by x, because the calculator goes from left to right. The caret sits inside the drawing and is as tall as the text around it. Tap any part to move it there; keys, backspace and a hardware keyboard's arrows work at that spot. A small □ marks a missing value, such as the bottom of a fraction you've just started. Brackets that the drawing makes unnecessary are hidden, but come back while the caret is inside them. If the answer is a fraction, a square root or a multiple of π, it's shown that way next to its decimals, such as 3/4 = 0.75, unless you typed decimals or a percentage. **Insert** and **=** still use the decimal number. TalkBack reads the sum as maths, "e to the power of π", and offers actions to move the caret back and forward. Added in 0.6.8 (#1574).
+
+The factorial works on fractions too, through the gamma function: `0.5!` is about `0.886`. Typed by name, `asinh`, `acosh` and `atanh` work on the calculator page as well.
+
+**Constants** lists about 80 constants in seven groups: maths (π, e, the golden ratio, γ and others), universal (c, G, h, ħ, g₀), electromagnetic, atomic and nuclear, physico-chemical (Avogadro, Boltzmann, the gas constant, Faraday, molar volume), astronomy, and everyday values such as the density and specific heat of water. Physical values are the CODATA 2022 recommended ones, and those the SI fixes by definition are marked **exact**. Tap a row to type the value and its unit into the app, for example `6.62607015 × 10⁻³⁴ J·s`. The calculator button at the end of the row puts the number into the calculator's expression instead and switches to that tab. **Search** opens a box in the header that the letter rows type into, and searches every group by name, symbol or unit.
+
+**Formulas** has about 100 fill-in formulas under eight topics: algebra, geometry, trigonometry, mechanics, electricity, waves and light, heat, and chemistry (moles, concentration, dilution, the gas laws, pH and more). Pick one, type the values you know into its fields with the keypad beside them, and the answer appears with its unit. Any quantity can be the one worked out: tap its symbol, so `v = u + a·t` also gives `t` from `v`, `u` and `a`. Where an equation has two answers, as a quadratic in time does, the formula gives the smallest positive one. Fields such as g, G, h, c and R start filled with the standard value, and angles are in degrees. **Insert** types the answer, such as `4.75 s`. **Insert with formula** types the formula with your numbers in it as well, such as `v = 3 + 2·4.75 = 12.5 m/s`.
+
+**Graph** plots up to four functions of `x`, each in its own colour. Tap a function's chip to edit it, or the add chip for a new one: a keypad with `x`, the trig and log functions and the digits opens in place of the graph. Drag to move around, pinch or use the buttons on the right to zoom, and the target button fits the view to the curves again. Tap the graph to read every function's value at that `x`, and **Insert** in that box to type the values. **Table** lists the values in steps across the view, and **Insert table** types it as tab-separated rows that paste into a spreadsheet. Trig follows **deg**/**rad**: in degrees the view starts one full turn either way, in radians about three.
+
+**Chart** draws a bar, line or pie chart. **Paste** reads the clipboard, either a list of numbers (`3, 5, 2.5`, or one a line) or a table with a label and a number on each line, as copied from a spreadsheet. **Type** opens a keypad for entering numbers by hand. Under the chart are the count, sum, mean, median, minimum and maximum, and **Insert figures** types them.
+
+### Equations
+
+**Equations** is a page of lines, up to 60 of them. Each shows its answer underneath as you type, and a line can use anything set on the lines above it. A line can be:
+
+- **A sum**, such as `5 + 4`. Its answer takes the name shown at the start of the line, so line 1's answer is `r1` and `r1 × 2` on a later line comes to 18. Tap a line's name to type it where the caret is. `ans` is the last answer above.
+- **A value**, such as `a = 5`. Names can have digits and underscores, like `v_0`. Built-in names such as `e`, `pi` and `sin` can't be given another value.
+- **A function**, such as `f(x) = x^2 + 1` or `area(w, h) = w h`. A later line can use `f(3)`, or solve `f(x) = 5`.
+- **An equation** with one name that has no value yet, such as `2x + 1 = 7` or `x = cos(x)`. It's solved for that name. `F = m a` gives `a` once `F` and `m` have values above it, and with all three known the line says whether the two sides are equal.
+
+Where both sides are linear or quadratic in the unknown, the solution comes from its formula and is also written as a fraction or square root, such as `x = (1 + √5)/2 ≈ 1.61803399`. The note under it says when that's the only solution, when it counts twice, and when no value or no real number works. Every other equation is searched from −1000 to 1000, in steps of 0.25. If nothing turns up there, a coarser search looks for one solution as far out as ±10⁴⁰. The note says what was searched and how many solutions were found, because others can lie outside that range and two very close together can be missed. At most eight are listed, the ones nearest 0.
+
+To search somewhere else, or to keep only some answers, add a range after the equation: `sin(x) = 0.5 [0, 360]` gives 30 and 150 in degrees. A shorter range is searched in smaller steps.
+
+The keypad's keys for names and functions put a `·` after another name, because `xy` without one would be a single name. **abc** switches to letters, with **⇧** for a capital, and **[ ]** opens and closes a range. The arrows move between lines and along the one you're on. A hardware keyboard types on the lines too: <KeyCap>Enter</KeyCap> goes to the next line and <KeyCap>↑</KeyCap> and <KeyCap>↓</KeyCap> move between them. The **✕** at the end of the current line deletes it.
+
+The chips above the lines act on the current line or the whole page:
+
+- **Insert** types the line's answer into the app, and **Insert all** every line with its answer.
+- **Graph** opens the **Graph** tab with a function of one value, or with the two sides of an equation, which cross at its solutions. It replaces the functions already there, and the new ones can use the page's values.
+- **Save** keeps the line under a name you type. **Saved** lists what you've kept: tap one to put it on the page, or delete it with its bin button.
+- **deg**/**rad** is the same switch as on the calculator, and **Clear** empties the page without touching the saved formulas.
+
+The lines and saved formulas stay on the device and are part of a [backup](/privacy/backup/), but [sync](/privacy/backup/#sync-between-devices) leaves them out. Before the first unlock after a restart the page starts empty and nothing on it is kept. A line that would take too much work, such as functions that call each other thousands of times, reads "Too complex to work out", and the keyboard carries on as normal. Added in 0.6.8 (#1574).
+
+### Periodic table
+
+**Elements** shows all 118 elements in the standard layout, with the lanthanides and actinides in two rows below the main table. It scrolls sideways, and up and down too when the panel is short. Each element is coloured by its kind, with a key in the gap at the top of the table. When the rows are tall enough, atomic numbers show as well.
+
+Tap an element for a short description, its atomic number, standard atomic weight, electron configuration, electronegativity on the Pauling scale, melting and boiling points in kelvin and degrees Celsius, and density (in g/L for gases). **Insert symbol** and **Insert name** type those into the app, and tapping a value types it. The calculator button beside the atomic weight and electronegativity puts the number into the calculator instead.
+
+Atomic weights come from [Wikidata](https://www.wikidata.org/), and everything else from the [PubChem periodic table](https://pubchem.ncbi.nlm.nih.gov/periodic-table/). Nothing is estimated to fill a gap. A value reads **No agreed value** when the source has none. Melting points, boiling points and electron configurations are also checked against other sources, and left out where those disagree, as with the boiling point of radium. Elements such as technetium have no standard atomic weight. Those show the mass number of one isotope where both sources give the same one. Electron configurations that nobody has measured, for elements 109 to 118, are marked as predicted. Added in 0.6.8 (#1574).
+
+### Sums with units
+
+The calculator also does sums with units in them, through [Numbat](https://numbat.dev), a calculator language built for physical units. `3 km/h * 20 min` comes to `1 km`, `5 ft + 30 cm -> m` to `1.824 m`, `500 W * 3 h -> kWh` to `1.5 kWh` and `1 GiB / (10 Mbit/s)` to about `859 s`. Physical constants have their names, so `c * 2 s -> km` is how far light goes in two seconds, and dates count too: `now() + 3 weeks`, or `date("2026-12-25") - now() -> days`. Units that don't go together, like metres plus seconds, say so instead of answering.
+
+- **Convert with `->`**, `→` or `to`. At the end of a sum, `in`, `into` and `as` work too, so `5 ft + 30 cm in m` is the same sum. Anywhere else Numbat reads `in` as inches.
+- **Write the units out or short**: `ft`, `feet` and `foot` are one unit. Units sit next to their number with a space, and two side by side multiply, so `2 h 30 min` is not two and a half hours: write `2 h + 30 min`.
+- **Money counts as a unit** too, at the exchange rates the [Currency converter](#converting-units-and-currencies) last fetched, or the ones you [pasted](#rates-without-a-connection): `10 USD * 3 -> BDT` works offline with those rates. Numbat never fetches rates of its own.
+- **Temperatures stay with the unit converter.** Numbat has no `°C` or `°F`, so a sum with one in it gets "For temperatures, use the unit converter".
+
+Plain arithmetic never goes near Numbat: anything the calculator could already work out is answered at once, exactly as before. Numbat is a feature library of about 2 MB that comes the first time a sum with units needs it, from Google Play or the app's own release page, and is listed under [Feature libraries](/privacy/offline/#feature-libraries) like the others. Until it's there the display reads "Getting the calculator units library…". The keypad has no letters, so a sum with units reaches the calculator from a [smart chip's](/smart/chips/#sums-with-units) gear or a hardware keyboard.
 
 ### Options
 
@@ -40,19 +111,22 @@ On a phone turned sideways there's no room for a row of chips over the keypad, s
 - **Suggestion chip**: shows whether Calculate as you type is on and opens [Smart chips](/smart/chips/), where the switch lives.
 - **Degrees**: on by default. Off switches trig functions to radians.
 - **Phone layout**: off by default. It puts 1 2 3 on the keypad's top row, like a dialer and the [numpad](/tools/text-editing/), instead of 7 8 9 like a desk calculator. The operator keys stay where they are.
+- **Write sums as on paper**: off by default. The [Scientific](#math-pages) and [Equations](#equations) tabs show fractions stacked, powers raised and roots under a bar instead of one line of text. The **Calculator** tab stays as it is. Added in 0.6.8 (#1574).
 - **Result precision**: a slider from 0 to 12 decimal places, defaulting to **8**. Trailing zeros are stripped either way, and this same setting shapes the unit converter's output below.
 
 ## Converting units and currencies
 
-**Unit converter** and **Currency converter** share a layout: category or currency chips up top, a swap icon between the two sides, a live result, and the same digit keypad. Only one of them touches the network. That keypad is simpler than Calculator's, just digits, a decimal point and backspace, because neither converter evaluates an expression.
+**Unit converter** and **Currency converter** share a layout: category or currency chips up top, a swap icon between the two sides, a live result, and the same digit keypad. Only one of them touches the network. That keypad is simpler than Calculator's, just digits, a decimal point and backspace, because neither converter evaluates an expression. With **Temperature** picked, the Unit converter's keypad also has a **±** key for amounts below zero, and a hardware keyboard's `-` works at the start of the amount. The amount has a caret like the calculator's: tap inside it to change one digit and leave the rest.
+
+When the panel is short, for instance with the key rows back under it while the focus switch sends them to the app's field, the chip rows above the keypad draw smaller so the keypad keeps keys big enough to hit, rather than taking all of the squeeze itself. The calculator's function row does the same.
 
 <PhoneFrame side caption="The Unit converter panel: category chips, From/To unit rows, the swap icon, and the shared digit keypad.">
   <Shot id="tools/unit-converter-panel" alt="The Unit converter panel: category chips, From/To unit rows, the swap icon, and the shared digit keypad." />
 </PhoneFrame>
 
-**Unit converter** covers 14 categories, all converted locally: length, mass, temperature, area, volume, speed, time, data, energy, power, pressure, angle, frequency, and fuel economy. Pick a category. Pick a From and a To unit. Type a value, then tap **Insert**. The panel remembers the unit pair you used last *per category*, so switching to Volume and back to Length restores each one's own last pair rather than sharing a single memory slot.
+**Unit converter** covers 14 categories, all converted locally: length, mass, temperature, area, volume, speed, time, data, energy, power, pressure, angle, frequency, and fuel economy. Pick a category. Pick a From and a To unit. Type a value, then tap **Insert**. The panel remembers the unit pair you used last *per category*, so switching to Volume and back to Length restores each one's own last pair rather than sharing a single memory slot. Volume has centilitres (`cL`) beside millilitres and litres.
 
-**Currency converter** needs live exchange rates. It fetches from `open.er-api.com` (roughly 160 currencies, updated daily) and falls back to `frankfurter.dev` (European Central Bank, roughly 30 currencies) if that fails. The F-Droid edition starts from the jsDelivr `currency-api` instead (about 340 codes, coins included, published as open data), with Frankfurter behind it, so a fresh install there reaches only sources that are free software. The others stay one setting away. None of them needs a key. Rates are quoted against USD and cross-converted locally, so one fetch covers every pair. A refresh icon on the panel forces a new fetch. Otherwise it only refetches once the cached rates are older than the refresh interval set below, and that cache doesn't survive the keyboard process restarting, so the first open after a while can show a brief "Downloading the exchange rates…" message.
+**Currency converter** needs live exchange rates. It fetches from `open.er-api.com` (roughly 160 currencies, updated daily) and falls back to `frankfurter.dev` (European Central Bank, roughly 30 currencies) if that fails. The F-Droid edition starts from the jsDelivr `currency-api` instead (about 340 codes, coins included, published as open data), with Frankfurter behind it, so a fresh install there reaches only sources that are free software. The others stay one setting away. None of them needs a key. Rates are quoted against USD and cross-converted locally, so one fetch covers every pair. A refresh icon on the panel forces a new fetch. Otherwise it only refetches once the cached rates are older than the refresh interval set below, and that cache doesn't survive the keyboard process restarting, so the first open after a while can show a brief "Downloading the exchange rates…" message. A line above the keypad says how old the rates in use are.
 
 <PhoneFrame side caption="The Currency converter panel: a From/To currency pair, live converted amount, and the refresh icon.">
   <Shot id="tools/currency-converter-panel" alt="The Currency converter panel: a From/To currency pair, live converted amount, and the refresh icon." />
@@ -60,9 +134,26 @@ On a phone turned sideways there's no room for a row of chips over the keypad, s
 
 The currency picker pins 15 common codes to the front of the list: USD, EUR, BDT, GBP, INR, JPY, CNY, AUD, CAD, SGD, AED, SAR, MYR, TRY, PKR. Everything else the current rate table has follows, sorted alphabetically.
 
+To get to one without scrolling, tap the magnifier at the end of the From or To row and type (new in 0.6.9). A code (`cad`), a name (`canadian`), a sign (`€`) or an everyday word (`rmb`, `quid`) finds it, and <KeyCap>Enter</KeyCap> takes the first in the list. Picking the currency that's already on the other side swaps the two. The search needs the keyboard's own keys, so the floating box doesn't have it.
+
 **Cryptocurrency** rides in the same panel. With coins on (they are by default) the picker grows a **Crypto** section between the pinned codes and the alphabetical tail. Picking a coin on either side converts against it exactly like a currency. Coin prices come from `api.coinbase.com`, with the jsDelivr `currency-api` behind it and CoinGecko as the other choice (the F-Droid edition starts from `currency-api` alone), and they're only fetched when you actually pick a coin or type a coin amount. Coin results keep far more of the number than the two decimals a currency gets, since a fraction of a bitcoin at two decimals is just `0.00`. In the panel that means up to twelve decimal places with the trailing zeros stripped. The inline strip chip settles for five significant digits instead, because it has a chip's worth of room.
 
-Both converters are also reachable inline. Typing `1 ft` or `150 usd` on the strip offers a [smart chip](/smart/chips/) with the converted amount, and the sliders icon at the end of the chip opens the matching panel with the category or pair already set. That inline mechanism is covered on the smart chips page, not here.
+### Rates without a connection
+
+The keyboard can also convert at rates your browser downloaded. This is the only way to rates in the [offline build](/privacy/offline/#exchange-rates), and a fallback everywhere else, for when no source answers.
+
+1. Open the converter and tap **Paste rates** (on the offline build it's also the paste icon beside the result), or find the **Pasted rates** group on the tool's settings page.
+2. Open one of the listed pages in your browser, or copy its link. currency-api lists the most currencies, and coins too. ExchangeRate-API has about 160 currencies; Frankfurter and AllRatesToday have about 30.
+3. Select everything on the page and copy it.
+4. Come back and tap **Paste rates**.
+
+The keyboard makes no request in any of this. The browser opens the page, and the keyboard reads the clipboard only when you tap **Paste rates**. It recognises each source by the shape of its data, reads only currencies that exist, and refuses anything else with a reason: a web page instead of the data, the link instead of its page, half a page, or rates for a currency other than USD. A Coinbase exchange rates page in USD works too. After a paste, the page is taken out of the clipboard history unless you pinned it there. It stays on the clipboard itself.
+
+Pasted rates feed everything that converts money: the panel, currency chips, sums with units and the AI chat's currency tool. They stay until you paste newer ones or delete them, also after a restart. The line above the keypad shows the date the source gives and how many days old that is. A source without a date, such as Coinbase, gets the day you pasted it, and the line says so. Tap the line to paste again.
+
+In builds that can go online, pasted rates only fill in when there's nothing newer. Rates fetched on the same day or later are always used instead, so a pasted table never holds back a fresh one. A currency chip that answers from pasted rates also starts a fetch if **Fetch rates as you type** is on, and waits half an hour after a failed one before it tries again.
+
+Both converters are also reachable inline. Typing `1 ft`, `150 usd` or `1 usd to cad` on the strip offers a [smart chip](/smart/chips/) with the converted amount, and the sliders icon at the end of the chip opens the matching panel with the category or pair already set. That inline mechanism is covered on the smart chips page, not here.
 
 ### Options
 
@@ -81,13 +172,18 @@ Both converters are also reachable inline. Typing `1 ft` or `150 usd` on the str
 - **Refresh rates every**: a slider from 1 to 48 hours, defaulting to **6**. Upstream rates only update about once a day, so anything under 24 hours mostly changes how soon a *failed* fetch gets retried.
 - **Currency rates from**: a [provider list](/tools/providers/) of where fiat rates come from, best first: ExchangeRate-API, Frankfurter, AllRatesToday (European Central Bank reference rates, rebased to USD), Coinbase and the jsDelivr currency-api. The tool asks the first one that is on and the next only when it fails. Drag to reorder, switch a source off, or add one back. It starts with ExchangeRate-API then Frankfurter, or currency-api then Frankfurter in the F-Droid edition. Switch every source off and nothing is fetched.
 
+<SettingsPath path="Tools / Currency converter / Pasted rates" />
+
+- **Paste rates**: see [Rates without a connection](#rates-without-a-connection). **Get the links** lists the pages, each with a button to open it and one to copy its link. **Paste** reads the page you copied. The line under the title says how old the pasted rates are. This group is at the Advanced settings depth, except in the offline build, where it always shows.
+- **Delete the pasted rates**: shown while there are some.
+
 <SettingsPath path="Tools / Currency converter / Cryptocurrency" />
 
 - **Convert coins**: on by default. Reads amounts like `1 btc` and shows the Crypto section on the panel.
 - **Coin decimal places**: a slider from Auto to 12, defaulting to **Auto**. On Auto the panel keeps up to twelve decimal places and trims the trailing zeros, and the inline chip keeps five significant digits. Pick a number instead and both work to that count.
 - **Refresh coin prices every**: a slider from 1 to 60 minutes, defaulting to **5**.
 - **Coin prices from**: the same kind of list for coins: Coinbase, the jsDelivr currency-api and CoinGecko. It starts with Coinbase then currency-api, or currency-api alone in the F-Droid edition.
-- **Coins**: a chip for each of the 39 coins the keyboard knows, 20 of them on to begin with, plus **Add a ticker** for anything else your source quotes. At least one coin always stays on.
+- **Coins**: a chip for each of the 40 coins the keyboard knows, 20 of them on to begin with, plus **Add a ticker** for anything else your source quotes. At least one coin always stays on.
 
 [Power saving mode](/typing/power-saving/) doesn't touch either converter's own network fetch. Its background-network toggle only forces off clipboard link previews, QR-scan link previews and dictionary auto-lookup, never the currency panel opening or refreshing. See [network policy](/privacy/network/) for what leaves the device and when.
 
@@ -210,7 +306,11 @@ Three modes decide when a run ends: **Time** (the default, 30 seconds), **Word c
 
 ### Other languages
 
-The test runs in whichever language the keyboard is in. The last chip on the settings strip names that language. Tap it to pick any language your enabled layouts cover, and the keyboard switches to that language's layout and deals a fresh prompt. A spacebar language swipe during a run does the same. English, Bangla and Hindi ship their own word lists and quotations. Any other language builds its prompt from the most common words of its downloaded or imported dictionary, so a language with no dictionary yet shows a note instead of a prompt, and Quote mode is greyed out for it. On a transliterating layout such as Avro or Hindi phonetic you type the romanised keys as usual, and the test scores the native-script word that comes out. It waits for the whole word before scoring it, because a key there can't be judged as it lands: `k` is ক on its way to খ, and a conjunct isn't itself until its last key. So the syllable under the cursor stays uncoloured while you spell it, and the keys behind it are marked right or wrong once the space closes the word. Keys you backspaced away still count against you, exactly as a mistyped letter does on a direct layout. A layout that converts what you type, such as Pinyin or kana, can't be scored, and the panel says so.
+The test opens in whichever language the keyboard is in. The last chip on the settings strip names that language. Tap it to pick any language your enabled layouts cover, and you get a fresh prompt in it on the layout you already have, so you can practise Hinglish, Spanish or English on Dvorak. Suggestions and glides inside the test use the words of the language you picked. A language you've hidden from the language switcher is still in the chip's list.
+
+The keyboard changes layout only when the one on screen can't write the language: a Bangla prompt on a Latin layout, for example, or a Vietnamese prompt when you type Vietnamese with Telex. The test then borrows the layout you enabled for that language, and gives yours back when you close the panel or pick a language your own layout can type. If you switch layouts yourself during a test, the prompt stays as long as the new layout can type it, and a layout that can't deals a fresh prompt in its own language. That switch is yours, so it stays after the test.
+
+English, Bangla and Hindi ship their own word lists and quotations. Any other language builds its prompt from the most common words of its downloaded or imported dictionary, so a language with no dictionary yet shows a note instead of a prompt, and Quote mode is greyed out for it. On a transliterating layout such as Avro or Hindi phonetic you type the romanised keys as usual, and the test scores the native-script word that comes out. It waits for the whole word before scoring it, because a key there can't be judged as it lands: `k` is ক on its way to খ, and a conjunct isn't itself until its last key. So the syllable under the cursor stays uncoloured while you spell it, and the keys behind it are marked right or wrong once the space closes the word. Keys you backspaced away still count against you, exactly as a mistyped letter does on a direct layout. A layout that converts what you type, such as Pinyin or kana, can't be scored, and the panel says so.
 
 Numbers and punctuation follow the language too: a Bangla prompt gets Bangla numerals and ends its sentences with the danda. Personal bests are kept per language, so a 30-second Bangla record never overwrites a 30-second English one. The records list in settings names the language on every non-English row.
 
@@ -243,7 +343,7 @@ The calculator and the two converters are the **Calculator and converters** bund
 
 ## Details & edge cases
 
-- **What's offline, and what's direct-boot safe.** All eight tools work with no network connection except Currency, which needs one to fetch rates. Separately, Symbols, Calculator, Unit converter, Password generator, QR generator and Text repeat all still work during **direct boot**, the window right after a restart before you've unlocked the device for the first time (Text repeat's recent texts read empty until then). Currency doesn't, having no network yet, and neither does Typing test, for reasons the app doesn't surface anywhere. See [The toolbar](/tools/overview/#which-tools-work-before-you-unlock-your-phone) for the full direct-boot picture across every tool.
+- **What's offline, and what's direct-boot safe.** All eight tools work with no network connection except Currency, which needs one to fetch rates, or rates [pasted](#rates-without-a-connection) from your browser. Sums with units need their library downloaded once, and then work offline too. Separately, Symbols, Calculator, Unit converter, Password generator, QR generator and Text repeat all still work during **direct boot**, the window right after a restart before you've unlocked the device for the first time (Text repeat's recent texts read empty until then). Currency doesn't, having no network yet, and neither does Typing test, for reasons the app doesn't surface anywhere. See [The toolbar](/tools/overview/#which-tools-work-before-you-unlock-your-phone) for the full direct-boot picture across every tool.
 - **Hardware shortcuts.** With a [physical keyboard](/typing/hardware-keyboard/) attached, double-tap <KeyCap>Ctrl</KeyCap> then a letter: <KeyCap>Y</KeyCap> for Symbols, <KeyCap>L</KeyCap> for Calculator, <KeyCap>U</KeyCap> for Unit converter, <KeyCap>Q</KeyCap> for QR generator, <KeyCap>P</KeyCap> for Password generator. Currency converter, Text repeat and Typing test have no default letter. Reach them through the toolbox (<KeyCap>T</KeyCap>) or [assign one yourself](/reference/shortcuts/).
 - **Discoverable by typing.** Typing one of a tool's keywords as a standalone word offers a [smart chip](/smart/chips/) straight into it: `symbol`/`symbols`, `calc`/`calculator`, `convert`/`unit`, `currency`/`forex`, `qr`, `password`/`passgen`, `repeat`, `wpm`. Each list is editable per tool under that tool's own **Keyword shortcut** field.
 - **None of these eight are build-gated.** Unlike the scanners and handwriting, which lean on ML Kit, every build ships all eight identically (see [Which build you have](/start/editions/) if you're comparing builds).

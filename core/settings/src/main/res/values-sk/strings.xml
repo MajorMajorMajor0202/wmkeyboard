@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
     <string name="core_settings_ai_provider_compatible_label">Iná služba</string>
     <string name="core_settings_ai_provider_on_device_label">Vo vašom zariadení</string>
@@ -19,7 +21,6 @@
     <string name="core_settings_clip_shortcut_select_label">Vybrať</string>
     <string name="core_settings_clip_swipe_pin_left_label">Doľava pripne, doprava odstráni</string>
     <string name="core_settings_clip_swipe_pin_off_label">Obojsmerné odstránenie</string>
-    <string name="core_settings_clip_swipe_pin_right_label">Doprava pripne, doľava odstráni</string>
     <string name="core_settings_clip_time_copied_label">Čas skopírovania</string>
     <string name="core_settings_clip_time_expires_label">Zostávajúci čas</string>
     <string name="core_settings_clip_time_off_label">Žiadne</string>
@@ -60,6 +61,8 @@
     <string name="core_settings_glide_lookahead_confident_label">Keď je isté</string>
     <string name="core_settings_glide_lookahead_eager_label">Aktívne</string>
     <string name="core_settings_glide_lookahead_off_label">Vypnuté</string>
+    <string name="core_settings_glide_pause_letters_alternates_label">Dlhé stlačenie písmen</string>
+    <string name="core_settings_glide_pause_letters_flicks_label">Flicknúť písmená</string>
     <string name="core_settings_glide_picker_any_doubt_label">Akékoľvek pochybnosti</string>
     <string name="core_settings_glide_picker_close_calls_label">Tesné zhody</string>
     <string name="core_settings_glide_picker_every_pause_label">Každá pauza</string>

@@ -72,6 +72,9 @@ enum class ProviderProblem {
 
     /** Written by a newer build; this one does not know the type. */
     UNKNOWN,
+
+    /** A plugin's row whose plugin is off, removed, or waiting for plugins to be turned on. */
+    PLUGIN_OFF,
 }
 
 /**
@@ -103,8 +106,11 @@ data class ResolvedProvider(
     /** This row, then its [backups]: the order a fetch walks. */
     val withBackups: List<ResolvedProvider> get() = if (backups.isEmpty()) listOf(this) else listOf(copy(backups = emptyList())) + backups
 
-    /** What the list shows: the name the user gave the server, else the type's own. */
-    val customName: String get() = credential?.name?.trim().orEmpty()
+    /** What the list shows: the name the user gave the server, a plugin row's own, else the type's. */
+    val customName: String
+        get() = credential?.name?.trim().orEmpty().ifEmpty {
+            if (type === ProviderTypes.PLUGIN) com.wasimaster.wmkeyboard.core.providers.PluginProviders.row(key)?.name.orEmpty() else ""
+        }
 }
 
 /** Every credential in force: the stored list, or the one the old settings make. */
@@ -200,11 +206,15 @@ val KeyboardSettings.deeplLive: DeepLSettings
  * the callers take as "fetch nothing" rather than the client's defaults.
  */
 fun KeyboardSettings.fiatRateProviders(): List<String> =
-    resolveProviders(ProviderTool.CURRENCY_FIAT).map { it.typeId.uppercase(java.util.Locale.ROOT) }
+    resolveProviders(ProviderTool.CURRENCY_FIAT).map(::rateProviderName)
 
 /** The same for coin prices. */
 fun KeyboardSettings.cryptoRateProviders(): List<String> =
-    resolveProviders(ProviderTool.CURRENCY_CRYPTO).map { it.typeId.uppercase(java.util.Locale.ROOT) }
+    resolveProviders(ProviderTool.CURRENCY_CRYPTO).map(::rateProviderName)
+
+/** A built-in source by its `CurrencyClient.Provider` name; a plugin's row by its `plugin:` key, which the client asks through the plugin. */
+private fun rateProviderName(row: ResolvedProvider): String =
+    if (row.type === ProviderTypes.PLUGIN) row.key else row.typeId.uppercase(java.util.Locale.ROOT)
 
 /** How [tool] uses its list. */
 fun KeyboardSettings.providerMode(tool: ProviderTool, env: ProviderEnv = ProviderEnvironment.current()): ChainMode =
@@ -234,6 +244,8 @@ object ProviderResolution {
         val problem = when {
             type == null -> ProviderProblem.UNKNOWN
             !ProviderCatalog.runnable(type, env) -> ProviderProblem.UNAVAILABLE
+            type === ProviderTypes.PLUGIN ->
+                if (com.wasimaster.wmkeyboard.core.providers.PluginProviders.row(entry.key)?.runnable == true) null else ProviderProblem.PLUGIN_OFF
             type === ProviderTypes.OFFLINE_GIFS && !env.offlineGifPacks -> ProviderProblem.NEEDS_PACKS
             // DeepL works with a key, a proxy that adds one, or both.
             type === ProviderTypes.DEEPL && apiKey.isBlank() && url.isBlank() -> ProviderProblem.NEEDS_KEY
@@ -444,12 +456,15 @@ object LegacyProviders {
             )
             // The more deliberate the setup, the earlier: a named SearXNG
             // instance, then a Tavily key only the user can have put there,
-            // then Brave, whose key may be the build's.
+            // then Brave, whose key may be the build's. The keyboard's own
+            // metasearch last, always: search works with nothing set up, and
+            // anything that is set up comes first.
             ProviderTool.SEARCH -> ProviderChain(
                 buildList {
                     if (has(ProviderTypes.SEARXNG)) add(entry(ProviderTypes.SEARXNG))
                     if (hasKey(ProviderTypes.TAVILY)) add(entry(ProviderTypes.TAVILY))
                     if (hasKey(ProviderTypes.BRAVE)) add(entry(ProviderTypes.BRAVE))
+                    add(entry(ProviderTypes.METASEARCH))
                 },
             )
             ProviderTool.PHOTOS -> ProviderChain(
@@ -468,8 +483,18 @@ object LegacyProviders {
             ProviderTool.SMART_HOME -> ProviderChain(emptyList(), ChainMode.MIX)
             // Only the reader the user set up: nothing reads a photo online
             // that the user did not name.
+            // The engine the old setting chose, as the first row, and the
+            // reader the user set up. With the engine on Online, the phone's
+            // row waits switched off below the reader.
             ProviderTool.OCR -> ProviderChain(
-                buildList { if (has(ProviderTypes.VISION_OCR)) add(entry(ProviderTypes.VISION_OCR)) },
+                buildList {
+                    // An engine this build lacks (ML Kit restored on F-Droid's) is the automatic one.
+                    val engine = ocrEngineType(s.scanner.ocrEngine)
+                        ?.let { if (ProviderCatalog.runnable(it, env)) it else ProviderTypes.OCR_ON_DEVICE }
+                    if (engine != null) add(entry(engine))
+                    if (has(ProviderTypes.VISION_OCR)) add(entry(ProviderTypes.VISION_OCR))
+                    if (engine == null) add(entry(ProviderTypes.OCR_ON_DEVICE, on = false))
+                },
             )
             // New with #727: empty until a Rens server is added.
             ProviderTool.PHOTO_TRANSLATE -> ProviderChain()
@@ -720,6 +745,8 @@ object AiProviders {
 fun availableVoiceEngines(): Set<String> = buildSet {
     add(ProviderTypes.ENGINE_SYSTEM)
     add(ProviderTypes.ENGINE_SERVER)
+    // A key and the network, like the server: nothing to download.
+    add(ProviderTypes.ENGINE_GEMINI)
     if (isWhisperEnabled()) add("whisper")
     // No library off arm64 or where F-Droid stripped it (#548).
     if (com.wasimaster.wmkeyboard.core.voice.whistle.WhistleEngine.shipped) add("whistle")
@@ -730,10 +757,11 @@ fun availableVoiceEngines(): Set<String> = buildSet {
         add("moonshine")
     }
     // sherpa-onnx on ONNX Runtime, the `onnx` gate: Sherpa's streaming
-    // models and Meta's Omnilingual.
+    // models, Meta's Omnilingual and Alibaba's Qwen3-ASR (#1437).
     if (com.wasimaster.wmkeyboard.core.voice.sherpa.SherpaNative.shipped) {
         add("sherpa")
         add("omnilingual")
+        add("qwen3")
     }
     // Alpha Cephei's library, the `vosk` gate (#1165); not in F-Droid's build.
     if (com.wasimaster.wmkeyboard.core.voice.vosk.VoskNative.shipped) add("vosk")
@@ -769,7 +797,14 @@ fun KeyboardSettings.aiChoice(env: ProviderEnv = choiceEnv()): ResolvedProvider?
  */
 fun AiSettings.through(row: ResolvedProvider): AiSettings {
     val provider = AiProviders.of(row.typeId) ?: return this
-    val base = copy(provider = provider, providerKey = row.key, listed = true)
+    val extra = row.credential?.extra.orEmpty()
+    val base = copy(
+        provider = provider,
+        providerKey = row.key,
+        listed = true,
+        temperature = CredentialSpec.samplingValue(extra, CredentialSpec.TEMPERATURE, CredentialSpec.MAX_TEMPERATURE),
+        topP = CredentialSpec.samplingValue(extra, CredentialSpec.TOP_P, 1.0),
+    )
     return when (provider) {
         AiProvider.ANTHROPIC -> base.copy(anthropicKey = row.apiKey, anthropicModel = row.model)
         AiProvider.OPENAI -> base.copy(openAiKey = row.apiKey, openAiModel = row.model)
@@ -779,7 +814,12 @@ fun AiSettings.through(row: ResolvedProvider): AiSettings {
         AiProvider.BRAVE -> base.copy(braveKey = row.credential?.apiKey?.trim().orEmpty())
         AiProvider.OLLAMA -> base.copy(ollamaUrl = row.url, ollamaModel = row.model)
         AiProvider.LM_STUDIO -> base.copy(lmStudioUrl = row.url, lmStudioModel = row.model)
-        AiProvider.OPENAI_COMPATIBLE -> base.copy(compatibleUrl = row.url, compatibleKey = row.apiKey, compatibleModel = row.model)
+        AiProvider.OPENAI_COMPATIBLE -> base.copy(
+            compatibleUrl = row.url,
+            compatibleKey = row.apiKey,
+            compatibleModel = row.model,
+            compatiblePath = row.credential?.extra?.get(CredentialSpec.PATH)?.trim().orEmpty(),
+        )
         AiProvider.PRIVATEMODE -> base.copy(privatemodeKey = row.apiKey, privatemodeModel = row.model, privatemodeProxyUrl = row.url)
         AiProvider.ON_DEVICE -> base
     }
@@ -798,6 +838,67 @@ fun KeyboardSettings.voiceRows(env: ProviderEnv = choiceEnv()): List<ResolvedPro
     resolveProviders(ProviderTool.VOICE, env)
 
 /**
+ * The name the user gave the transcription server dictation in [languageId]
+ * goes to, for the voice panel's engine chip and pills (#1477); empty when
+ * it has none, or when the language has a server of its own, which is
+ * entered by address and never named.
+ */
+fun KeyboardSettings.voiceServerName(languageId: String, env: ProviderEnv = choiceEnv()): String {
+    if (!whisper.serverByLang[languageId]?.url.isNullOrBlank()) return ""
+    return voiceRows(env).firstOrNull { it.typeId == ProviderTypes.TRANSCRIPTION_SERVER.id }?.customName.orEmpty()
+}
+
+/** What dictation asks Gemini with: the key of the voice list's Gemini row (its own, else the AI tool's) and its model. */
+data class GeminiVoice(val apiKey: String, val model: String)
+
+/**
+ * The voice list's Gemini row (`ProviderTypes.GEMINI_TRANSCRIBE`) when it is
+ * on and has a key to ask with, its own or the one typed for Gemini on the AI
+ * list; null otherwise, which dictation says rather than guessing.
+ */
+fun KeyboardSettings.geminiVoice(env: ProviderEnv = choiceEnv()): GeminiVoice? =
+    voiceRows(env).firstOrNull { it.typeId == ProviderTypes.GEMINI_TRANSCRIBE.id }?.let { GeminiVoice(it.apiKey, it.model) }
+
+/** The OCR list's row for [engine], or null for [OcrEngine.ONLINE], which is the online rows. */
+fun ocrEngineType(engine: OcrEngine): ProviderType? = when (engine) {
+    OcrEngine.AUTO -> ProviderTypes.OCR_ON_DEVICE
+    OcrEngine.ML_KIT -> ProviderTypes.OCR_ML_KIT
+    OcrEngine.TESSERACT -> ProviderTypes.OCR_TESSERACT
+    OcrEngine.ONLINE -> null
+}
+
+/**
+ * The OCR engine the list's first row asks for: a row on the phone runs
+ * that engine, an online reader first means the online readers. [current]
+ * when nothing in the list is on.
+ */
+fun KeyboardSettings.ocrEngineFromList(env: ProviderEnv, current: OcrEngine): OcrEngine {
+    // A list saved before the engines were rows of it holds only online
+    // readers, which the engine setting kept off unless it said Online. It
+    // keeps that setting until an engine row is added to it.
+    val saved = providers.chains[ProviderTool.OCR]
+    if (saved != null && saved.entries.none { it.typeId in ProviderTypes.OCR_ENGINES }) return current
+    val first = resolveProviders(ProviderTool.OCR, env).firstOrNull() ?: return current
+    return when (first.typeId) {
+        ProviderTypes.OCR_ON_DEVICE.id -> OcrEngine.AUTO
+        ProviderTypes.OCR_ML_KIT.id -> OcrEngine.ML_KIT
+        ProviderTypes.OCR_TESSERACT.id -> OcrEngine.TESSERACT
+        else -> OcrEngine.ONLINE
+    }
+}
+
+/**
+ * The other AI rows a request moves on to when the one in use fails, in
+ * the list's order, with [AiSettings.fallbackNext] on. Not the phone's own
+ * model, whose engine is not the client's, and none of their own.
+ */
+private fun KeyboardSettings.aiFallbacks(env: ProviderEnv, chosen: ResolvedProvider?, stored: AiSettings): List<AiSettings> {
+    if (chosen == null || !stored.fallbackNext) return emptyList()
+    return aiRows(env).filter { it.key != chosen.key && it.typeId != ProviderTypes.ON_DEVICE_AI.id }
+        .map { stored.through(it).copy(fallbacks = emptyList()) }
+}
+
+/**
  * The settings with the providers in use written where the code that runs
  * them reads: [AiSettings] through the AI row chosen, [WhisperSettings] with
  * the first voice engine that can run and the first transcription server.
@@ -812,24 +913,45 @@ fun KeyboardSettings.voiceRows(env: ProviderEnv = choiceEnv()): List<ResolvedPro
 fun KeyboardSettings.withProviderChoices(env: ProviderEnv = choiceEnv()): KeyboardSettings {
     val stored = copy(providers = providers.copy(legacyAi = storedAi, legacyWhisper = storedWhisper))
     val choice = stored.aiChoice(env)
+    // The strip's own row (#1048), when it names one that can answer; a row
+    // removed since falls back to the AI tool's.
+    val stripRow = stored.ai.stripSuggestProvider.takeIf { it.isNotBlank() }
+        ?.let { key -> stored.aiRows(env).firstOrNull { it.key == key } }
+    val stripVia = stripRow?.let {
+        stored.ai.through(it).copy(fallbacks = emptyList(), stripSuggestVia = null, voiceTidyVia = null)
+    }
+    // Dictation's tidy the same way (Telegram 13473).
+    val tidyRow = stored.ai.voiceTidyProvider.takeIf { it.isNotBlank() }
+        ?.let { key -> stored.aiRows(env).firstOrNull { it.key == key } }
+    val tidyVia = tidyRow?.let {
+        stored.ai.through(it).copy(fallbacks = emptyList(), stripSuggestVia = null, voiceTidyVia = null)
+    }
     val ai = if (choice != null) {
-        stored.ai.through(choice)
+        stored.ai.through(choice).copy(
+            fallbacks = stored.aiFallbacks(env, choice, stored.ai),
+            stripSuggestVia = stripVia,
+            voiceTidyVia = tidyVia,
+        )
     } else {
         stored.ai.copy(
             listed = false,
             provider = if (stored.ai.provider == AiProvider.ON_DEVICE) AiProvider.ANTHROPIC else stored.ai.provider,
+            stripSuggestVia = stripVia,
+            voiceTidyVia = tidyVia,
         )
     }
     val voices = stored.voiceRows(env)
-    val server = voices.firstOrNull { it.typeId == ProviderTypes.TRANSCRIPTION_SERVER.id }
+    // A plugin's voice row is a server whose address is its key.
+    val server = voices.firstOrNull { it.typeId == ProviderTypes.TRANSCRIPTION_SERVER.id || it.typeId == ProviderTypes.PLUGIN.id }
     val whisper = stored.whisper.copy(
         engine = voices.firstNotNullOfOrNull { ProviderTypes.VOICE_ENGINES[it.typeId] } ?: ProviderTypes.ENGINE_SYSTEM,
-        serverUrl = server?.url.orEmpty(),
+        serverUrl = server?.let { if (it.type === ProviderTypes.PLUGIN) it.key else it.url }.orEmpty(),
         serverKey = server?.apiKey.orEmpty(),
         serverModel = server?.model.orEmpty(),
         serverPath = server?.credential?.extra?.get(CredentialSpec.PATH)?.trim().orEmpty(),
     )
-    return stored.copy(ai = ai, whisper = whisper)
+    val scanner = stored.scanner.copy(ocrEngine = stored.ocrEngineFromList(env, stored.scanner.ocrEngine))
+    return stored.copy(ai = ai, whisper = whisper, scanner = scanner)
 }
 
 /**

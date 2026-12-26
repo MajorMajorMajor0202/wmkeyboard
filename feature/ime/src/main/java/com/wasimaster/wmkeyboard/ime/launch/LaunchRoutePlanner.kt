@@ -25,9 +25,11 @@ import com.wasimaster.wmkeyboard.ime.launch.DeviceTraits.Companion.SDK_16
  * - **Split screen**: launch-adjacent works straight from a keyboard on 12L to
  *   13 before QPR1. From 13 QPR1 `ActivityStarter` drops the flag when no
  *   source activity is given, so the keyboard starts it from its trampoline.
- *   Huawei has its own split modes. The accessibility switch only works where
- *   a skin kept a handler for it (AOSP removed it in 12L), and the shell route
- *   is WM Shell's own `moveToSideStage` command, there from Android 14.
+ *   Huawei has its own split modes. ColorOS wraps a launch-adjacent start in
+ *   a split container around the starting activity, so the trampoline cannot
+ *   split there and the shell route leads. The accessibility switch only works
+ *   where a skin kept a handler for it (AOSP removed it in 12L), and the shell
+ *   route is WM Shell's own `moveToSideStage` command, there from Android 14.
  */
 object LaunchRoutePlanner {
 
@@ -48,6 +50,17 @@ object LaunchRoutePlanner {
             RomFamily.MOTOROLA -> add(LaunchRoute.FLOAT_MOTOROLA)
             RomFamily.MEIZU -> add(LaunchRoute.FLOAT_MEIZU)
             RomFamily.NUBIA -> add(LaunchRoute.FLOAT_NUBIA)
+            // XOS and HiOS float apps in a multi-window display area of their
+            // own ("Thunderback"): the shell arms the package, then the launch
+            // lands there. The arm is a binder call by transaction number,
+            // which is only known for XOS on Android 16 (Telegram 17662), so
+            // it is offered there alone. Without the shell, or on another
+            // Android, freeform stays the guess, and calibration only keeps it
+            // where the probe's window really came up small.
+            RomFamily.TRANSSION -> {
+                if (t.shell && t.sdk == SDK_16) add(LaunchRoute.FLOAT_TRANSSION)
+                add(LaunchRoute.FLOAT_FREEFORM)
+            }
             RomFamily.CHROMEOS -> add(LaunchRoute.FLOAT_FREEFORM)
             RomFamily.AOSP -> if (freeformLike) add(LaunchRoute.FLOAT_FREEFORM)
         }
@@ -60,8 +73,17 @@ object LaunchRoutePlanner {
 
     fun split(t: DeviceTraits): List<LaunchRoute> = buildList {
         if (!t.splitFramework) return@buildList
+        val shellSplit = t.shell && t.sdk >= SDK_14
         if (t.family == RomFamily.HUAWEI || t.family == RomFamily.HONOR) add(LaunchRoute.SPLIT_HUAWEI)
-        if (t.sdk >= SDK_12L) {
+        // ColorOS turns a launch-adjacent start into its own split container
+        // around the source activity, which is the trampoline: the trampoline
+        // closes, the container goes, and the app is left full screen
+        // (CPH2481, ColorOS 15). It only looked right when the app beside was
+        // the keyboard's own, which is what a check from settings splits with.
+        // The shell's split command is a real split there.
+        if (t.family == RomFamily.COLOROS) {
+            if (shellSplit) add(LaunchRoute.SPLIT_SHELL)
+        } else if (t.sdk >= SDK_12L) {
             if (t.adjacentNeedsSource) {
                 add(LaunchRoute.SPLIT_TRAMPOLINE_ADJ_FIRST)
                 add(LaunchRoute.SPLIT_TRAMPOLINE_PLAIN_FIRST)
@@ -73,7 +95,7 @@ object LaunchRoutePlanner {
         // The switch: below 12L it is AOSP's own; above, only where the skin
         // still lists it among the system actions (or nobody could ask yet).
         if (t.helperOn && (t.sdk < SDK_12L || t.toggleSplitAction != false)) add(LaunchRoute.SPLIT_HELPER)
-        if (t.shell && t.sdk >= SDK_14) add(LaunchRoute.SPLIT_SHELL)
+        if (shellSplit && LaunchRoute.SPLIT_SHELL !in this) add(LaunchRoute.SPLIT_SHELL)
     }
 
     /**

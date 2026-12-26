@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.kaomoji.KaomojiUi
 import com.wasimaster.wmkeyboard.ime.kaomoji.KaomojiCallbacks
 import androidx.compose.runtime.collectAsState
@@ -53,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,6 +66,10 @@ import com.wasimaster.wmkeyboard.ime.FocusRegion
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
 import com.wasimaster.wmkeyboard.ime.R
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderGap
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderRow
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelMetrics
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelHeaderField
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -74,6 +78,18 @@ import kotlin.math.roundToInt
  * it (issue #63): the category tabs, the search pill and the grid. What used to
  * be one `EmojiPanel` composable, cut at the seams the layout can now move.
  */
+
+/**
+ * Sentinel tab id for the Suggested tab (#1554): emoji for the words before
+ * the caret. ★ keeps it clear of the catalog's category names, as [RECENT_TAB].
+ */
+internal const val SUGGESTED_TAB = "★suggested"
+
+/**
+ * Sentinel tab id for the Favourites tab (#1723): the starred emoji, in a tab
+ * of their own instead of pinned to the front of the history.
+ */
+internal const val FAVOURITES_TAB = "★favourites"
 
 /** Everything the emoji components call back into the service with. */
 @Immutable
@@ -116,6 +132,10 @@ internal class EmojiPanelSession(
     /** Gender/role variants (🏃‍♀️, 👨‍⚕️…) collapsed under their base emoji. */
     val variantChildren: Map<String, List<String>>,
     val history: List<String>,
+    /** The Suggested tab's emoji (#1554); empty when the tab is not shown. */
+    val suggested: List<String>,
+    /** The Favourites tab's emoji (#1723); empty when the tab is not shown. */
+    val favourites: List<String>,
     val historyMode: EmojiTabMode,
     /** The user-sized grid cell; never smaller than the glyph plus its padding. */
     val gridCell: Dp,
@@ -154,8 +174,17 @@ internal fun rememberEmojiPanelSession(state: KeyboardUiState, kaomoji: KaomojiU
             .groupBy({ it.first }, { it.second })
     }
     val historyMode = state.settings.emojiTabMode
+    // Their own tab (#1723), when that is on: the history then leaves them out
+    // rather than pinning them to its front.
+    val favouritesTab = state.settings.emoji.favouritesTab
+    val favourites = if (!favouritesTab) {
+        emptyList()
+    } else {
+        state.emojiFavourites.let { if (state.hiddenEmoji.isEmpty()) it else it.filterNot { e -> e in state.hiddenEmoji } }
+    }
     val history = (if (historyMode == EmojiTabMode.MOST_USED) state.emojiFrequents else state.emojiRecents)
         .let { if (state.hiddenEmoji.isEmpty()) it else it.filterNot { e -> e in state.hiddenEmoji } }
+        .let { if (favourites.isEmpty()) it else it.filterNot { e -> e in favourites } }
     val categoryOrder = state.settings.emoji.categoryOrder
     val hiddenCategories = state.settings.emoji.hiddenCategories
     val emojiOrder = state.settings.emoji.categoryEmojiOrder
@@ -166,18 +195,32 @@ internal fun rememberEmojiPanelSession(state: KeyboardUiState, kaomoji: KaomojiU
     val hasHistory = historyMode != EmojiTabMode.OFF && history.isNotEmpty()
     // Kaomoji and emoticons sit after the Unicode categories: opt-in extras,
     // and appending them leaves every existing tab where muscle memory expects it.
+    // Emoji categories can move them among the categories, as it moves those.
     // One tab for the kaomoji library, or two with the emoticons split off.
-    val textArtTabs = state.settings.emoji.kaomojiTabs
+    // The Kaomoji tool shows the tab while the panel it opened is up, with
+    // the setting off too.
+    val tabRequest = state.emojiTabRequest
+    val textArtTabs = state.settings.emoji.kaomojiTabs || tabRequest?.tab == KAOMOJI_TAB
     val kaomojiSettings = state.settings.emoji.kaomoji
     val splitEmoticons = kaomojiSettings.splitEmoticons
-    val tabs = remember(categories, hasHistory, textArtTabs, splitEmoticons) {
-        buildList {
-            if (hasHistory) add(RECENT_TAB)
-            addAll(categories)
+    // First when it has anything (#1554): the emoji for what was just written
+    // are the likeliest pick, so the panel opens on them.
+    val suggested = if (state.settings.emoji.suggestedTab) state.emojiSuggested else emptyList()
+    val hasSuggested = suggested.isNotEmpty()
+    val hasFavourites = favourites.isNotEmpty()
+    val tabs = remember(categories, categoryOrder, hasHistory, hasSuggested, hasFavourites, textArtTabs, splitEmoticons) {
+        // At the end unless moved on the Emoji categories screen.
+        val textArt = buildList {
             if (textArtTabs) {
                 add(KAOMOJI_TAB)
                 if (splitEmoticons) add(EMOTICON_TAB)
             }
+        }
+        buildList {
+            if (hasSuggested) add(SUGGESTED_TAB)
+            if (hasFavourites) add(FAVOURITES_TAB)
+            if (hasHistory) add(RECENT_TAB)
+            addAll(EmojiOrder.withExtraTabs(categories, textArt, categoryOrder))
         }
     }
     // One pager for the panel's life; the page count follows the tab list
@@ -189,8 +232,8 @@ internal fun rememberEmojiPanelSession(state: KeyboardUiState, kaomoji: KaomojiU
     // every emoji tap emits fresh state, and this must not run per tap.
     val continuous = state.settings.emoji.continuousScroll
     val sections = if (continuous) {
-        remember(tabs, history, state.emojiCatalog, emojiOrder, state.hiddenEmoji, kaomoji.library, kaomoji.views, kaomojiSettings) {
-            EmojiSections.build(tabs, history, state.emojiCatalog, emojiOrder, state.hiddenEmoji) { tab ->
+        remember(tabs, history, suggested, favourites, state.emojiCatalog, emojiOrder, state.hiddenEmoji, kaomoji.library, kaomoji.views, kaomojiSettings) {
+            EmojiSections.build(tabs, history, state.emojiCatalog, emojiOrder, state.hiddenEmoji, suggested, favourites) { tab ->
                 kaomojiListItems(tab, kaomoji, kaomojiSettings)
             }
         }
@@ -205,11 +248,18 @@ internal fun rememberEmojiPanelSession(state: KeyboardUiState, kaomoji: KaomojiU
     // The reorder flag lives on the session object, which a new history list
     // replaces; it is held outside so the sheet survives a favourite landing.
     val reorderOpen = remember { mutableStateOf(false) }
-    return remember(tabs, pagerState, listState, sections, variantChildren, history, historyMode, gridCell, columns) {
+    val session = remember(tabs, pagerState, listState, sections, variantChildren, history, suggested, favourites, historyMode, gridCell, columns) {
         EmojiPanelSession(
-            tabs, pagerState, listState, sections, variantChildren, history, historyMode, gridCell, columns, reorderOpen,
+            tabs, pagerState, listState, sections, variantChildren, history, suggested, favourites, historyMode, gridCell, columns, reorderOpen,
         )
     }
+    // A tool asked for a tab (the Kaomoji tool): turned to once per ask.
+    LaunchedEffect(tabRequest?.serial) {
+        val wanted = tabRequest?.tab ?: return@LaunchedEffect
+        val index = session.tabs.indexOf(wanted)
+        if (index >= 0) session.goTo(index)
+    }
+    return session
 }
 
 /** The emoji component for [kind]; a kind of another panel draws nothing. */
@@ -289,7 +339,11 @@ private fun EmojiTabsField(state: KeyboardUiState, session: EmojiPanelSession) {
         ) {
             tabs.forEachIndexed { index, tab ->
                 EmojiTab(
-                    slot = emojiTabSlot(tab, mostUsed),
+                    slot = when (tab) {
+                        SUGGESTED_TAB -> IconSlots.EMOJI_TAB_SUGGESTED
+                        FAVOURITES_TAB -> IconSlots.EMOJI_TAB_FAVOURITES
+                        else -> emojiTabSlot(tab, mostUsed)
+                    },
                     description = emojiTabTitle(tab, mostUsed),
                     label = textArtTabLabel(tab),
                     selected = index == selected,
@@ -403,7 +457,7 @@ private fun EmojiSearchFieldCell(state: KeyboardUiState, callbacks: EmojiFieldCa
                 onClear = callbacks.onSearchClear,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .focusRing(focused, RoundedCornerShape(20.dp)),
+                    .focusRing(focused, LocalKbTheme.current.cardShape()),
             )
         }
     }
@@ -439,7 +493,7 @@ internal fun EmojiGridField(
                 results.getOrNull(index)?.let { callbacks.onEmoji(emojiDisplay(state, it)) }
             },
         )
-        ScrollFocusIntoView(focusedResult) { resultsGrid.animateScrollToItem(it) }
+        ScrollFocusIntoView(focusedResult) { resultsGrid.revealItem(it) }
         LazyVerticalGrid(
             state = resultsGrid,
             columns = session.columns,
@@ -468,7 +522,9 @@ internal fun EmojiGridField(
             // Faces whose tag or text matches, after the emoji, when the
             // kaomoji tab is on and the user left them in search.
             val faces = if (state.settings.emoji.kaomojiTabs && state.settings.emoji.kaomoji.inSearch) {
-                kaomoji.library.search(state.emojiQuery, null).take(KaomojiSearchLimit)
+                kaomoji.library.search(
+                    state.emojiQuery, null, kaomojiStemMatcher(state.language.localeTag, state.emojiQuery),
+                ).take(KaomojiSearchLimit)
             } else {
                 emptyList()
             }
@@ -547,11 +603,14 @@ internal fun EmojiGridField(
                 // Both views at once (#970): the most used first, a short run of
                 // them under its own heading, then the recents under theirs.
                 val both = session.historyMode == EmojiTabMode.BOTH
-                val mostUsed = remember(both, state.emojiFrequents, state.hiddenEmoji) {
+                val favouritesApart = session.favourites
+                val mostUsed = remember(both, state.emojiFrequents, state.hiddenEmoji, favouritesApart) {
                     if (!both) {
                         emptyList()
                     } else {
-                        state.emojiFrequents.filterNot { it in state.hiddenEmoji }.take(BothMostUsedCount)
+                        state.emojiFrequents
+                            .filterNot { it in state.hiddenEmoji || it in favouritesApart }
+                            .take(BothMostUsedCount)
                     }
                 }
                 // What the focus ring walks: the cells in the order they are drawn.
@@ -567,7 +626,7 @@ internal fun EmojiGridField(
                         onActivate = { index -> cells.getOrNull(index)?.let(callbacks.onEmoji) },
                     )
                 }
-                ScrollFocusIntoView(focusedHistory) { historyGrid.animateScrollToItem(it) }
+                ScrollFocusIntoView(focusedHistory) { historyGrid.revealItem(it) }
                 LazyVerticalGrid(
                     state = historyGrid,
                     columns = session.columns,
@@ -627,8 +686,18 @@ internal fun EmojiGridField(
             }
         } else {
             val emojiOrder = state.settings.emoji.categoryEmojiOrder
-            val emojis = remember(state.emojiCatalog, tab, state.hiddenEmoji, emojiOrder) {
-                EmojiOrder.emoji(state.emojiCatalog, tab, emojiOrder, state.hiddenEmoji)
+            // The Suggested (#1554) and Favourites (#1723) tabs are category
+            // pages of their own lists. Favourites are exact sequences, as
+            // on the history page: no variant swap, a pick commits as it is.
+            val exact = tab == FAVOURITES_TAB
+            val emojis = if (tab == SUGGESTED_TAB) {
+                session.suggested
+            } else if (exact) {
+                session.favourites
+            } else {
+                remember(state.emojiCatalog, tab, state.hiddenEmoji, emojiOrder) {
+                    EmojiOrder.emoji(state.emojiCatalog, tab, emojiOrder, state.hiddenEmoji)
+                }
             }
             val categoryGrid = rememberLazyGridState()
             val focusedEmoji = state.focusedIndex().takeIf { page == pagerState.currentPage }
@@ -638,11 +707,11 @@ internal fun EmojiGridField(
                     count = emojis.size,
                     columns = adaptiveColumns(categoryGrid),
                     onActivate = { index ->
-                        emojis.getOrNull(index)?.let { callbacks.onEmoji(emojiDisplay(state, it)) }
+                        emojis.getOrNull(index)?.let { callbacks.onEmoji(if (exact) it else emojiDisplay(state, it)) }
                     },
                 )
             }
-            ScrollFocusIntoView(focusedEmoji) { categoryGrid.animateScrollToItem(it) }
+            ScrollFocusIntoView(focusedEmoji) { categoryGrid.revealItem(it) }
             LazyVerticalGrid(
                 state = categoryGrid,
                 columns = session.columns,
@@ -656,11 +725,11 @@ internal fun EmojiGridField(
                         base = emoji,
                         // The grid honours the global default skin tone too (and
                         // the last-used variant when that override is on).
-                        display = emojiDisplay(state, emoji),
+                        display = if (exact) emoji else emojiDisplay(state, emoji),
                         state = state,
-                        genderVariants = variantChildren[emoji].orEmpty(),
+                        genderVariants = if (exact) emptyList() else variantChildren[emoji].orEmpty(),
                         onTap = callbacks.onEmoji,
-                        onPick = { variant -> callbacks.onEmojiVariant(emoji, variant) },
+                        onPick = if (exact) callbacks.onEmoji else ({ variant -> callbacks.onEmojiVariant(emoji, variant) }),
                         onFavourite = callbacks.onEmojiFavourite,
                         onReorderFavourites = onReorderFavourite,
                         onLongPress = callbacks.onLongPress,
@@ -679,15 +748,17 @@ internal fun EmojiGridField(
  * The panel while a search is being typed: the key rows come back under it
  * (they are how the query gets typed), so it shrinks to the search pill plus
  * a couple of result rows, and the layout's own grid stands down until the
- * search is closed. Unchanged from before the panel became a layout.
+ * search is closed. With the keys put down it has the switch and the height
+ * bar again (see [emojiSearchSize]).
  */
 @Composable
 internal fun EmojiSearchPanel(
     state: KeyboardUiState,
     session: EmojiPanelSession,
-    callbacks: EmojiFieldCallbacks,
+    panel: PanelLayoutCallbacks,
     onClose: () -> Unit,
 ) {
+    val callbacks = panel.emoji
     val fullBleed = state.settings.emojiFullBleed
     // The always-on emoji row hides while this panel is open; absorbing its
     // height here keeps the keyboard from resizing on panel switches. Search
@@ -698,29 +769,23 @@ internal fun EmojiSearchPanel(
     // the keys (#161); it comes out of the panel, so opening search still does
     // not resize the window.
     val strip = captureStripHeight(state)
-    val wanted = if (fullBleed) {
-        EmojiSearchPanelHeight + fullBleedHiddenRows(state, macroRowAtPanelOpen(state)) - strip
+    val hidden = if (fullBleed) {
+        fullBleedHiddenRows(state, macroRowAtPanelOpen(state))
     } else {
-        EmojiSearchPanelHeight + topBarHeight(state.settings) + barCompensation - strip
+        topBarHeight(state.settings) + barCompensation
     }
-    // Fitted to the screen with the keys underneath (#333): sideways, the
-    // panel and the keys together outgrew the window and squashed the keys.
-    val height = toolPanelHeight(state, wanted, floor = FullBleedHeaderHeight)
+    val size = emojiSearchSize(state, EmojiSearchPanelHeight + hidden - strip, hidden, panel.onMediaPanelHeight)
+    val switch = searchSwitch(state)
     Column(
-        modifier = Modifier
+        modifier = size.probe
             .fillMaxWidth()
-            .height(height),
+            .height(size.height),
     ) {
+        size.bar?.invoke()
         if (fullBleed) {
             // Full-bleed header, standing in for the toolbar it replaced: back
             // to the keys, then the search pill.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            PanelHeaderRow {
                 ToolCircle(
                     slot = IconSlots.CHROME_PANEL_BACK,
                     description = stringResource(R.string.ime_panel_back_desc),
@@ -732,10 +797,12 @@ internal fun EmojiSearchPanel(
                     onEmojiQueryTap = callbacks.onQueryTap,
                     onSearchFieldDelete = callbacks.onSearchFieldDelete,
                     onClear = callbacks.onSearchClear,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 6.dp, end = 2.dp),
+                    modifier = panelHeaderField(),
                 )
+                if (switch.pill) {
+                    MediaTabsPill(state, panel.onPanelChange)
+                    PanelHeaderGap()
+                }
             }
         }
         Box(modifier = Modifier.weight(1f)) {
@@ -743,16 +810,26 @@ internal fun EmojiSearchPanel(
         }
         // The search field sits under the grid, beside the keys typing into it.
         if (!fullBleed) {
-            EmojiSearchField(
-                state = state,
-                onEmojiQueryTap = callbacks.onQueryTap,
-                onSearchFieldDelete = callbacks.onSearchFieldDelete,
-                onClear = callbacks.onSearchClear,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+                    .padding(horizontal = PanelMetrics.RowInset, vertical = PanelMetrics.RowGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EmojiSearchField(
+                    state = state,
+                    onEmojiQueryTap = callbacks.onQueryTap,
+                    onSearchFieldDelete = callbacks.onSearchFieldDelete,
+                    onClear = callbacks.onSearchClear,
+                    modifier = Modifier.weight(1f),
+                )
+                if (switch.pill) {
+                    Box(Modifier.width(PanelMetrics.RowInset))
+                    MediaTabsPill(state, panel.onPanelChange)
+                }
+            }
         }
+        switch.row?.let { SearchSwitchRow(state, it, panel, onClose, switch.gridWeight) }
     }
 }
 

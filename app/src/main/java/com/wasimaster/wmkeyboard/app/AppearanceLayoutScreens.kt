@@ -1,8 +1,11 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
+import com.wasimaster.wmkeyboard.core.settings.ArrowRowHeightRange
 import com.wasimaster.wmkeyboard.core.settings.DefaultToolbarKeys
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,8 +28,11 @@ import com.wasimaster.wmkeyboard.core.settings.KeyLabelCase
 import com.wasimaster.wmkeyboard.core.settings.HintOffsetRange
 import com.wasimaster.wmkeyboard.core.settings.LabelOffsetRange
 import com.wasimaster.wmkeyboard.core.settings.ArrowKey
+import com.wasimaster.wmkeyboard.core.settings.SecondToolbarHeightRange
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,23 +52,30 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.core.settings.BottomRowHeightRange
 import com.wasimaster.wmkeyboard.core.settings.GlobeTypingGuardMsRange
 import com.wasimaster.wmkeyboard.core.settings.BoardCorner
 import com.wasimaster.wmkeyboard.core.settings.BoardCornerRadiusRange
+import com.wasimaster.wmkeyboard.core.settings.KeyGapAxisScaleRange
 import com.wasimaster.wmkeyboard.core.settings.SidePadScaleRange
+import com.wasimaster.wmkeyboard.core.settings.FieldButtonRange
 import com.wasimaster.wmkeyboard.core.settings.ToolHeightRange
 import com.wasimaster.wmkeyboard.core.settings.ToolWidthRange
 import com.wasimaster.wmkeyboard.core.settings.ToolbarHeightRange
-import com.wasimaster.wmkeyboard.core.settings.KeepToolsMinutesRange
+import com.wasimaster.wmkeyboard.core.settings.KeepToolsSecondsStops
+import com.wasimaster.wmkeyboard.core.settings.StatusIconSettings
+import com.wasimaster.wmkeyboard.core.settings.PlainSuggestionTextScale
+import com.wasimaster.wmkeyboard.core.settings.SuggestionTextScaleRange
 import com.wasimaster.wmkeyboard.core.settings.ToolbarPaddingRange
 import com.wasimaster.wmkeyboard.core.settings.stripToolboxSwipes
+import com.wasimaster.wmkeyboard.core.settings.toolbarShowsToolbox
 import com.wasimaster.wmkeyboard.core.addons.AddonType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wasimaster.wmkeyboard.core.addons.AddonStore
@@ -76,12 +89,15 @@ import com.wasimaster.wmkeyboard.ime.ui.gestureBarAtBottom
 import com.wasimaster.wmkeyboard.ime.ui.keyboardCanHideSystemKeyboardBar
 import com.wasimaster.wmkeyboard.core.settings.autoBottomPaddingDp
 import com.wasimaster.wmkeyboard.core.settings.KeyboardAlignment
+import com.wasimaster.wmkeyboard.core.settings.FloatingDockPress
+import com.wasimaster.wmkeyboard.core.settings.SplitHalfWidthRange
 import com.wasimaster.wmkeyboard.core.settings.FloatingHandlePosition
 import com.wasimaster.wmkeyboard.core.settings.floatingFor
 import com.wasimaster.wmkeyboard.core.settings.oneHandedLayoutChoices
 import com.wasimaster.wmkeyboard.core.script.NumeralCommitScope
 import com.wasimaster.wmkeyboard.core.settings.DefaultToolbarTools
 import com.wasimaster.wmkeyboard.core.settings.ToolKey
+import com.wasimaster.wmkeyboard.core.settings.ToolHoldAction
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.settings.key
 import com.wasimaster.wmkeyboard.core.settings.isSupportedTool
@@ -99,10 +115,12 @@ import com.wasimaster.wmkeyboard.core.settings.ActionOnlyTools
 import com.wasimaster.wmkeyboard.core.settings.ToolboxLayout
 import com.wasimaster.wmkeyboard.core.settings.ToolboxSort
 import com.wasimaster.wmkeyboard.core.settings.ToolboxPageSizeRange
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SwapHoriz
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ViewColumn
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ViewWeek
@@ -220,6 +238,16 @@ internal fun AppearanceSettings(
     }
 
     SettingsGroup {
+        // In the order of their names, which is how this list reads (#1860).
+        item(level = SettingLevel.STANDARD) {
+            NavRow(
+                R.string.animations_title,
+                stringResource(R.string.animations_subtitle),
+                route = ANIMATIONS_ROUTE,
+            ) {
+                onNavigate(ANIMATIONS_ROUTE)
+            }
+        }
         // The key rows have a page of their own (#1318), beside the toolbar's
         // and the toolbox's: nine sliders laid out here pushed those two doors
         // to the bottom of a long scroll.
@@ -230,6 +258,17 @@ internal fun AppearanceSettings(
                 route = "appearance/keys",
             ) {
                 onNavigate("appearance/keys")
+            }
+        }
+        // The same page Key press opens: how the bubble over a pressed key
+        // looks is as much a matter of looks as of presses (#1859).
+        item(level = SettingLevel.STANDARD) {
+            NavRow(
+                R.string.keypress_popup_group_title,
+                stringResource(R.string.keypress_popup_group_subtitle),
+                route = "keypress/popup",
+            ) {
+                onNavigate("keypress/popup")
             }
         }
         item(level = SettingLevel.STANDARD) {
@@ -353,6 +392,7 @@ internal fun AppearanceKeysSettings(
                 ),
                 selected = settings.watch { it.layoutBehavior.hintCorner },
                 default = SettingsDefaults.layoutBehavior.hintCorner,
+                info = stringResource(R.string.appearance_key_hint_corner_info),
             ) { scope.launch { repository.setHintCorner(it) } }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -375,6 +415,7 @@ internal fun AppearanceKeysSettings(
                 range = HintOffsetRange.first.toFloat()..HintOffsetRange.last.toFloat(),
                 display = { dpFormat.format(it.roundToInt()) },
                 default = SettingsDefaults.layoutBehavior.hintOffsetXDp.toFloat(),
+                info = stringResource(R.string.appearance_key_hint_offset_x_info),
             ) { scope.launch { repository.setHintOffsetXDp(it.roundToInt()) } }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -385,6 +426,7 @@ internal fun AppearanceKeysSettings(
                 range = LabelOffsetRange.first.toFloat()..LabelOffsetRange.last.toFloat(),
                 display = { dpFormat.format(it.roundToInt()) },
                 default = SettingsDefaults.layoutBehavior.labelOffsetXDp.toFloat(),
+                info = stringResource(R.string.appearance_key_label_offset_x_info),
             ) { scope.launch { repository.setLabelOffsetXDp(it.roundToInt()) } }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -395,12 +437,13 @@ internal fun AppearanceKeysSettings(
                 range = LabelOffsetRange.first.toFloat()..LabelOffsetRange.last.toFloat(),
                 display = { dpFormat.format(it.roundToInt()) },
                 default = SettingsDefaults.layoutBehavior.labelOffsetYDp.toFloat(),
+                info = stringResource(R.string.appearance_key_label_offset_y_info),
             ) { scope.launch { repository.setLabelOffsetYDp(it.roundToInt()) } }
         }
         // Drawn only once something has actually moved. Theme, font and icons
         // are excluded: they lead to their own screens and are not what "reset
         // the sliders" means. The toolbar and toolbox pages reset themselves.
-        item(visible = appearanceMoved, level = SettingLevel.STANDARD) {
+        item(visible = appearanceMoved, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ActionRow(
                 title = R.string.appearance_reset_title,
                 subtitle = stringResource(R.string.appearance_reset_subtitle),
@@ -431,6 +474,7 @@ internal fun AppearanceToolbarSettings(
     val stripSwipes = settings.watch { it.stripToolboxSwipes() }
     val labelsOn = settings.watch { it.toolbarLabels }
     val keepTools = settings.watch { it.toolbarBehavior.keepToolsAcrossApps }
+    val alarmIconOn = settings.watch { it.toolbarBehavior.statusIcons.alarm }
     val toolCircleOn = settings.watch { it.toolCircleRadiusDp > 0 }
     val stripShown = settings.watch { it.toolbarBehavior.showStrip }
     val overTheme = settings.watch { it.toolbarBehavior.sizeOverTheme }
@@ -471,6 +515,7 @@ internal fun AppearanceToolbarSettings(
             },
             onDismiss = { toolShapePickerOpen = false },
             title = R.string.appearance_tool_shape_title,
+            offerNone = true,
         )
     }
     if (confirmDisableToolbar) {
@@ -564,18 +609,30 @@ internal fun AppearanceToolbarSettings(
                     default = SettingsDefaults.toolbarBehavior.stripOnlyWithWords,
                 ) { scope.launch { repository.setToolbarStripOnlyWithWords(it) } }
             }
-            // The toolbox button before the pinned tools (#970) can go once the
-            // strip has a toolbox button of its own. The strip's arrow can go
-            // any time: a swipe up anywhere on the strip opens the tools.
+            // The way back from here to the strip's own settings (#413), the
+            // other half of the door Suggestions has to this page.
+            item(level = SettingLevel.STANDARD) {
+                NavRow(
+                    title = R.string.appearance_strip_words_title,
+                    subtitle = stringResource(R.string.appearance_strip_words_subtitle),
+                    route = "typing/suggestions",
+                ) {
+                    SettingsHighlight.request(R.string.typing_suggestions_first_title)
+                    onNavigate("typing/suggestions")
+                }
+            }
+            // The toolbox button before the pinned tools (#970) can go even
+            // with none on the strip, for someone who has pinned all they use
+            // (#1670). The strip's arrow can go any time too: a swipe up
+            // anywhere on the strip opens the tools.
             item(level = SettingLevel.ADVANCED) {
                 ToggleSetting(
                     R.string.appearance_toolbar_bar_toolbox_title,
                     stringResource(R.string.appearance_toolbar_bar_toolbox_subtitle),
-                    settings.watch { it.toolbarBehavior.barToolbox || !it.stripToolboxSwipes() },
-                    enabled = stripSwipes,
-                    disabledReason = DisabledReason(stringResource(R.string.appearance_toolbar_needs_strip_toolbox)),
+                    settings.watch { it.toolbarShowsToolbox(toolOpen = false) },
                     default = SettingsDefaults.toolbarBehavior.barToolbox,
-                ) { scope.launch { repository.setToolbarBarToolbox(it) } }
+                    info = stringResource(R.string.appearance_toolbar_bar_toolbox_info),
+                ) { scope.launch { repository.setToolbarBarToolbox(it, onlyOne = !stripSwipes) } }
             }
             if (placement == ToolbarPlacement.STRIP || placement == ToolbarPlacement.ON_DEMAND_ROW) item(level = SettingLevel.ADVANCED) {
                 ToggleSetting(
@@ -583,6 +640,7 @@ internal fun AppearanceToolbarSettings(
                     stringResource(R.string.appearance_toolbar_tools_arrow_subtitle),
                     settings.watch { it.toolbarBehavior.toolsArrow },
                     default = SettingsDefaults.toolbarBehavior.toolsArrow,
+                    info = stringResource(R.string.appearance_toolbar_tools_arrow_info),
                 ) { scope.launch { repository.setToolbarToolsArrow(it) } }
             }
             // Sideways only (#970): a column down one side of the keys in
@@ -642,12 +700,45 @@ internal fun AppearanceToolbarSettings(
                         if (ms == 0) {
                             context.getString(R.string.appearance_toolbar_hold_delay_system)
                         } else {
-                            context.getString(R.string.keypress_value_ms, ms)
+                            context.safeString(R.string.keypress_value_ms, ms)
                         }
                     },
                     info = stringResource(R.string.appearance_toolbar_hold_delay_info),
                     default = SettingsDefaults.toolbarBehavior.holdDelayMs.toFloat(),
                 ) { scope.launch { repository.setToolbarHoldDelayMs(toolbarHoldDelayStep(it)) } }
+            }
+            // The back arrow's hold, which goes straight back to the keys,
+            // with a wait of its own (#1906): short enough to be all but
+            // instant for someone who steps back with the phone's Back.
+            item(level = SettingLevel.ADVANCED) {
+                val context = LocalContext.current
+                SliderSetting(
+                    R.string.appearance_toolbar_back_hold_delay_title,
+                    subtitle = stringResource(R.string.appearance_toolbar_back_hold_delay_subtitle),
+                    value = settings.watch { it.toolbarBehavior.backHoldDelayMs }.toFloat(),
+                    range = 0f..1000f,
+                    display = {
+                        val ms = backHoldDelayStep(it)
+                        if (ms == 0) {
+                            context.getString(R.string.appearance_toolbar_back_hold_delay_same)
+                        } else {
+                            context.safeString(R.string.keypress_value_ms, ms)
+                        }
+                    },
+                    info = stringResource(R.string.appearance_toolbar_back_hold_delay_info),
+                    default = SettingsDefaults.toolbarBehavior.backHoldDelayMs.toFloat(),
+                ) { scope.launch { repository.setToolbarBackHoldDelayMs(backHoldDelayStep(it)) } }
+            }
+            // What the bubble over a held tool shows (#1525): the name, as it
+            // always has, or the icon of what the hold runs.
+            item(level = SettingLevel.ADVANCED) {
+                ToggleSetting(
+                    R.string.appearance_toolbar_hold_icons_title,
+                    stringResource(R.string.appearance_toolbar_hold_icons_subtitle),
+                    settings.watch { it.toolbarBehavior.holdHintIcons },
+                    info = stringResource(R.string.appearance_toolbar_hold_icons_info),
+                    default = SettingsDefaults.toolbarBehavior.holdHintIcons,
+                ) { scope.launch { repository.setToolbarHoldHintIcons(it) } }
             }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -704,6 +795,8 @@ internal fun AppearanceToolbarSettings(
                 }
             }
         }
+        // Where Fixed size packs the tools (#1654).
+        if (toolbarOn) item(level = SettingLevel.ADVANCED) { ToolbarToolsEndRow(repository, settings, scope) }
         // The two paddings replaced the height slider (#208): the height made the
         // tools float in the middle of a taller strip, and the complaint was
         // about the gap on one side of it. A height set before then still
@@ -739,6 +832,65 @@ internal fun AppearanceToolbarSettings(
                 default = SettingsDefaults.toolbarBehavior.hideWhenLocked,
             ) { scope.launch { repository.setToolbarHideWhenLocked(it) } }
         }
+        // The status icons at the toolbar's far end (#1453).
+        item {
+            ToggleSetting(
+                R.string.appearance_status_alarm_title,
+                stringResource(R.string.appearance_status_alarm_subtitle),
+                settings.watch { it.toolbarBehavior.statusIcons.alarm },
+                info = stringResource(R.string.appearance_status_alarm_info),
+                default = SettingsDefaults.toolbarBehavior.statusIcons.alarm,
+            ) { on -> scope.launch { repository.updateStatusIcons { it.copy(alarm = on) } } }
+        }
+        item(visible = alarmIconOn, level = SettingLevel.ADVANCED) {
+            val minutesFormat = stringResource(R.string.values_minutes)
+            val range = StatusIconSettings.AlarmMinutesRange
+            SliderSetting(
+                R.string.appearance_status_alarm_minutes_title,
+                subtitle = stringResource(R.string.appearance_status_alarm_minutes_subtitle),
+                value = settings.watch { it.toolbarBehavior.statusIcons.alarmMinutes }.toFloat(),
+                range = range.first.toFloat()..range.last.toFloat(),
+                display = { minutesFormat.format(it.roundToInt()) },
+                default = SettingsDefaults.toolbarBehavior.statusIcons.alarmMinutes.toFloat(),
+                info = stringResource(R.string.appearance_status_alarm_minutes_info),
+            ) { v -> scope.launch { repository.updateStatusIcons { it.copy(alarmMinutes = v.roundToInt()) } } }
+        }
+        item {
+            ToggleSetting(
+                R.string.appearance_status_special_days_title,
+                stringResource(R.string.appearance_status_special_days_subtitle),
+                settings.watch { it.toolbarBehavior.statusIcons.specialDays },
+                info = stringResource(R.string.appearance_status_special_days_info),
+                default = SettingsDefaults.toolbarBehavior.statusIcons.specialDays,
+            ) { on -> scope.launch { repository.updateStatusIcons { it.copy(specialDays = on) } } }
+        }
+        item {
+            ToggleSetting(
+                R.string.appearance_status_clock_title,
+                stringResource(R.string.appearance_status_clock_subtitle),
+                settings.watch { it.toolbarBehavior.statusIcons.clock },
+                info = stringResource(R.string.appearance_status_clock_info),
+                default = SettingsDefaults.toolbarBehavior.statusIcons.clock,
+            ) { on -> scope.launch { repository.updateStatusIcons { it.copy(clock = on) } } }
+        }
+        item {
+            ToggleSetting(
+                R.string.appearance_status_todo_title,
+                stringResource(R.string.appearance_status_todo_subtitle),
+                settings.watch { it.toolbarBehavior.statusIcons.todo },
+                info = stringResource(R.string.appearance_status_todo_info),
+                default = SettingsDefaults.toolbarBehavior.statusIcons.todo,
+            ) { on -> scope.launch { repository.updateStatusIcons { it.copy(todo = on) } } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.appearance_status_chips_title,
+                stringResource(R.string.appearance_status_chips_subtitle),
+                settings.watch { it.toolbarBehavior.statusIcons.chips },
+                info = stringResource(R.string.appearance_status_chips_info),
+                default = SettingsDefaults.toolbarBehavior.statusIcons.chips,
+            ) { on -> scope.launch { repository.updateStatusIcons { it.copy(chips = on) } } }
+        }
         item {
             ToggleSetting(
                 R.string.appearance_toolbar_keep_tools_title,
@@ -750,14 +902,33 @@ internal fun AppearanceToolbarSettings(
         }
         item(visible = keepTools) {
             val minutesFormat = stringResource(R.string.values_minutes)
+            val secondsFormat = stringResource(R.string.values_seconds)
+            // The stops by index: 10 to 50 seconds, then every minute to an hour.
+            val stopAt = { index: Float -> KeepToolsSecondsStops[index.roundToInt().coerceIn(KeepToolsSecondsStops.indices)] }
+            val indexOf = { seconds: Int -> KeepToolsSecondsStops.indices.minBy { abs(KeepToolsSecondsStops[it] - seconds) }.toFloat() }
             SliderSetting(
                 R.string.appearance_toolbar_keep_tools_minutes_title,
                 subtitle = stringResource(R.string.appearance_toolbar_keep_tools_minutes_subtitle),
-                value = settings.watch { it.toolbarBehavior.keepToolsMinutes }.toFloat(),
-                range = KeepToolsMinutesRange.first.toFloat()..KeepToolsMinutesRange.last.toFloat(),
-                display = { minutesFormat.format(it.roundToInt()) },
-                default = SettingsDefaults.toolbarBehavior.keepToolsMinutes.toFloat(),
-            ) { scope.launch { repository.setKeepToolsMinutes(it.roundToInt()) } }
+                value = indexOf(settings.watch { it.toolbarBehavior.keepToolsSeconds }),
+                range = 0f..KeepToolsSecondsStops.lastIndex.toFloat(),
+                display = { index ->
+                    val seconds = stopAt(index)
+                    if (seconds < 60) secondsFormat.format(seconds) else minutesFormat.format(seconds / 60)
+                },
+                // Seconds, then minutes: a bare number cannot say which.
+                typed = false,
+                default = indexOf(SettingsDefaults.toolbarBehavior.keepToolsSeconds),
+                info = stringResource(R.string.appearance_toolbar_keep_tools_minutes_info),
+            ) { index -> scope.launch { repository.setKeepToolsSeconds(stopAt(index)) } }
+        }
+        item(visible = keepTools) {
+            ToggleSetting(
+                R.string.appearance_toolbar_keep_tools_in_app_title,
+                stringResource(R.string.appearance_toolbar_keep_tools_in_app_subtitle),
+                settings.watch { it.toolbarBehavior.keepToolsInApp },
+                info = stringResource(R.string.appearance_toolbar_keep_tools_in_app_info),
+                default = SettingsDefaults.toolbarBehavior.keepToolsInApp,
+            ) { scope.launch { repository.setKeepToolsInApp(it) } }
         }
         if (toolbarOn) item {
             ToggleSetting(
@@ -778,6 +949,7 @@ internal fun AppearanceToolbarSettings(
                 range = 7f..14f,
                 display = { spFormat.format(it.roundToInt()) },
                 default = SettingsDefaults.toolbarLabelSize.toFloat(),
+                info = stringResource(R.string.appearance_toolbar_label_size_info),
             ) { scope.launch { repository.setToolbarLabelSize(it.roundToInt()) } }
         }
         item(visible = toolbarOn && labelsOn, level = SettingLevel.ADVANCED) {
@@ -786,6 +958,7 @@ internal fun AppearanceToolbarSettings(
                 stringResource(R.string.appearance_toolbar_labels_fixed_subtitle),
                 settings.watch { it.toolbarBehavior.labelsFixedWidth },
                 default = SettingsDefaults.toolbarBehavior.labelsFixedWidth,
+                info = stringResource(R.string.appearance_toolbar_labels_fixed_info),
             ) { scope.launch { repository.setToolbarLabelsFixedWidth(it) } }
         }
         item(visible = toolbarOn, level = SettingLevel.ADVANCED) {
@@ -794,6 +967,7 @@ internal fun AppearanceToolbarSettings(
                 stringResource(R.string.appearance_toolbar_pinned_colors_subtitle),
                 settings.watch { it.toolbarBehavior.pinnedToolColors },
                 default = SettingsDefaults.toolbarBehavior.pinnedToolColors,
+                info = stringResource(R.string.appearance_toolbar_pinned_colors_info),
             ) { scope.launch { repository.setToolbarPinnedToolColors(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -801,7 +975,7 @@ internal fun AppearanceToolbarSettings(
                 R.string.appearance_suggestion_text_size_title,
                 subtitle = stringResource(R.string.appearance_suggestion_text_size_subtitle),
                 value = settings.watch { it.suggestionStrip.textScale },
-                range = 0.8f..1.6f,
+                range = SuggestionTextScaleRange,
                 display = { percentFormat.format((it * 100).roundToInt()) },
                 info = stringResource(R.string.appearance_suggestion_text_size_info),
                 default = SettingsDefaults.suggestionStrip.textScale,
@@ -974,9 +1148,22 @@ internal fun AppearanceToolbarSettings(
                 default = SettingsDefaults.toolbarBehavior.iconSizeDp.toFloat(),
             ) { scope.launch { repository.setToolbarIconSizeDp(it.roundToInt()) } }
         }
+        // The buttons on the keyboard's own fields (#1153): not the toolbar's,
+        // but sized alongside them, and there with the toolbar off too.
+        item(level = SettingLevel.ADVANCED) {
+            SliderSetting(
+                R.string.appearance_field_button_size_title,
+                subtitle = stringResource(R.string.appearance_field_button_size_subtitle),
+                value = settings.watch { it.toolbarBehavior.fieldButtonDp }.toFloat(),
+                range = FieldButtonRange.first.toFloat()..FieldButtonRange.last.toFloat(),
+                display = { dpFormat.format(it.roundToInt()) },
+                info = stringResource(R.string.appearance_field_button_size_info),
+                default = SettingsDefaults.toolbarBehavior.fieldButtonDp.toFloat(),
+            ) { scope.launch { repository.setFieldButtonDp(it.roundToInt()) } }
+        }
         // Drawn only once something has actually moved, like the group reset on
         // Layout & size. Which tools are pinned is not a slider and stays.
-        item(visible = toolbarMoved, level = SettingLevel.STANDARD) {
+        item(visible = toolbarMoved, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ActionRow(
                 title = R.string.appearance_toolbar_reset_title,
                 subtitle = stringResource(R.string.appearance_toolbar_reset_subtitle),
@@ -1050,12 +1237,29 @@ internal fun AppearanceToolbarSettings(
                     when (tool) {
                         is ToolKey.Builtin -> names[tool.tool] ?: tool.token
                         is ToolKey.Plugin -> pluginNames[tool.pluginId] ?: tool.pluginId
+                        is ToolKey.Custom -> tool.token
+                        // Never on this row: it holds tools only.
+                        is ToolKey.Folder -> tool.token
                     }
                 },
                 onReorder = { order -> scope.launch { repository.setSecondToolbarTools(order) } },
                 onDelete = { tool -> scope.launch { repository.setSecondToolbarTools(tools - tool) } },
                 keepLast = false,
             )
+        }
+        // Its own height (#1545), the toolbar's until moved off the stop.
+        item(visible = secondOn) {
+            val dpFormat = stringResource(R.string.typing_value_dp)
+            val sameAsToolbar = stringResource(R.string.appearance_second_toolbar_height_same_label)
+            SliderSetting(
+                R.string.appearance_second_toolbar_height_title,
+                subtitle = stringResource(R.string.appearance_second_toolbar_height_subtitle),
+                value = settings.watch { it.toolbarBehavior.secondRowHeightDp }.toFloat(),
+                range = 0f..SecondToolbarHeightRange.last.toFloat(),
+                display = { if (it < SecondToolbarHeightRange.first) sameAsToolbar else dpFormat.format(it.roundToInt()) },
+                info = stringResource(R.string.appearance_second_toolbar_height_info),
+                default = SettingsDefaults.toolbarBehavior.secondRowHeightDp.toFloat(),
+            ) { scope.launch { repository.setSecondToolbarHeightDp(it.roundToInt()) } }
         }
     }
 }
@@ -1076,6 +1280,7 @@ private fun StripButtonsSettings(repository: SettingsRepository, settings: LiveS
     val dpFormat = stringResource(R.string.typing_value_dp)
     val buttonsOn = settings.watch { it.emojiToolbar }
     val stripOwnSize = settings.watch { it.toolbarBehavior.stripOwnSize }
+    val hasCustoms = settings.watch { it.toolbarBehavior.stripCustomButtons.isNotEmpty() }
     SettingsGroup(stringResource(R.string.appearance_strip_buttons_section_title)) {
         item {
             ToggleSetting(
@@ -1088,6 +1293,7 @@ private fun StripButtonsSettings(repository: SettingsRepository, settings: LiveS
         }
         item(visible = buttonsOn) {
             val shortcuts = settings.watch { it.toolbarBehavior.stripShortcuts }
+            val customs = settings.watch { it.toolbarBehavior.stripCustomButtons }
             var picking by remember { mutableStateOf(false) }
             NavRow(
                 title = R.string.appearance_strip_buttons_add_title,
@@ -1103,6 +1309,11 @@ private fun StripButtonsSettings(repository: SettingsRepository, settings: LiveS
                     onPick = { picked ->
                         picking = false
                         if (picked != null) scope.launch { repository.setStripShortcuts(shortcuts + picked) }
+                    },
+                    // The user's custom buttons beside the words too (#1300).
+                    onPickCustom = { id ->
+                        picking = false
+                        if (id !in customs) scope.launch { repository.setStripCustomButtons(customs + id) }
                     },
                 )
             }
@@ -1142,6 +1353,41 @@ private fun StripButtonsSettings(repository: SettingsRepository, settings: LiveS
                 ) { Text(sideName) }
             }
         }
+        // The custom buttons on the strip (#1300): a side each and a bin, like the tools above.
+        item(visible = buttonsOn && hasCustoms) {
+            val customs = settings.watch { it.toolbarBehavior.stripCustomButtons }
+            val endCustoms = settings.watch { it.toolbarBehavior.stripEndCustomButtons }
+            val left = stringResource(R.string.appearance_strip_buttons_side_left)
+            val right = stringResource(R.string.appearance_strip_buttons_side_right)
+            val sideDesc = stringResource(R.string.appearance_strip_buttons_side_desc)
+            val removeDesc = stringResource(CommonR.string.common_delete)
+            Column {
+                for (id in customs) {
+                    val name = customButtonName(id)
+                    val atEnd = id in endCustoms
+                    val sideName = if (atEnd) right else left
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                    ) {
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { scope.launch { repository.setStripCustomAtEnd(id, !atEnd) } },
+                            modifier = Modifier.semantics { contentDescription = sideDesc.format(name, sideName) },
+                        ) { Text(sideName) }
+                        IconButton(onClick = { scope.launch { repository.setStripCustomButtons(customs - id) } }) {
+                            Icon(Icons.Outlined.Delete, contentDescription = removeDesc)
+                        }
+                    }
+                }
+            }
+        }
         item(visible = buttonsOn, level = SettingLevel.STANDARD) {
             val side = settings.watch {
                 when {
@@ -1160,12 +1406,23 @@ private fun StripButtonsSettings(repository: SettingsRepository, settings: LiveS
                 ),
                 selected = side,
                 default = StripToolboxSide.OFF,
+                info = stringResource(R.string.langemoji_strip_toolbox_info),
             ) { chosen ->
                 scope.launch {
                     repository.setStripToolbox(chosen != StripToolboxSide.OFF)
                     if (chosen != StripToolboxSide.OFF) repository.setStripToolboxAtEnd(chosen == StripToolboxSide.RIGHT)
                 }
             }
+        }
+        // The same buttons on the keyboard, in the toolbox, to drag tools onto.
+        item(visible = buttonsOn) {
+            ToggleSetting(
+                R.string.appearance_strip_buttons_drag_title,
+                stringResource(R.string.appearance_strip_buttons_drag_subtitle),
+                settings.watch { it.toolbox.stripButtonsRow },
+                info = stringResource(R.string.appearance_strip_buttons_drag_info),
+                default = SettingsDefaults.toolbox.stripButtonsRow,
+            ) { scope.launch { repository.setToolboxStripRow(it) } }
         }
         // Their size, apart from the toolbar's tools (which the sliders above
         // size). Off, a tool on both looks the same in either spot.
@@ -1175,6 +1432,7 @@ private fun StripButtonsSettings(repository: SettingsRepository, settings: LiveS
                 stringResource(R.string.langemoji_strip_own_size_subtitle),
                 stripOwnSize,
                 default = SettingsDefaults.toolbarBehavior.stripOwnSize,
+                info = stringResource(R.string.langemoji_strip_own_size_info),
             ) { scope.launch { repository.setStripOwnSize(it) } }
         }
         item(visible = buttonsOn && stripOwnSize, level = SettingLevel.ADVANCED) {
@@ -1186,6 +1444,7 @@ private fun StripButtonsSettings(repository: SettingsRepository, settings: LiveS
                 range = 20f..64f,
                 display = { dpFormat.format(it.roundToInt()) },
                 default = SettingsDefaults.toolbarBehavior.stripToolWidthDp.toFloat(),
+                info = stringResource(R.string.langemoji_strip_tool_width_info),
             ) { scope.launch { repository.setStripToolWidthDp(it.roundToInt()) } }
         }
         item(visible = buttonsOn && stripOwnSize, level = SettingLevel.ADVANCED) {
@@ -1196,7 +1455,20 @@ private fun StripButtonsSettings(repository: SettingsRepository, settings: LiveS
                 range = 14f..30f,
                 display = { dpFormat.format(it.roundToInt()) },
                 default = SettingsDefaults.toolbarBehavior.stripIconSizeDp.toFloat(),
+                info = stringResource(R.string.langemoji_strip_icon_size_info),
             ) { scope.launch { repository.setStripIconSizeDp(it.roundToInt()) } }
+        }
+        // The gap around them (#1478), with or without a size of their own.
+        item(visible = buttonsOn, level = SettingLevel.ADVANCED) {
+            SliderSetting(
+                R.string.langemoji_strip_tool_gap_title,
+                subtitle = stringResource(R.string.langemoji_strip_tool_gap_subtitle),
+                value = settings.watch { it.toolbarBehavior.stripToolGapDp }.toFloat(),
+                range = 0f..12f,
+                display = { dpFormat.format(it.roundToInt()) },
+                default = SettingsDefaults.toolbarBehavior.stripToolGapDp.toFloat(),
+                info = stringResource(R.string.langemoji_strip_tool_gap_info),
+            ) { scope.launch { repository.setStripToolGapDp(it.roundToInt()) } }
         }
     }
 }
@@ -1205,8 +1477,26 @@ private fun StripButtonsSettings(repository: SettingsRepository, settings: LiveS
 internal fun AppearanceToolboxSettings(
     repository: SettingsRepository,
     settings: LiveSettings,
+    onNavigate: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    // The grid's tools as a list the screen high (#1475): drag one to move
+    // it, switch one off to leave it out of the grid but on everywhere else.
+    SettingsGroup {
+        item {
+            val pluginNames = rememberPluginToolNames()
+            val counts = settings.watch { s ->
+                val all = arrangeableToolboxTools(s, pluginNames.keys)
+                all.count { it !in s.toolbox.hiddenTools } to all.size
+            }
+            NavRow(
+                R.string.toolbox_arrange_title,
+                stringResource(R.string.toolbox_arrange_subtitle),
+                value = stringResource(R.string.toolbox_arrange_count, counts.first, counts.second),
+                route = TOOLBOX_ARRANGE_ROUTE,
+            ) { onNavigate(TOOLBOX_ARRANGE_ROUTE) }
+        }
+    }
     val spFormat = stringResource(R.string.values_sp)
     val dpFormat = stringResource(R.string.typing_value_dp)
     // What decides which rows the group holds; each row reads its own value.
@@ -1222,7 +1512,7 @@ internal fun AppearanceToolboxSettings(
         // The grid's own order. "Reset pinned tools" restored the bar and
         // nothing restored the grid, so a bad drag session there had no way
         // back. Drawn only once the order has actually been changed.
-        item(visible = orderMoved, level = SettingLevel.STANDARD) {
+        item(visible = orderMoved, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ActionRow(
                 title = R.string.appearance_reset_toolbox_order_title,
                 subtitle = stringResource(R.string.appearance_reset_toolbox_order_subtitle),
@@ -1338,6 +1628,7 @@ internal fun AppearanceToolboxSettings(
                 range = 0f..16f,
                 display = { dpFormat.format(it.roundToInt()) },
                 default = SettingsDefaults.toolbox.cellSpacingDp.toFloat(),
+                info = stringResource(R.string.appearance_toolbox_cell_spacing_info),
             ) { scope.launch { repository.setToolboxCellSpacing(it.roundToInt()) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -1377,9 +1668,19 @@ internal fun AppearanceToolboxSettings(
                 default = SettingsDefaults.toolbox.searchSort,
             ) { scope.launch { repository.setToolboxSearchSort(it) } }
         }
+        item(level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.appearance_toolbox_add_cell_title,
+                stringResource(R.string.appearance_toolbox_add_cell_subtitle),
+                settings.watch { it.toolbox.addCell },
+                info = stringResource(R.string.appearance_toolbox_add_cell_info),
+                default = SettingsDefaults.toolbox.addCell,
+            ) { scope.launch { repository.setToolboxAddCell(it) } }
+        }
+        item(level = SettingLevel.STANDARD) { ToolboxHoldRow(repository, settings) }
         // Drawn only once something has actually moved, like the group reset on
         // Layout & size. The order of the tools has its own reset above.
-        item(visible = toolboxMoved, level = SettingLevel.STANDARD) {
+        item(visible = toolboxMoved, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ActionRow(
                 title = R.string.appearance_toolbox_reset_title,
                 subtitle = stringResource(R.string.appearance_toolbox_reset_subtitle),
@@ -1389,6 +1690,54 @@ internal fun AppearanceToolboxSettings(
         }
     }
 }
+/**
+ * What a press and hold on the toolbox button does (#1516): the same picker a
+ * tool's "Press and hold on the toolbar" opens, with this page as the default
+ * and "Does nothing" for a hold that should only buzz.
+ */
+@Composable
+private fun ToolboxHoldRow(repository: SettingsRepository, settings: LiveSettings) {
+    val scope = rememberCoroutineScope()
+    var editing by remember { mutableStateOf(false) }
+    val bound = settings.watch { it.toolbox.buttonHold }
+    NavRow(
+        title = R.string.appearance_toolbox_hold_title,
+        subtitle = stringResource(R.string.appearance_toolbox_hold_subtitle),
+        value = when (bound) {
+            null, ToolHoldAction.OpenSettings, ToolHoldAction.Floating ->
+                stringResource(R.string.appearance_toolbox_hold_settings_value)
+            ToolHoldAction.None -> stringResource(R.string.tooldetail_hold_nothing_value)
+            is ToolHoldAction.Run -> stringResource(toolTitle(bound.tool))
+            is ToolHoldAction.RunCustom -> customButtonName(bound.id)
+        },
+    ) { editing = true }
+    if (!editing) return
+    ToolPickerDialog(
+        title = stringResource(R.string.appearance_toolbox_hold_title),
+        current = (bound as? ToolHoldAction.Run)?.tool,
+        options = ToolbarTool.entries.filter(::isSupportedTool),
+        noneTitle = stringResource(R.string.tooldetail_hold_default_title),
+        noneSubtitle = stringResource(R.string.appearance_toolbox_hold_settings_value),
+        nothingSubtitle = stringResource(R.string.tooldetail_hold_nothing_subtitle),
+        nothingSelected = bound == ToolHoldAction.None,
+        onPickNothing = {
+            editing = false
+            scope.launch { repository.setToolboxButtonHold(ToolHoldAction.None) }
+        },
+        onDismiss = { editing = false },
+        onPick = { picked ->
+            editing = false
+            scope.launch { repository.setToolboxButtonHold(picked?.let(ToolHoldAction::Run)) }
+        },
+        customCurrent = (bound as? ToolHoldAction.RunCustom)?.id,
+        onPickCustom = { id ->
+            editing = false
+            scope.launch { repository.setToolboxButtonHold(ToolHoldAction.RunCustom(id)) }
+        },
+        memoryKey = "toolbox-hold",
+    )
+}
+
 /** The orders the toolbox and its search can take. */
 @Composable
 private fun toolboxSortOptions(): List<Pair<ToolboxSort, String>> = listOf(
@@ -1420,9 +1769,6 @@ internal fun LayoutSettings(
     // here and captured. The format also puts the number through the locale,
     // which is what gives Bengali or Arabic digits.
     val dpFormat = stringResource(R.string.typing_value_dp)
-    // What decides which rows the groups hold; each row reads its own value.
-    val numberRow = settings.watch { it.numberRow }
-    val symbolsReturn = settings.watch { it.layoutBehavior.symbolsReturnToLetters }
     // No pinned sketch of the keyboard here any more (issue #769): it took a
     // band of the screen and drew a board that was not the user's, and the
     // keyboard test button on every screen (#412) shows the real one.
@@ -1459,6 +1805,13 @@ internal fun LayoutSettings(
             .filter { it.type == AddonType.Layout }
             .mapTo(HashSet()) { it.localRef }
     }
+    // Names more than one row carries (#1389): an add-on install beside the
+    // user's own copy of the same layout, imported from a file before it was
+    // an add-on or an edit of a layout that has since left the app (English
+    // Gboard+, 0.6.7). Those rows say which is which.
+    val sharedNames = remember(customs) {
+        customs.groupingBy { it.name.trim().lowercase() }.eachCount().filterValues { it > 1 }.keys
+    }
     SettingsGroup(stringResource(R.string.langemoji_lang_your_layouts_title)) {
         for (layout in customs) {
             item {
@@ -1466,10 +1819,15 @@ internal fun LayoutSettings(
                 // what finishes the install, so its addon's Use button lands
                 // here — on the layout's own row, not on the group.
                 HighlightableItem(layout.id) {
-                    val subtitle = stringResource(
+                    val base = stringResource(
                         R.string.langemoji_lang_custom_layout_subtitle,
                         baseModeTitle(layout),
                     )
+                    val subtitle = when {
+                        layout.name.trim().lowercase() !in sharedNames -> base
+                        layout.id in addonLayoutIds -> stringResource(R.string.layout_row_origin_addon, base)
+                        else -> stringResource(R.string.layout_row_origin_own, base)
+                    }
                     val checked = settings.watch { layout.id in it.enabledLayoutIds }
                     val default = layout.id in SettingsDefaults.enabledLayoutIds
                     val change: (Boolean) -> Unit = { enable ->
@@ -1506,6 +1864,11 @@ internal fun LayoutSettings(
                 }
             }
         }
+    }
+    // The pages and the store in a group of their own (#1318): in the same
+    // card stack as the layouts, under the Your layouts heading, their icons
+    // read as parts of the layout above them rather than rows of the page.
+    SettingsGroup {
         item(level = SettingLevel.STANDARD) {
             NavRow(
                 R.string.langemoji_lang_keymaps_title,
@@ -1535,7 +1898,7 @@ internal fun LayoutSettings(
         // One row for getting one (#1318): the community repository is one of
         // the stores the add-on screen lists, so a second row for it only
         // split the same catalogue in two.
-        item {
+        item(visible = !OfflineBuild.isThisBuild, waitsOnSetting = false) {
             AddonStoreRow(
                 AddonType.Layout,
                 onNavigate,
@@ -1546,6 +1909,95 @@ internal fun LayoutSettings(
     // Bringing a layout in from a file, or sending the ones in use out to one
     // (#1318): beside the layouts they add to, not a screen further in.
     LayoutImportsGroup(repository, settings)
+    // The rest of the screen is doors (#1432): Number row, Arrow keys row,
+    // Symbols layer and Bottom row keys were groups laid out here, a long
+    // scroll of rows under headings beside the arrow rows Size and position
+    // and One-handed already were. Each is now a page of its own, the way
+    // #1318 split Key press and Appearance.
+    val onLabel = stringResource(CommonR.string.common_on)
+    val offLabel = stringResource(CommonR.string.common_off)
+    SettingsGroup {
+        item {
+            NavRow(
+                R.string.layout_size_position_title,
+                stringResource(R.string.layout_size_subtitle),
+                route = "layout/size",
+            ) {
+                onNavigate("layout/size")
+            }
+        }
+        item {
+            NavRow(
+                R.string.layout_one_handed_group_title,
+                stringResource(R.string.layout_one_handed_page_subtitle),
+                route = "layout/onehanded",
+            ) {
+                onNavigate("layout/onehanded")
+            }
+        }
+        item {
+            NavRow(
+                R.string.layout_number_row_title,
+                stringResource(R.string.layout_number_row_page_subtitle),
+                value = if (settings.watch { it.numberRow }) onLabel else offLabel,
+                route = LAYOUT_NUMBER_ROW_ROUTE,
+            ) {
+                onNavigate(LAYOUT_NUMBER_ROW_ROUTE)
+            }
+        }
+        item(level = SettingLevel.STANDARD) {
+            NavRow(
+                R.string.layout_arrow_row_title,
+                stringResource(R.string.layout_arrow_row_page_subtitle),
+                value = if (settings.watch { it.layoutBehavior.arrowRow }) onLabel else offLabel,
+                route = LAYOUT_ARROW_ROW_ROUTE,
+            ) {
+                onNavigate(LAYOUT_ARROW_ROW_ROUTE)
+            }
+        }
+        item {
+            NavRow(
+                R.string.layout_symbols_title,
+                stringResource(R.string.layout_symbols_page_nav_subtitle),
+                route = LAYOUT_SYMBOLS_ROUTE,
+            ) {
+                onNavigate(LAYOUT_SYMBOLS_ROUTE)
+            }
+        }
+        item {
+            NavRow(
+                R.string.layout_bottom_row_keys_title,
+                stringResource(R.string.layout_bottom_row_page_subtitle),
+                value = stringResource(bottomRowPresetLabel(settings.watch { it.bottomRow.preset })),
+                route = LAYOUT_BOTTOM_ROW_ROUTE,
+            ) {
+                onNavigate(LAYOUT_BOTTOM_ROW_ROUTE)
+            }
+        }
+    }
+}
+
+/** Layout & size › Number row (#1432). */
+internal const val LAYOUT_NUMBER_ROW_ROUTE = "layout/numberrow"
+
+/** Layout & size › Arrow keys row (#1432). */
+internal const val LAYOUT_ARROW_ROW_ROUTE = "layout/arrowrow"
+
+/** Layout & size › Symbols layer, with Numerals (#1432). */
+internal const val LAYOUT_SYMBOLS_ROUTE = "layout/symbols"
+
+/** Layout & size › Bottom row keys (#1432). */
+internal const val LAYOUT_BOTTOM_ROW_ROUTE = "layout/bottomrow"
+
+/** Layout & size › Number row: the row of digits over the letters (#1432). */
+@Composable
+internal fun LayoutNumberRowSettings(
+    repository: SettingsRepository,
+    settings: LiveSettings,
+    onNavigate: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val numberRow = settings.watch { it.numberRow }
     SettingsGroup(stringResource(R.string.layout_number_row_title)) {
         item {
             ToggleSetting(
@@ -1557,15 +2009,7 @@ internal fun LayoutSettings(
             ) { scope.launch { repository.setNumberRow(it) } }
         }
         item(visible = numberRow, level = SettingLevel.ADVANCED) {
-            SliderSetting(
-                R.string.layout_number_row_height_title,
-                subtitle = stringResource(R.string.layout_number_row_height_subtitle),
-                value = settings.watch { it.numberRowHeightDp }.toFloat(),
-                range = 32f..100f,
-                display = { dpFormat.format(it.toInt()) },
-                info = stringResource(R.string.layout_number_row_height_info),
-                default = SettingsDefaults.numberRowHeightDp.toFloat(),
-            ) { scope.launch { repository.setNumberRowHeightDp(it.toInt()) } }
+            NumberRowHeightSlider(settings, repository, scope)
         }
         item(visible = numberRow, level = SettingLevel.ADVANCED) {
             ToggleSetting(
@@ -1582,6 +2026,7 @@ internal fun LayoutSettings(
                 stringResource(R.string.layout_number_row_hints_subtitle),
                 settings.watch { it.layoutBehavior.numberRowHints },
                 default = SettingsDefaults.layoutBehavior.numberRowHints,
+                info = stringResource(R.string.layout_number_row_hints_info),
             ) { scope.launch { repository.setNumberRowHints(it) } }
         }
         item(visible = numberRow, level = SettingLevel.ADVANCED) {
@@ -1614,6 +2059,16 @@ internal fun LayoutSettings(
             ) { onNavigate(globalRowRoute(GlobalRow.NUMBER)) }
         }
     }
+}
+
+/** Layout & size › Arrow keys row (#1432). */
+@Composable
+internal fun LayoutArrowRowSettings(
+    repository: SettingsRepository,
+    settings: LiveSettings,
+    onNavigate: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
     // Issue #369: the caret keys as a row of their own under the spacebar.
     val arrowRow = settings.watch { it.layoutBehavior.arrowRow }
     val customArrowRow = settings.watch { it.layoutBehavior.customArrowRow != null }
@@ -1635,6 +2090,20 @@ internal fun LayoutSettings(
                 info = stringResource(R.string.layout_arrow_row_on_top_info),
                 default = SettingsDefaults.layoutBehavior.arrowRowOnTop,
             ) { scope.launch { repository.setArrowRowOnTop(it) } }
+        }
+        // Its own height (#1545), the number row's until moved off the stop.
+        item(visible = arrowRow, level = SettingLevel.STANDARD) {
+            val dpFormat = stringResource(R.string.typing_value_dp)
+            val sameAsNumbers = stringResource(R.string.layout_arrow_row_height_same_label)
+            SliderSetting(
+                R.string.layout_arrow_row_height_title,
+                subtitle = stringResource(R.string.layout_arrow_row_height_subtitle),
+                value = settings.watch { it.layoutBehavior.arrowRowHeightDp }.toFloat(),
+                range = 0f..ArrowRowHeightRange.last.toFloat(),
+                display = { if (it < ArrowRowHeightRange.first) sameAsNumbers else dpFormat.format(it.roundToInt()) },
+                info = stringResource(R.string.layout_arrow_row_height_info),
+                default = SettingsDefaults.layoutBehavior.arrowRowHeightDp.toFloat(),
+            ) { scope.launch { repository.setArrowRowHeightDp(it.roundToInt()) } }
         }
         item(visible = arrowRow, level = SettingLevel.STANDARD) {
             NavRow(
@@ -1675,6 +2144,16 @@ internal fun LayoutSettings(
         }
     }
 
+}
+
+/**
+ * Layout & size › Symbols layer (#1432), with Numerals under it: which digits
+ * the keyboard types is a question about the digits the symbols page offers.
+ */
+@Composable
+internal fun LayoutSymbolsSettings(repository: SettingsRepository, settings: LiveSettings) {
+    val scope = rememberCoroutineScope()
+    val symbolsReturn = settings.watch { it.layoutBehavior.symbolsReturnToLetters }
     // The group was advanced-only until the Symbols page choice joined it;
     // its other rows still are.
     SettingsGroup(stringResource(R.string.layout_symbols_title)) {
@@ -1693,6 +2172,15 @@ internal fun LayoutSettings(
                 selected = settings.watch { it.layoutBehavior.symbolsPage },
                 default = SettingsDefaults.layoutBehavior.symbolsPage,
             ) { scope.launch { repository.setSymbolsPage(it) } }
+        }
+        item(level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.layout_letters_rows_title,
+                stringResource(R.string.layout_letters_rows_subtitle),
+                settings.watch { it.layoutBehavior.lettersRowsOnSymbols },
+                info = stringResource(R.string.layout_letters_rows_info),
+                default = SettingsDefaults.layoutBehavior.lettersRowsOnSymbols,
+            ) { scope.launch { repository.setLettersRowsOnSymbols(it) } }
         }
         item(level = SettingLevel.ADVANCED) {
             ToggleSetting(
@@ -1736,6 +2224,45 @@ internal fun LayoutSettings(
                 default = SettingsDefaults.layoutBehavior.symbolsReturnOnSpace,
             ) { scope.launch { repository.setSymbolsReturnOnSpace(it) } }
         }
+        item(level = SettingLevel.ADVANCED) {
+            // #1687: a message sent from ?123 starts the next one on the letters.
+            ToggleSetting(
+                R.string.layout_symbols_return_send_title,
+                stringResource(R.string.layout_symbols_return_send_subtitle),
+                settings.watch { it.layoutBehavior.symbolsReturnOnSend },
+                info = stringResource(R.string.layout_symbols_return_send_info),
+                default = SettingsDefaults.layoutBehavior.symbolsReturnOnSend,
+            ) { scope.launch { repository.setSymbolsReturnOnSend(it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            // #1888: the line-break half of the one above.
+            ToggleSetting(
+                R.string.layout_symbols_return_newline_title,
+                stringResource(R.string.layout_symbols_return_newline_subtitle),
+                settings.watch { it.layoutBehavior.symbolsReturnOnNewline },
+                info = stringResource(R.string.layout_symbols_return_newline_info),
+                default = SettingsDefaults.layoutBehavior.symbolsReturnOnNewline,
+            ) { scope.launch { repository.setSymbolsReturnOnNewline(it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.layout_back_leaves_symbols_title,
+                stringResource(R.string.layout_back_leaves_symbols_subtitle),
+                settings.watch { it.layoutBehavior.backLeavesSymbols },
+                info = stringResource(R.string.layout_back_leaves_symbols_info),
+                default = SettingsDefaults.layoutBehavior.backLeavesSymbols,
+            ) { scope.launch { repository.setBackLeavesSymbols(it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            // #1889: Samsung's way with brackets on Arabic, Persian or Hebrew.
+            ToggleSetting(
+                R.string.layout_rtl_brackets_as_written_title,
+                stringResource(R.string.layout_rtl_brackets_as_written_subtitle),
+                settings.watch { it.layoutBehavior.rtlBracketsAsWritten },
+                info = stringResource(R.string.layout_rtl_brackets_as_written_info),
+                default = SettingsDefaults.layoutBehavior.rtlBracketsAsWritten,
+            ) { scope.launch { repository.setRtlBracketsAsWritten(it) } }
+        }
     }
 
     SettingsGroup(
@@ -1755,29 +2282,12 @@ internal fun LayoutSettings(
         }
     }
 
-    SettingsGroup {
-        item {
-            NavRow(
-                R.string.layout_size_position_title,
-                stringResource(R.string.layout_size_subtitle),
-                route = "layout/size",
-            ) {
-                onNavigate("layout/size")
-            }
-        }
-        item {
-            NavRow(
-                R.string.layout_one_handed_group_title,
-                stringResource(R.string.layout_one_handed_page_subtitle),
-                route = "layout/onehanded",
-            ) {
-                onNavigate("layout/onehanded")
-            }
-        }
-    }
+}
 
-
-
+/** Layout & size › Bottom row keys (#1432). */
+@Composable
+internal fun LayoutBottomRowSettings(repository: SettingsRepository, settings: LiveSettings) {
+    val scope = rememberCoroutineScope()
     // The rows that act on the 🌐 key go with it: hidden, it has nothing for
     // them to change.
     val globeShown = settings.watch { it.showGlobeKey }
@@ -1974,12 +2484,12 @@ internal fun LayoutSettings(
 internal fun LayoutSizeSettings(
     repository: SettingsRepository,
     settings: LiveSettings,
+    onNavigate: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val dpFormat = stringResource(R.string.typing_value_dp)
     val percentFormat = stringResource(R.string.typing_value_percent)
     val multiplierFormat = stringResource(R.string.keypress_value_multiplier)
-    var expandedVariant by remember { mutableStateOf<ScreenVariant?>(null) }
     // What the keyboard uses while bottom padding is unset (#343). Read off
     // this screen's own insets, which carry the same kind of navigation bar.
     val autoBottomPadding = autoBottomPaddingDp(gestureBarAtBottom())
@@ -2002,6 +2512,8 @@ internal fun LayoutSizeSettings(
             s.keyboardWidthPercent != SettingsDefaults.keyboardWidthPercent ||
             s.keyboardAlignment != SettingsDefaults.keyboardAlignment ||
             s.keyGapScale != SettingsDefaults.keyGapScale ||
+            s.layoutBehavior.keyGapColumnScale != SettingsDefaults.layoutBehavior.keyGapColumnScale ||
+            s.layoutBehavior.keyGapRowScale != SettingsDefaults.layoutBehavior.keyGapRowScale ||
             s.keyCornerRadiusDp != SettingsDefaults.keyCornerRadiusDp ||
             s.layoutBehavior.sidePadLeftScale !=
             SettingsDefaults.layoutBehavior.sidePadLeftScale ||
@@ -2012,24 +2524,8 @@ internal fun LayoutSizeSettings(
             s.layoutBehavior.fullWidthBars != SettingsDefaults.layoutBehavior.fullWidthBars ||
             s.toolbarHeightDp != SettingsDefaults.toolbarHeightDp
     }
-    // Only the expanded screen shape draws its rows, so only its values
-    // decide which of them are there.
-    val shapeNumberRow = settings.watch { s ->
-        expandedVariant?.let { s.sizingValuesFor(it).numberRow } ?: s.numberRow
-    }
-    val shapeNarrowed = settings.watch { s ->
-        (expandedVariant?.let { s.sizingValuesFor(it).keyboardWidthPercent } ?: s.keyboardWidthPercent) < 100
-    }
-    val shapeKeysNarrowed = settings.watch { s ->
-        val v = expandedVariant?.let { s.sizingValuesFor(it) }
-        ((v?.keyboardWidthPercent ?: s.keyboardWidthPercent) < 100) ||
-            (v?.sidePadLeftScale ?: s.layoutBehavior.sidePadLeftScale) > 0f ||
-            (v?.sidePadRightScale ?: s.layoutBehavior.sidePadRightScale) > 0f
-    }
-    val shapeOverridden = settings.watch { s ->
-        expandedVariant?.let { s.sizingOverrides[it] }?.let { !it.isEmpty } == true
-    }
     val preview = LocalKeyboardPreview.current
+    val sizeNumberRow = settings.watch { it.numberRow }
     SettingsGroup(stringResource(R.string.layout_size_position_title)) {
         // The sliders below, dragged on the keyboard itself (#912): opens the
         // test field and puts the keyboard that comes up into resize mode.
@@ -2052,13 +2548,18 @@ internal fun LayoutSizeSettings(
                 R.string.layout_key_height_title,
                 subtitle = pin?.text ?: stringResource(R.string.layout_key_height_subtitle),
                 value = settings.watch { it.keyHeightDp }.toFloat(),
-                range = 32f..100f,
+                range = SettingsRepository.KEY_HEIGHT_MIN_DP.toFloat()..SettingsRepository.KEY_HEIGHT_MAX_DP.toFloat(),
                 display = { dpFormat.format(it.toInt()) },
                 info = stringResource(R.string.layout_key_height_info),
                 enabled = pin == null,
                 disabledReason = pin,
                 default = SettingsDefaults.keyHeightDp.toFloat(),
             ) { scope.launch { repository.setKeyHeightDp(it.toInt()) } }
+        }
+        // Here too, beside the key height it can follow (#1376), and not only
+        // under the number row's own switch in Layout.
+        item(visible = sizeNumberRow, level = SettingLevel.ADVANCED) {
+            NumberRowHeightSlider(settings, repository, scope)
         }
         item(level = SettingLevel.ADVANCED) {
             val followKeys = stringResource(R.string.layout_bottom_row_follow_keys_label)
@@ -2131,6 +2632,40 @@ internal fun LayoutSizeSettings(
                 disabledReason = pin,
                 default = SettingsDefaults.keyGapScale,
             ) { scope.launch { repository.setKeyGapScale(it) } }
+        }
+        // Each axis on its own, over Key spacing (Telegram 10316): keys less
+        // square, with wider columns and tight rows or the other way round.
+        item(level = SettingLevel.ADVANCED) {
+            SliderSetting(
+                R.string.layout_key_spacing_columns_title,
+                subtitle = stringResource(R.string.layout_key_spacing_columns_subtitle),
+                value = settings.watch { it.layoutBehavior.keyGapColumnScale },
+                range = KeyGapAxisScaleRange,
+                display = { percentFormat.format((it * 100).toInt()) },
+                info = stringResource(R.string.layout_key_spacing_columns_info),
+                default = SettingsDefaults.layoutBehavior.keyGapColumnScale,
+            ) { scope.launch { repository.setKeyGapColumnScale(it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            SliderSetting(
+                R.string.layout_key_spacing_rows_title,
+                subtitle = stringResource(R.string.layout_key_spacing_rows_subtitle),
+                value = settings.watch { it.layoutBehavior.keyGapRowScale },
+                range = KeyGapAxisScaleRange,
+                display = { percentFormat.format((it * 100).toInt()) },
+                info = stringResource(R.string.layout_key_spacing_rows_info),
+                default = SettingsDefaults.layoutBehavior.keyGapRowScale,
+            ) { scope.launch { repository.setKeyGapRowScale(it) } }
+        }
+        item(level = SettingLevel.STANDARD) {
+            // Issue #1839: short rows share their side gaps out between their keys.
+            ToggleSetting(
+                R.string.layout_fill_rows_title,
+                stringResource(R.string.layout_fill_rows_subtitle),
+                settings.watch { it.layoutBehavior.fillRows },
+                info = stringResource(R.string.layout_fill_rows_info),
+                default = SettingsDefaults.layoutBehavior.fillRows,
+            ) { scope.launch { repository.setFillRows(it) } }
         }
         item(level = SettingLevel.ADVANCED) {
             // Issue #530: a tap in a short row's side gap types the key at that end.
@@ -2252,6 +2787,7 @@ internal fun LayoutSizeSettings(
                     options = BoardCorner.entries.map { it to stringResource(it.labelRes) },
                     selected = settings.watch { it.layoutBehavior.boardCorners },
                     default = SettingsDefaults.layoutBehavior.boardCorners,
+                    info = stringResource(R.string.layout_board_corners_info),
                 ) { scope.launch { repository.setBoardCorners(it) } }
             }
         }
@@ -2289,7 +2825,7 @@ internal fun LayoutSizeSettings(
         // Drawn only once something in the group has actually moved, like the
         // per-row reset controls: on an untouched screen it would be a button
         // that does nothing.
-        item(visible = sizingMoved, level = SettingLevel.STANDARD) {
+        item(visible = sizingMoved, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ActionRow(
                 title = R.string.layout_reset_sizing_title,
                 subtitle = stringResource(R.string.layout_reset_sizing_subtitle),
@@ -2323,190 +2859,246 @@ internal fun LayoutSizeSettings(
                     },
                     icon = SettingsRowIcons[variant.labelRes],
                     onClick = {
-                        expandedVariant = if (expandedVariant == variant) null else variant
+                        onNavigate("$VARIANT_SIZE_ROUTE_PREFIX${variant.name.lowercase()}")
                     },
                 )
             }
-            if (expandedVariant == variant) {
-                item {
-                    SliderSetting(
-                        R.string.layout_keyboard_scale_title,
-                        subtitle = stringResource(R.string.layout_keyboard_scale_subtitle),
-                        value = settings.watch { it.sizingValuesFor(variant).keyboardScale } ?: 1f,
-                        range = 0.5f..1.5f,
-                        display = { percentFormat.format((it * 100).toInt()) },
-                    ) { scope.launch { repository.setVariantKeyboardScale(variant, it) } }
+        }
+    }
+}
+
+/** Where one screen shape's sizes live: `layout/size/landscape` and so on. */
+internal const val VARIANT_SIZE_ROUTE_PREFIX = "layout/size/"
+
+/** The screen shape a `layout/size/{variant}` route names; null for portrait or an unknown name. */
+internal fun sizeVariantOf(segment: String?): ScreenVariant? =
+    ScreenVariant.entries.firstOrNull { it.isOverride && it.name.equals(segment, ignoreCase = true) }
+
+/**
+ * One screen shape's own sizes (#43): a page of its own, opened from
+ * Per-screen sizing, instead of rows that unfolded inside the size page and
+ * pushed everything under them down. Each value left alone follows portrait.
+ */
+@Composable
+internal fun LayoutVariantSizeSettings(
+    repository: SettingsRepository,
+    settings: LiveSettings,
+    variant: ScreenVariant,
+) {
+    val scope = rememberCoroutineScope()
+    val dpFormat = stringResource(R.string.typing_value_dp)
+    val percentFormat = stringResource(R.string.typing_value_percent)
+    val multiplierFormat = stringResource(R.string.keypress_value_multiplier)
+    val autoBottomPadding = autoBottomPaddingDp(gestureBarAtBottom())
+    // This shape's own values decide which rows are there.
+    val shapeNumberRow = settings.watch { s -> s.sizingValuesFor(variant).numberRow ?: s.numberRow }
+    val shapeNarrowed = settings.watch { s ->
+        (s.sizingValuesFor(variant).keyboardWidthPercent ?: s.keyboardWidthPercent) < 100
+    }
+    val shapeKeysNarrowed = settings.watch { s ->
+        val v = s.sizingValuesFor(variant)
+        ((v.keyboardWidthPercent ?: s.keyboardWidthPercent) < 100) ||
+            (v.sidePadLeftScale ?: s.layoutBehavior.sidePadLeftScale) > 0f ||
+            (v.sidePadRightScale ?: s.layoutBehavior.sidePadRightScale) > 0f
+    }
+    val shapeOverridden = settings.watch { s -> s.sizingOverrides[variant]?.let { !it.isEmpty } == true }
+    SettingsGroup(
+        stringResource(R.string.layout_size_position_title),
+        info = stringResource(R.string.layout_per_screen_caption),
+    ) {
+        item {
+            SliderSetting(
+                R.string.layout_keyboard_scale_title,
+                subtitle = stringResource(R.string.layout_keyboard_scale_subtitle),
+                value = settings.watch { it.sizingValuesFor(variant).keyboardScale } ?: 1f,
+                range = 0.5f..1.5f,
+                display = { percentFormat.format((it * 100).toInt()) },
+                info = stringResource(R.string.layout_keyboard_scale_info),
+            ) { scope.launch { repository.setVariantKeyboardScale(variant, it) } }
+        }
+        item {
+            SliderSetting(
+                R.string.layout_key_height_title,
+                value = settings.watch { it.sizingValuesFor(variant).keyHeightDp ?: it.keyHeightDp }
+                    .toFloat(),
+                range = SettingsRepository.KEY_HEIGHT_MIN_DP.toFloat()..SettingsRepository.KEY_HEIGHT_MAX_DP.toFloat(),
+                display = { dpFormat.format(it.toInt()) },
+                info = stringResource(R.string.layout_key_height_info),
+            ) { scope.launch { repository.setVariantKeyHeightDp(variant, it.toInt()) } }
+        }
+        // The variant may turn the number row on or off for itself,
+        // and that override is what decides whether the row is drawn
+        // on this screen shape — so it, not the global switch, is what
+        // makes the height mean something here.
+        item(visible = shapeNumberRow, level = SettingLevel.ADVANCED) {
+            SliderSetting(
+                R.string.layout_number_row_height_title,
+                value = settings.watch {
+                    it.sizingValuesFor(variant).numberRowHeightDp ?: it.numberRowHeightDp
+                }.toFloat(),
+                range = SettingsRepository.KEY_HEIGHT_MIN_DP.toFloat()..SettingsRepository.KEY_HEIGHT_MAX_DP.toFloat(),
+                display = { dpFormat.format(it.toInt()) },
+                info = stringResource(R.string.layout_number_row_height_info),
+            ) {
+                scope.launch {
+                    repository.setVariantNumberRowHeightDp(variant, it.toInt())
                 }
-                item {
-                    SliderSetting(
-                        R.string.layout_key_height_title,
-                        value = settings.watch { it.sizingValuesFor(variant).keyHeightDp ?: it.keyHeightDp }
-                            .toFloat(),
-                        range = 32f..100f,
-                        display = { dpFormat.format(it.toInt()) },
-                    ) { scope.launch { repository.setVariantKeyHeightDp(variant, it.toInt()) } }
-                }
-                // The variant may turn the number row on or off for itself,
-                // and that override is what decides whether the row is drawn
-                // on this screen shape — so it, not the global switch, is what
-                // makes the height mean something here.
-                item(visible = shapeNumberRow, level = SettingLevel.ADVANCED) {
-                    SliderSetting(
-                        R.string.layout_number_row_height_title,
-                        value = settings.watch {
-                            it.sizingValuesFor(variant).numberRowHeightDp ?: it.numberRowHeightDp
-                        }.toFloat(),
-                        range = 32f..100f,
-                        display = { dpFormat.format(it.toInt()) },
-                    ) {
-                        scope.launch {
-                            repository.setVariantNumberRowHeightDp(variant, it.toInt())
-                        }
-                    }
-                }
-                item(level = SettingLevel.STANDARD) {
-                    SliderSetting(
-                        R.string.layout_bottom_padding_title,
-                        value = (
-                            settings.watch { it.sizingValuesFor(variant).bottomPaddingDp ?: it.bottomPaddingDp }
-                                ?: autoBottomPadding
-                            ).toFloat(),
-                        range = 0f..SettingsRepository.MAX_BOTTOM_PADDING_DP.toFloat(),
-                        display = { dpFormat.format(it.toInt()) },
-                    ) { scope.launch { repository.setVariantBottomPaddingDp(variant, it.toInt()) } }
-                }
-                item(level = SettingLevel.STANDARD) {
-                    SliderSetting(
-                        R.string.layout_keyboard_width_title,
-                        value = settings.watch {
-                            it.sizingValuesFor(variant).keyboardWidthPercent ?: it.keyboardWidthPercent
-                        }.toFloat(),
-                        range = 50f..100f,
-                        display = { percentFormat.format(it.toInt()) },
-                    ) { scope.launch { repository.setVariantWidthPercent(variant, it.toInt()) } }
-                }
-                item(visible = shapeKeysNarrowed, level = SettingLevel.STANDARD) {
-                    ToggleSetting(
-                        R.string.layout_full_width_bars_title,
-                        stringResource(R.string.layout_full_width_bars_subtitle),
-                        settings.watch {
-                            it.sizingValuesFor(variant).fullWidthBars ?: it.layoutBehavior.fullWidthBars
-                        },
-                    ) { scope.launch { repository.setVariantFullWidthBars(variant, it) } }
-                }
-                item(level = SettingLevel.ADVANCED) {
-                    SliderSetting(
-                        R.string.layout_toolbar_height_title,
-                        value = settings.watch {
-                            it.sizingValuesFor(variant).toolbarHeightDp ?: it.toolbarHeightDp
-                        }.toFloat(),
-                        range = ToolbarHeightRange.first.toFloat()..ToolbarHeightRange.last.toFloat(),
-                        display = { dpFormat.format(it.toInt()) },
-                    ) { scope.launch { repository.setVariantToolbarHeightDp(variant, it.toInt()) } }
-                }
-                item {
-                    SliderSetting(
-                        R.string.layout_font_size_title,
-                        value = settings.watch { it.sizingValuesFor(variant).fontScale ?: it.fontScale },
-                        range = KeyFontScaleRange,
-                        display = { multiplierFormat.format(it) },
-                    ) { scope.launch { repository.setVariantFontScale(variant, it) } }
-                }
-                item(level = SettingLevel.STANDARD) {
-                    SliderSetting(
-                        R.string.layout_key_spacing_title,
-                        value = settings.watch { it.sizingValuesFor(variant).keyGapScale ?: it.keyGapScale },
-                        range = 0f..2f,
-                        display = { percentFormat.format((it * 100).toInt()) },
-                    ) { scope.launch { repository.setVariantKeyGapScale(variant, it) } }
-                }
-                item(level = SettingLevel.ADVANCED) {
-                    SliderSetting(
-                        R.string.layout_side_padding_left_title,
-                        value = settings.watch {
-                            it.sizingValuesFor(variant).sidePadLeftScale ?: it.layoutBehavior.sidePadLeftScale
-                        },
-                        range = SidePadScaleRange,
-                        display = { percentFormat.format((it * 100).toInt()) },
-                    ) { scope.launch { repository.setVariantSidePadLeftScale(variant, it) } }
-                }
-                item(level = SettingLevel.ADVANCED) {
-                    SliderSetting(
-                        R.string.layout_side_padding_right_title,
-                        value = settings.watch {
-                            it.sizingValuesFor(variant).sidePadRightScale ?: it.layoutBehavior.sidePadRightScale
-                        },
-                        range = SidePadScaleRange,
-                        display = { percentFormat.format((it * 100).toInt()) },
-                    ) { scope.launch { repository.setVariantSidePadRightScale(variant, it) } }
-                }
-                item(level = SettingLevel.ADVANCED) {
-                    val followKeys = stringResource(R.string.layout_bottom_row_follow_keys_label)
-                    SliderSetting(
-                        R.string.layout_bottom_row_height_title,
-                        value = settings.watch {
-                            it.sizingValuesFor(variant).bottomRowHeightDp
-                                ?: it.layoutBehavior.bottomRowHeightDp
-                        }.toFloat(),
-                        range = 0f..BottomRowHeightRange.last.toFloat(),
-                        display = {
-                            if (it.toInt() == 0) followKeys else dpFormat.format(it.toInt())
-                        },
-                    ) {
-                        scope.launch { repository.setVariantBottomRowHeightDp(variant, it.toInt()) }
-                    }
-                }
-                item {
-                    // The one per-shape choice that is not a number. Landscape
-                    // has the least room for a sixth row and the most need for
-                    // the keys under it.
-                    ToggleSetting(
-                        R.string.layout_number_row_title,
-                        null,
-                        shapeNumberRow,
-                    ) { scope.launch { repository.setVariantNumberRow(variant, it) } }
-                }
-                // Gates on the two shared switches (#611), not switches of
-                // their own: the mode stays one setting, and this says whether
-                // the shape honours it. Unset, they show the shared rules
-                // ("Portrait only", "Split only on wide screens").
-                item {
-                    ToggleSetting(
-                        R.string.layout_variant_allow_one_handed_title,
-                        stringResource(R.string.layout_variant_allow_one_handed_subtitle),
-                        settings.watch { it.oneHandedAllowedOn(variant) },
-                    ) { scope.launch { repository.setVariantAllowOneHanded(variant, it) } }
-                }
-                item {
-                    ToggleSetting(
-                        R.string.layout_variant_allow_split_title,
-                        stringResource(R.string.layout_variant_allow_split_subtitle),
-                        settings.watch { it.splitAllowedOn(variant) },
-                    ) { scope.launch { repository.setVariantAllowSplit(variant, it) } }
-                }
-                item(visible = shapeNarrowed, level = SettingLevel.ADVANCED) {
-                    ChoiceSetting(
-                        title = R.string.layout_keyboard_position_title,
-                        options = KeyboardAlignment.entries.map { alignment ->
-                            alignment to stringResource(layoutAlignmentLabelRes(alignment))
-                        },
-                        selected = settings.watch {
-                            it.sizingValuesFor(variant).keyboardAlignment ?: it.keyboardAlignment
-                        },
-                    ) { scope.launch { repository.setVariantAlignment(variant, it) } }
-                }
-                if (shapeOverridden) {
-                    item {
-                        NavRow(
-                            R.string.layout_follow_portrait_title,
-                            stringResource(
-                                R.string.layout_follow_portrait_subtitle,
-                                stringResource(variant.labelRes),
-                            ),
-                            onClick = { scope.launch { repository.clearVariantSizing(variant) } },
-                        )
-                    }
-                }
+            }
+        }
+        item(level = SettingLevel.STANDARD) {
+            SliderSetting(
+                R.string.layout_bottom_padding_title,
+                value = (
+                    settings.watch { it.sizingValuesFor(variant).bottomPaddingDp ?: it.bottomPaddingDp }
+                        ?: autoBottomPadding
+                    ).toFloat(),
+                range = 0f..SettingsRepository.MAX_BOTTOM_PADDING_DP.toFloat(),
+                display = { dpFormat.format(it.toInt()) },
+                info = stringResource(R.string.layout_bottom_padding_info),
+            ) { scope.launch { repository.setVariantBottomPaddingDp(variant, it.toInt()) } }
+        }
+        item(level = SettingLevel.STANDARD) {
+            SliderSetting(
+                R.string.layout_keyboard_width_title,
+                value = settings.watch {
+                    it.sizingValuesFor(variant).keyboardWidthPercent ?: it.keyboardWidthPercent
+                }.toFloat(),
+                range = 50f..100f,
+                display = { percentFormat.format(it.toInt()) },
+                info = stringResource(R.string.layout_keyboard_width_info),
+            ) { scope.launch { repository.setVariantWidthPercent(variant, it.toInt()) } }
+        }
+        item(visible = shapeKeysNarrowed, level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.layout_full_width_bars_title,
+                stringResource(R.string.layout_full_width_bars_subtitle),
+                settings.watch {
+                    it.sizingValuesFor(variant).fullWidthBars ?: it.layoutBehavior.fullWidthBars
+                },
+                info = stringResource(R.string.layout_full_width_bars_info),
+            ) { scope.launch { repository.setVariantFullWidthBars(variant, it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            SliderSetting(
+                R.string.layout_toolbar_height_title,
+                value = settings.watch {
+                    it.sizingValuesFor(variant).toolbarHeightDp ?: it.toolbarHeightDp
+                }.toFloat(),
+                range = ToolbarHeightRange.first.toFloat()..ToolbarHeightRange.last.toFloat(),
+                display = { dpFormat.format(it.toInt()) },
+                info = stringResource(R.string.layout_toolbar_height_info),
+            ) { scope.launch { repository.setVariantToolbarHeightDp(variant, it.toInt()) } }
+        }
+        item {
+            SliderSetting(
+                R.string.layout_font_size_title,
+                value = settings.watch { it.sizingValuesFor(variant).fontScale ?: it.fontScale },
+                range = KeyFontScaleRange,
+                display = { multiplierFormat.format(it) },
+                info = stringResource(R.string.layout_font_size_info),
+            ) { scope.launch { repository.setVariantFontScale(variant, it) } }
+        }
+        item(level = SettingLevel.STANDARD) {
+            SliderSetting(
+                R.string.layout_key_spacing_title,
+                value = settings.watch { it.sizingValuesFor(variant).keyGapScale ?: it.keyGapScale },
+                range = 0f..2f,
+                display = { percentFormat.format((it * 100).toInt()) },
+                info = stringResource(R.string.layout_key_spacing_info),
+            ) { scope.launch { repository.setVariantKeyGapScale(variant, it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            SliderSetting(
+                R.string.layout_side_padding_left_title,
+                value = settings.watch {
+                    it.sizingValuesFor(variant).sidePadLeftScale ?: it.layoutBehavior.sidePadLeftScale
+                },
+                range = SidePadScaleRange,
+                display = { percentFormat.format((it * 100).toInt()) },
+                info = stringResource(R.string.layout_side_padding_left_info),
+            ) { scope.launch { repository.setVariantSidePadLeftScale(variant, it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            SliderSetting(
+                R.string.layout_side_padding_right_title,
+                value = settings.watch {
+                    it.sizingValuesFor(variant).sidePadRightScale ?: it.layoutBehavior.sidePadRightScale
+                },
+                range = SidePadScaleRange,
+                display = { percentFormat.format((it * 100).toInt()) },
+                info = stringResource(R.string.layout_side_padding_right_info),
+            ) { scope.launch { repository.setVariantSidePadRightScale(variant, it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            val followKeys = stringResource(R.string.layout_bottom_row_follow_keys_label)
+            SliderSetting(
+                R.string.layout_bottom_row_height_title,
+                value = settings.watch {
+                    it.sizingValuesFor(variant).bottomRowHeightDp
+                        ?: it.layoutBehavior.bottomRowHeightDp
+                }.toFloat(),
+                range = 0f..BottomRowHeightRange.last.toFloat(),
+                display = {
+                    if (it.toInt() == 0) followKeys else dpFormat.format(it.toInt())
+                },
+                info = stringResource(R.string.layout_bottom_row_height_info),
+            ) {
+                scope.launch { repository.setVariantBottomRowHeightDp(variant, it.toInt()) }
+            }
+        }
+        item {
+            // The one per-shape choice that is not a number. Landscape
+            // has the least room for a sixth row and the most need for
+            // the keys under it.
+            ToggleSetting(
+                R.string.layout_number_row_title,
+                null,
+                shapeNumberRow,
+                info = stringResource(R.string.layout_number_row_info),
+            ) { scope.launch { repository.setVariantNumberRow(variant, it) } }
+        }
+        // Gates on the two shared switches (#611), not switches of
+        // their own: the mode stays one setting, and this says whether
+        // the shape honours it. Unset, they show the shared rules
+        // ("Portrait only", "Split only on wide screens").
+        item {
+            ToggleSetting(
+                R.string.layout_variant_allow_one_handed_title,
+                stringResource(R.string.layout_variant_allow_one_handed_subtitle),
+                settings.watch { it.oneHandedAllowedOn(variant) },
+                info = stringResource(R.string.layout_variant_allow_one_handed_info),
+            ) { scope.launch { repository.setVariantAllowOneHanded(variant, it) } }
+        }
+        item {
+            ToggleSetting(
+                R.string.layout_variant_allow_split_title,
+                stringResource(R.string.layout_variant_allow_split_subtitle),
+                settings.watch { it.splitAllowedOn(variant) },
+                info = stringResource(R.string.layout_variant_allow_split_info),
+            ) { scope.launch { repository.setVariantAllowSplit(variant, it) } }
+        }
+        item(visible = shapeNarrowed, level = SettingLevel.ADVANCED) {
+            ChoiceSetting(
+                title = R.string.layout_keyboard_position_title,
+                options = KeyboardAlignment.entries.map { alignment ->
+                    alignment to stringResource(layoutAlignmentLabelRes(alignment))
+                },
+                selected = settings.watch {
+                    it.sizingValuesFor(variant).keyboardAlignment ?: it.keyboardAlignment
+                },
+                info = stringResource(R.string.layout_keyboard_position_info),
+            ) { scope.launch { repository.setVariantAlignment(variant, it) } }
+        }
+        if (shapeOverridden) {
+            item {
+                NavRow(
+                    R.string.layout_follow_portrait_title,
+                    stringResource(
+                        R.string.layout_follow_portrait_subtitle,
+                        stringResource(variant.labelRes),
+                    ),
+                    onClick = { scope.launch { repository.clearVariantSizing(variant) } },
+                )
             }
         }
     }
@@ -2538,6 +3130,7 @@ internal fun LayoutOneHandedSettings(
                 },
                 selected = settings.watch { it.oneHandedMode },
                 default = SettingsDefaults.oneHandedMode,
+                info = stringResource(R.string.layout_one_handed_info),
             ) { scope.launch { repository.setOneHandedMode(it) } }
         }
         // Shown with one-handed mode off too, so the board can be chosen
@@ -2667,6 +3260,28 @@ internal fun LayoutOneHandedSettings(
             ) { scope.launch { repository.setSplitGapPercent(it.toInt()) } }
         }
         item(visible = split, level = SettingLevel.ADVANCED) {
+            SliderSetting(
+                R.string.layout_split_left_width_title,
+                subtitle = stringResource(R.string.layout_split_left_width_subtitle),
+                value = settings.watch { it.layoutBehavior.splitHalves.leftWidthPercent }.toFloat(),
+                range = SplitHalfWidthRange.first.toFloat()..SplitHalfWidthRange.last.toFloat(),
+                display = { percentFormat.format(it.toInt()) },
+                info = stringResource(R.string.layout_split_half_width_info),
+                default = SettingsDefaults.layoutBehavior.splitHalves.leftWidthPercent.toFloat(),
+            ) { scope.launch { repository.setSplitLeftWidth(it.toInt()) } }
+        }
+        item(visible = split, level = SettingLevel.ADVANCED) {
+            SliderSetting(
+                R.string.layout_split_right_width_title,
+                subtitle = stringResource(R.string.layout_split_right_width_subtitle),
+                value = settings.watch { it.layoutBehavior.splitHalves.rightWidthPercent }.toFloat(),
+                range = SplitHalfWidthRange.first.toFloat()..SplitHalfWidthRange.last.toFloat(),
+                display = { percentFormat.format(it.toInt()) },
+                info = stringResource(R.string.layout_split_half_width_info),
+                default = SettingsDefaults.layoutBehavior.splitHalves.rightWidthPercent.toFloat(),
+            ) { scope.launch { repository.setSplitRightWidth(it.toInt()) } }
+        }
+        item(visible = split, level = SettingLevel.ADVANCED) {
             ToggleSetting(
                 R.string.layout_split_spacebar_title,
                 stringResource(R.string.layout_split_spacebar_subtitle),
@@ -2738,6 +3353,29 @@ internal fun LayoutOneHandedSettings(
             ) { scope.launch { repository.setFloatingHandle(it) } }
         }
         item(visible = floating, level = SettingLevel.ADVANCED) {
+            ChoiceSetting(
+                title = R.string.layout_floating_dock_title,
+                subtitle = stringResource(R.string.layout_floating_dock_subtitle),
+                options = listOf(
+                    FloatingDockPress.TAP to stringResource(R.string.layout_floating_dock_tap_label),
+                    FloatingDockPress.TAP_TWICE to stringResource(R.string.layout_floating_dock_tap_twice_label),
+                    FloatingDockPress.HOLD to stringResource(R.string.layout_floating_dock_hold_label),
+                ),
+                selected = settings.watch { it.layoutBehavior.floatingDockPress },
+                default = SettingsDefaults.layoutBehavior.floatingDockPress,
+                info = stringResource(R.string.layout_floating_dock_info),
+            ) { scope.launch { repository.setFloatingDockPress(it) } }
+        }
+        item(visible = floating && split, level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.layout_floating_halves_title,
+                stringResource(R.string.layout_floating_halves_subtitle),
+                settings.watch { it.layoutBehavior.splitHalves.floatApart },
+                info = stringResource(R.string.layout_floating_halves_info),
+                default = SettingsDefaults.layoutBehavior.splitHalves.floatApart,
+            ) { scope.launch { repository.setSplitFloatApart(it) } }
+        }
+        item(visible = floating, level = SettingLevel.ADVANCED) {
             SliderSetting(
                 R.string.layout_floating_width_title,
                 subtitle = stringResource(R.string.layout_floating_width_subtitle),
@@ -2764,7 +3402,8 @@ internal fun LayoutOneHandedSettings(
                 s.floatingWidthDp != SettingsDefaults.floatingWidthDp ||
                     s.floatingHeightScale != SettingsDefaults.floatingHeightScale ||
                     s.floatingXFraction != SettingsDefaults.floatingXFraction ||
-                    s.floatingYFraction != SettingsDefaults.floatingYFraction
+                    s.floatingYFraction != SettingsDefaults.floatingYFraction ||
+                    s.layoutBehavior.splitHalves.place != null
             }
             if (movedFloating) {
                 ActionRow(
@@ -2864,6 +3503,16 @@ private val DefaultToolbarFit = when {
 private fun toolbarHoldDelayStep(value: Float): Int =
     if (value < 100f) 0 else ((value / 50f).roundToInt() * 50).coerceAtMost(1500)
 
+/**
+ * The back arrow's hold delay a slider position stands for (#1906): 25 ms
+ * steps from 25 ms, with the very start of the track kept for "the same as
+ * Press and hold delay" (0). Unlike the tools' hold, a very short one is
+ * the point: the arrow's tap only steps back one layer, which the phone's
+ * Back does as well.
+ */
+private fun backHoldDelayStep(value: Float): Int =
+    if (value < 20f) 0 else ((value / 25f).roundToInt() * 25).coerceIn(25, 1000)
+
 /** The name of a [BottomRowPreset] in the Bottom row choice. */
 @StringRes
 private fun bottomRowPresetLabel(preset: BottomRowPreset): Int = when (preset) {
@@ -2895,7 +3544,9 @@ private val LongWordFit.shrinks: Boolean
 /**
  * A sample suggestion strip under the Long words rows: a short word, a medium
  * one and one too long for its slot, fitted with [fitting] at the strip's own
- * text size, in three equal slots the way the strip lays them out.
+ * text size, in three equal slots the way the strip lays them out. Text past
+ * 160% stays at 160% here (#1480): this row has a height of its own, and the
+ * strip's size past that comes from the bar's.
  */
 @Composable
 private fun LongWordsPreview(fitting: TextFitting, textScale: Float) {
@@ -2905,7 +3556,10 @@ private fun LongWordsPreview(fitting: TextFitting, textScale: Float) {
         stringResource(R.string.appearance_long_words_preview_long),
     )
     val description = stringResource(R.string.appearance_long_words_preview_description)
-    val style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp * textScale, letterSpacing = 0.5.sp)
+    val style = MaterialTheme.typography.bodyLarge.copy(
+        fontSize = 16.sp * textScale.coerceAtMost(PlainSuggestionTextScale),
+        letterSpacing = 0.5.sp,
+    )
     val divider = MaterialTheme.colorScheme.outlineVariant
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -2935,3 +3589,33 @@ private fun LongWordsPreview(fitting: TextFitting, textScale: Float) {
     }
 }
 
+/**
+ * The number row's height, with "Same as keys" at its leftmost stop (#1376),
+ * the way the bottom row's slider has one: the row then follows the key
+ * height however that is set. In Layout under the number row's switch and in
+ * Size and position beside the key height. A theme's own height pins it.
+ */
+@Composable
+private fun NumberRowHeightSlider(
+    settings: LiveSettings,
+    repository: SettingsRepository,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val pin = themePin(settings) { it.numberRowHeightDp }
+    val follows = settings.watch { it.layoutBehavior.numberRowFollowsKeys }
+    val height = settings.watch { it.numberRowHeightDp }
+    val followStop = (SettingsRepository.KEY_HEIGHT_MIN_DP - 1).toFloat()
+    val sameAsKeys = stringResource(R.string.layout_number_row_follow_keys_label)
+    val dpFormat = stringResource(R.string.typing_value_dp)
+    SliderSetting(
+        R.string.layout_number_row_height_title,
+        subtitle = pin?.text ?: stringResource(R.string.layout_number_row_height_subtitle),
+        value = if (follows) followStop else height.toFloat(),
+        range = followStop..SettingsRepository.KEY_HEIGHT_MAX_DP.toFloat(),
+        display = { if (it < SettingsRepository.KEY_HEIGHT_MIN_DP) sameAsKeys else dpFormat.format(it.toInt()) },
+        info = stringResource(R.string.layout_number_row_height_info),
+        enabled = pin == null,
+        disabledReason = pin,
+        default = SettingsDefaults.numberRowHeightDp.toFloat(),
+    ) { scope.launch { repository.setNumberRowHeightDp(it.toInt()) } }
+}

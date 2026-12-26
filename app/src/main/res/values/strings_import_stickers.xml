@@ -26,6 +26,8 @@
          import_name_title ("Import the theme?") and import_done_name. -->
     <string name="import_theme_fallback_name">the theme</string>
     <string name="import_theme_body">The app adds the theme to your themes and uses it on the keyboard.</string>
+    <string name="import_theme_bundle_title">Import these themes?</string>
+    <string name="import_theme_bundle_body">This zip holds theme files. The app adds every theme in it to your themes and does not switch to any of them.</string>
     <string name="import_keyman_body_with_rules">This is a Keyman keyboard package. The app will add its key grid as a layout and install its typing rules, so its keys type what its author intended.</string>
     <string name="import_keyman_body_no_rules">This is a Keyman keyboard package. The app will add its key grid as a layout. The package holds no typing rules, so each key types the character printed on it.</string>
     <string name="import_keyman_no_grid_body">This Keyman package holds no on-screen keyboard, so there is no layout to add. Packages built for desktop computers only are like this.</string>
@@ -203,6 +205,11 @@
         <item quantity="one">The app imported %1$s with %2$d sticker.</item>
         <item quantity="other">The app imported %1$s with %2$d stickers.</item>
     </plurals>
+    <!-- %1$s is the name of a pack the user already has. %2$d is how many stickers went into it. -->
+    <plurals name="import_stickers_added_to">
+        <item quantity="one">The app added %2$d sticker to %1$s.</item>
+        <item quantity="other">The app added %2$d stickers to %1$s.</item>
+    </plurals>
     <string name="import_not_a_sticker_pack">That file is not a WM Keyboard sticker pack.</string>
     <string name="import_stickers_none_read">The app cannot read any sticker in that pack.</string>
     <!-- %1$d is the largest number of sticker packs that the app keeps. -->
@@ -262,6 +269,12 @@
          from a file or from the clipboard. ==== -->
 
     <string name="import_heli_title">Theme from HeliBoard</string>
+    <!-- Kyng theme share codes (KBTH1.…), read from the clipboard. Kyng is a keyboard's name. -->
+    <string name="import_kyng_done">The app saved <xliff:g id="theme_name" example="Harbour">%1$s</xliff:g> from its Kyng code, with the code\'s twelve colours. It does not switch to it.</string>
+    <string name="import_kyng_catalog_parts">The code also picks Kyng\'s own key style, effects or backdrop. Those are Kyng\'s artwork and do not come across; only the colours do.</string>
+    <string name="import_kyng_catalog_palette">That code uses one of Kyng\'s built-in palettes, so it holds no colours of its own. In Kyng, make your own palette or change a built-in one, then share the theme again.</string>
+    <string name="import_kyng_damaged">That Kyng code is cut off or damaged. Copy the whole code again.</string>
+    <string name="import_kyng_no_code">The clipboard has no Kyng theme code. In Kyng, share the theme and copy its code, which starts with KBTH1.</string>
     <string name="import_heli_body">HeliBoard and LeanType share a theme as a line of text. Copy it from the colour screen of that keyboard, or pick the file that you saved it in.</string>
     <string name="import_heli_paste_action">Paste</string>
     <string name="import_heli_file_action">Open a file</string>
@@ -372,11 +385,13 @@
     <string name="import_offline_dictionary_title">Install this dictionary?</string>
     <string name="import_offline_dictionary_body"><xliff:g id="file_name" example="jmdict.zip">%1$s</xliff:g> is a dictionary of word meanings. Import adds it to the Dictionary tool.</string>
     <string name="import_offline_gif_title">Install this GIF pack?</string>
-    <string name="import_offline_gif_body"><xliff:g id="file_name" example="reactions.zip">%1$s</xliff:g> is a GIF pack from CleverKeys. Import adds its GIFs to the GIF panel, for use with no internet.</string>
+    <string name="import_offline_gif_body"><xliff:g id="file_name" example="reactions.zip">%1$s</xliff:g> is a GIF pack. Import adds its GIFs to the GIF panel, for use with no internet.</string>
     <string name="import_offline_rime_title">Install RIME schemas?</string>
     <string name="import_offline_rime_body"><xliff:g id="file_name" example="my-schemas.zip">%1$s</xliff:g> holds RIME input schemas. Import adds them, and the RIME engine compiles them the next time the RIME screen is open.</string>
     <string name="import_offline_app_language_title">Install an interface language?</string>
     <string name="import_offline_app_language_body"><xliff:g id="file_name" example="wmkeyboard-1.0-vc100-lang-de.apk">%1$s</xliff:g> holds the app\'s text in another language. Import installs it, so the app can show that language.</string>
+    <string name="import_offline_help_title">Install help pictures?</string>
+    <string name="import_offline_help_body"><xliff:g id="file_name" example="wmkb-help-light-0123456789ab.zip">%1$s</xliff:g> holds the pictures and clips shown above a setting\'s explanation. Import installs them, so those explanations show their pictures.</string>
     <string name="import_offline_mixed_title">Install these files?</string>
     <string name="import_offline_mixed_body"><xliff:g id="file_name" example="files.zip">%1$s</xliff:g> holds files of more than one kind that the keyboard can install. Import installs each one it knows and reports on all of them.</string>
     <!-- Files of other kinds opened from a file manager or a chat app, each
@@ -585,6 +600,7 @@
     <string name="import_sticker_editor_resumed_caption">The app opened the image that you made this sticker from, with your crop, your erasures and your border on it. Continue where you stopped. The sticker changes only after you save.</string>
     <string name="import_sticker_editor_original_caption">This is the image that you made the sticker from. The app kept it on this phone for edits like this one. Your crop, your erasures and your border are not in it. The sticker changes only after you save.</string>
     <string name="import_sticker_editor_crop_action">Crop</string>
+    <string name="import_sticker_editor_shape_label">Shape of the frame</string>
     <string name="import_sticker_editor_frame_hint">Drag an edge or a corner to change the frame. Drag in the frame to move it.</string>
     <string name="import_sticker_editor_erase_action">Erase</string>
     <string name="import_sticker_editor_restore_action">Restore</string>
@@ -611,10 +627,34 @@
     <string name="import_sticker_editor_border_white_option">White</string>
     <string name="import_sticker_editor_border_black_option">Black</string>
     <string name="import_sticker_editor_undo_action">Undo</string>
+    <string name="import_sticker_editor_redo_action">Redo</string>
+    <!-- Icon button under the sticker editor's canvas: shows the sticker over a dark checkerboard. -->
+    <string name="import_sticker_editor_dark_backdrop_action">Show on a dark background</string>
+    <!-- Icon button under the sticker editor's canvas: shows the sticker over a light checkerboard. -->
+    <string name="import_sticker_editor_light_backdrop_action">Show on a light background</string>
+    <!-- The Erase and Restore tabs: paint with a round brush, or pick one patch of color with a magic wand. -->
+    <string name="import_sticker_editor_area_tool_label">Choose the parts with</string>
+    <string name="import_sticker_editor_brush_option">Brush</string>
+    <string name="import_sticker_editor_wand_option">Magic wand</string>
+    <string name="import_sticker_editor_wand_erase_hint">Tap a color to erase that patch of it. The same color in other places stays. To aim exactly, drag anywhere on the image to move the crosshair, then lift your finger.</string>
+    <string name="import_sticker_editor_wand_restore_hint">Tap a color to bring back that patch of it. To aim exactly, drag anywhere on the image to move the crosshair, then lift your finger.</string>
+    <string name="import_sticker_editor_wand_threshold_info">How close to the color under the crosshair a pixel must be to join the patch. Raise it if spots of the patch stay. Lower it if the patch goes into the sticker. The last patch changes as you move the slider.</string>
     <string name="import_sticker_editor_recrop_title">Crop again?</string>
     <string name="import_sticker_editor_recrop_body">A new crop removes the parts that you erased.</string>
     <string name="import_sticker_editor_save_error">The app cannot save this sticker.</string>
     <string name="import_sticker_editor_edit_action">Edit the image</string>
+    <!-- The editor's Color tab: removing a background of one flat color. -->
+    <string name="import_sticker_editor_color_action">Color</string>
+    <string name="import_sticker_editor_key_color_label">Background color</string>
+    <!-- Picks the color around the edge of each image by itself. -->
+    <string name="import_sticker_editor_key_edge_option">Auto</string>
+    <!-- Opens a color picker. -->
+    <string name="import_sticker_editor_key_other_option">Other</string>
+    <string name="import_sticker_editor_key_hint">Tap the image to remove the color under your finger. Auto uses the color around the edge of the image.</string>
+    <string name="import_sticker_editor_key_threshold_label">Threshold</string>
+    <string name="import_sticker_editor_key_threshold_info">How close to the background color a pixel must be for the app to remove it. Raise it if spots of the background stay. Lower it if parts of the sticker go too.</string>
+    <string name="import_sticker_editor_key_edges_title">Only around the edges</string>
+    <string name="import_sticker_editor_key_edges_subtitle">Keeps the same color inside the sticker, such as the white of an eye</string>
 
     <!-- ==== Choosing which stickers of a pack to import (#965), and
          selecting stickers in a pack to delete them together. ==== -->
@@ -631,6 +671,24 @@
     </plurals>
     <string name="import_stickers_pick_caption">Untick the stickers you do not want. The app converts only the ticked ones, so leaving out animated stickers makes the import faster.</string>
     <string name="import_stickers_reading">Reading the pack…</string>
+    <!-- Long sticker jobs as the shade and the screen show them while they run (#1522). -->
+    <!-- %1$s is the pack or set's name. -->
+    <string name="import_stickers_task_title">Importing %1$s</string>
+    <string name="import_sticker_pack_saving">Saving %1$s</string>
+    <string name="import_sticker_packs_saving_row">Saving sticker packs</string>
+    <plurals name="import_sticker_packs_saving">
+        <item quantity="one">Saving %1$d sticker pack</item>
+        <item quantity="other">Saving %1$d sticker packs</item>
+    </plurals>
+    <!-- %1$d packs written so far, of %2$d. -->
+    <plurals name="import_sticker_packs_progress">
+        <item quantity="one">%1$d of %2$d pack</item>
+        <item quantity="other">%1$d of %2$d packs</item>
+    </plurals>
+    <plurals name="import_sticker_packs_read">
+        <item quantity="one">%1$d pack read so far</item>
+        <item quantity="other">%1$d packs read so far</item>
+    </plurals>
     <string name="import_stickers_adding_progress" tools:ignore="PluralsCandidate">Adding %1$d of %2$d</string>
     <!-- %1$d is how many stickers are selected. -->
     <plurals name="import_stickers_selected">
@@ -657,6 +715,47 @@
     </plurals>
     <string name="import_stickers_delete_selected_body">The app deletes them from this pack and from your device. To keep a copy, export the pack first.</string>
     <string name="import_stickers_select_hint">Press and hold a sticker to select several and delete them together.</string>
+
+    <!-- Removing the background from many stickers of a pack at once. -->
+    <string name="import_stickers_bg_row_title">Remove backgrounds</string>
+    <string name="import_stickers_bg_row_pack">From every still sticker in this pack</string>
+    <!-- %1$d is how many stickers are selected. -->
+    <plurals name="import_stickers_bg_row_selected">
+        <item quantity="one">From the %1$d selected sticker</item>
+        <item quantity="other">From the %1$d selected stickers</item>
+    </plurals>
+    <string name="import_stickers_bg_title">Remove backgrounds</string>
+    <string name="import_stickers_bg_method_label">How to find the background</string>
+    <string name="import_stickers_bg_method_color">By color</string>
+    <string name="import_stickers_bg_method_subject">Find the subject</string>
+    <string name="import_stickers_bg_color_caption">Best for stickers on one flat color, such as a pack on white. It gives the same clean edge on every sticker.</string>
+    <string name="import_stickers_bg_edge_hint">Auto uses the color around the edge of each sticker.</string>
+    <string name="import_stickers_bg_fixed_hint">The app removes this color from every sticker.</string>
+    <string name="import_stickers_bg_subject_caption">The app finds the subject of each sticker and removes everything else, the same as Remove the background in the editor. This is slower, and the first time it can need a download.</string>
+    <string name="import_stickers_bg_note">Animated stickers stay as they are. Each sticker keeps the image it had, so Edit the image can paint parts back with Restore.</string>
+    <!-- Above a picture of the first sticker with its background removed. -->
+    <string name="import_stickers_bg_preview_label">Preview</string>
+    <string name="import_stickers_bg_start">Remove</string>
+    <string name="import_stickers_bg_task_title">Removing backgrounds</string>
+    <string name="import_stickers_bg_error">The app cannot remove the backgrounds.</string>
+    <!-- %1$d is the sticker being worked on, %2$d how many there are. -->
+    <string name="import_stickers_bg_progress" tools:ignore="PluralsCandidate">%1$d of %2$d</string>
+    <plurals name="import_stickers_bg_done">
+        <item quantity="one">The app removed the background from %1$d sticker.</item>
+        <item quantity="other">The app removed the background from %1$d stickers.</item>
+    </plurals>
+    <plurals name="import_stickers_bg_skipped_animated">
+        <item quantity="one">%1$d animated sticker stayed as it was.</item>
+        <item quantity="other">%1$d animated stickers stayed as they were.</item>
+    </plurals>
+    <plurals name="import_stickers_bg_skipped_none">
+        <item quantity="one">%1$d sticker had no background to remove, or the threshold would remove all of it.</item>
+        <item quantity="other">%1$d stickers had no background to remove, or the threshold would remove all of them.</item>
+    </plurals>
+    <plurals name="import_stickers_bg_failed">
+        <item quantity="one">The app could not change %1$d sticker.</item>
+        <item quantity="other">The app could not change %1$d stickers.</item>
+    </plurals>
 
     <!-- Opening a .wmvocab.json vocabulary pack from a file manager. -->
     <plurals name="import_vocab_title">

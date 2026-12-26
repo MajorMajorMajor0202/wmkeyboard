@@ -2,6 +2,7 @@ package com.wasimaster.wmkeyboard.core.layout
 
 import com.wasimaster.wmkeyboard.core.script.ScriptId
 import java.io.File
+import java.text.Normalizer
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -92,10 +93,13 @@ class AssetLayoutHygieneTest {
      */
     private val latinByDesign = setOf(
         "asset_bn_avro_flick",
+        // Thumb-Key's Avro board: Avro reads its Latin keys (#1409).
+        "asset_bn_avro_thumbkey",
         "asset_bn_khipro_flick",
         "asset_ipa",
         "asset_ipa_qwerty",
         "asset_ipa_qwerty_g",
+        "asset_ja_flick",
         "asset_ja_godan",
         "asset_ja_romaji",
         "asset_music",
@@ -108,6 +112,11 @@ class AssetLayoutHygieneTest {
         "asset_zh_pinyin",
         "asset_zh_pinyin_clearflow",
         "asset_zh_pinyin_t9",
+        "asset_zh_pinyin_14key",
+        // Ge'ez from Latin letters (SERA): the keys show the letter typed,
+        // their output and holds are all Ge'ez.
+        "asset_am_sera",
+        "asset_ti_sera",
         // Hebrew with no Shift key: each letter's shifted form, long-press and
         // (bottom row) up-flick is the English letter on its SI-1452 position,
         // for typing English words without switching layouts.
@@ -168,6 +177,9 @@ class AssetLayoutHygieneTest {
         ),
         // The 3×3 flick board, whose keys are Latin on all three: Avro and Khipro read them.
         setOf("bn_avro_flick", "bn_khipro_flick", "en_flick"),
+        // Thumb-Key's own Avro board is its English board letter for letter:
+        // Avro reads the Latin keys (#1409).
+        setOf("bn_avro_thumbkey", "en_thumbkey"),
         // Bengali-script minorities riding the Bengali grid.
         setOf("bpy_bengali", "syl_bengali"),
         // Gilaki and Mazanderani share the Persian alphabet outright.
@@ -188,14 +200,235 @@ class AssetLayoutHygieneTest {
         setOf("enf_cyrillic", "enh_cyrillic"),
         // Tatoeba languages (CorpusLanguages) are built from their script's
         // template plus the letters their corpus uses; where it uses none the
-        // template lacks, the grid is the template's.
-        setOf("acm", "afb", "ajp", "apc", "ar_letters", "ayl"),
+        // template lacks, the grid is the template's. Egyptian Arabic's copy
+        // of the all-letters board is there so its own word list types on it
+        // rather than Arabic's.
+        setOf("acm", "afb", "ajp", "apc", "ar_letters", "arz_letters", "ayl"),
         setOf("awa", "gbm"),
         setOf("bfz", "pi"),
         setOf("he_si1452", "jpa", "oar", "tmr"),
         setOf("jdt", "krc", "kum", "nog"),
         setOf("th_kedmanee", "tts"),
     )
+
+    /**
+     * "English (Gboard)" was Gboard's PC board, and 25 languages had two or
+     * more Gboard boards under one name (#1598). So had Burmese, Santali and
+     * Danish: Samsung's Unicode and Zawgyi boards, its Ol Chiki and Devanagari
+     * ones, and two thumb-key grids. The `gb_` and thumb-key names come from
+     * their generators; the `sam_` ones are only in the assets.
+     *
+     * Capitals don't tell two names apart: "Newa romanized" and "Newa
+     * Romanized" were two layouts of one language, as were "Diné Bizaad"
+     * spelled with a composed é and with a combining accent.
+     */
+    @Test
+    fun `no two layouts of a language share a name`() {
+        val offenders = layouts
+            .groupBy { (_, layout) -> layout.langId to Normalizer.normalize(layout.name, Normalizer.Form.NFC).lowercase() }
+            .values
+            .filter { it.size > 1 }
+            .map { group -> group.joinToString("/") { it.first } }
+        assertEquals("name these apart, in their generator where they have one", emptyList<String>(), offenders)
+    }
+
+    /** Written without capitals in the language itself. */
+    private val lowercaseNames = setOf("kmn_fv_henqeminem")
+
+    /**
+     * A name is what a person reads on a layout's card, not the id or file name
+     * it had where it came from: `sil_senegal_wo_azerty`, "english deutsch
+     * thumb-key v2", "Français (Samsung azerty accent)", "Arabic Arabic (2)"
+     * and "GFF Awngi &amp; Xamtanga" all shipped.
+     */
+    @Test
+    fun `no layout is named by an internal name`() {
+        val version = Regex("\\bv\\d+$")
+        val entity = Regex("&\\w+;")
+        val repeated = Regex("(^| )(\\S{2,}) \\2( |$)")
+        val offenders = layouts
+            .filter { (file, layout) ->
+                val name = layout.name
+                val lowercase = name.any { it.isLowerCase() } && name.none { it.isUpperCase() }
+                '_' in name || version.containsMatchIn(name) || entity.containsMatchIn(name) ||
+                    "(Samsung " in name || (lowercase && file !in lowercaseNames) ||
+                    // The language's own name is the word twice.
+                    (repeated.containsMatchIn(name) && "Maay Maay" !in name)
+            }
+            .map { (file, layout) -> "$file: ${layout.name}" }
+        assertEquals("name these for a person, in their generator where they have one", emptyList<String>(), offenders)
+    }
+
+    /**
+     * Thumb-Key's two-language boards were all listed under English, with
+     * English's dictionary, because its files put EN first. The letters a board
+     * adds are the other language's, so it belongs there.
+     */
+    @Test
+    fun `a Thumb-Key or MessagEase board under English types only English letters`() {
+        // Every European language's letters, so no one of them's.
+        val noOneLanguage = setOf("en_europe_thumbkey")
+        val offenders = layouts
+            .filter { (file, layout) ->
+                layout.langId == "en" && file !in noOneLanguage &&
+                    (file.endsWith("_thumbkey") || file.endsWith("_messagease"))
+            }
+            .mapNotNull { (file, layout) ->
+                val letters = layout.layers.values
+                    .flatMap { it.rows.flatten() }
+                    .flatMap { key ->
+                        listOfNotNull(key.label, key.shiftLabel, key.output) +
+                            key.longPress + key.shiftLongPress + key.flick.values + key.flickShift.values
+                    }
+                    .filter { it.length == 1 && it[0].isLetter() && it[0] !in 'a'..'z' && it[0] !in 'A'..'Z' }
+                    .distinct()
+                "$file: ${letters.joinToString("")}".takeIf { letters.isNotEmpty() }
+            }
+        assertEquals("give these boards the language whose letters they add", emptyList<String>(), offenders)
+    }
+
+    /**
+     * Thumb-Key's newest Slovak grid has no h and no accented letters, and has
+     * v twice. It shipped in a pre-release, and nothing here looked: the checks
+     * below leave Latin boards alone. Ours is the version before it.
+     */
+    @Test
+    fun `a Latin Thumb-Key or MessagEase board types every letter once`() {
+        // Latvian and Latgalian don't write these.
+        val notInTheAlphabet = mapOf("lv_ltg_thumbkey" to "qwx")
+        // Each key types a word.
+        val words = setOf("tok_thumbkey")
+        // m is also on the arms either side of its own, as Thumb-Key has it, so it is easier to hit.
+        val repeats = mapOf("vi_thumbkey" to "m")
+        val offenders = layouts
+            .filter { (file, layout) ->
+                (file.endsWith("_thumbkey") || file.endsWith("_messagease")) && file !in words &&
+                    layout.composer == null && layout.script().id == ScriptId.LATIN
+            }
+            .mapNotNull { (file, layout) ->
+                val typed = thumbKeyLetters(layout)
+                val missing = ('a'..'z').filter { it.toString() !in typed && it !in notInTheAlphabet[file].orEmpty() }
+                val twice = typed.groupingBy { it }.eachCount()
+                    .filter { (letter, count) -> count > 1 && letter !in repeats[file].orEmpty() }
+                    .keys
+                "$file: missing $missing, twice $twice".takeIf { missing.isNotEmpty() || twice.isNotEmpty() }
+            }
+        assertEquals("check the grid against Thumb-Key's other versions of it", emptyList<String>(), offenders)
+    }
+
+    @Test
+    fun `the Slovak Thumb-Key board types every Slovak letter`() {
+        val layout = layouts.first { (file, _) -> file == "sk_thumbkey" }.second
+        assertEquals(emptyList<Char>(), "áäčďéíĺľňóôŕšťúýž".filter { it.toString() !in thumbKeyLetters(layout) }.toList())
+    }
+
+    /** Thumb-Key's grid types ^ and ´ as they are, so it had no ĉ or é. Ours has their dead keys. */
+    @Test
+    fun `the Esperanto and Spanish Thumb-Key board types both languages' accents`() {
+        val layout = layouts.first { (file, _) -> file == "es_eo_thumbkey" }.second
+        val swipes = layout.layer(LayoutLayer.LETTERS)!!.rows.flatten().flatMap { it.flick.values }
+        assertEquals(emptyList<String>(), listOf("ŭ", "ñ", "\u0302", "\u0301").filter { it !in swipes })
+    }
+
+    /** The single letters a grid's taps and swipes type, each as often as it is there. */
+    private fun thumbKeyLetters(layout: LayoutSpec): List<String> =
+        layout.layer(LayoutLayer.LETTERS)!!.rows.flatten()
+            .flatMap { listOf(it.output ?: it.label) + it.flick.values }
+            .filter { it.length == 1 && it[0].isLetter() }
+
+    /**
+     * A layout's script picks its font, direction and capitals, and is its
+     * language's unless it names its own. 46 were in another script: Samsung's
+     * Devanagari boards for Sindhi read right to left as Arabic, and its Malay
+     * Jawi left to right as Latin. Give such a board the language's entry in
+     * its script where the app has one, and its own "script" where it has none.
+     *
+     * Not the Keyman grids, whose keys are often Latin letters its rules turn
+     * into the script, and not the boards a composer does that for.
+     */
+    @Test
+    fun `a Gboard, Samsung or Thumb-Key board is in the script it says`() {
+        val offenders = layouts
+            .filter { (file, layout) ->
+                val converted = file.startsWith("gb_") || file.startsWith("sam_") ||
+                    file.endsWith("_thumbkey") || file.endsWith("_messagease")
+                converted && layout.composer == null
+            }
+            .mapNotNull { (file, layout) ->
+                val most = layout.layer(LayoutLayer.LETTERS)!!.rows.flatten()
+                    .flatMap { listOf(it.label) + it.flick.values }
+                    .flatMap { text -> text.codePoints().toArray().toList() }
+                    .filter { Character.isLetter(it) }
+                    .groupingBy { Character.UnicodeScript.of(it) }
+                    .eachCount()
+                    .maxByOrNull { it.value }
+                    ?.key?.name
+                val said = layout.script().id
+                val name = if (said == ScriptId.CANADIAN_ABORIGINAL_SYLLABICS) "CANADIAN_ABORIGINAL" else said.name
+                "$file: $most, not $name".takeIf { most != name }
+            }
+        assertEquals("these boards are in another script than they say", emptyList<String>(), offenders)
+    }
+
+    /**
+     * "QWERTY", "AZERTY" and "QWERTZ" in a name say where the Latin letters
+     * are. Samsung calls its usual board "qwerty" in every script, so
+     * "Беларуская QWERTY (Samsung)" was ЙЦУКЕН.
+     */
+    @Test
+    fun `a Samsung board named by a Latin arrangement has it`() {
+        // Uzbek's QWERTY has no w, and Slovenian's QWERTZ no q or w.
+        val topRows = mapOf("QWERTY" to "erty", "AZERTY" to "azert", "QWERTZ" to "ert")
+        val offenders = layouts
+            .filter { (file, _) -> file.startsWith("sam_") }
+            .mapNotNull { (file, layout) ->
+                val start = topRows.entries.firstOrNull { it.key in layout.name }?.value ?: return@mapNotNull null
+                val rows = layout.layer(LayoutLayer.LETTERS)!!.rows.map { row -> row.joinToString("") { it.label } }
+                "$file: ${layout.name}".takeIf { rows.none { start in it.lowercase() } }
+            }
+        assertEquals("these names say where the letters are and they are somewhere else", emptyList<String>(), offenders)
+    }
+
+    /** Where Gboard keeps < and >: its second page's comma and full stop seats (#1598). */
+    @Test
+    fun `the Gboard second pages have the angle brackets beside the spacebar`() {
+        val offenders = layouts
+            // Its second page is all Tibetan.
+            .filter { (name, _) -> name.startsWith("gb_") && name != "gb_bo_tibetan_alphabetical" }
+            .filterNot { (_, layout) ->
+                val rows = layout.layer(LayoutLayer.SYMBOLS_SHIFTED)?.rows.orEmpty()
+                val bottom = rows.lastOrNull().orEmpty()
+                bottom.singleOrNull { it.role == KeyRole.Comma }?.label == "<" &&
+                    bottom.singleOrNull { it.role == KeyRole.Period }?.label == ">" &&
+                    rows.dropLast(1).flatten().map { it.label }.containsAll(listOf("{", "}"))
+            }
+            .map { it.first }
+        assertEquals(emptyList<String>(), offenders)
+    }
+
+    /** The phone board itself, against the reporter's screenshots of Gboard (#1598). */
+    @Test
+    fun `English (Gboard) is Gboard's phone board`() {
+        val layout = layouts.first { (name, _) -> name == "gb_en_qwerty" }.second
+        fun rows(layer: LayoutLayer) = layout.layer(layer)!!.rows.map { row -> row.map { it.label } }
+
+        assertEquals("English (Gboard)", layout.name)
+        assertEquals(
+            listOf(
+                "q w e r t y u i o p".split(" "),
+                "a s d f g h j k l".split(" "),
+                "⇧ z x c v b n m ⌫".split(" "),
+                listOf("?123", ",", "🌐", " ", ".", "⏎"),
+            ),
+            rows(LayoutLayer.LETTERS),
+        )
+        assertEquals(listOf("ABC", ",", "1234", " ", ".", "⏎"), rows(LayoutLayer.SYMBOLS).last())
+        assertEquals("£ ¢ € ¥ ^ ° = { } \\".split(" "), rows(LayoutLayer.SYMBOLS_SHIFTED)[1])
+        assertEquals(listOf("ABC", "<", "1234", " ", ">", "⏎"), rows(LayoutLayer.SYMBOLS_SHIFTED).last())
+        for (layer in listOf(LayoutLayer.LETTERS, LayoutLayer.SYMBOLS, LayoutLayer.SYMBOLS_SHIFTED)) {
+            assertEquals("$layer keeps its bottom row", true, layout.layer(layer)!!.bottomRowAsLaidOut)
+        }
+    }
 
     @Test
     fun `no two non-Latin layouts share a grid`() {
@@ -314,6 +547,23 @@ class AssetLayoutHygieneTest {
         // ones; tlh_qwerty gives it a key of its own (e3568d40c).
         "tlh",
     )
+
+    /**
+     * Gboard writes some supplementary-plane keys as "U+1E93B", and the Fula
+     * Adlam and Osage boards showed and typed exactly that.
+     */
+    @Test
+    fun `no key types the number of a character`() {
+        val point = Regex("U\\+[0-9A-F]{4,6}")
+        val offenders = layouts.flatMap { (name, layout) ->
+            layout.layers.values
+                .flatMap { it.rows.flatten() }
+                .flatMap { listOfNotNull(it.label, it.shiftLabel, it.output) + it.longPress + it.flick.values }
+                .filter { point.containsMatchIn(it) }
+                .map { "$name: \"$it\"" }
+        }
+        assertEquals("these keys type a code point's number, not the character", emptyList<String>(), offenders)
+    }
 
     @Test
     fun `no key is labelled with the name of a character`() {

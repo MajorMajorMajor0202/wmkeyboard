@@ -4,6 +4,7 @@ import com.wasimaster.wmkeyboard.core.clock.Alarm
 import com.wasimaster.wmkeyboard.core.clock.ClockConfig
 import com.wasimaster.wmkeyboard.core.clock.ClockData
 import com.wasimaster.wmkeyboard.core.clock.ClockTab
+import com.wasimaster.wmkeyboard.core.clock.ClockTemplate
 import com.wasimaster.wmkeyboard.core.clock.DateMath
 import com.wasimaster.wmkeyboard.core.clock.DiscordStyle
 import com.wasimaster.wmkeyboard.core.clock.HistoryEntry
@@ -30,6 +31,8 @@ data class ClockUi(
     val systemHour24: Boolean = false,
     /** Zone search results while the search box is open; null when it is closed. */
     val search: List<ZoneEntry>? = null,
+    /** Where the open search's online lookup stands; back to idle as the query changes. */
+    val online: OnlineSearch = OnlineSearch.IDLE,
     /** The clock whose insert sheet is open: a zone id, or "" for the local one. */
     val insertZone: String? = null,
     /** The moment the open insert sheet types; null types the time now. */
@@ -55,6 +58,9 @@ data class ClockUi(
     val hour24: Boolean get() = config.is24(systemHour24)
 
     val insertFormat: InsertFormat get() = InsertFormat.of(config.insertFormat) ?: InsertFormat.TIME_PLACE
+
+    /** The default format when it is one of the user's own, which [insertFormat] cannot name. */
+    val ownDefault: String? get() = config.insertFormat.takeIf(ClockTemplate::isTemplate)
 
     val discordStyle: DiscordStyle get() = DiscordStyle.of(config.discordStyle) ?: DiscordStyle.LONG_DATE_TIME
 }
@@ -88,15 +94,23 @@ data class AlarmEdit(
     val snoozeMinutes: Int = 0,
     /** Snoozes when nobody answers (#970), as [Alarm.autoSnoozes]; -1 takes the tool's setting. */
     val autoSnoozes: Int = -1,
+    /** The one day it rings on (#1733), as [Alarm.date]; null for none. A date clears [days]. */
+    val date: LocalDay? = null,
+    /** Its own sound (#1791), as [Alarm.sound]: null for the tool's, empty for none. */
+    val sound: String? = null,
 ) {
     fun toAlarm(base: Alarm?): Alarm =
         (base ?: Alarm(id = 0, hour = hour, minute = minute)).copy(
-            hour = hour, minute = minute, days = days, label = label.trim(),
-            vibrate = vibrate, snoozeMinutes = snoozeMinutes, autoSnoozes = autoSnoozes,
+            hour = hour, minute = minute, days = if (date != null) 0 else days, label = label.trim(),
+            vibrate = vibrate, snoozeMinutes = snoozeMinutes, autoSnoozes = autoSnoozes, date = date?.epochDay,
+            sound = sound,
         )
 
     companion object {
-        fun of(a: Alarm) = AlarmEdit(a.id, a.hour, a.minute, a.days, a.label, a.vibrate, a.snoozeMinutes, a.autoSnoozes)
+        fun of(a: Alarm) = AlarmEdit(
+            a.id, a.hour, a.minute, a.days, a.label, a.vibrate, a.snoozeMinutes, a.autoSnoozes,
+            date = a.date?.let(LocalDay::ofEpochDay), sound = a.sound,
+        )
         val WEEKDAY_PRESETS = listOf(Weekdays.WORKDAYS, Weekdays.WEEKEND, Weekdays.ALL)
     }
 }
@@ -106,8 +120,8 @@ data class PlannerUi(val dayOffset: Int = 0, val slot: Int? = null)
 
 enum class DatesMode { BETWEEN, ADD, COUNTDOWNS }
 
-/** Which date a stepper row is moving. */
-enum class DateField { FROM, TO, BASE, COUNTDOWN }
+/** Which date a stepper row is moving: one of the Dates tab's, or the day of the alarm being edited (#1733). */
+enum class DateField { FROM, TO, BASE, COUNTDOWN, ALARM }
 
 data class DatesUi(
     val mode: DatesMode = DatesMode.BETWEEN,
@@ -120,6 +134,9 @@ data class DatesUi(
     /** The day a new countdown is being set for, while one is being made. */
     val newCountdown: LocalDay? = null,
 )
+
+/** The world clock's online place search, asked for with a button under the results. */
+enum class OnlineSearch { IDLE, BUSY, DONE, FAILED }
 
 sealed interface ClockUndo {
     data class AlarmRemoved(val alarm: Alarm) : ClockUndo
@@ -136,6 +153,9 @@ sealed interface ClockAction {
     // Clocks
     data object SearchOpen : ClockAction
     data object SearchClose : ClockAction
+
+    /** Looks the typed text up online, for a town the zone list has no entry for. */
+    data object SearchOnline : ClockAction
     data class AddZone(val zone: ZoneEntry) : ClockAction
     data class RemoveZone(val zoneId: String) : ClockAction
     data class MoveZone(val zoneId: String, val by: Int) : ClockAction
@@ -144,6 +164,12 @@ sealed interface ClockAction {
     data class Insert(val zoneId: String, val format: InsertFormat, val at: Long? = null) : ClockAction
     data class InsertDefault(val zoneId: String) : ClockAction
     data class SetDefaultFormat(val format: InsertFormat) : ClockAction
+
+    /** Types one of the user's own formats ([ClockTemplate]). */
+    data class InsertOwn(val zoneId: String, val template: String) : ClockAction
+
+    /** Makes one of the user's own formats the default. */
+    data class SetDefaultOwn(val template: String) : ClockAction
     data class InsertDiscord(val zoneId: String, val style: DiscordStyle) : ClockAction
 
     /** Makes [style] the Discord style and Discord the default format. */
@@ -159,9 +185,15 @@ sealed interface ClockAction {
     data class EditAlarm(val id: Long) : ClockAction
     data class AlarmDraft(val edit: AlarmEdit) : ClockAction
     data object AlarmLabel : ClockAction
+
+    /** Picks the open alarm's own sound (#1791): [file] from the phone's files, or else from its list of sounds. */
+    data class AlarmSound(val file: Boolean) : ClockAction
     data object SaveAlarm : ClockAction
     data object CancelAlarmEdit : ClockAction
     data class ToggleAlarm(val id: Long, val on: Boolean) : ClockAction
+
+    /** Every alarm with this label on or off at once (#1732). */
+    data class ToggleLabel(val label: String, val on: Boolean) : ClockAction
     data class SkipAlarm(val id: Long) : ClockAction
     data class DeleteAlarm(val id: Long) : ClockAction
 
@@ -178,6 +210,12 @@ sealed interface ClockAction {
     data object TimerBackspace : ClockAction
     data object TimerClear : ClockAction
     data class TimerAdd(val ms: Long) : ClockAction
+
+    /** The length on the drums, in place of whatever was there (#1571). */
+    data class TimerSet(val ms: Long) : ClockAction
+
+    /** Timers set on drums rather than typed (#1571). */
+    data class TimerWheel(val on: Boolean) : ClockAction
     data object TimerLabel : ClockAction
     data object StartTimer : ClockAction
     data class StartPreset(val id: Long) : ClockAction

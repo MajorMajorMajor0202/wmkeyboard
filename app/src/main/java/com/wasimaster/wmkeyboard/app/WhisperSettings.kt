@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import com.wasimaster.wmkeyboard.core.netlog.InternetPermission
 import android.content.Context
 import android.text.format.Formatter
@@ -48,13 +49,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.app.modules.offersGithubBuild
+import com.wasimaster.wmkeyboard.app.modules.openGithubReleases
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
-import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import com.wasimaster.wmkeyboard.core.script.LanguageDef
 import com.wasimaster.wmkeyboard.core.settings.MeteredDecision
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
@@ -66,12 +69,14 @@ import com.wasimaster.wmkeyboard.core.voice.sherpa.SherpaNative
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperCatalog
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperCompute
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperCppGpu
+import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperCppPlan
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperCustomModels
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperDownloadManager
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperDownloadManager.DownloadStatus
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperEngine
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperLanguages
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperModel
+import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperNpu
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperSize
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperStore
 import com.wasimaster.wmkeyboard.voice.R as VoiceR
@@ -134,7 +139,7 @@ internal fun WhisperModelManager(repository: SettingsRepository, settings: LiveS
         // 400 MB transfer on the screen that started it.
         notifyDownload(
             model.id,
-            context.getString(R.string.notify_download_voice_model, model.displayName),
+            context.safeString(R.string.notify_download_voice_model, model.displayName),
             DownloadProgressFlows.whisper(context, model.id),
         )
     }
@@ -177,9 +182,12 @@ internal fun WhisperModelManager(repository: SettingsRepository, settings: LiveS
     }
     // Language id → the model that will actually transcribe it, so both the
     // routing card and the "used for" chips read from one answer.
+    // The phone's cores, not its GPU, decide whether Turbo is too slow to pick by itself.
+    val compute = settings.watch { it.whisper.compute }
+    val bigOnCpu = remember(compute) { WhisperCppPlan.bigModelsOnCpu(compute) }
     val routing = enabledLanguages.associate { language ->
         language.id to WhisperStore.pickForLanguage(
-            onDisk, language.id, fallbackId, pinnedByLang,
+            onDisk, language.id, fallbackId, pinnedByLang, bigOnCpu,
         )
     }
     val suggestions = WhisperCatalog.recommendedFor(enabledCodes) - onDisk.toSet()
@@ -295,8 +303,25 @@ internal fun WhisperModelManager(repository: SettingsRepository, settings: LiveS
     }
 
     // Where the GGML models run. Only once one is on the phone: the LiteRT
-    // graphs always run on the CPU.
+    // graphs run on the CPU, Whisper Tiny's NPU build aside (below).
     if (onDisk.any { it.ggml }) WhisperComputeGroup(repository, settings)
+
+    // Whisper Tiny's NPU build, on a chip that has one, once Tiny is here.
+    val npuBuild = remember { WhisperNpu.build() }
+    if (npuBuild != null && onDisk.any { it.id == WhisperNpu.MODEL_ID }) {
+        SettingsGroup(stringResource(R.string.models_whisper_npu_title), level = SettingLevel.ADVANCED) {
+            item {
+                NpuBuildChoice(
+                    title = R.string.models_whisper_npu_title,
+                    info = stringResource(R.string.models_whisper_npu_info),
+                    build = npuBuild,
+                    target = WhisperNpu.file(context.filesDir, npuBuild.soc),
+                    failed = remember { WhisperNpu.failedHere(context) },
+                    settings = settings,
+                ) { WhisperNpu.start(context) }
+            }
+        }
+    }
 
     if (suggestions.isNotEmpty()) {
         SettingsGroup(stringResource(R.string.models_whisper_suggested_title)) {
@@ -330,7 +355,7 @@ internal fun WhisperModelManager(repository: SettingsRepository, settings: LiveS
                 // A whisper.cpp model is one file; a LiteRT graph needs its vocab.
                 if (!model.ggml && vocabSeen.add(model.vocabFile)) {
                     OfflineLink(
-                        context.getString(R.string.offline_import_whisper_vocab_label, model.vocabFile),
+                        context.safeString(R.string.offline_import_whisper_vocab_label, model.vocabFile),
                         WhisperCatalog.downloadUrl(model.vocabRepo, model.vocabFile, model.revision),
                     )
                 } else {
@@ -346,6 +371,10 @@ internal fun WhisperModelManager(repository: SettingsRepository, settings: LiveS
                 links = offlineLinks,
                 onImported = { WhisperDownloadManager.refresh(filesDir) },
             )
+        }
+        // A fine-tuned whisper.cpp model straight from its repository (#1437).
+        if (com.wasimaster.wmkeyboard.core.voice.whisper.WhisperCatalog.cppAvailable) item(visible = !OfflineBuild.isThisBuild, waitsOnSetting = false) {
+            HuggingFaceImportRow(HfTarget.WHISPER, settings, onInstalled = { WhisperDownloadManager.refresh(filesDir) })
         }
     }
 
@@ -426,6 +455,12 @@ private fun WhisperComputeGroup(repository: SettingsRepository, settings: LiveSe
         WhisperCppGpu.Support.NO_GPU -> stringResource(R.string.models_whisper_compute_no_gpu)
         WhisperCppGpu.Support.FAILED -> stringResource(R.string.models_whisper_compute_failed)
         WhisperCppGpu.Support.DOWNLOADING -> stringResource(R.string.models_whisper_compute_downloading)
+        // Only GPU fetches the Vulkan build; Automatic and CPU never use it.
+        WhisperCppGpu.Support.NOT_FETCHED -> if (selected == WhisperCompute.GPU) {
+            stringResource(R.string.models_whisper_compute_not_fetched)
+        } else {
+            stringResource(R.string.models_whisper_compute_vulkan)
+        }
         WhisperCppGpu.Support.READY -> when {
             // Auto keeps a Vulkan GPU out of it; only GPU itself uses one.
             !WhisperCppGpu.adreno -> stringResource(R.string.models_whisper_compute_vulkan)
@@ -1085,14 +1120,20 @@ private fun WhisperModuleBanner(module: ModuleState, gateId: String, onDownload:
         // F-Droid, before the user has opted in to library downloads: a
         // retry would only stop at the same place, so say where to turn it on.
         is ModuleState.Missing if module.consent != null -> NativeConsentBanner(module.consent.orEmpty(), gateId)
+        // Play refusing the part for good (#1455): Retry would only repeat
+        // the refusal, so the button opens the GitHub build's page instead.
+        is ModuleState.Missing if offersGithubBuild(module) -> StateBanner(
+            moduleFailedText(module, R.string.models_whisper_module_failed_info),
+            action = stringResource(CommonR.string.common_module_failed_github_action),
+            tone = BannerTone.WARNING,
+            onAction = { openGithubReleases(context) },
+        )
         is ModuleState.Missing -> StateBanner(
-            stringResource(
-                if (module.failed) {
-                    OfflineBuild.library(R.string.models_whisper_module_failed_info)
-                } else {
-                    R.string.models_whisper_module_missing_info
-                },
-            ),
+            if (module.failed) {
+                moduleFailedText(module, R.string.models_whisper_module_failed_info)
+            } else {
+                stringResource(R.string.models_whisper_module_missing_info)
+            },
             action = stringResource(
                 if (module.failed) CommonR.string.common_retry else CommonR.string.common_download,
             ),

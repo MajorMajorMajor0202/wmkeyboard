@@ -18,6 +18,12 @@ enum class InsertFormat(val id: String) {
     /** "Wednesday, 14 October 2026". */
     DATE_LONG("date_long"),
 
+    /** "Wed, Oct 14, 2026": the short names, with the year (#1852). */
+    DATE_SHORT("date_short"),
+
+    /** "3 Jumada I 1448 AH": the date in the Hijri (Umm al-Qura) calendar (Telegram 12043). */
+    HIJRI("hijri"),
+
     /** "14:05 Tokyo (UTC+9)": the time with the place it belongs to. */
     TIME_PLACE("time_place"),
 
@@ -111,8 +117,53 @@ object ClockFormats {
     fun shortDate(at: Long, zone: TimeZone, locale: Locale = Locale.getDefault()): String =
         fmt(bestPattern(locale, "EEEdMMM"), locale, zone).format(Date(at))
 
+    /** The weekday and month abbreviated, with the year: "Tue, Dec 15, 2026" in American English (#1852). */
+    fun shortDateYear(at: Long, zone: TimeZone, locale: Locale = Locale.getDefault()): String =
+        fmt(bestPattern(locale, "EEEMMMdyyyy"), locale, zone).format(Date(at))
+
+    /**
+     * [text] with the digits of any script written 0-9 (#1852), for
+     * [ClockConfig.westernDigits]: an Arabic date keeps its Arabic month name
+     * and takes ١٥ as 15.
+     */
+    fun asciiDigits(text: String): String {
+        if (text.none { it.isDigit() && it !in '0'..'9' }) return text
+        val out = StringBuilder(text.length)
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            val digit = if (Character.isDigit(cp)) Character.digit(cp, 10) else -1
+            if (digit >= 0) out.append('0' + digit) else out.appendCodePoint(cp)
+            i += Character.charCount(cp)
+        }
+        return out.toString()
+    }
+
     fun longDate(at: Long, zone: TimeZone, locale: Locale = Locale.getDefault()): String =
         DateFormat.getDateInstance(DateFormat.FULL, locale).apply { timeZone = zone }.format(Date(at))
+
+    /**
+     * The date at [at] in [zone] in the Hijri calendar, Umm al-Qura's tables
+     * as most phones show it, in the locale's long style. The snippets'
+     * `{date@hijri:…}` reads the same calendar. Empty off the device, where
+     * there is no ICU. [pattern] writes it another way: its letters are the
+     * usual date pattern's, counted in that calendar.
+     */
+    fun hijriDate(
+        at: Long,
+        zone: TimeZone,
+        locale: Locale = Locale.getDefault(),
+        pattern: String? = null,
+    ): String = runCatching {
+        val hijri = android.icu.util.ULocale.forLocale(locale).setKeywordValue("calendar", "islamic-umalqura")
+        val calendar = android.icu.util.Calendar.getInstance(android.icu.util.TimeZone.getTimeZone(zone.id), hijri)
+        val format = if (pattern == null) {
+            android.icu.text.DateFormat.getDateInstance(calendar, android.icu.text.DateFormat.LONG, hijri)
+        } else {
+            android.icu.text.SimpleDateFormat(pattern, hijri).also { it.calendar = calendar }
+        }
+        format.format(Date(at))
+    }.getOrDefault("")
 
     fun weekday(at: Long, zone: TimeZone, locale: Locale = Locale.getDefault()): String =
         fmt("EEE", locale, zone).format(Date(at))
@@ -192,12 +243,69 @@ object ClockFormats {
         InsertFormat.TIME -> time(at, zone, hour24, locale)
         InsertFormat.DATE_TIME -> "${shortDate(at, zone, locale)}, ${time(at, zone, hour24, locale)}"
         InsertFormat.DATE_LONG -> longDate(at, zone, locale)
+        InsertFormat.DATE_SHORT -> shortDateYear(at, zone, locale)
+        InsertFormat.HIJRI -> hijriDate(at, zone, locale)
         InsertFormat.TIME_PLACE ->
             "${time(at, zone, hour24, locale)} $place (${utcOffsetLabel(zone.getOffset(at) / 60_000)})"
         InsertFormat.ISO -> iso(at, zone)
         InsertFormat.RELATIVE -> relative(at)
         InsertFormat.DISCORD -> discord(at, discordStyle)
         InsertFormat.UNIX -> (at / 1000).toString()
+    }
+
+    /**
+     * One instant as text in [choice]: an [InsertFormat] by its id, or a
+     * [ClockTemplate] of the user's own. An id from a newer build reads as the
+     * date and time.
+     */
+    @Suppress("detekt.LongParameterList")
+    fun typed(
+        choice: String,
+        at: Long,
+        zone: TimeZone,
+        hour24: Boolean,
+        place: String,
+        relative: (Long) -> String,
+        locale: Locale = Locale.getDefault(),
+        discordStyle: DiscordStyle = DiscordStyle.LONG_DATE_TIME,
+    ): String =
+        if (ClockTemplate.isTemplate(choice)) {
+            ClockTemplate.render(choice, at, zone, hour24, place, relative, locale)
+        } else {
+            format(InsertFormat.of(choice) ?: InsertFormat.DATE_TIME, at, zone, hour24, place, relative, locale, discordStyle)
+        }
+
+    /**
+     * Every clock at [at], for Insert all clocks and the planner: the line
+     * [conversionLine] writes, or [template] once for each place, one after
+     * the other, so the template's own line break or full stop is what stands
+     * between them. [withRelative] adds how far off the moment is at the end,
+     * except for the time now, which is not off at all.
+     */
+    @Suppress("detekt.LongParameterList")
+    fun everyClock(
+        template: String,
+        withRelative: Boolean,
+        at: Long,
+        places: List<Pair<String, TimeZone>>,
+        hour24: Boolean,
+        relative: (Long) -> String,
+        locale: Locale = Locale.getDefault(),
+        now: Long = System.currentTimeMillis(),
+    ): String {
+        val text = if (ClockTemplate.isTemplate(template)) {
+            places.joinToString("") { (name, zone) ->
+                ClockTemplate.render(template, at, zone, hour24, name, relative, locale)
+            }.trimEnd()
+        } else {
+            conversionLine(at, places, hour24, locale)
+        }
+        val away = if (withRelative && kotlin.math.abs(at - now) >= 60_000L) relative(at) else ""
+        return when {
+            away.isEmpty() -> text
+            '\n' in text -> "$text\n($away)"
+            else -> "$text ($away)"
+        }
     }
 
     /**
@@ -280,6 +388,7 @@ object ClockFormats {
 
     private val FALLBACKS = mapOf(
         "EEEdMMM" to "EEE d MMM",
+        "EEEMMMdyyyy" to "EEE, MMM d, yyyy",
         "Hms" to "HH:mm:ss",
         "Hm" to "HH:mm",
         "hms" to "h:mm:ss a",

@@ -1,5 +1,7 @@
 package com.wasimaster.wmkeyboard.core.tools
 
+import com.wasimaster.wmkeyboard.core.phone.PhoneMetadata
+import com.wasimaster.wmkeyboard.core.phone.PhoneNumbers
 import com.wasimaster.wmkeyboard.core.settings.NumberGrouping
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import org.junit.Assert.assertEquals
@@ -48,6 +50,24 @@ class SmartSuggestTest {
         assertEquals("18,000.00 Taka", h?.result)
         // Only "150 usd" is replaced, not the sentence around it.
         assertEquals("150 usd".length, h?.replaceSpan)
+    }
+
+    @Test
+    fun theCurrencyToAnswerInCanBeNamed() {
+        for (typed in listOf("10 usd to eur", "10 USD in EUR", "$10 to euros", "10 dollars in €", "10usd as eur")) {
+            val h = hit("that is $typed")
+            assertEquals(typed, "9.00 Euro", h?.result)
+            assertEquals(typed, typed.length, h?.replaceSpan)
+            assertEquals(typed, ToolPrefill.Currency("USD", "EUR", "10"), h?.prefill)
+        }
+        // "Pound" and "Dollar" are several currencies, so the code says which.
+        assertEquals("8.00 GBP", hit("10 usd to gbp")?.result)
+        val cad = ctx.copy(rates = rates.copy(rates = rates.rates + ("CAD" to 1.4)))
+        assertEquals("1.40 CAD", hit("1 USD to CAD", cad)?.result)
+        assertEquals("1.40 CAD", hit("1 usd", cad.copy(currencyTo = "CAD"))?.result)
+        // Into itself, or into a word that is no currency, there is nothing to say.
+        assertNull(hit("10 usd to usd"))
+        assertNull(hit("10 usd to spend"))
     }
 
     @Test
@@ -425,6 +445,26 @@ class SmartSuggestTest {
     }
 
     @Test
+    fun aSumInBracketsConvertsWithItsUnit() {
+        // #1536: the brackets are worked out, then converted as a typed amount.
+        for (typed in listOf("(5 * 5)m in cm", "(5*5)m to cm", "(20 + 5) m in cm")) {
+            val h = hit(typed)
+            assertEquals(typed, SmartSuggest.Kind.UNIT, h?.kind)
+            assertEquals(typed, "2500 cm", h?.result)
+            assertEquals(typed, typed.length, h?.replaceSpan)
+        }
+        assertEquals(SmartSuggest.Kind.UNIT, hit("(5 * 5)m")?.kind)
+        // A number in brackets is a list item, and a function's brackets are the function's.
+        assertNotEquals(SmartSuggest.Kind.UNIT, hit("(1)st")?.kind)
+        assertNotEquals(SmartSuggest.Kind.UNIT, hit("max(2, 3)m")?.kind)
+    }
+
+    @Test
+    fun centilitresConvert() {
+        assertEquals("33 cL", hit("330 ml in cl")?.result)
+    }
+
+    @Test
     fun unitChipCarriesEverythingTheConverterNeeds() {
         val prefill = hit("72kg")?.prefill as? ToolPrefill.Units
         assertEquals("Mass", prefill?.category)
@@ -450,6 +490,39 @@ class SmartSuggestTest {
     @Test
     fun temperatureCrossesTheOffsetCorrectly() {
         assertEquals("86 °F", hit("30c")?.result)
+    }
+
+    @Test
+    fun aTemperatureReadsItsMinus() {
+        // Telegram 14712: "-12C" was answered as 12 °C.
+        for (typed in listOf("-12C", "−12C", "-12 °C")) {
+            val h = hit("it's $typed")
+            assertEquals(typed, "10.4 °F", h?.result)
+            assertEquals(typed, typed.length, h?.replaceSpan)
+            assertEquals(typed, "-12", (h?.prefill as? ToolPrefill.Units)?.value)
+        }
+        assertEquals("10.4 °F", hit("-12c to f")?.result)
+        assertEquals("-12c to f".length, hit("-12c to f")?.replaceSpan)
+        assertEquals("-40 °F", hit("(-40C")?.result)
+        assertEquals("-12C", hit("-12C")!!.tiers.first().query)
+        // A hyphen between two numbers is a range, and a length has no sign.
+        assertEquals("53.6 °F", hit("10-12C")?.result)
+        assertEquals("12C".length, hit("10-12C")?.replaceSpan)
+        assertEquals(hit("5 km")?.result, hit("-5 km")?.result)
+    }
+
+    @Test
+    fun aSumOffersItsOtherAnswerToo() {
+        // Telegram 14800: the answer alone, or the sum with its answer.
+        val plain = hit("so 2+4")!!
+        assertEquals("6", plain.insert)
+        assertEquals(SmartSuggest.OtherAnswer("=6", "2+4=6", "2+4".length), plain.other)
+        assertEquals("2 + 4 = 6", hit("2 + 4")!!.other?.insert)
+        // After a typed "=" the face adds the answer, and the other is it alone.
+        val asked = hit("so 2+4=")!!
+        assertEquals(0, asked.replaceSpan)
+        assertEquals(SmartSuggest.OtherAnswer("6", "6", "2+4=".length), asked.other)
+        assertNull(hit("30c")!!.other)
     }
 
     @Test
@@ -568,11 +641,52 @@ class SmartSuggestTest {
     }
 
     @Test
+    fun numbersInsideALinkAreNotSums() {
+        assertNull(hit("https://www.nature.com/articles/d41586-026-03638-3"))
+        // The window has cut the scheme off; the domain and path still say link.
+        assertNull(hit("see nature.com/articles/d41586-026-03638-3"))
+        assertNull(hit("example.org?page=2+3"))
+        assertNull(hit("wiki/item-12-4"))
+        // A sum typed after a link, as its own word, still gets its chip.
+        assertEquals("8", hit("https://example.com 12-4")?.result)
+        assertEquals("3", hit("12/4")?.result)
+    }
+
+    @Test
     fun aShortSubtractionIsASumWithoutTheEquals() {
         // #545
         assertEquals("8", hit("12-4")?.result)
         assertEquals("75", hit("100-25")?.result)
         assertNull(hit("2024-25"))
+    }
+
+    @Test
+    fun aSpacedDashIsASum() {
+        assertEquals("-4099", hit("466 - 4565")?.result)
+        assertEquals("1500", hit("2000 - 500")?.result)
+        assertNull("a run of years", hit("2020 - 2024"))
+        assertEquals("36", hit("2026 - 1990")?.result)
+    }
+
+    @Test
+    fun thePhonesCountryDecidesWhatIsAPhoneNumber() {
+        val asset = listOf("src/main/assets", "app/src/main/assets").map { java.io.File(it, PhoneMetadata.ASSET) }.first { it.exists() }
+        val table = PhoneMetadata.parse(asset.readText())
+        try {
+            PhoneNumbers.install(table, "BD")
+            assertEquals("-4099", hit("466-4565")?.result)
+            assertEquals("1200", hit("1500-300")?.result)
+            assertNull(hit("1711-123456"))
+            assertNull("a season", hit("2024-25"))
+            assertNull("a month", hit("2024-7"))
+            PhoneNumbers.install(table, "US")
+            assertNull(hit("466-4565"))
+            assertNull(hit("212-555-2368"))
+            assertEquals("1200", hit("1500-300")?.result)
+            assertEquals("-4099", hit("466 - 4565")?.result)
+        } finally {
+            PhoneNumbers.install(null, null)
+        }
     }
 
     @Test
@@ -871,6 +985,79 @@ class SmartSuggestTest {
         assertNull(
             hit("free tomorrow", dateCtx.copy(enabledTools = ToolbarTool.entries - ToolbarTool.CALENDAR)),
         )
+    }
+
+    // ---- lines from notes and clips ----
+
+    /** A chip context with lines from a note and a clip (#1099), read with [extras]. */
+    private fun withLines(vararg extras: NoteLineExtra) = dateCtx.copy(
+        noteLines = NoteLines.build(
+            listOf(
+                NoteLineText("Plan", "tomorrow we paint the fence\nMeet tomorrow at the gate", id = 1),
+                NoteLineText("Order", "Dear customer, thank you\nYour order is on its way", id = 2, clip = true),
+            ),
+            extras = extras.toSet(),
+        ),
+    )
+
+    @Test
+    fun aNoteLineRaisedByLessThanUsualGivesWayToAnAnswer() {
+        val short = withLines(NoteLineExtra.ONE_WORD, NoteLineExtra.SHORT_START)
+        assertEquals(SmartSuggest.Kind.DATE, hit("tomorrow", short)?.kind)
+        val line = hit("tomorrow", short.copy(dateChips = false))
+        assertEquals(SmartSuggest.Kind.NOTE_LINE, line?.kind)
+        assertEquals("tomorrow we paint the fence", line?.insert)
+        // Two words and ten characters come before a date, as they always have.
+        for (context in listOf(short, withLines())) {
+            assertEquals("Meet tomorrow at the gate", hit("meet tomorrow", context)?.insert)
+        }
+    }
+
+    @Test
+    fun oneWordRaisesNoNoteLineByDefault() {
+        assertNull(hit("tomorrow", withLines().copy(dateChips = false))?.noteLine)
+        assertEquals(SmartSuggest.Kind.DATE, hit("tomorrow", withLines())?.kind)
+        assertNull(hit("free tomorrow", dateCtx)?.noteLine)
+    }
+
+    @Test
+    fun aNoteLineChipOpensTheToolItsLineIsFrom() {
+        val note = hit("meet tomorrow at", withLines())
+        assertEquals(ToolbarTool.NOTES, note?.tool)
+        assertEquals(false, note?.noteLine?.clip)
+        assertEquals(1, note?.noteLine?.line)
+        val clip = hit("dear customer", withLines())
+        assertEquals(ToolbarTool.CLIPBOARD, clip?.tool)
+        assertEquals(true, clip?.noteLine?.clip)
+        assertEquals("Dear customer, thank you", clip?.insert)
+    }
+
+    @Test
+    fun aNoteLineChipGoesOnFromTheLineItPutIn() {
+        val lines = NoteLines.build(listOf(NoteLineText("Song", "Sing along with me\nOh\nHey\nOh\nGoodbye", id = 1)))
+        val context = ctx.copy(noteLines = lines)
+        val spot = hit("sing along", context)!!.noteLine!!
+        assertNull(hit("Oh", context)?.noteLine)
+        assertEquals("\nGoodbye", hit("Oh", context.copy(noteLineTaken = spot.at(3)))?.insert)
+    }
+
+    @Test
+    fun onlyTheFaceOfALongNoteLineIsCut() {
+        fun chip(line: String): SmartSuggest.SmartHit {
+            val lines = NoteLines.build(listOf(NoteLineText("Long", line, id = 1)))
+            return hit("the long line", ctx.copy(noteLines = lines))!!
+        }
+        val fits = "The long line " + "x".repeat(386)
+        assertEquals(400, fits.length)
+        assertEquals(fits, chip(fits).result)
+
+        val long = "The long line " + "x".repeat(5_000)
+        val cut = chip(long)
+        assertEquals(long.take(400) + "…", cut.result)
+        assertTrue(cut.tiers.isNotEmpty())
+        assertTrue(cut.tiers.all { it.result == cut.result })
+        assertEquals(long, cut.insert)
+        assertEquals("the long line".length, cut.replaceSpan)
     }
 
     @Test

@@ -496,6 +496,61 @@ def render():
 }
 
 #[test]
+fn opening_a_link_directly_needs_a_user_event_and_buttons_hear_a_hold() {
+    big(|| {
+        let mut s = session(&["share"], json!({}));
+        let ops = Rc::new(RefCell::new(Vec::<String>::new()));
+        let seen = ops.clone();
+        s.set_bridge(Some(Box::new(move |op: &str, args: &str| {
+            seen.borrow_mut().push(format!("{op} {args}"));
+            json!({"value": null}).to_string()
+        })));
+        let src = r#"
+from wm import plugin, share, ui
+got = plugin.state(early="", held="")
+try:
+    share.open("https://example.com", ask=False)
+    got.early = "opened at load"
+except PermissionError:
+    got.early = "refused at load"
+
+def go():
+    share.open("http://192.168.1.2:8123/", ask=False)
+
+def hold_button():
+    got.held = "button"
+
+def hold_card(x, y):
+    got.held = "card " + str(x)
+
+def render():
+    ui.label(got.early + "|" + got.held)
+    ui.button("Go", on_click=go, on_hold=hold_button, key="b")
+    ui.card(ui.label("Inside"), on_hold=hold_card, key="c")
+    ui.button("Plain", key="p")
+"#;
+        let r = parse(s.load(src));
+        ok(&r);
+        assert_eq!(find(&r["ui"], "label").unwrap()["text"], "refused at load|");
+        assert!(ops.borrow().is_empty());
+        let root = r["ui"]["root"].as_array().unwrap();
+        assert_eq!(root[1]["holdable"], true);
+        assert_eq!(root[2]["type"], "card");
+        assert_eq!(root[2]["holdable"], true);
+        assert_eq!(root[2]["clickable"], false);
+        assert_eq!(root[3]["holdable"], false);
+        ok(&parse(s.event(&json!({"type": "click", "id": "b"}).to_string())));
+        assert_eq!(*ops.borrow(), vec![r#"share.visit {"url":"http://192.168.1.2:8123/"}"#.to_string()]);
+        let r = parse(s.event(&json!({"type": "hold", "id": "b", "x": 0, "y": 0}).to_string()));
+        ok(&r);
+        assert_eq!(find(&r["ui"], "label").unwrap()["text"], "refused at load|button");
+        let r = parse(s.event(&json!({"type": "hold", "id": "c", "x": 0, "y": 0}).to_string()));
+        ok(&r);
+        assert_eq!(find(&r["ui"], "label").unwrap()["text"], "refused at load|card 0");
+    });
+}
+
+#[test]
 fn keyboard_language_needs_no_permission_and_answers_the_layout() {
     big(|| {
         let mut s = session(&[], json!({}));
@@ -788,5 +843,50 @@ fn without_translations_english_and_plurals_still_work() {
         let r = parse(s.load("from wm import ui, _, ngettext\ndef render():\n    return ui.label(_('Hi') + ' ' + ngettext('{n} item', '{n} items', 2))\n"));
         ok(&r);
         assert_eq!(root(&r)[0]["text"], "Hi 2 items");
+    });
+}
+
+#[test]
+fn errors_carry_their_file_and_traceback() {
+    big(|| {
+        let files = json!({"files": {"helpers.py": "def check(x):\n    if x < 0:\n        raise ValueError('negative')\n    return x\n"}});
+        let mut s = session(&[], files);
+        // Loading draws the panel the first time, through wm's own render().
+        let r = parse(s.load("from wm import ui\nimport helpers\n\ndef render():\n    ui.label(str(helpers.check(-1)))\n"));
+        let e = &r["error"];
+        assert_eq!(e["exception"], "ValueError", "{r:#}");
+        assert_eq!((&e["file"], &e["line"]), (&json!("helpers.py"), &json!(3)), "{r:#}");
+        let frames = e["traceback"].as_array().unwrap();
+        let last = &frames[frames.len() - 1];
+        assert_eq!(last, &json!({"file": "helpers.py", "line": 3, "function": "check"}), "{r:#}");
+        assert_eq!(frames[frames.len() - 2], json!({"file": "main.py", "line": 5, "function": "render"}), "{r:#}");
+
+        // An error while the plugin loads starts at main.py's top level.
+        let mut s = session(&[], json!({"files": {"helpers.py": "x = 1 / 0\n"}}));
+        let r = parse(s.load("from wm import ui\nimport helpers\n"));
+        let frames = r["error"]["traceback"].as_array().unwrap().clone();
+        assert_eq!(
+            frames,
+            [json!({"file": "main.py", "line": 2, "function": "<module>"}), json!({"file": "helpers.py", "line": 1, "function": "<module>"})],
+            "{r:#}"
+        );
+        // Raised inside the wm package: the line is the plugin's own call into it.
+        let mut s = session(&[], json!({}));
+        let r = parse(s.load("from wm import ui\n\ndef render():\n    ui.icon('x', color='red')\n"));
+        assert_eq!((&r["error"]["file"], &r["error"]["line"]), (&json!("main.py"), &json!(4)), "{r:#}");
+        let frames = r["error"]["traceback"].as_array().unwrap();
+        assert!(frames.last().unwrap()["file"].is_null(), "{r:#}");
+        // A syntax error names its file and has no calls.
+        let r = parse(session(&[], json!({})).load("def (:\n"));
+        assert_eq!(r["error"]["file"], "main.py", "{r:#}");
+        assert_eq!(r["error"]["traceback"], json!([]), "{r:#}");
+        // The manifest's entry names the plugin's own file.
+        let r = parse(session(&[], json!({"entry": "plugin.py"})).load("from wm import ui\n\ndef render():\n    return 1 / 0\n"));
+        assert_eq!((&r["error"]["file"], &r["error"]["line"]), (&json!("plugin.py"), &json!(4)), "{r:#}");
+        assert_eq!(r["error"]["traceback"].as_array().unwrap().last().unwrap()["file"], "plugin.py", "{r:#}");
+        assert_eq!(parse(session(&[], json!({"entry": "plugin.py"})).load("def (:\n"))["error"]["file"], "plugin.py");
+        // A native function's error has the line of the call that raised it.
+        let r = parse(session(&[], json!({})).load("import json\nfrom wm import ui\n\ndef render():\n    json.loads('{')\n"));
+        assert_eq!((&r["error"]["file"], &r["error"]["line"]), (&json!("main.py"), &json!(5)), "{r:#}");
     });
 }

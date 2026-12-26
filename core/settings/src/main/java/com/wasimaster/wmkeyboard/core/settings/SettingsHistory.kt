@@ -3,10 +3,14 @@ package com.wasimaster.wmkeyboard.core.settings
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import com.wasimaster.wmkeyboard.core.util.SnapshotFile
+import com.wasimaster.wmkeyboard.core.util.StartedActivities
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -94,6 +98,23 @@ class SettingsHistory internal constructor(
         val label: String? = null,
         val undone: Boolean = false,
         val undid: List<Long> = emptyList(),
+        /**
+         * The settings page on screen when the change was made, as its route
+         * ("typing/chips"), or null for a change made anywhere else: the
+         * keyboard, an import, the app in the background. What a page's own
+         * "Undo the changes made here" picks out (#1242).
+         */
+        val page: String? = null,
+        /**
+         * The row on [page] the change was made from, as its title's resource
+         * name ("typing_auto_close_brackets_title"), or null when it is not
+         * known: a row with no resource of its own, a slider still being
+         * dragged when the user had last pressed another row, or a change from
+         * outside the settings app. What the top bar's undo and redo jump to
+         * and flash (#1568). The name, not the id: ids change from build to
+         * build, and the history outlives an update.
+         */
+        val row: String? = null,
     ) {
         val keys: Set<String> get() = changes.mapTo(LinkedHashSet()) { it.key }
     }
@@ -140,6 +161,14 @@ class SettingsHistory internal constructor(
     private var loaded = false
     private var nextId = 1L
 
+    /** When the lists were last loaded or asked to be, from [clock]; see [release]. */
+    @Volatile
+    private var lastUse = 0L
+
+    /** Whether the last write of each file went through, so [release] loses nothing that is only here. */
+    private var batchesSaved = true
+    private var pointsSaved = true
+
     /** The history, newest first. Empty until [load] has run. */
     val batches: StateFlow<List<Batch>> = _batches.asStateFlow()
 
@@ -150,6 +179,7 @@ class SettingsHistory internal constructor(
     suspend fun load() = mutex.withLock { ensureLoaded() }
 
     private suspend fun ensureLoaded() {
+        lastUse = clock()
         if (loaded) return
         withContext(Dispatchers.IO) {
             _batches.value = runCatching { decodeBatches(historyFile.readText()) }.getOrDefault(emptyList())
@@ -157,6 +187,33 @@ class SettingsHistory internal constructor(
         }
         nextId = (_batches.value.maxOfOrNull { it.id } ?: 0L) + 1
         loaded = true
+    }
+
+    /**
+     * Lets go of both lists while no screen of the app is open; the next
+     * [load], or any call that reads them, loads them from disk again.
+     *
+     * They used to stay for the life of the process once loaded, and the
+     * process is the keyboard's: every settings page loads them (its undo
+     * button), and so does every tracked write, the keyboard's own toggles
+     * included. A month of history is up to [MAX_BATCHES] steps, each value
+     * up to [MAX_VALUE_CHARS] before and after, so anywhere from tens of KB
+     * to megabytes (estimate: 400 small steps at about 250 bytes is 100 KB;
+     * the ceiling is 400 × 2 × 20,000 chars).
+     *
+     * Not while any activity of the app exists ([StartedActivities.alive]):
+     * a page left with Home and shown again reads the lists it loaded without
+     * loading them again. Not within [RELEASE_IDLE_MS] of a call that loaded
+     * them, so a caller that loads and then reads on (an undo's
+     * [lastUndoable] after [load]) always finds them. And not while a write
+     * of either file failed, which would leave the only copy here.
+     */
+    suspend fun release() = mutex.withLock {
+        if (!loaded || !batchesSaved || !pointsSaved) return@withLock
+        if (StartedActivities.alive > 0 || clock() - lastUse < RELEASE_IDLE_MS) return@withLock
+        _batches.value = emptyList()
+        _points.value = emptyList()
+        loaded = false
     }
 
     // ---- the change history ----
@@ -173,6 +230,8 @@ class SettingsHistory internal constructor(
         changes: List<Change>,
         label: String? = null,
         undid: List<Long> = emptyList(),
+        page: String? = currentPage,
+        row: String? = rowNow(),
     ): Batch? = mutex.withLock {
         ensureLoaded()
         val kept = changes.filter { tracked(it.key) && it.small() }
@@ -181,13 +240,14 @@ class SettingsHistory internal constructor(
         val list = _batches.value
         val last = list.firstOrNull()
         val joins = kind == Kind.EDIT && last != null && last.kind == Kind.EDIT && !last.undone &&
-            now - last.at in 0..COALESCE_MS && last.keys == kept.mapTo(HashSet()) { it.key }
+            now - last.at in 0..COALESCE_MS && last.page == page &&
+            last.keys == kept.mapTo(HashSet()) { it.key }
         // A join that cancels out (a slider dragged back to where it started)
         // takes the batch away altogether.
         val (batch, rest) = if (joins && last != null) {
             coalesce(last, kept, now) to list.drop(1)
         } else {
-            Batch(nextId++, now, kind, kept, label, undid = undid) to list
+            Batch(nextId++, now, kind, kept, label, undid = undid, page = page, row = row) to list
         }
         // Undoing a batch marks it; undoing an undo hands its batches back.
         val marked = if (kind == Kind.UNDO && undid.isNotEmpty()) {
@@ -212,11 +272,46 @@ class SettingsHistory internal constructor(
     /** The newest batch an "Undo the last change" would take back, or null. */
     fun lastUndoable(): Batch? = _batches.value.firstOrNull { it.undoable }
 
+    /**
+     * The undo a "Redo" would take back (#1568), or null when there is none.
+     *
+     * Walks the history from the newest end over undos alone. An undo that
+     * is itself a redo (what it took back was an undo) is passed over, as is
+     * one already taken back; the first plain undo left is the one. Any
+     * ordinary change found first ends the walk: a change made after an undo
+     * is a new branch, and redoing the old one over it would throw it away.
+     */
+    fun lastRedoable(): Batch? {
+        val list = _batches.value
+        val byId = list.associateBy { it.id }
+        for (batch in list) {
+            if (batch.undone) continue
+            if (batch.kind != Kind.UNDO) return null
+            val targets = batch.undid.mapNotNull { byId[it] }
+            if (targets.isEmpty() || targets.any { it.kind == Kind.UNDO }) continue
+            return batch
+        }
+        return null
+    }
+
+    /** The batches [batch] took back, newest first; what an undo's redo puts back. */
+    fun undoneBy(batch: Batch): List<Batch> {
+        val ids = batch.undid.toHashSet()
+        return _batches.value.filter { it.id in ids }
+    }
+
     /** The batches an undo of the last [windowMs] would take back, newest first. */
     fun undoableWithin(windowMs: Long): List<Batch> {
         val since = clock() - windowMs
         return _batches.value.filter { it.undoable && it.at >= since }
     }
+
+    /**
+     * The changes made on settings page [page] since [since] that an undo can
+     * still take back, newest first (#1242).
+     */
+    fun undoableOnPage(page: String, since: Long): List<Batch> =
+        _batches.value.filter { it.undoable && it.page == page && it.at >= since }
 
     /** Forgets the whole history; restore points stay. */
     suspend fun clearHistory() = mutex.withLock {
@@ -288,12 +383,12 @@ class SettingsHistory internal constructor(
 
     private suspend fun save() {
         val text = encodeBatches(_batches.value)
-        withContext(Dispatchers.IO) { runCatching { SnapshotFile.writeAtomically(historyFile, text) } }
+        batchesSaved = withContext(Dispatchers.IO) { runCatching { SnapshotFile.writeAtomically(historyFile, text) } }.isSuccess
     }
 
     private suspend fun savePoints() {
         val text = encodePoints(_points.value)
-        withContext(Dispatchers.IO) { runCatching { SnapshotFile.writeAtomically(pointsFile, text) } }
+        pointsSaved = withContext(Dispatchers.IO) { runCatching { SnapshotFile.writeAtomically(pointsFile, text) } }.isSuccess
     }
 
     private fun prune(list: List<Batch>, now: Long): List<Batch> =
@@ -315,6 +410,14 @@ class SettingsHistory internal constructor(
         const val MAX_AUTOMATIC_POINTS = 5
 
         /**
+         * How recently the lists must not have been loaded for [release] to
+         * drop them: ten seconds, far more than any caller takes between a
+         * [load] and the read after it, and well under the thirty seconds
+         * after the last screen stopped that [StartedActivities] waits.
+         */
+        const val RELEASE_IDLE_MS = 10_000L
+
+        /**
          * A value longer than this is left out of the history. The settings
          * store holds whole layouts and themes as JSON strings, and the
          * layout editor rewrites one on every key it changes: kept before and
@@ -322,6 +425,54 @@ class SettingsHistory internal constructor(
          * their own undo; a restore point still holds them.
          */
         const val MAX_VALUE_CHARS = 20_000
+
+        /**
+         * The route of the settings page in front of the user, or null while
+         * none is (the app is in the background, or on a screen that is not a
+         * settings page). Set by the settings app; every batch recorded is
+         * tagged with it, so a page can undo what was changed on it (#1242).
+         * The keyboard writes from the same process, and only ever while the
+         * settings app is paused or showing its own test field, where the tag
+         * is still the page's: a change tried out there was made from it.
+         */
+        @Volatile
+        var currentPage: String? = null
+            set(value) {
+                // A row pressed on the page being left is not the row of a
+                // change made on the next one.
+                if (field != value) currentRow = null
+                field = value
+            }
+
+        /**
+         * The resource name of the settings row last pressed on [currentPage]
+         * (#1568), and when; see [Batch.row]. Set by the settings app on every
+         * press of a row, before the change it makes is written.
+         */
+        @Volatile
+        private var currentRow: String? = null
+
+        @Volatile
+        private var currentRowAt = 0L
+
+        /** Notes that the row named [name] was just pressed. */
+        fun markRow(name: String?) {
+            currentRow = name
+            currentRowAt = System.currentTimeMillis()
+        }
+
+        /**
+         * The row a change being written now came from: the last one pressed,
+         * if that was within [ROW_WINDOW_MS]. A dialog the row opened can
+         * take a while to answer, and a setting changed without a press on any
+         * row (the keyboard's own toggles) a while later must not be filed
+         * under it.
+         */
+        fun rowNow(): String? =
+            currentRow?.takeIf { System.currentTimeMillis() - currentRowAt <= ROW_WINDOW_MS }
+
+        /** How long after a press on a row a change still counts as made from it. */
+        const val ROW_WINDOW_MS = 60_000L
 
         /** Whether the change history is kept. On by default; stored like any setting. */
         const val ENABLED_KEY = "settings_history_enabled"
@@ -355,8 +506,8 @@ class SettingsHistory internal constructor(
             "onboarding_done", "onboarding_persona_depth", "onboarding_persona_languages",
             "onboarding_persona_privacy", "auto_pair_romanized_done", "toolbox_hint_dismissed",
             "launcher_recents", "share_sheet_recents", "gif_recent", "emoji_tone_override_last_used",
-            "gallery_last_album", "ha_cache_states", "ha_last_tab", "kde_last_tab", "send_last_mode",
-            "spd_last_result", "tt_history",
+            "gallery_last_album", "gallery_search_names", "ha_cache_states", "ha_last_tab", "kde_last_tab", "send_last_mode",
+            "spd_last_result", "tt_history", "calc_sheet",
         )
 
         /**
@@ -381,8 +532,16 @@ class SettingsHistory internal constructor(
         /** The one history of this install; the settings app and the keyboard share a process. */
         fun get(context: Context): SettingsHistory = instance ?: synchronized(this) {
             instance ?: SettingsHistory(File(context.applicationContext.filesDir, "settings_history"))
-                .also { instance = it }
+                .also { history ->
+                    instance = history
+                    StartedActivities.onAllStopped(RELEASE_KEY) { releaseScope.launch { history.release() } }
+                }
         }
+
+        private const val RELEASE_KEY = "settings.history"
+
+        /** Where [release] waits for the lock, off the main thread [StartedActivities] calls on. */
+        private val releaseScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
 
         private val parser = Json { ignoreUnknownKeys = true }
 
@@ -486,6 +645,8 @@ class SettingsHistory internal constructor(
                                 put("at", batch.at)
                                 put("kind", batch.kind.id)
                                 batch.label?.let { put("label", it) }
+                                batch.page?.let { put("page", it) }
+                                batch.row?.let { put("row", it) }
                                 if (batch.undone) put("undone", true)
                                 if (batch.undid.isNotEmpty()) {
                                     put("undid", buildJsonArray { batch.undid.forEach { add(JsonPrimitive(it)) } })
@@ -534,6 +695,8 @@ class SettingsHistory internal constructor(
                         label = (obj["label"] as? JsonPrimitive)?.contentOrNull,
                         undone = (obj["undone"] as? JsonPrimitive)?.booleanOrNull == true,
                         undid = (obj["undid"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.longOrNull },
+                        page = (obj["page"] as? JsonPrimitive)?.contentOrNull,
+                        row = (obj["row"] as? JsonPrimitive)?.contentOrNull,
                     ).takeIf { it.changes.isNotEmpty() }
                 }.getOrNull()
             }

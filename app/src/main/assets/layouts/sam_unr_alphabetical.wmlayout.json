@@ -3,8 +3,9 @@
   "version": 1,
   "layout": {
     "id": "asset_sam_unr_alphabetical",
-    "name": "Mundari (Bengali) alphabetical (Samsung)",
+    "name": "Mundari (Devanagari) alphabetical (Samsung)",
     "langId": "unr",
+    "script": "DEVANAGARI",
     "version": 2,
     "layers": {
       "letters": {

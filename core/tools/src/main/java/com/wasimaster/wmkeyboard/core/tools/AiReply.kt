@@ -34,6 +34,9 @@ enum class ReplySource {
 
     /** Read off a screenshot, by the model's own eyes or by OCR. */
     SCREENSHOT,
+
+    /** Read from the app on screen, through the screen-reading accessibility service or Shizuku. */
+    SCREEN,
 }
 
 /**
@@ -143,7 +146,11 @@ enum class ReplyEmoji {
 
 /** How a screenshot reaches the model. */
 enum class ReplyImageMode {
-    /** Send the picture to models that take pictures, read it with OCR otherwise. */
+    /**
+     * Send the picture to models that take pictures. For one that does not,
+     * the picture describer writes it out when one is picked, and OCR reads
+     * it otherwise.
+     */
     AUTO,
 
     /** Always send the picture; fail rather than fall back to reading it here. */
@@ -151,6 +158,13 @@ enum class ReplyImageMode {
 
     /** Always read it on the device and send the text. */
     OCR,
+
+    /**
+     * Always have the picture describer, a model that sees, write the chat
+     * out as text, each message marked as the user's or the other person's,
+     * and send that: the model in use need not see at all.
+     */
+    DESCRIBE,
 }
 
 /**
@@ -347,18 +361,22 @@ object AiReplyParse {
     /** Longest one drafted reply may be before it is cut. */
     const val MAX_CANDIDATE = 600
 
+    // Built on first use: each compiled Regex holds native ICU sets for the
+    // life of the process, about 23 KB across this file's patterns.
     /** Openings that are the model talking about the replies rather than one. */
-    private val PREAMBLE = Regex(
-        "^(sure|certainly|of course|here(\\s+are|\\s+is|'s)|okay|ok|option|reply|replies|" +
-            "alternatives?|suggestions?)\\b.*:\\s*$",
-        RegexOption.IGNORE_CASE,
-    )
+    private val PREAMBLE by lazy {
+        Regex(
+            "^(sure|certainly|of course|here(\\s+are|\\s+is|'s)|okay|ok|option|reply|replies|" +
+                "alternatives?|suggestions?)\\b.*:\\s*$",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     /** Numbering and bullets a model adds in front of each reply. */
-    private val BULLET = Regex("^\\s*(\\d+\\s*[.):\\-]|[-*•–—])\\s+")
+    private val BULLET by lazy { Regex("^\\s*(\\d+\\s*[.):\\-]|[-*•–—])\\s+") }
 
     /** A label some models put in front: "Option 2:", "Reply:", "Friendly:". */
-    private val LABEL = Regex("^\\s*(option|reply|version|alternative)\\s*\\d*\\s*:\\s*", RegexOption.IGNORE_CASE)
+    private val LABEL by lazy { Regex("^\\s*(option|reply|version|alternative)\\s*\\d*\\s*:\\s*", RegexOption.IGNORE_CASE) }
 
     private const val FALLBACK = 1
 
@@ -450,7 +468,7 @@ object AiReplyParse {
  */
 object ReplyText {
 
-    private val WORD = Regex("[A-Za-z][A-Za-z']+")
+    private val WORD by lazy { Regex("[A-Za-z][A-Za-z']+") }
 
     fun looksUnclear(text: String, isKnown: (String) -> Boolean): Boolean {
         val words = WORD.findAll(text).map { it.value.trim('\'') }.filter { it.length >= 3 }.toList()

@@ -53,13 +53,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -80,6 +80,7 @@ import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.ReplyEntry
 import com.wasimaster.wmkeyboard.ime.ReplyShot
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelFieldBox
 import com.wasimaster.wmkeyboard.common.R as CommonR
 
 /**
@@ -116,6 +117,8 @@ data class ReplyCallbacks(
     val onEdit: (Int) -> Unit = {},
     /** Clears every message marked as having no real words. */
     val onRemoveUnclear: () -> Unit = {},
+    /** Reads the chat on screen again, for after scrolling up to older messages. */
+    val onReadScreen: () -> Unit = {},
 )
 
 /**
@@ -267,6 +270,14 @@ private fun ReplyGather(state: KeyboardUiState, callbacks: ReplyCallbacks) {
                 callbacks.onRemoveUnclear()
             }
         }
+        // Read as the panel opens already; again after scrolling up, and the
+        // older messages go in front of the ones read before.
+        if (reply.canReadScreen) {
+            ToolPanelChip(
+                stringResource(if (reply.readingScreen) R.string.ime_reply_reading_screen else R.string.ime_reply_read_screen),
+                selected = reply.readingScreen,
+            ) { callbacks.onReadScreen() }
+        }
         ToolPanelChip(stringResource(R.string.ime_reply_add_clip)) { callbacks.onAddClip() }
         ToolPanelChip(stringResource(R.string.ime_reply_add_shot)) { callbacks.onPickShots(true) }
         if (state.screenCapture) {
@@ -315,10 +326,11 @@ private fun ReplyGather(state: KeyboardUiState, callbacks: ReplyCallbacks) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .panelFieldBox()
                 .clip(RoundedCornerShape(10.dp))
                 .frostGlass(kb, RoundedCornerShape(10.dp), FrostSurface.CHIPS)
                 .background(kb.chip)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SearchQueryText(

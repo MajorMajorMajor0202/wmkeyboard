@@ -56,8 +56,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +79,8 @@ import com.wasimaster.wmkeyboard.core.tools.AiResearchText
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.CheckBox
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.CheckBoxOutlineBlank
 import com.wasimaster.wmkeyboard.core.tools.TranslateClient
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.R
 
 /**
@@ -726,6 +726,11 @@ private val builtInLabels: Map<String, ToolLabels> = mapOf(
         R.string.ime_ai_tool_name_read_image_text,
         R.string.ime_ai_tool_read_image_text_running,
         R.string.ime_ai_tool_read_image_text_done,
+    ),
+    AiTools.DESCRIBE_IMAGE to ToolLabels(
+        R.string.ime_ai_tool_name_describe_image,
+        R.string.ime_ai_tool_describe_image_running,
+        R.string.ime_ai_tool_describe_image_done,
     ),
     AiTools.REVERSE_IMAGE_SEARCH to ToolLabels(
         R.string.ime_ai_tool_name_reverse_image_search,

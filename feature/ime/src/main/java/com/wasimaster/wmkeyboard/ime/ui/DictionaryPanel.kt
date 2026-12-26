@@ -3,8 +3,6 @@ package com.wasimaster.wmkeyboard.ime.ui
 import com.wasimaster.wmkeyboard.core.settings.LookupWebSite
 import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import com.wasimaster.wmkeyboard.core.providers.ProviderTool
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,15 +28,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -54,15 +52,21 @@ import com.wasimaster.wmkeyboard.core.tools.pronounce.PronunciationSource
 import com.wasimaster.wmkeyboard.core.tools.pronounce.Recording
 import com.wasimaster.wmkeyboard.core.tools.yomichan.PitchNotation
 import com.wasimaster.wmkeyboard.core.netlog.InternetPermission
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.core.vocab.VocabLanguages
 import com.wasimaster.wmkeyboard.core.vocab.VocabSpeaker
 import com.wasimaster.wmkeyboard.core.vocab.spokenLocale
 import com.wasimaster.wmkeyboard.ime.DictionaryUi
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
-import com.wasimaster.wmkeyboard.core.theme.FrostSurface
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.aichat.AskAiContext
+import com.wasimaster.wmkeyboard.ime.lookup.SearchCompletions
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelField
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelFieldButton
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelMetrics
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelTabs
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelHeaderField
 import kotlinx.coroutines.launch
 
 /**
@@ -84,56 +88,29 @@ internal fun RowScope.DictionaryHeaderSearchBar(
     onLookup: (String) -> Unit,
 ) {
     val kb = LocalKbTheme.current
-    Row(
-        modifier = Modifier
-            .weight(1f)
-            .padding(start = 6.dp, end = 4.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .frostGlass(kb, RoundedCornerShape(18.dp), FrostSurface.CHIPS)
-            .background(kb.chip)
-            .clickable { onSearchToggle() }
-            .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val searching = state.dictionarySearchActive
+    PanelField(
+        query = state.dictionaryQuery,
+        placeholder = stringResource(if (searching) R.string.ime_dict_search_active_hint else R.string.ime_dict_search_hint),
+        active = searching,
+        textColor = kb.modifierKeyText,
+        placeholderColor = kb.toolbarIcon,
+        modifier = panelHeaderField(),
+        icon = Icons.Outlined.Search,
+        onClick = onSearchToggle,
+        endInset = if (searching) PanelMetrics.FieldButtonInset else PanelMetrics.FieldInset,
     ) {
-        Icon(
-            Icons.Outlined.Search,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = kb.toolbarIcon,
-        )
-        Spacer(Modifier.width(8.dp))
-        SearchQueryText(
-            query = state.dictionaryQuery,
-            placeholder = if (state.dictionarySearchActive) {
-                stringResource(R.string.ime_dict_search_active_hint)
-            } else {
-                stringResource(R.string.ime_dict_search_hint)
-            },
-            active = state.dictionarySearchActive,
-            textColor = kb.modifierKeyText,
-            placeholderColor = kb.toolbarIcon,
-            fontSize = 13.sp,
-            modifier = Modifier.weight(1f),
-        )
-        if (state.dictionarySearchActive) {
-            IconHint(stringResource(R.string.ime_dict_lookup_desc)) {
-                IconButton(
-                    onClick = { onLookup(state.dictionaryQuery) },
-                    modifier = Modifier.size(30.dp),
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Outlined.ArrowForward,
-                        contentDescription = stringResource(R.string.ime_dict_lookup_desc),
-                        modifier = Modifier.size(16.dp),
-                        tint = kb.accent,
-                    )
-                }
-            }
+        if (searching) {
+            PanelFieldButton(
+                Icons.AutoMirrored.Outlined.ArrowForward,
+                stringResource(R.string.ime_dict_lookup_desc),
+                tint = kb.accent,
+            ) { onLookup(state.dictionaryQuery) }
         }
     }
     // Pick mode (#727): which dictionary answers.
-    if (!state.dictionarySearchActive) {
-        ProviderChooser(ProviderTool.DICTIONARY, state.settings, Modifier.padding(end = 6.dp))
+    if (!searching) {
+        ProviderChooser(ProviderTool.DICTIONARY, state.settings, Modifier.padding(end = PanelMetrics.ChipGap))
     }
     // Ask AI about everything the lookup found (#352), or copy it (#348); a
     // long press on a definition does either for just that.
@@ -142,10 +119,10 @@ internal fun RowScope.DictionaryHeaderSearchBar(
         val word = ready.entries.first().word
         AskAiChip(
             stringResource(R.string.ime_ask_ai_label_dict, word),
-            modifier = Modifier.padding(end = 4.dp),
+            modifier = Modifier.padding(end = PanelMetrics.ChipGap),
         ) { AskAiContext.dictionary(ready.entries) }
         // The same text, to the clipboard (#348).
-        CopyTextChip(Modifier.padding(end = 6.dp)) { AskAiContext.dictionary(ready.entries) }
+        CopyTextChip(Modifier.padding(end = PanelMetrics.HeaderInset)) { AskAiContext.dictionary(ready.entries) }
     }
 }
 
@@ -161,27 +138,60 @@ internal fun DictionaryPanel(
         // While searching with nothing typed the wrapper collapses to just
         // the header; the body would only flash clipped content, so skip it.
         if (state.dictionarySearchActive && state.dictionaryQuery.isBlank()) return@Box
-
-        when (val dict = state.dictionary) {
-            DictionaryUi.Idle -> DictionaryMessage(stringResource(R.string.ime_dict_idle_info))
-            is DictionaryUi.Loading -> DictionaryMessage(
-                stringResource(R.string.ime_dict_lookup_progress, dict.word),
-            )
-            is DictionaryUi.Error -> DictionaryMessage(stringResource(OfflineBuild.network(R.string.ime_dict_error)))
-            // Another app on the phone may know it (#970): Aard 2, ColorDict, Kiwix.
-            is DictionaryUi.NotFound -> DictionaryMessage(
-                stringResource(R.string.ime_dict_not_found_empty, dict.word),
-                lookupWord = dict.word,
-                sites = state.settings.lookup.webLookups(),
-            )
-            is DictionaryUi.NotOnDevice -> DictionaryMessage(
-                stringResource(R.string.ime_dict_not_on_device, dict.word),
-                lookupWord = dict.word,
-                sites = state.settings.lookup.webLookups(),
-            )
-            DictionaryUi.NoSources -> DictionaryMessage(stringResource(R.string.ime_dict_no_sources))
-            is DictionaryUi.Ready -> DictionaryEntries(state, dict, onLookup, onInsert, onAddToVocab)
+        Column(Modifier.fillMaxSize()) {
+            // What the typing could be heading for (#1085), idioms included.
+            if (state.dictionarySearchActive) DictionaryCompletions(onLookup)
+            Box(Modifier.weight(1f).fillMaxWidth()) { DictionaryBody(state, onLookup, onInsert, onAddToVocab) }
         }
+    }
+}
+
+/**
+ * The offline dictionaries' headwords that start with what is typed (#1085),
+ * a row of chips over the live result; a tap looks one up. Nothing without
+ * an offline dictionary on the phone.
+ */
+@Composable
+private fun DictionaryCompletions(onLookup: (String) -> Unit) {
+    val words by SearchCompletions.dictionary.collectAsState()
+    if (words.isEmpty()) return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = PanelMetrics.RowGap),
+        horizontalArrangement = Arrangement.spacedBy(PanelMetrics.ChipGap),
+    ) {
+        for (word in words) DictionaryChip(label = word, filled = false) { onLookup(word) }
+    }
+}
+
+@Composable
+private fun DictionaryBody(
+    state: KeyboardUiState,
+    onLookup: (String) -> Unit,
+    onInsert: (String) -> Unit,
+    onAddToVocab: (String) -> Unit,
+) {
+    when (val dict = state.dictionary) {
+        DictionaryUi.Idle -> DictionaryMessage(stringResource(R.string.ime_dict_idle_info))
+        is DictionaryUi.Loading -> DictionaryMessage(
+            stringResource(R.string.ime_dict_lookup_progress, dict.word),
+        )
+        is DictionaryUi.Error -> DictionaryMessage(stringResource(OfflineBuild.network(R.string.ime_dict_error)))
+        // Another app on the phone may know it (#970): Aard 2, ColorDict, Kiwix.
+        is DictionaryUi.NotFound -> DictionaryMessage(
+            stringResource(R.string.ime_dict_not_found_empty, dict.word),
+            lookupWord = dict.word,
+            sites = state.settings.lookup.webLookups(),
+        )
+        is DictionaryUi.NotOnDevice -> DictionaryMessage(
+            stringResource(R.string.ime_dict_not_on_device, dict.word),
+            lookupWord = dict.word,
+            sites = state.settings.lookup.webLookups(),
+        )
+        DictionaryUi.NoSources -> DictionaryMessage(stringResource(R.string.ime_dict_no_sources))
+        is DictionaryUi.Ready -> DictionaryEntries(state, dict, onLookup, onInsert, onAddToVocab)
     }
 }
 
@@ -450,13 +460,15 @@ private fun DictionaryMeaning(
                     modifier = Modifier.width(20.dp),
                 )
                 Column {
-                    // A long press selects: Ask AI, Copy or Insert (#352).
+                    // A long press selects: Ask AI, Copy or Insert (#352). A tap
+                    // on a word looks that word up (#1085).
                     SelectableText(
                         definition.text,
                         color = kb.modifierKeyText,
                         fontSize = 13.sp,
                         lineHeight = 17.sp,
                         ask = ask,
+                        onWordTap = onLookup,
                     )
                     if (definition.example != null) {
                         SelectableText(
@@ -468,6 +480,7 @@ private fun DictionaryMeaning(
                             fontFamily = serif,
                             modifier = Modifier.padding(top = 1.dp),
                             ask = ask,
+                            onWordTap = onLookup,
                         )
                     }
                 }
@@ -583,7 +596,7 @@ private fun WordChipRow(label: String, words: List<String>, onLookup: (String) -
             modifier = Modifier
                 .weight(1f)
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(PanelMetrics.ChipGap),
         ) {
             for (word in words.take(12)) {
                 DictionaryChip(label = word, filled = false) { onLookup(word) }
@@ -623,25 +636,7 @@ private fun DictionaryVoices(voices: List<Recording>, picked: Int, onPlay: (Int)
 
 @Composable
 private fun DictionaryChip(label: String, filled: Boolean, onClick: () -> Unit) {
-    val kb = LocalKbTheme.current
-    val shape = kb.chipShape()
-    Box(
-        modifier = Modifier
-            .clip(shape)
-            .frostGlass(kb, shape, FrostSurface.CHIPS)
-            .background(if (filled) kb.chipActive else kb.chip)
-            .chipBorder(kb, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-    ) {
-        Text(
-            label,
-            color = if (filled) kb.chipActiveText else kb.chipText,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-        )
-    }
+    PanelTabs { ToolPanelChip(label, selected = filled, onClick = onClick) }
 }
 
 /** The name of the language [tag] in the phone's language, or null for none or English (#1085). */

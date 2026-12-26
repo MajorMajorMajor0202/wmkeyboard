@@ -71,8 +71,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -85,6 +83,8 @@ import com.wasimaster.wmkeyboard.core.send.SendInstances
 import com.wasimaster.wmkeyboard.core.send.SendServerConfig
 import com.wasimaster.wmkeyboard.core.send.SendUpload
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.send.BrowserUi
@@ -113,6 +113,7 @@ import com.wasimaster.wmkeyboard.ime.ui.clock.PillButton
 import com.wasimaster.wmkeyboard.ime.ui.frostGlass
 import com.wasimaster.wmkeyboard.ime.ui.kit.ActionBar
 import com.wasimaster.wmkeyboard.ime.ui.kit.KitAction
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelFieldBox
 import com.wasimaster.wmkeyboard.ime.ui.kit.popIn
 import com.wasimaster.wmkeyboard.ime.ui.kit.pressScale
 import com.wasimaster.wmkeyboard.ime.ui.maxContrastOn
@@ -157,11 +158,12 @@ internal fun TypingBar(state: KeyboardUiState, ui: SendUi, act: (SendAction) -> 
         Row(
             Modifier
                 .fillMaxWidth()
+                .panelFieldBox()
                 .clip(kb.chipShape())
                 .frostGlass(kb, kb.chipShape(), FrostSurface.CHIPS)
                 .background(kb.chip)
                 .chipBorder(kb, kb.chipShape())
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (field == SendTextField.PASSWORD) {

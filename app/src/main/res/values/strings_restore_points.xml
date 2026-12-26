@@ -23,6 +23,11 @@
         <item quantity="one">Put %d setting back</item>
         <item quantity="other">Put %d settings back</item>
     </plurals>
+    <!-- The page's own undo button in its top bar; %d is how many changes made on the page since it was opened it would take back. -->
+    <plurals name="restore_page_undo_desc">
+        <item quantity="one">Undo %d change made on this page</item>
+        <item quantity="other">Undo %d changes made on this page</item>
+    </plurals>
     <string name="restore_nothing_to_undo">There is nothing to undo.</string>
     <string name="restore_rolled_back">That left the settings unreadable, so nothing was changed.</string>
 
@@ -71,6 +76,7 @@
     <string name="restore_history_group">Change history</string>
     <string name="restore_history_keep_title">Keep a change history</string>
     <string name="restore_history_keep_subtitle">Records each settings change for 30 days, on this phone only, so you can undo it. Off deletes the history.</string>
+    <string name="restore_history_keep_info">The app records every change you make to a setting, with its old value, for 30 days. You can undo a change from the history, or go back to how things were on an earlier day. The record stays on this phone. Turning this off deletes the history. This setting is on by default.</string>
     <string name="restore_history_empty">No changes since the history started.</string>
     <!-- %d is how many more history rows the button shows. -->
     <plurals name="restore_history_more">

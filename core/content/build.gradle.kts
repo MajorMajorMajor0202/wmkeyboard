@@ -2,6 +2,10 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.library)
+    // This module's jniLibs of on-demand gates, per channel (native/gates.json):
+    // Skottie's in src/skottie/jniLibs. libwmwebp in src/main/jniLibs is in the
+    // table's `base` list, so every build packages it.
+    id("wmkeyboard.native-libs")
     id("wmkeyboard.detekt")
     alias(libs.plugins.kotlin.compose)
     id("wmkeyboard.compose-metrics")
@@ -121,7 +125,12 @@ dependencies {
     // :core:voice links for Whisper, so this adds nothing to the APK. Play
     // builds get it from the :feature:litert module instead.
     if (!playStoreChannel && googleSdks) {
-        implementation(libs.litert)
+        implementation(libs.litert) {
+            // Play's AI pack delivery, for a model provider this app never uses:
+            // it brings asset-delivery's services and a data-sync foreground
+            // service permission. See the litert entry in libs.versions.toml.
+            exclude(group = "com.google.android.play", module = "ai-delivery")
+        }
     }
     testImplementation(libs.junit)
 }

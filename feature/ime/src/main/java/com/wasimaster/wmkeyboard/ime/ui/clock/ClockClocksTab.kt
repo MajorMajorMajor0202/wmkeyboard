@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,14 +50,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wasimaster.wmkeyboard.core.clock.ClockFormats
+import com.wasimaster.wmkeyboard.core.clock.ClockTemplate
 import com.wasimaster.wmkeyboard.core.clock.DiscordStyle
 import com.wasimaster.wmkeyboard.core.clock.IcuZoneNames
 import com.wasimaster.wmkeyboard.core.clock.InsertFormat
@@ -80,10 +83,13 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.WbSunny
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.WbTwilight
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
 import com.wasimaster.wmkeyboard.core.tools.SolarCalculator
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.clock.ClockAction
 import com.wasimaster.wmkeyboard.ime.clock.ClockUi
+import com.wasimaster.wmkeyboard.ime.clock.OnlineSearch
+import com.wasimaster.wmkeyboard.core.netlog.InternetPermission
 import com.wasimaster.wmkeyboard.ime.clock.InsertWhen
 import com.wasimaster.wmkeyboard.ime.ui.KbTheme
 import com.wasimaster.wmkeyboard.ime.ui.LocalKbTheme
@@ -119,7 +125,7 @@ import kotlin.math.sin
 internal fun ClocksTab(state: KeyboardUiState, ui: ClockUi, act: (ClockAction) -> Unit) {
     val search = ui.search
     if (search != null) {
-        SearchResults(search, ui, act)
+        SearchResults(search, ui, typed = state.clockText?.text.orEmpty(), act = act)
         return
     }
     val kb = LocalKbTheme.current
@@ -131,6 +137,14 @@ internal fun ClocksTab(state: KeyboardUiState, ui: ClockUi, act: (ClockAction) -
     // Re-sorted once a minute: the offsets only move at a change of daylight time.
     val zones = remember(ui.config, minute) { ui.config.shownZones(nowMinute) }
     val grid = ui.config.zonesGrid
+    // Every tile is as tall as the tallest (#970): one with no sun times, UTC
+    // for one, has a line less, and the Add tile has lines of its own. Larger
+    // text makes a tile outgrow [TILE_HEIGHT], so it is measured.
+    val density = LocalDensity.current
+    var tallest by remember(density, ui.hour24) { mutableIntStateOf(0) }
+    val sameHeight = Modifier
+        .onSizeChanged { if (it.height > tallest) tallest = it.height }
+        .heightIn(min = with(density) { tallest.toDp() })
     Column(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
@@ -152,7 +166,7 @@ internal fun ClocksTab(state: KeyboardUiState, ui: ClockUi, act: (ClockAction) -
             // under the row (or the carousel) that holds it.
             fun LazyListScope.under(ids: List<String>) {
                 zones.firstOrNull { it.zoneId == menuFor && it.zoneId in ids }?.let { zone ->
-                    item(key = "${zone.zoneId}-menu") { ZoneMenu(zone, ui, act, Modifier.animateItem()) }
+                    item(key = "${zone.zoneId}-menu") { ZoneMenu(zone, nowMinute, ui, act, Modifier.animateItem()) }
                 }
                 zones.firstOrNull { it.zoneId == ui.insertZone && it.zoneId in ids }?.let { zone ->
                     item(key = "${zone.zoneId}-insert") { InsertSheet(zone.zoneId, nowMinute, ui, act, Modifier.animateItem()) }
@@ -166,7 +180,9 @@ internal fun ClocksTab(state: KeyboardUiState, ui: ClockUi, act: (ClockAction) -
                         Row(Modifier.animateItem(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pair.forEachIndexed { c, zone ->
                                 if (zone == null) {
-                                    AddTile(animate, index = r * 2 + c + 1, modifier = Modifier.weight(1f)) { act(ClockAction.SearchOpen) }
+                                    AddTile(animate, index = r * 2 + c + 1, modifier = Modifier.weight(1f).then(sameHeight)) {
+                                        act(ClockAction.SearchOpen)
+                                    }
                                 } else {
                                     ZoneTile(
                                         zone = zone,
@@ -178,7 +194,7 @@ internal fun ClocksTab(state: KeyboardUiState, ui: ClockUi, act: (ClockAction) -
                                         highlighted = ui.insertZone == zone.zoneId || menuFor == zone.zoneId,
                                         onTap = { onTap(zone) },
                                         onHold = { onHold(zone) },
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f).then(sameHeight),
                                     )
                                 }
                             }
@@ -208,13 +224,18 @@ internal fun ClocksTab(state: KeyboardUiState, ui: ClockUi, act: (ClockAction) -
                                 onHold = { onHold(zone) },
                                 modifier = Modifier
                                     .animateItem()
-                                    .width(TILE_WIDTH),
+                                    .width(TILE_WIDTH)
+                                    .then(sameHeight),
                             )
                         }
                         item(key = "add") {
-                            AddTile(animate, index = zones.size + 1, modifier = Modifier.width(if (zones.isEmpty()) TILE_WIDTH * 2 else TILE_WIDTH)) {
-                                act(ClockAction.SearchOpen)
-                            }
+                            AddTile(
+                                animate,
+                                index = zones.size + 1,
+                                modifier = Modifier
+                                    .width(if (zones.isEmpty()) TILE_WIDTH * 2 else TILE_WIDTH)
+                                    .then(sameHeight),
+                            ) { act(ClockAction.SearchOpen) }
                         }
                     }
                 }
@@ -222,16 +243,18 @@ internal fun ClocksTab(state: KeyboardUiState, ui: ClockUi, act: (ClockAction) -
             }
             item(key = "tail") { Spacer(Modifier.height(2.dp)) }
         }
-        ActionBar(
-            buildList {
-                add(KitAction(stringResource(R.string.ime_clock_add_city), Icons.Outlined.Add, primary = true) { act(ClockAction.SearchOpen) })
-                if (zones.isNotEmpty()) {
-                    add(KitAction(stringResource(R.string.ime_clock_insert_all), Icons.Outlined.ContentPaste) { act(ClockAction.InsertAllClocks) })
-                }
-            },
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            height = 36.dp,
-        )
+        // With no city yet the wide tile in the row is the way to add one, and
+        // a second "Add a city" under it said the same thing twice.
+        if (zones.isNotEmpty()) {
+            ActionBar(
+                listOf(
+                    KitAction(stringResource(R.string.ime_clock_add_city), Icons.Outlined.Add, primary = true) { act(ClockAction.SearchOpen) },
+                    KitAction(stringResource(R.string.ime_clock_insert_all), Icons.Outlined.ContentPaste) { act(ClockAction.InsertAllClocks) },
+                ),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                height = 36.dp,
+            )
+        }
     }
 }
 
@@ -319,12 +342,7 @@ private fun ZoneTile(
     val feedback = LocalKeyPressFeedback.current
     val tz = remember(zone.zoneId) { TimeZone.getTimeZone(zone.zoneId) }
     val home = TimeZone.getDefault()
-    val coords = remember(zone) {
-        val lat = zone.latitude
-        val lon = zone.longitude
-        if (lat != null && lon != null) lat to lon else ZoneCoordinates.of(zone.zoneId)
-    }
-    val sun = remember(zone.zoneId, nowMinute / DAY_MS) { coords?.let { SolarCalculator.forDate(it.first, it.second, nowMinute, tz) } }
+    val sun = rememberSun(zone, tz, nowMinute)
     val city = remember(zone) { zone.label.ifEmpty { IcuZoneNames().city(zone.zoneId) ?: ZoneCatalog.fallbackCity(zone.zoneId) } }
     val shift = ClockFormats.dayShift(nowMinute, tz, home)
     val delta = ClockFormats.offsetDelta(nowMinute, tz, home)
@@ -396,6 +414,15 @@ private fun ZoneTile(
     }
 }
 
+/** [zone]'s sunrise and sunset today, or null where it has no coordinates or the sun does neither. */
+@Composable
+private fun rememberSun(zone: WorldZone, tz: TimeZone, nowMinute: Long) = remember(zone, nowMinute / DAY_MS) {
+    val lat = zone.latitude
+    val lon = zone.longitude
+    val coords = if (lat != null && lon != null) lat to lon else ZoneCoordinates.of(zone.zoneId)
+    coords?.let { SolarCalculator.forDate(it.first, it.second, nowMinute, tz) }
+}
+
 /** A tile's time, in its own scope. */
 @Composable
 private fun TileTime(now: State<Long>, zone: TimeZone, hour24: Boolean) {
@@ -462,18 +489,47 @@ private fun AddTile(animate: Boolean, index: Int, modifier: Modifier = Modifier,
     }
 }
 
-/** A city's own chips, under the carousel: type its time, move, rename, remove. */
+/**
+ * A city's own chips, under the carousel: type its time, move, rename,
+ * remove. Above them, in words, what the small line on its tile is (#970).
+ */
 @Composable
-private fun ZoneMenu(zone: WorldZone, ui: ClockUi, act: (ClockAction) -> Unit, modifier: Modifier = Modifier) {
+private fun ZoneMenu(
+    zone: WorldZone,
+    nowMinute: Long,
+    ui: ClockUi,
+    act: (ClockAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tz = remember(zone.zoneId) { TimeZone.getTimeZone(zone.zoneId) }
+    val sun = rememberSun(zone, tz, nowMinute)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (sun != null) {
+            Text(
+                stringResource(
+                    R.string.ime_clock_sun_times,
+                    minutesText(sun.sunriseMinutes, ui.hour24),
+                    minutesText(sun.sunsetMinutes, ui.hour24),
+                ),
+                color = LocalKbTheme.current.secondaryText,
+                fontSize = 11.sp,
+            )
+        }
+        ZoneMenuChips(zone, ui, act)
+    }
+}
+
+@Composable
+private fun ZoneMenuChips(zone: WorldZone, ui: ClockUi, act: (ClockAction) -> Unit) {
     Row(
-        modifier
+        Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PillButton(
-            stringResource(formatLabel(ui.insertFormat)),
+            stringResource(if (ui.ownDefault != null) R.string.ime_clock_format_own else formatLabel(ui.insertFormat)),
             icon = Icons.Outlined.ContentPaste,
             primary = true,
             height = 30.dp,
@@ -564,9 +620,21 @@ private fun InsertSheet(zoneId: String, now: Long, ui: ClockUi, act: (ClockActio
                 FormatChip(
                     label = stringResource(formatLabel(format)),
                     text = text,
-                    selected = format == ui.insertFormat,
+                    selected = ui.ownDefault == null && format == ui.insertFormat,
                     onClick = { act(ClockAction.Insert(zoneId, format)) },
                     onLongClick = { act(ClockAction.SetDefaultFormat(format)) },
+                )
+            }
+            ui.config.customFormats.forEach { template ->
+                val text = remember(template, tick, zoneId, ui.hour24, place) {
+                    ClockTemplate.render(template, at, tz, ui.hour24, place, relative).trim().replace('\n', ' ')
+                }
+                FormatChip(
+                    label = stringResource(R.string.ime_clock_format_own),
+                    text = text,
+                    selected = template == ui.ownDefault,
+                    onClick = { act(ClockAction.InsertOwn(zoneId, template)) },
+                    onLongClick = { act(ClockAction.SetDefaultOwn(template)) },
                 )
             }
         }
@@ -589,7 +657,7 @@ private fun InsertSheet(zoneId: String, now: Long, ui: ClockUi, act: (ClockActio
                 FormatChip(
                     label = stringResource(discordLabel(style)) + " · :" + style.code,
                     text = text,
-                    selected = ui.insertFormat == InsertFormat.DISCORD && style == ui.discordStyle,
+                    selected = ui.ownDefault == null && ui.insertFormat == InsertFormat.DISCORD && style == ui.discordStyle,
                     onClick = { act(ClockAction.InsertDiscord(zoneId, style)) },
                     onLongClick = { act(ClockAction.SetDefaultDiscord(style)) },
                 )
@@ -685,15 +753,32 @@ private fun relativeText(context: android.content.Context, t: Long, now: Long): 
     }
 
 @Composable
-private fun SearchResults(results: List<ZoneEntry>, ui: ClockUi, act: (ClockAction) -> Unit) {
+private fun SearchResults(results: List<ZoneEntry>, ui: ClockUi, typed: String, act: (ClockAction) -> Unit) {
     val kb = LocalKbTheme.current
     val now = rememberNow(60_000L)
     val added = remember(ui.config.zones) { ui.config.zones.map { it.zoneId }.toSet() }
+    // A town the zone list lacks is looked up online, only on a press: the
+    // query leaves the phone, so it is never sent by itself.
+    val canGoOnline = typed.isNotBlank() && ui.online != OnlineSearch.DONE && InternetPermission.granted
+    val onlineButton: @Composable () -> Unit = {
+        PillButton(
+            stringResource(
+                when (ui.online) {
+                    OnlineSearch.BUSY -> R.string.ime_clock_search_online_busy
+                    OnlineSearch.FAILED -> R.string.ime_clock_search_online_failed
+                    else -> R.string.ime_clock_search_online
+                },
+            ),
+            icon = Icons.Outlined.Public,
+            enabled = ui.online != OnlineSearch.BUSY,
+        ) { act(ClockAction.SearchOnline) }
+    }
     if (results.isEmpty()) {
         EmptyState(
             icon = Icons.Outlined.Public,
             title = stringResource(R.string.ime_clock_search_empty_title),
             body = stringResource(R.string.ime_clock_search_empty_body),
+            action = if (canGoOnline) onlineButton else null,
         )
         return
     }
@@ -738,6 +823,11 @@ private fun SearchResults(results: List<ZoneEntry>, ui: ClockUi, act: (ClockActi
                         modifier = Modifier.size(16.dp),
                     )
                 }
+            }
+        }
+        if (canGoOnline) {
+            item(key = "online") {
+                Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) { onlineButton() }
             }
         }
     }
@@ -815,6 +905,8 @@ internal fun formatLabel(format: InsertFormat): Int = when (format) {
     InsertFormat.TIME -> R.string.ime_clock_format_time
     InsertFormat.DATE_TIME -> R.string.ime_clock_format_date_time
     InsertFormat.DATE_LONG -> R.string.ime_clock_format_date_long
+    InsertFormat.DATE_SHORT -> R.string.ime_clock_format_date_short
+    InsertFormat.HIJRI -> R.string.ime_clock_format_hijri
     InsertFormat.TIME_PLACE -> R.string.ime_clock_format_time_place
     InsertFormat.ISO -> R.string.ime_clock_format_iso
     InsertFormat.RELATIVE -> R.string.ime_clock_format_relative

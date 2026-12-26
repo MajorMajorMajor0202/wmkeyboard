@@ -9,6 +9,20 @@ import org.junit.Test
 /** The floating button's actions (#922, #923): apps and categories, their stored form, and what a ring holds. */
 class FloatingButtonModelTest {
 
+    @Test
+    fun `a swipe toward a near edge counts before it reaches the edge`() {
+        // Against the right edge, 30 px of room that way: the set 100 px is out of reach.
+        assertEquals(18f, flickReachPx(100f, FlickDirection.RIGHT, 1000f, 1000f, 30f, 1000f, floorPx = 10f), 0.01f)
+        // Slanting toward it, the room along the slant is wider than across.
+        assertEquals(30f * 0.6f / 0.7071f, flickReachPx(100f, FlickDirection.UP_RIGHT, 1000f, 1000f, 30f, 1000f, 10f), 0.05f)
+        // Away from it, and with room everywhere, the set distance stands.
+        assertEquals(100f, flickReachPx(100f, FlickDirection.LEFT, 1000f, 1000f, 30f, 1000f, 10f), 0.01f)
+        assertEquals(100f, flickReachPx(100f, FlickDirection.DOWN, 1000f, 1000f, 1000f, 1000f, 10f), 0.01f)
+        // Never under the floor, nor over the set distance.
+        assertEquals(10f, flickReachPx(100f, FlickDirection.RIGHT, 1000f, 1000f, 2f, 1000f, 10f), 0.01f)
+        assertEquals(8f, flickReachPx(8f, FlickDirection.RIGHT, 1000f, 1000f, 2f, 1000f, 10f), 0.01f)
+    }
+
     private val voice = FloatingAction.Tool(ToolbarTool.VOICE)
     private val clipboard = FloatingAction.Tool(ToolbarTool.CLIPBOARD)
     private val maps = FloatingAction.App("com.google.android.apps.maps")
@@ -68,6 +82,9 @@ class FloatingButtonModelTest {
         // #1265: the clipboard and the search tools float; the AI chat and find and replace do not.
         assertTrue(ToolbarTool.CLIPBOARD.floats)
         assertTrue(ToolbarTool.WIKIPEDIA.floats)
+        assertTrue(ToolbarTool.FILES.floats)
+        assertTrue(ToolbarTool.REMOTE.floats)
+        assertTrue(ToolbarTool.KDE_CONNECT.floats)
         assertFalse(ToolbarTool.AI.floats)
         assertFalse(ToolbarTool.FIND_REPLACE.floats)
     }
@@ -127,6 +144,25 @@ class FloatingButtonModelTest {
         // Only up bound: a swipe down is near nothing.
         assertNull(flickDirectionOf(0f, 50f, listOf(FlickDirection.UP)))
         assertNull(flickDirectionOf(0f, 0f, all))
+    }
+
+    @Test
+    fun aWiderFanTakesGroundFromItsNeighbours() {
+        val three = listOf(FlickDirection.UP, FlickDirection.UP_RIGHT, FlickDirection.RIGHT)
+        // 30° above level: nearer up-right (15° off) than right (30° off).
+        val dx = 86.6f
+        val dy = -50f
+        assertEquals(FlickDirection.UP_RIGHT, flickDirectionOf(dx, dy, three))
+        // Right's fan at 200° (100° either side) against up-right's 40°: 30/100 beats 15/20.
+        val angles = mapOf(FlickDirection.RIGHT to 200, FlickDirection.UP_RIGHT to 40)
+        assertEquals(FlickDirection.RIGHT, flickDirectionOf(dx, dy, three, angles))
+        // A narrow fan with nothing beside it stops short: 30° off up is past up's 20° either side.
+        assertNull(flickDirectionOf(-50f, -86.6f, listOf(FlickDirection.UP), mapOf(FlickDirection.UP to 40)))
+        // Stored and read back, the default left out and out-of-range values clamped.
+        val stored = encodeFlickAngles(mapOf(FlickDirection.UP to 60, FlickDirection.LEFT to DEFAULT_FLICK_ANGLE))
+        assertEquals("UP=60", stored)
+        assertEquals(mapOf(FlickDirection.UP to 60), decodeFlickAngles(stored))
+        assertEquals(FlickAngleRange.last, decodeFlickAngles("DOWN=999,SIDEWAYS=10")[FlickDirection.DOWN])
     }
 
     @Test
@@ -238,6 +274,29 @@ class FloatingButtonModelTest {
     }
 
     @Test
+    fun translatingTheScreenIsAnActionThatReadsItAndIsNeverThereUnasked() {
+        val translate = FloatingAction.TranslateScreen
+        assertEquals(translate, FloatingAction.parse(translate.token))
+        assertEquals(listOf(voice, translate), FloatingAction.parseMenu(FloatingAction.menuToken(listOf(voice, translate))))
+        assertTrue(translate.fitsMenu())
+        assertTrue(translate.fitsCategory())
+
+        val untouched = SummonButtonSettings()
+        assertFalse(translate in untouched.gestureActions())
+        assertFalse(translate in untouched.menu)
+        assertFalse(untouched.translatesScreen())
+
+        val onTap = SummonButtonSettings(tap = translate, menu = emptyList())
+        assertTrue(onTap.translatesScreen())
+        assertTrue(onTap.readsScreen())
+        val inMenu = SummonButtonSettings(menu = listOf(translate))
+        assertTrue(inMenu.translatesScreen())
+        // A slot no gesture reaches is not in use.
+        assertFalse(inMenu.copy(hold = FloatingAction.None).translatesScreen())
+        assertFalse(inMenu.copy(hold = FloatingAction.None).readsScreen())
+    }
+
+    @Test
     fun theDefaultsKeepTheButtonAsItWas() {
         val button = SummonButtonSettings()
         assertEquals(FloatingButtonShape.CIRCLE, button.shape)
@@ -247,5 +306,8 @@ class FloatingButtonModelTest {
         assertFalse(button.floatsOverKeyboard)
         assertFalse(button.copy(overKeyboard = true, whileTyping = false).floatsOverKeyboard)
         assertTrue(button.copy(overKeyboard = true).floatsOverKeyboard)
+        // Fixed in place, it stays put over the keys too (#926).
+        assertTrue(button.copy(docked = true).floatsOverKeyboard)
+        assertFalse(button.copy(docked = true, whileTyping = false).floatsOverKeyboard)
     }
 }

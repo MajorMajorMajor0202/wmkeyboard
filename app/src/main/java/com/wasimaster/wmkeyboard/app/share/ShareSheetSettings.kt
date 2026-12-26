@@ -1,7 +1,8 @@
 package com.wasimaster.wmkeyboard.app.share
 
 import android.content.ComponentName
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,7 +14,6 @@ import com.wasimaster.wmkeyboard.app.ReorderableColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.app.LiveSettings
 import com.wasimaster.wmkeyboard.app.NavRow
@@ -21,6 +21,7 @@ import com.wasimaster.wmkeyboard.app.SettingsGroup
 import com.wasimaster.wmkeyboard.app.ToggleSetting
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.util.AppName
 import kotlinx.coroutines.launch
 
 /** The route of Advanced › Share sheet (#970). */
@@ -59,24 +60,27 @@ internal fun ShareSheetSettingsScreen(
                 stringResource(R.string.share_sheet_recents_subtitle),
                 share.recentsEnabled,
                 default = defaults.recentsEnabled,
+                info = stringResource(R.string.share_sheet_recents_info),
             ) { on -> scope.launch { repository.setShareSheetRecentsEnabled(on) } }
         }
     }
 
     SettingsGroup(info = stringResource(R.string.share_sheet_pins_info)) {
         // The order they sit in on the sheet (#970).
-        item(visible = share.enabled && share.pinned.size > 1) {
+        item(visible = share.enabled && share.pinned.size > 1, waitsOnSetting = share.pinned.size > 1) {
             val labels = remember(share.pinned) {
                 val pm = context.packageManager
                 share.pinned.associateWith { key ->
                     runCatching {
-                        pm.getActivityInfo(ComponentName.unflattenFromString(key)!!, 0).loadLabel(pm).toString()
+                        val component = AppName.current(context, ComponentName.unflattenFromString(key)!!)
+                        pm.getActivityInfo(component, 0).loadLabel(pm).toString()
                     }.getOrDefault(key.substringBefore('/'))
                 }
             }
             ControlSetting(
                 R.string.share_sheet_pins_order_title,
                 subtitle = stringResource(R.string.share_sheet_pins_order_subtitle),
+                info = stringResource(R.string.share_sheet_pins_order_info),
             ) {
                 ReorderableColumn(
                     items = share.pinned,

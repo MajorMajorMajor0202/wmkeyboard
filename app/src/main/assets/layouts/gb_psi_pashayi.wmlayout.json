@@ -3,7 +3,7 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_psi_pashayi",
-    "name": "Southeast Pashai Pashayi (Gboard)",
+    "name": "Southeast Pashayi (Gboard)",
     "langId": "psi",
     "version": 1,
     "layers": {
@@ -666,10 +666,12 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
+              "output": ">",
               "longPress": [
-                "!",
-                "?"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Comma"
             },
@@ -687,14 +689,12 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
+              "output": "<",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Period"
             },

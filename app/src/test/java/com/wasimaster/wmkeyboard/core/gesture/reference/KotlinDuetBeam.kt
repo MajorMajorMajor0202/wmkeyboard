@@ -56,10 +56,10 @@ class KotlinDuetBeam(
         val results = HashMap<String, GlideBeam.Candidate>()
         var floor = Double.NEGATIVE_INFINITY
         val ordered = sources.sortedByDescending {
-            it.logWeight + tuning.freqWeight * ln1p(it.walker.maxSubtree(it.walker.root))
+            it.rankWeight + tuning.freqWeight * it.scale.ln1p(it.walker.maxSubtree(it.walker.root))
         }
         for (src in ordered) {
-            val rootBound = src.logWeight + tuning.freqWeight * ln1p(src.walker.maxSubtree(src.walker.root))
+            val rootBound = src.rankWeight + tuning.freqWeight * src.scale.ln1p(src.walker.maxSubtree(src.walker.root))
             if (rootBound < floor - EPS) continue
             floor = searchOne(src, keys, ws, k, results, floor, partial)
         }
@@ -112,13 +112,18 @@ class KotlinDuetBeam(
             }
         }
         val slack = duet.orderSlackMs
+        val orderCost = duet.orderCost * (1.0 / tuning.shapeWeight).toFloat()
         for (i in 0 until count) {
             var mustDone = 0
             var mustBegun = 0
             for (j in 0 until count) {
                 if (j == i) continue
-                if (ws.tEnd[j] + slack < ws.tStart[i]) mustDone = mustDone or (1 shl j)
-                if (ws.tStart[j] + slack < ws.tStart[i]) mustBegun = mustBegun or (1 shl j)
+                val afterEnd = ws.tStart[i] - ws.tEnd[j] - slack
+                val afterStart = ws.tStart[i] - ws.tStart[j] - slack
+                if (afterEnd > duet.orderLimitMs) mustDone = mustDone or (1 shl j)
+                if (afterStart > duet.orderLimitMs) mustBegun = mustBegun or (1 shl j)
+                ws.earlyOpen[i * MT + j] = if (afterEnd > 0) afterEnd.toFloat() / 100f * orderCost else 0f
+                ws.earlyUnbegun[i * MT + j] = if (afterStart > 0) afterStart.toFloat() / 100f * orderCost else 0f
             }
             ws.mustBeDone[i] = mustDone
             ws.mustBeBegun[i] = mustBegun
@@ -363,6 +368,7 @@ class KotlinDuetBeam(
         val minFrequency = walker.frequencyAtRank(tuning.vocabularyRank)
         val weight = tuning.shapeWeight
         val eligible = IntArray(count)
+        val early = FloatArray(count)
 
         ws.reset()
         for (slot in 0 until SLOTS) {
@@ -374,7 +380,7 @@ class KotlinDuetBeam(
         ws.push(
             node = walker.root, parent = -1, viaLabel = KotlinGlideWorkspace.NO_LABEL, letterCp = 0,
             lastTok = -1, lastKey = -1, length = 0, done = 0, settled = 0f,
-            bound = src.logWeight + tuning.freqWeight * ln1p(walker.maxSubtree(walker.root)),
+            bound = src.rankWeight + tuning.freqWeight * src.scale.ln1p(walker.maxSubtree(walker.root)),
         )
 
         var pops = 0
@@ -407,7 +413,7 @@ class KotlinDuetBeam(
                 // knows which loops none of its doubled letters claim. It can
                 // only lower a score, so the bound stays admissible.
                 val cost = settled + unclaimedLoop(s, ws)
-                val score = src.logWeight + tuning.freqWeight * ln1p(frequency) - weight * cost
+                val score = src.rankWeight + tuning.freqWeight * src.scale.ln1p(frequency) - weight * cost
                 if (score > floor - EPS || results.size < k) {
                     val word = ws.materialize(s)
                     if (partial ||
@@ -433,7 +439,7 @@ class KotlinDuetBeam(
                 ws.scratchMin[slot] = 0
                 ws.scratchFloor[slot] = 0f
                 val childSettled = settled + end
-                val bound = src.logWeight + tuning.freqWeight * ln1p(walker.maxSubtree(node)) -
+                val bound = src.rankWeight + tuning.freqWeight * src.scale.ln1p(walker.maxSubtree(node)) -
                     weight * (childSettled + openFloors(ws))
                 if (bound < floor - EPS) continue
                 val id = ws.push(
@@ -454,6 +460,7 @@ class KotlinDuetBeam(
                 if (ws.mustBeDone[t] and done.inv() != 0) continue
                 if (ws.mustBeBegun[t] and begun.inv() != 0) continue
                 if (ws.isSwipe[t] && freeSlot < 0) continue
+                early[eligibleCount] = earlyCharge(t, count, done, openMask, ws)
                 eligible[eligibleCount++] = t
             }
             val lastTok = ws.lastTok[s]
@@ -467,7 +474,7 @@ class KotlinDuetBeam(
                 val child = ws.children.nodes[c]
                 val subtree = walker.maxSubtree(child)
                 if (subtree < minFrequency) continue
-                val head = src.logWeight + tuning.freqWeight * ln1p(subtree)
+                val head = src.rankWeight + tuning.freqWeight * src.scale.ln1p(subtree)
 
                 val codePoint: Int
                 if (pendingHigh != null) {
@@ -522,7 +529,7 @@ class KotlinDuetBeam(
                     if (ws.isSwipe[t] || !ws.near[t * kc + key]) continue
                     ws.loadScratch(s)
                     if (!placeTapAmongOpen(t, ws)) continue
-                    val childSettled = settled + ws.cost[t * MS * kc + key]
+                    val childSettled = settled + ws.cost[t * MS * kc + key] + early[e]
                     val bound = head - weight * (childSettled + openFloors(ws))
                     if (bound < floor - EPS) continue
                     val id = ws.push(
@@ -548,12 +555,13 @@ class KotlinDuetBeam(
                         ws.scratchKey[freeSlot] = key
                         ws.scratchMin[freeSlot] = 1
                         ws.scratchFloor[freeSlot] = first
-                        val bound = head - weight * (settled + openFloors(ws))
+                        val childSettled = settled + early[e]
+                        val bound = head - weight * (childSettled + openFloors(ws))
                         if (bound < floor - EPS) continue
                         val id = ws.push(
                             node = child, parent = s, viaLabel = label, letterCp = codePoint,
                             lastTok = t, lastKey = key, length = length + 1, done = done,
-                            settled = settled, bound = bound,
+                            settled = childSettled, bound = bound,
                         )
                         if (id < 0) break
                     }
@@ -587,6 +595,20 @@ class KotlinDuetBeam(
             }
         }
         return floor
+    }
+
+    /**
+     * What it costs token [t] to give a letter now, ahead of every token the
+     * clock puts before it that has not given all of its own.
+     */
+    private fun earlyCharge(t: Int, count: Int, done: Int, openMask: Int, ws: KotlinDuetWorkspace): Float {
+        var charge = 0f
+        for (j in 0 until count) {
+            val bit = 1 shl j
+            if (j == t || done and bit != 0) continue
+            charge += if (openMask and bit != 0) ws.earlyOpen[t * MT + j] else ws.earlyUnbegun[t * MT + j]
+        }
+        return charge
     }
 
     /**
@@ -783,7 +805,5 @@ class KotlinDuetBeam(
         /** Synthetic spacing for tokens with no clock, so list order is strict order. */
         private const val CLOCKLESS_SPACING = 1_000L
         private const val EPS = 1e-9
-
-        private fun ln1p(v: Int): Double = ln(1.0 + v)
     }
 }

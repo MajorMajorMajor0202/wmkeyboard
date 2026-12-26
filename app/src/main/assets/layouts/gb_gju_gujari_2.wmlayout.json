@@ -3,8 +3,8 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_gju_gujari_2",
-    "name": "Gujari (Arabic) (Gboard)",
-    "langId": "gju",
+    "name": "Gujari (Devanagari) (Gboard)",
+    "langId": "gju-Deva",
     "version": 1,
     "layers": {
       "letters": {
@@ -836,10 +836,11 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
               "longPress": [
-                "!",
-                "?"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Comma"
             },
@@ -857,14 +858,11 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Period"
             },

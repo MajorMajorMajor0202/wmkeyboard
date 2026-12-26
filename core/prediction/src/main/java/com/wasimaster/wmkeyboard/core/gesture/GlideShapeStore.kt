@@ -69,9 +69,9 @@ class GlideShapeSample(val layoutKey: Long, val shape: ByteArray)
  * **Accept and reject counts per shape.** A settle finds the nearest stored
  * shape of the word: within [MERGE_RADIUS] it blends in and counts an
  * acceptance, further off it is a new way of drawing the word and is added,
- * up to the user's limit ([setShapesPerWord], three unless they moved it),
+ * up to the user's limit ([setShapesPerWord], five unless they moved it),
  * the least-accepted making room. A glide the user undoes or replaces marks
- * the shape that matched it rejected, and a shape rejected more often than
+ * the shape that matched it rejected, and a shape rejected as often as
  * accepted goes.
  *
  * Bounded at [MAX_WORDS] words across every layout, the longest untouched
@@ -88,6 +88,7 @@ class GlideShapeSample(val layoutKey: Long, val shape: ByteArray)
  */
 class GlideShapeStore(private val storageFile: File?) {
 
+    /** [points] is replaced, never written in place, since [publish] shares it with the decoder. */
     private class Shape(var points: ByteArray, var accepted: Int, var rejected: Int)
 
     private class Entry(var tick: Long, val shapes: ArrayList<Shape>)
@@ -145,6 +146,22 @@ class GlideShapeStore(private val storageFile: File?) {
         override fun shapesOf(word: String): List<ByteArray> {
             val indices = byWord[shapeKey(word)] ?: return emptyList()
             return indices.map { shapes[it] }
+        }
+
+        /**
+         * The same shapes, each counted for every word that differs only in
+         * its Vietnamese marks. One stroke draws all of those, so the shape of
+         * the one kept last says nothing for it against the others.
+         */
+        val alike: GlideShapeSource by lazy {
+            val byPlain = words.indices.groupBy { VietnameseGlide.plain(words[it]) }
+            object : GlideShapeSource by this {
+                override fun shapesOf(word: String): List<ByteArray> =
+                    byPlain[VietnameseGlide.plain(shapeKey(word))]?.map { shapes[it] }.orEmpty()
+
+                override fun minDistance(word: String, drawn: ByteArray): Float =
+                    shapesOf(word).minOfOrNull { distance(it, drawn, Float.MAX_VALUE) } ?: -1f
+            }
         }
 
         override fun wordsNear(drawn: ByteArray, radius: Float, limit: Int): List<String> {
@@ -244,8 +261,13 @@ class GlideShapeStore(private val storageFile: File?) {
         load()
     }
 
-    /** The shapes stored for one layout, for the decoder; null when it has none. */
-    fun forLayout(layoutKey: Long): GlideShapeSource? = published[layoutKey]
+    /**
+     * The shapes stored for one layout, for the decoder; null when it has
+     * none. With [vietnamese], words that differ only in their marks share
+     * theirs.
+     */
+    fun forLayout(layoutKey: Long, vietnamese: Boolean = false): GlideShapeSource? =
+        published[layoutKey]?.let { if (vietnamese) it.alike else it }
 
     /**
      * How many ways of drawing one word to keep apart (#326), clamped to
@@ -307,8 +329,9 @@ class GlideShapeStore(private val storageFile: File?) {
     /**
      * A glide read as [word] and drawn as [drawn] was undone or replaced: the
      * stored shape that matched it, if one did within [REJECT_RADIUS], counts
-     * a rejection, and goes once rejected more often than accepted. True
-     * when a shape was marked.
+     * a rejection, and goes once rejected as often as accepted. A wrong shape
+     * kept once goes at the first undo (#1250); it took two, and a wrong
+     * shape kept N times took N + 1. True when a shape was marked.
      */
     @Synchronized
     fun reject(layoutKey: Long, word: String, drawn: ByteArray): Boolean {
@@ -320,7 +343,7 @@ class GlideShapeStore(private val storageFile: File?) {
         tick++
         entry.tick = tick
         nearest.rejected++
-        if (nearest.rejected > nearest.accepted) entry.shapes.remove(nearest)
+        if (nearest.rejected >= nearest.accepted) entry.shapes.remove(nearest)
         if (entry.shapes.isEmpty()) words.remove(key)
         if (words.isEmpty()) layouts.remove(layoutKey)
         settle()
@@ -452,10 +475,16 @@ class GlideShapeStore(private val storageFile: File?) {
     private fun blend(shape: Shape, drawn: ByteArray) {
         val depth = minOf(shape.accepted, BLEND_DEPTH)
         val weight = depth + 1
+        // Into a new array, never over the old one: the published snapshot
+        // shares the stored arrays rather than copying them ([publish]), so an
+        // array the decoder may be reading is never written again.
+        val old = shape.points
+        val mixedPoints = ByteArray(POINTS)
         for (i in 0 until POINTS) {
-            val mixed = (shape.points[i] * depth + drawn[i]).toFloat() / weight
-            shape.points[i] = mixed.roundToInt().coerceIn(-QUANT_LIMIT, QUANT_LIMIT).toByte()
+            val mixed = (old[i] * depth + drawn[i]).toFloat() / weight
+            mixedPoints[i] = mixed.roundToInt().coerceIn(-QUANT_LIMIT, QUANT_LIMIT).toByte()
         }
+        shape.points = mixedPoints
     }
 
     /** Past [MAX_WORDS] the word left alone longest makes room. */
@@ -498,7 +527,13 @@ class GlideShapeStore(private val storageFile: File?) {
                     for ((i, shape) in kept.withIndex()) {
                         indices[i] = shapeList.size
                         wordList.add(word)
-                        shapeList.add(shape.points.copyOf())
+                        // Shared, not copied: no stored array is written after
+                        // it is made ([blend] swaps in a new one), so the
+                        // snapshot cannot change under the decoder. A copy per
+                        // shape was 112 bytes each held twice, 3.4 MB at the
+                        // ceiling of 10,000 words of three shapes, and copied
+                        // again on every settled glide.
+                        shapeList.add(shape.points)
                     }
                     byWord[word] = indices
                 }
@@ -699,8 +734,13 @@ class GlideShapeStore(private val storageFile: File?) {
         /** Words kept across every layout; the longest untouched goes first. */
         const val MAX_WORDS = 10000
 
-        /** Ways of drawing one word that are kept apart, unless the user sets another number. */
-        const val DEFAULT_SHAPES_PER_WORD = 3
+        /**
+         * Ways of drawing one word that are kept apart, unless the user sets
+         * another number. Five since #326 (three before): a hand that draws a
+         * word a fourth way no longer pushes out one it still uses. Nothing is
+         * migrated: the setting is stored only once the user moves it.
+         */
+        const val DEFAULT_SHAPES_PER_WORD = 5
 
         /**
          * Most ways of drawing one word the user can ask to keep (#326). Set

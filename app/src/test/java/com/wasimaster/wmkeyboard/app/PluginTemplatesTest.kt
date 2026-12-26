@@ -3,11 +3,13 @@ package com.wasimaster.wmkeyboard.app
 import com.wasimaster.wmkeyboard.core.plugins.PluginManifest
 import com.wasimaster.wmkeyboard.core.plugins.PluginManifestCodec
 import com.wasimaster.wmkeyboard.core.plugins.PluginPermission
+import com.wasimaster.wmkeyboard.core.plugins.PluginThumbnail
 import com.wasimaster.wmkeyboard.core.plugins.PyHostShape
 import com.wasimaster.wmkeyboard.core.plugins.PySeverity
 import com.wasimaster.wmkeyboard.core.plugins.PythonTooling
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -58,13 +60,16 @@ class PluginTemplatesTest {
     fun `a template declares each permission exactly when it uses it`() {
         for (template in PluginTemplate.entries) {
             val script = script(template)
-            // API 5 keeps state with plugin.state(persist=True), which saves through storage.
-            val storage = "wm.storage" in script || "persist=True" in script
+            // API 5 imports what it uses from the wm package, and keeps state
+            // with plugin.state(persist=True), which saves through storage.
+            fun imports(name: String) = Regex("""from wm import [^\n]*\b$name\b""").containsMatchIn(script)
+            val storage = "wm.storage" in script || "persist=True" in script || imports("storage")
+            val actions = "def transform(" in script || "@plugin.action(" in script
             assertEquals(template.name, storage, PluginPermission.Storage in template.permissions)
             assertEquals(template.name, "http." in script, PluginPermission.Network in template.permissions)
-            assertEquals(template.name, "wm.reminders" in script, PluginPermission.Reminders in template.permissions)
-            assertEquals(template.name, "def transform(" in script, PluginPermission.SelectedText in template.permissions)
-            assertEquals(template.name, "def transform(" in script, template.actions.isNotEmpty())
+            assertEquals(template.name, "wm.reminders" in script || imports("reminders"), PluginPermission.Reminders in template.permissions)
+            assertEquals(template.name, actions, PluginPermission.SelectedText in template.permissions)
+            assertEquals(template.name, actions, template.actions.isNotEmpty())
         }
     }
 
@@ -79,6 +84,17 @@ class PluginTemplatesTest {
     fun `every template runs as far as the interpreter's parser goes`() {
         for (template in PluginTemplate.entries) {
             assertTrue(template.name, PythonCode.parses(script(template)))
+        }
+    }
+
+    /** A template run at the wrong API level fails on its first import, and its card goes without a picture. */
+    @Test
+    fun `every template's card draws its picture`() {
+        for (template in PluginTemplate.entries) {
+            val ui = PluginThumbnail.render(template.plugin("Template"), script(template))
+            assertNotNull("${template.name} drew nothing", ui)
+            assertTrue(template.name, ui!!.root.isNotEmpty())
+            assertTrue("${template.name}: ${ui.repairs}", ui.repairs.isEmpty())
         }
     }
 

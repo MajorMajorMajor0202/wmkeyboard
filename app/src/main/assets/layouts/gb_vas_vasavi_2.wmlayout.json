@@ -3,8 +3,9 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_vas_vasavi_2",
-    "name": "Vasavi (Gboard)",
+    "name": "Vasavi (Gujarati) (Gboard)",
     "langId": "vas",
+    "script": "GUJARATI",
     "version": 1,
     "layers": {
       "letters": {
@@ -1030,10 +1031,11 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
               "longPress": [
-                "!",
-                "?"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Comma"
             },
@@ -1051,14 +1053,11 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Period"
             },

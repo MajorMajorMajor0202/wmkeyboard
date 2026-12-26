@@ -31,6 +31,8 @@
 #include "log.h"
 #include "mtmd-helper.h"
 #include "mtmd.h"
+#include "mapped_file.h"
+#include "word_search.h"
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -67,6 +69,7 @@ struct Model {
     llama_model * model = nullptr;
     common_chat_templates_ptr templates;
     bool gpu = false;  // layers were offloaded to a GPU device
+    std::string path;
 };
 
 // A vision model's projector, over the model it feeds.
@@ -403,9 +406,11 @@ JNIEXPORT jlong JNICALL JNI_FN(nativeModelOpen)(JNIEnv * env, jobject, jstring j
     params.n_gpu_layers = gpu_layers > 0 ? gpu_layers : 0;
     params.load_mode = use_mmap ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
     llama_model * model = llama_model_load_from_file(path, params);
+    const std::string file = path;
     env->ReleaseStringUTFChars(jpath, path);
     if (model == nullptr) return 0;
     auto * m = new Model();
+    m->path = file;
     m->model = model;
     m->gpu = gpu_layers > 0;
     try {
@@ -677,6 +682,41 @@ JNIEXPORT jfloatArray JNICALL JNI_FN(nativeScore)(JNIEnv * env, jobject, jlong h
     jfloatArray result = env->NewFloatArray(static_cast<jsize>(out.size()));
     if (result != nullptr) env->SetFloatArrayRegion(result, 0, static_cast<jsize>(out.size()), out.data());
     return result;
+}
+
+// The next-word search over `model` (word_search.h), or 0 when its vocabulary
+// or the model is of another kind, or there is no memory for a context. Close
+// it first. The keyboard holds the model while typing, so the file's pages,
+// which the repacked weights no longer need, are let go of (mapped_file.h).
+JNIEXPORT jlong JNICALL JNI_FN(nativeWordsOpen)(JNIEnv *, jobject, jlong model_handle, jint threads) {
+    try {
+        Model * m = as_model(model_handle);
+        wm::WordSearch * search = wm::WordSearch::open(m->model, threads);
+        if (search != nullptr) wm::release_mapped_file(m->path);
+        return reinterpret_cast<jlong>(search);
+    } catch (...) {
+        return 0;
+    }
+}
+
+JNIEXPORT void JNICALL JNI_FN(nativeWordsClose)(JNIEnv *, jobject, jlong handle) {
+    delete reinterpret_cast<wm::WordSearch *>(handle);
+}
+
+// The `count` likeliest words after `text`, one per line, best first; null on
+// failure. Words are ASCII letters and apostrophes.
+JNIEXPORT jbyteArray JNICALL JNI_FN(nativeWordsNext)(JNIEnv * env, jobject, jlong handle, jbyteArray text, jint count) {
+    try {
+        auto * search = reinterpret_cast<wm::WordSearch *>(handle);
+        std::string out;
+        for (const auto & word : search->next(bytes_to_string(env, text), static_cast<size_t>(std::max<jint>(count, 0)))) {
+            out += word.first;
+            out += '\n';
+        }
+        return string_to_bytes(env, out);
+    } catch (...) {
+        return nullptr;
+    }
 }
 
 // The projector in mmproj_path for `model`, or 0 when it will not load or

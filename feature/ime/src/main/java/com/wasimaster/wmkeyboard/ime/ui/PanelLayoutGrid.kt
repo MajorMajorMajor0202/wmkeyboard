@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,7 @@ import com.wasimaster.wmkeyboard.core.layout.LayoutAppearance
 import com.wasimaster.wmkeyboard.core.layout.MaxRowHeightScale
 import com.wasimaster.wmkeyboard.core.layout.MinRowHeightScale
 import com.wasimaster.wmkeyboard.core.layout.PanelFieldKind
+import com.wasimaster.wmkeyboard.core.layout.PanelKind
 import com.wasimaster.wmkeyboard.core.layout.PanelLayoutSpec
 import com.wasimaster.wmkeyboard.core.layout.drawnFontScale
 import com.wasimaster.wmkeyboard.core.layout.gridWeightOf
@@ -93,17 +95,25 @@ internal fun PanelLayoutGrid(
      * layer would be drawn into that row's height.
      */
     layerPeek: Boolean = true,
+    /**
+     * The grid's width in key units, for a grid cut out of a larger one: the
+     * emoji search's switch row (#1730), which is as wide as that panel's
+     * widest rows and not as its own. Null reads it from the rows.
+     */
+    gridWeight: Float? = null,
 ) {
     // The panel's own flick arms, over the setting (#588): the Numpad is a panel.
-    val settings = remember(state.settings, spec.grid.flickHints) {
-        state.settings.withLayerFlickHints(spec.grid.flickHints)
-    }
+    val hints = LayerHints(
+        spec.grid.flickHints, spec.grid.shiftCornerHintMode, spec.grid.cornerHints, spec.grid.cornerHintSource,
+    )
+    val settings = remember(state.settings, hints) { state.settings.withLayerHints(hints) }
     if (spec.grid.rows.isEmpty()) return
 
     // One lambda for the grid's life, so every key sees the same value and a
     // recomposition of the grid does not restart every key's pointer input.
-    val onPanelKey = remember(callbacks, onClose) {
-        { key: Key -> routePanelKey(key, callbacks.onKey, onClose) }
+    val lettersSwitch = spec.panel == PanelKind.NUMPAD
+    val onPanelKey = remember(callbacks, onClose, lettersSwitch) {
+        { key: Key -> routePanelKey(key, callbacks.onKey, onClose, lettersSwitch) }
     }
 
     // Issue #210: a drag off a `?123` or `ABC` key on a panel looks through to
@@ -137,6 +147,8 @@ internal fun PanelLayoutGrid(
         if (motion) cover.animateTo(to, tween(PeekFadeMs, easing = LinearEasing)) else cover.snapTo(to)
     }
     val liveMode = rememberUpdatedState(state.layoutMode)
+    // The layer drag's off switch, read live (see KeyboardScreen's layerDragLive).
+    val layerDragLive = rememberUpdatedState(state.settings.layoutBehavior.layerDrag)
     val hapticOn = rememberUpdatedState(settings.haptics.enabled)
     val pickerHaptic = LocalHapticFeedback.current
     val gesture = settings.gesture
@@ -157,6 +169,13 @@ internal fun PanelLayoutGrid(
     var boxOrigin by remember { mutableStateOf(Offset.Zero) }
     var boxWindow by remember { mutableStateOf(Offset.Zero) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    // The theme's touch bloom, as on the typing grid (#1491): its clock, the
+    // fingers on this grid's keys, and its light under and over them. Without
+    // them a panel's keys read the bloom's clock frozen where the typing grid
+    // left it, so the key under the last press there (the one that opened the
+    // Numpad, say) stayed dipped, and no light followed a finger here.
+    val touchBloom = LocalKbTheme.current.liveTouchBloom
+    touchBloom?.let { TouchBloomClock(it) }
     Box(
         modifier = modifier
             .padding(horizontal = KeyRowsPadHorizontal, vertical = KeyRowsPadVertical)
@@ -165,6 +184,15 @@ internal fun PanelLayoutGrid(
                 boxWindow = it.positionInWindow()
                 boxSize = it.size
             }
+            // Only a press on a key: a component's cell (the emoji grid, the
+            // trackpad) is not a key, and scrolling it should not light up.
+            .then(
+                if (touchBloom != null) {
+                    Modifier.touchBloomFingers({ boxOrigin }) { at -> liveRects.value.keyAt(at) != null }
+                } else {
+                    Modifier
+                },
+            )
             // After the padding, so a pointer arrives in the same space the
             // grids below record their cells in.
             .pointerInput(onPanelKey, trailMs, settings.longPressDelayMs, layerPeek) {
@@ -174,7 +202,9 @@ internal fun PanelLayoutGrid(
                     rects = { liveRects.value },
                     origin = { Offset.Zero },
                     window = { boxWindow },
-                    peekFor = { source -> panelLayerDragMode(source, liveMode.value) },
+                    peekFor = { source ->
+                        if (layerDragLive.value) panelLayerDragMode(source, liveMode.value) else null
+                    },
                     trail = trail,
                     trailMs = trailMs,
                     dwellMs = settings.longPressDelayMs.toLong(),
@@ -183,8 +213,11 @@ internal fun PanelLayoutGrid(
                 )
             },
     ) {
+        touchBloom?.let { TouchBloomLayer(it, behind = true, modifier = Modifier.matchParentSize()) }
         PanelKeyGrid(
-            state, spec, callbacks, onPanelKey, fields, keyPreview, panelRects, collapsedFields,
+            state, spec, callbacks, onPanelKey, fields, keyPreview, panelRects,
+            if (spec.panel == PanelKind.NUMPAD) KeyPage.NUMPAD else KeyPage.OTHER,
+            collapsedFields,
             // Read in the layer block, so a peek starting and ending repaints
             // and never recomposes the panel. With motion off it is gone the
             // frame the peek starts, as it always was.
@@ -192,15 +225,24 @@ internal fun PanelLayoutGrid(
                 alpha = if (!motion) (if (peek.mode != null) 0f else 1f) else 1f - cover.value
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             },
+            weightOverride = gridWeight,
         )
         if (peekSpec != null) {
-            PanelKeyGrid(state, peekSpec, callbacks, onPanelKey, { _ -> }, keyPreview, peekRects)
+            // A typing layer, whatever panel it is drawn over.
+            PanelKeyGrid(
+                state, peekSpec, callbacks, onPanelKey, { _ -> }, keyPreview, peekRects,
+                keyPageOf(peek.mode ?: state.layoutMode),
+            )
         }
+        touchBloom?.let { TouchBloomLayer(it, behind = false, modifier = Modifier.matchParentSize()) }
         LayerPeekHighlight(peek, settings)
         if (trail.visible) {
             val kb = LocalKbTheme.current
             Canvas(modifier = Modifier.matchParentSize()) {
-                drawTrailBand(trail, kb.gestureTrail, gesture.trailOpacity, gesture.trailWidthDp.dp.toPx(), trailMs)
+                drawTrailBand(
+                    trail, kb.trailHead, kb.trailBandColors, gesture.trailOpacity,
+                    gesture.trailWidthDp.dp.toPx(), trailMs,
+                )
             }
         }
         if (hoistedPreview == null) {
@@ -230,15 +272,18 @@ private fun PanelKeyGrid(
     fields: @Composable (PanelFieldKind) -> Unit,
     keyPreview: KeyPreviewState,
     rects: KeyRects,
+    page: KeyPage,
     collapsedFields: Set<PanelFieldKind> = emptySet(),
     modifier: Modifier = Modifier,
+    /** [PanelLayoutGrid]'s `gridWeight`. */
+    weightOverride: Float? = null,
 ) {
     val settings = state.settings
     val kb = LocalKbTheme.current
     val palette = remember(kb) { kb.keyPalette() }
     val rows = spec.grid.rows
     if (rows.isEmpty()) return
-    val gridWeight = gridWeightOf(rows).takeIf { it > 0f } ?: 10f
+    val gridWeight = weightOverride?.takeIf { it > 0f } ?: gridWeightOf(rows).takeIf { it > 0f } ?: 10f
     // The grid's own label size, over the layout-wide one, exactly as a typing
     // layer's is resolved.
     val fontScale = LayoutAppearance(
@@ -249,7 +294,7 @@ private fun PanelKeyGrid(
     // Everything a key's face reads, as `rememberKeyGrid` lists it: a keystroke
     // that changes none of these leaves every key identical and skipped.
     val slots = remember(
-        spec, palette, settings, fontScale,
+        spec, palette, settings, fontScale, page,
         state.shiftState, state.modifiers, state.effectiveEnterAction,
         state.enterAction,
         state.enterActionLabel, state.language, state.script,
@@ -260,7 +305,7 @@ private fun PanelKeyGrid(
             PanelSlot(
                 slot = slot,
                 field = (slot.key.action as? KeyAction.Field)?.kind,
-                visual = if (slot.key.action is KeyAction.Field) null else keyVisual(slot.key, state, palette, fontScale),
+                visual = if (slot.key.action is KeyAction.Field) null else keyVisual(slot.key, state, palette, fontScale, page),
             )
         }
     }
@@ -315,35 +360,54 @@ private fun PanelKeyGrid(
             }
         }
     }
+    // The glowing keys' light on their neighbours (#1473), as on the typing
+    // grid. One per grid, so a peeked layer is not lit by the panel under it.
+    val glowSpill = remember(spec, kb.keyOverrides) {
+        if (kb.keyOverrides.values.any { (it.glowSpill ?: 0f) > 0f }) KeyGlowSpill() else null
+    }
     Layout(
         modifier = modifier,
         content = {
-            for ((index, panelSlot) in slots.withIndex()) {
-                val field = panelSlot.field
-                val cell = tile.then(arrive.getOrElse(index) { Modifier })
-                if (field != null) {
-                    // Inset by the key gaps so the component's edges line up
-                    // with the faces of the keys beside it.
-                    PanelFieldCell(
-                        collapsed = field in collapsedFields,
-                        animate = animate,
-                        modifier = cell.padding(horizontal = gapH, vertical = gapV),
-                    ) { fields(field) }
-                } else {
-                    KeyButton(
-                        visual = panelSlot.visual!!,
-                        settings = settings,
-                        modifier = cell.panelOrigin(),
-                        onKey = onPanelKey,
-                        onText = callbacks.onText,
-                        onCursorMove = callbacks.onCursorMove,
-                        onLayoutSelect = callbacks.onLayoutSelect,
-                        // What this key would be on a row of its own; the
-                        // measure policy below hands it the real height.
-                        heightDp = rowHeightsDp[panelSlot.slot.row],
-                        layoutId = state.layoutId,
-                        keyPreview = keyPreview,
-                    )
+            CompositionLocalProvider(LocalKeyGlowSpill provides glowSpill) {
+                for ((index, panelSlot) in slots.withIndex()) {
+                    val field = panelSlot.field
+                    val cell = tile.then(arrive.getOrElse(index) { Modifier })
+                    if (field != null) {
+                        // Inset by the key gaps so the component's edges line up
+                        // with the faces of the keys beside it.
+                        PanelFieldCell(
+                            collapsed = field in collapsedFields,
+                            animate = animate,
+                            modifier = cell.padding(horizontal = gapH, vertical = gapV),
+                        ) { fields(field) }
+                    } else if (panelSlot.slot.key.action == KeyAction.ReadingColumn) {
+                        // A scrolling list of the key's alternates rather than a
+                        // key: taps per entry, so none of a key's press handling
+                        // applies (issue #1526).
+                        ReadingColumnKey(
+                            visual = panelSlot.visual!!,
+                            settings = settings,
+                            modifier = cell,
+                            keyHeightDp = rowHeightsDp[panelSlot.slot.row],
+                            onKey = onPanelKey,
+                            readings = false,
+                        )
+                    } else {
+                        KeyButton(
+                            visual = panelSlot.visual!!,
+                            settings = settings,
+                            modifier = cell.panelOrigin(),
+                            onKey = onPanelKey,
+                            onText = callbacks.onText,
+                            onCursorMove = callbacks.onCursorMove,
+                            onLayoutSelect = callbacks.onLayoutSelect,
+                            // What this key would be on a row of its own; the
+                            // measure policy below hands it the real height.
+                            heightDp = rowHeightsDp[panelSlot.slot.row],
+                            layoutId = state.layoutId,
+                            keyPreview = keyPreview,
+                        )
+                    }
                 }
             }
         },
@@ -488,10 +552,17 @@ private class PanelSlot(
  * layout" — leave the panel too and *then* reach the service, so the layer
  * they switch to is the one on screen rather than one hidden under a panel
  * that stayed up (issue #183). A component's cell never dispatches.
+ *
+ * [lettersSwitch] is for the Numpad, which has no search under it and can be
+ * opened from a symbols page (#1765): its ABC leaves the panel and then goes
+ * to the letters, rather than back to the symbols page it was opened over.
  */
-internal fun routePanelKey(key: Key, onKey: (Key) -> Unit, onClose: () -> Unit) {
+internal fun routePanelKey(key: Key, onKey: (Key) -> Unit, onClose: () -> Unit, lettersSwitch: Boolean = false) {
     when (key.action) {
-        KeyAction.Letters -> onClose()
+        KeyAction.Letters -> {
+            onClose()
+            if (lettersSwitch) onKey(key)
+        }
         KeyAction.Symbols, KeyAction.Fn, is KeyAction.Layout, is KeyAction.LayerSwitch -> {
             onClose()
             onKey(key)

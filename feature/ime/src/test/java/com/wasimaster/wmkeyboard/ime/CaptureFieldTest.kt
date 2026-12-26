@@ -1,5 +1,7 @@
 package com.wasimaster.wmkeyboard.ime
 
+import com.wasimaster.wmkeyboard.ime.gallery.GalleryTextEntry
+import com.wasimaster.wmkeyboard.ime.gallery.GalleryTextField
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -105,6 +107,20 @@ class CaptureFieldTest {
     }
 
     @Test
+    fun `with hyphenated words a part at a time a part is the word`() {
+        // #413: a clip's hyphenated path, the caret in its second part.
+        val text = CaretText("example.com/the-entir-path", caret = 21)
+        assertEquals("entir", text.wordAtCaret(hyphenParts = true).typed)
+        assertEquals("the", text.wordBeforeCaret(hyphenParts = true))
+        assertEquals(
+            CaretText("example.com/the-entire-path", 22),
+            text.replacedWordAtCaret("entire", spaceAfter = true, hyphenParts = true),
+        )
+        // Off, the whole run is the word, as before.
+        assertEquals("the-entir", text.wordAtCaret().typed)
+    }
+
+    @Test
     fun `a pick replaces the whole word around the caret`() {
         val text = CaretText("say hel there", caret = 7)
         assertEquals(
@@ -137,6 +153,13 @@ class CaptureFieldTest {
         val next = text.replacedWordAtCaret("hello", spaceAfter = true)
         assertEquals("hello world", next.text)
         assertEquals(6, next.at)
+    }
+
+    @Test
+    fun `a pick in front of a mark closes up onto it`() {
+        // "comma⌶, text" with "before" typed and picked (#679).
+        val text = CaretText("comma bef, text", caret = 9)
+        assertEquals(CaretText("comma before, text", 12), text.replacedWordAtCaret("before", spaceAfter = true))
     }
 
     @Test
@@ -316,8 +339,28 @@ class CaptureFieldTest {
     }
 
     @Test
+    fun `the gallery's searches and its caption are fields of their own`() {
+        fun typing(field: GalleryTextField) = KeyboardUiState(
+            panel = PanelMode.GALLERY,
+            toolText = ToolTextEntries(gallery = GalleryTextEntry(field, "IMG_1")),
+        )
+        for (field in listOf(GalleryTextField.SEARCH, GalleryTextField.ALBUMS)) {
+            assertEquals(CaptureTarget.GALLERY_SEARCH, typing(field).captureTarget())
+            assertEquals("IMG_1", typing(field).captureBuffer())
+            assertTrue(typing(field).keysTakenByKeyboard)
+        }
+        assertEquals(CaptureTarget.GALLERY_TEXT, typing(GalleryTextField.CAPTION).captureTarget())
+        assertNull(typing(GalleryTextField.SEARCH).copy(panel = PanelMode.NONE).captureTarget())
+        // Keys put down from a search are up again for the caption.
+        val lowered = typing(GalleryTextField.SEARCH).let { it.copy(captureLowered = it.panelFieldKey()) }
+        assertTrue(lowered.captureKeysLowered)
+        assertFalse(lowered.copy(toolText = typing(GalleryTextField.CAPTION).toolText).captureKeysLowered)
+    }
+
+    @Test
     fun `the numeric fields take no words`() {
         assertFalse(CaptureTarget.CALC.takesWords)
+        assertFalse(CaptureTarget.CALC_SHEET.takesWords)
         assertFalse(CaptureTarget.CONVERTER.takesWords)
         // …and neither does the test, which decodes against its own prompt.
         assertFalse(CaptureTarget.TYPING_TEST.takesWords)
@@ -349,5 +392,28 @@ class CaptureFieldTest {
             captureCaret = CaptureCaret("PLUGIN:box-a", at = 0, text = "hi"),
         )
         assertEquals("there".length, moved.captureCaretIndex())
+    }
+
+    @Test
+    fun `up and down step a line at a time in a note of several lines`() {
+        // #1241: they jumped to the note's ends, which looked like nothing.
+        val text = "first line\nab\nthird line"
+        // Column 5 on line one: line two is shorter, so its end.
+        assertEquals(13, CaretText(text, 5).lineStep(up = false))
+        // Column 1 on line two goes to column 1 of line three.
+        assertEquals(15, CaretText(text, 12).lineStep(up = false))
+        // Up from line three, column 7, cut to line two's end.
+        assertEquals(13, CaretText(text, 21).lineStep(up = true))
+        // From the first line up is the start; from the last, down is the end.
+        assertEquals(0, CaretText(text, 3).lineStep(up = true))
+        assertEquals(text.length, CaretText(text, 16).lineStep(up = false))
+    }
+
+    @Test
+    fun `home and end are the line's ends`() {
+        val text = "first line\nab\nthird line"
+        assertEquals(11, CaretText(text, 12).lineEdge(end = false))
+        assertEquals(13, CaretText(text, 12).lineEdge(end = true))
+        assertEquals(text.length, CaretText(text, 16).lineEdge(end = true))
     }
 }

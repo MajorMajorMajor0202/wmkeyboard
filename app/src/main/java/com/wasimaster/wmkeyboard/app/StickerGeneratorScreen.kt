@@ -56,9 +56,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.AutoAwesome
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
@@ -185,6 +186,11 @@ internal fun StickerGeneratorScreen(
     var seedLocked by remember { mutableStateOf(false) }
     var seed by remember { mutableStateOf(Random.nextLong(0, MAX_SEED)) }
     var safety by remember { mutableStateOf(prefs.getBoolean(KEY_SAFETY, true)) }
+    // An imported model can be here without the filter its pictures go
+    // through, which nothing on the screen used to say or offer (#903).
+    var filterHere by remember { mutableStateOf(ImageGenModels.safetyDownloaded(context.noBackupFilesDir)) }
+    LaunchedEffect(states) { filterHere = ImageGenModels.safetyDownloaded(context.noBackupFilesDir) }
+    val needsFilter = safety && modelReady && !filterHere
     var removeBackground by remember { mutableStateOf(prefs.getBoolean(KEY_CUTOUT, true)) }
     var onGpu by remember { mutableStateOf(prefs.getBoolean(KEY_GPU, false)) }
 
@@ -192,6 +198,8 @@ internal fun StickerGeneratorScreen(
     var status by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf(0f) }
     var message by remember { mutableStateOf<String?>(null) }
+    // What an import brought, which is no error and not in an error's colour.
+    var notice by remember { mutableStateOf<String?>(null) }
     val results = remember { mutableStateListOf<Result>() }
     var rewriting by remember { mutableStateOf(false) }
     var consentFor by remember { mutableStateOf<ImageGenModels.Catalog?>(null) }
@@ -213,16 +221,23 @@ internal fun StickerGeneratorScreen(
         scope.launch {
             val result = withContext(Dispatchers.IO) { ImageGenImport.import(context, uris) }
             importing = false
+            filterHere = ImageGenModels.safetyDownloaded(context.noBackupFilesDir)
+            notice = null
             message = when (result) {
                 is ImageGenImport.Result.Ok -> {
                     imported = ImageGenImport.installed(context)
                     modelId = result.model.id
                     prefs.edit().putString(KEY_MODEL, modelId).apply()
-                    context.getString(R.string.stickergen_import_ok, result.model.name)
+                    notice = context.safeString(R.string.stickergen_import_ok, result.model.name)
+                    null
                 }
-                is ImageGenImport.Result.Missing -> context.getString(R.string.stickergen_import_missing, result.files.joinToString(", "))
-                is ImageGenImport.Result.Invalid -> context.getString(R.string.stickergen_import_invalid, result.reason)
-                is ImageGenImport.Result.Failed -> context.getString(R.string.stickergen_import_failed, result.message)
+                ImageGenImport.Result.Filter -> {
+                    notice = context.getString(R.string.stickergen_filter_ok)
+                    null
+                }
+                is ImageGenImport.Result.Missing -> context.safeString(R.string.stickergen_import_missing, result.files.joinToString(", "))
+                is ImageGenImport.Result.Invalid -> context.safeString(R.string.stickergen_import_invalid, result.reason)
+                is ImageGenImport.Result.Failed -> context.safeString(R.string.stickergen_import_failed, result.message)
             }
         }
     }
@@ -259,6 +274,7 @@ internal fun StickerGeneratorScreen(
     fun generate() {
         val typed = prompt.trim()
         if (typed.isEmpty()) return
+        notice = null
         PromptSafety.blocked(typed)?.let {
             message = context.getString(R.string.stickergen_prompt_blocked)
             return
@@ -300,6 +316,10 @@ internal fun StickerGeneratorScreen(
                     failures += context.getString(R.string.stickergen_need_model)
                     continue
                 }
+                if (onPhone && needsFilter) {
+                    failures += context.getString(R.string.stickergen_need_filter)
+                    continue
+                }
                 val count = variants.takeIf { it in 1..ImageGenEngine.MAX_VARIANTS }
                     ?: if (onPhone) ImageGenEngine.defaultVariants(context, current!!.runtime) else ONLINE_DEFAULT_VARIANTS
                 val name = providerTitle(context, step)
@@ -337,7 +357,7 @@ internal fun StickerGeneratorScreen(
                 status = if (onPhone) {
                     context.getString(R.string.stickergen_status_starting)
                 } else {
-                    context.getString(R.string.stickergen_status_asking, name)
+                    context.safeString(R.string.stickergen_status_asking, name)
                 }
                 var drawn = false
                 var failed: String? = null
@@ -345,13 +365,13 @@ internal fun StickerGeneratorScreen(
                     when (event) {
                         ImageGenEvent.Loading -> status = context.getString(R.string.stickergen_status_loading)
                         is ImageGenEvent.Waiting -> status = if (event.seconds > 0) {
-                            context.getString(R.string.stickergen_status_queue_time, name, event.position, event.seconds)
+                            context.safeString(R.string.stickergen_status_queue_time, name, event.position, event.seconds)
                         } else {
-                            context.getString(R.string.stickergen_status_queue, name, event.position)
+                            context.safeString(R.string.stickergen_status_queue, name, event.position)
                         }
                         is ImageGenEvent.Progress -> {
                             progress = (event.variant + event.step.toFloat() / event.steps) / count
-                            status = context.getString(R.string.stickergen_status_drawing, event.variant + 1, count)
+                            status = context.safeString(R.string.stickergen_status_drawing, event.variant + 1, count)
                             val preview = event.preview?.let { withContext(Dispatchers.IO) { decode(it) } }
                             if (preview != null && event.variant in results.indices) results[event.variant] = Result.Preview(preview)
                         }
@@ -382,12 +402,12 @@ internal fun StickerGeneratorScreen(
                 // Places nothing ever filled (a cancel, a failure) go.
                 results.removeAll { it == Result.Pending }
                 if (drawn) break
-                failed?.let { failures += if (usable.size > 1) context.getString(R.string.stickergen_failed_named, name, it) else it }
+                failed?.let { failures += if (usable.size > 1) context.safeString(R.string.stickergen_failed_named, name, it) else it }
             }
             status = null
             progress = 0f
             if (results.isEmpty() && failures.isNotEmpty()) {
-                message = context.getString(R.string.stickergen_failed, failures.joinToString("\n"))
+                message = context.safeString(R.string.stickergen_failed, failures.joinToString("\n"))
             }
         }
         job = launched
@@ -436,7 +456,7 @@ internal fun StickerGeneratorScreen(
             )
         }
         val engineConsent = (imageModule as? ModuleState.Missing)?.consent
-        item(visible = engineConsent != null && engine != null && !online) {
+        item(visible = engineConsent != null && engine != null && !online, waitsOnSetting = false) {
             val npu = (selectedCatalog?.runtime ?: spec?.runtime) == ImageRuntime.QNN
             if (npu) {
                 NativeConsentBanner(engineConsent.orEmpty(), "imagegen", "npu")
@@ -501,6 +521,12 @@ internal fun StickerGeneratorScreen(
                     },
                 )
             }
+        }
+        item(visible = needsFilter, waitsOnSetting = false) {
+            PictureFilterRow(
+                onHere = { filterHere = true },
+                onFailed = { message = context.getString(R.string.stickergen_filter_failed) },
+            )
         }
         item {
             WmRow(
@@ -582,7 +608,7 @@ internal fun StickerGeneratorScreen(
                     if (job == null) {
                         Button(
                             onClick = { generate() },
-                            enabled = (online || (fallback && engines.size > 1) || spec != null) && prompt.isNotBlank(),
+                            enabled = (online || (fallback && engines.size > 1) || (spec != null && !needsFilter)) && prompt.isNotBlank(),
                         ) { Text(stringResource(R.string.stickergen_generate)) }
                     } else {
                         OutlinedButton(onClick = { job?.cancel() }) { Text(stringResource(CommonR.string.common_cancel)) }
@@ -608,6 +634,9 @@ internal fun StickerGeneratorScreen(
                 if (!online && engine != null && spec == null && !modelReady) {
                     CaptionText(stringResource(R.string.stickergen_need_model), modifier = Modifier.padding(top = 4.dp))
                 }
+                if (!online && engine != null && needsFilter) {
+                    CaptionText(stringResource(R.string.stickergen_need_filter), modifier = Modifier.padding(top = 4.dp))
+                }
                 val why = unreadable
                 if (!online && engine != null && why != null) {
                     CaptionText(stringResource(R.string.stickergen_model_unreadable), modifier = Modifier.padding(top = 4.dp), error = true)
@@ -622,6 +651,7 @@ internal fun StickerGeneratorScreen(
                     )
                     CaptionText(it, modifier = Modifier.padding(top = 4.dp))
                 }
+                notice?.let { CaptionText(it, modifier = Modifier.padding(top = 4.dp)) }
                 message?.let { CaptionText(it, modifier = Modifier.padding(top = 4.dp), error = true) }
             }
         }
@@ -690,6 +720,7 @@ internal fun StickerGeneratorScreen(
                 title = R.string.stickergen_seed_lock_title,
                 subtitle = stringResource(R.string.stickergen_seed_lock_subtitle),
                 checked = seedLocked,
+                info = stringResource(R.string.stickergen_seed_lock_info),
             ) { seedLocked = it }
         }
         if (current != null && current.adjustableSteps) {
@@ -751,6 +782,7 @@ internal fun StickerGeneratorScreen(
                 ),
                 checked = removeBackground && SubjectCutout.supported,
                 enabled = SubjectCutout.supported,
+                info = stringResource(R.string.stickergen_cutout_info),
             ) {
                 removeBackground = it
                 prefs.edit().putBoolean(KEY_CUTOUT, it).apply()
@@ -761,6 +793,7 @@ internal fun StickerGeneratorScreen(
                 title = R.string.stickergen_safety_title,
                 subtitle = stringResource(if (online) R.string.stickergen_safety_subtitle_online else R.string.stickergen_safety_subtitle),
                 checked = safety,
+                info = stringResource(R.string.stickergen_safety_info),
             ) {
                 safety = it
                 prefs.edit().putBoolean(KEY_SAFETY, it).apply()
@@ -774,6 +807,7 @@ internal fun StickerGeneratorScreen(
                     title = R.string.stickergen_gpu_title,
                     subtitle = stringResource(R.string.stickergen_gpu_subtitle),
                     checked = onGpu,
+                    info = stringResource(R.string.stickergen_gpu_info),
                 ) {
                     onGpu = it
                     prefs.edit().putBoolean(KEY_GPU, it).apply()
@@ -889,6 +923,46 @@ private fun ModelRow(
     )
 }
 
+/**
+ * The way to the picture filter an imported model is missing (#903): a
+ * download, or its address in a browser where the app has no connection, for
+ * Import a model to pick up.
+ */
+@Composable
+private fun PictureFilterRow(onHere: () -> Unit, onFailed: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var fetching by remember { mutableStateOf(false) }
+    val part = ImageGenModels.SAFETY
+    val size = Formatter.formatShortFileSize(context, part.bytes)
+    WmRow(
+        title = stringResource(if (fetching) R.string.stickergen_filter_fetching else R.string.stickergen_filter_title),
+        subtitle = if (offlineBuild) {
+            stringResource(R.string.stickergen_filter_subtitle_offline, part.fileName, size)
+        } else {
+            stringResource(R.string.stickergen_filter_subtitle, size)
+        },
+        icon = Icons.Outlined.Download,
+        enabled = !fetching,
+        onClick = {
+            if (offlineBuild) {
+                ImageGenModels.url(part)?.let { url ->
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            } else {
+                fetching = true
+                scope.launch {
+                    val here = withContext(Dispatchers.IO) { runCatching { ImageGenDownloads.ensureSafety(context) }.isSuccess }
+                    fetching = false
+                    if (here) onHere() else onFailed()
+                }
+            }
+        },
+    )
+}
+
 @Composable
 private fun ChoiceChips(title: String, options: List<Pair<Int, String>>, selected: Int, onSelect: (Int) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -973,14 +1047,14 @@ private fun modelSubtitle(context: Context, model: ImageGenModels.Catalog, state
         },
     )
     return when (state) {
-        ImageGenDownloads.Status.Downloaded -> context.getString(R.string.stickergen_model_ready, what)
-        is ImageGenDownloads.Status.Downloading -> context.getString(
+        ImageGenDownloads.Status.Downloaded -> context.safeString(R.string.stickergen_model_ready, what)
+        is ImageGenDownloads.Status.Downloading -> context.safeString(
             R.string.stickergen_model_downloading,
             Formatter.formatShortFileSize(context, state.bytes),
             Formatter.formatShortFileSize(context, state.total),
         )
-        is ImageGenDownloads.Status.Failed -> context.getString(state.messageRes, state.messageArg)
-        ImageGenDownloads.Status.NotDownloaded -> context.getString(R.string.stickergen_model_not_downloaded, what, size)
+        is ImageGenDownloads.Status.Failed -> context.safeString(state.messageRes, state.messageArg)
+        ImageGenDownloads.Status.NotDownloaded -> context.safeString(R.string.stickergen_model_not_downloaded, what, size)
     }
 }
 

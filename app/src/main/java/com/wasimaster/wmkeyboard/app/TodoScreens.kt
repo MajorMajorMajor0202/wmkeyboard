@@ -44,15 +44,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.wasimaster.wmkeyboard.core.ui.DisabledReason
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Add
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ExpandLess
@@ -65,6 +68,7 @@ import com.wasimaster.wmkeyboard.core.todo.TaskApp
 import com.wasimaster.wmkeyboard.core.todo.TaskListInfo
 import com.wasimaster.wmkeyboard.core.todo.TodoPluginImport
 import com.wasimaster.wmkeyboard.core.todo.TodoProviderSync
+import com.wasimaster.wmkeyboard.core.todo.TodoReminders
 import com.wasimaster.wmkeyboard.core.todo.TodoStore
 import com.wasimaster.wmkeyboard.core.todo.TodoSyncResult
 import com.wasimaster.wmkeyboard.core.todo.TodoTask
@@ -252,7 +256,7 @@ internal fun TodoListScreen(repository: SettingsRepository, settings: LiveSettin
                         val gone = state.mutate { it.clearDone() }
                         changed()
                         snackbar?.undo(
-                            context.resources.getQuantityString(R.plurals.todo_cleared_snackbar, gone.size, gone.size),
+                            context.resources.safeQuantityString(R.plurals.todo_cleared_snackbar, gone.size, gone.size),
                             context.getString(CommonR.string.common_undo),
                         ) {
                             scope.launch {
@@ -515,6 +519,7 @@ internal fun TodoToolSettings(
                 stringResource(R.string.tooldetail_todo_hide_done_subtitle),
                 todo.hideDone,
                 default = d.hideDone,
+                info = stringResource(R.string.tooldetail_todo_hide_done_info),
             ) { on -> scope.launch { repository.updateTodo { it.copy(hideDone = on) } } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -523,7 +528,22 @@ internal fun TodoToolSettings(
                 stringResource(R.string.tooldetail_todo_due_chip_subtitle),
                 todo.dueChip,
                 default = d.dueChip,
+                info = stringResource(R.string.tooldetail_todo_due_chip_info),
             ) { on -> scope.launch { repository.updateTodo { it.copy(dueChip = on) } } }
+        }
+        item(level = SettingLevel.STANDARD) {
+            // Stored beside the reminders, which read it with no settings loaded (#1905).
+            var keep by remember { mutableStateOf(TodoReminders.keepsUntilDismissed(context)) }
+            ToggleSetting(
+                R.string.tooldetail_todo_keep_reminders_title,
+                stringResource(R.string.tooldetail_todo_keep_reminders_subtitle),
+                keep,
+                default = false,
+                info = stringResource(R.string.tooldetail_todo_keep_reminders_info),
+            ) { on ->
+                keep = on
+                TodoReminders.setKeepsUntilDismissed(context, on)
+            }
         }
     }
 
@@ -540,6 +560,7 @@ internal fun TodoToolSettings(
                 todo.syncEnabled,
                 info = stringResource(R.string.tooldetail_todo_sync_info),
                 enabled = installed.isNotEmpty() || todo.syncEnabled,
+                disabledReason = DisabledReason(stringResource(R.string.tooldetail_todo_sync_none_subtitle)),
                 default = d.syncEnabled,
             ) { on ->
                 if (on) {
@@ -570,6 +591,7 @@ internal fun TodoToolSettings(
                     },
                     action = stringResource(R.string.tooldetail_todo_sync_now_button),
                     enabled = todo.syncReady,
+                    disabledReason = DisabledReason(stringResource(R.string.tooldetail_todo_sync_pick_list_first)),
                 ) {
                     scope.launch {
                         message = syncMessage(context, runTodoSync(context, null, settings))
@@ -597,7 +619,7 @@ internal fun TodoToolSettings(
                         message = if (removed == 0) {
                             context.getString(R.string.tooldetail_todo_remove_copies_none)
                         } else {
-                            context.resources.getQuantityString(R.plurals.tooldetail_todo_removed_copies, removed, removed)
+                            context.resources.safeQuantityString(R.plurals.tooldetail_todo_removed_copies, removed, removed)
                         }
                     }
                 }
@@ -626,7 +648,7 @@ internal fun TodoToolSettings(
                         message = if (added == 0) {
                             context.getString(R.string.tooldetail_todo_imported_none)
                         } else {
-                            context.resources.getQuantityString(R.plurals.tooldetail_todo_imported, added, added)
+                            context.resources.safeQuantityString(R.plurals.tooldetail_todo_imported, added, added)
                         }
                     }
                 }
@@ -767,10 +789,10 @@ private suspend fun runTodoSync(context: android.content.Context, state: TodoScr
 
 private fun syncMessage(context: android.content.Context, result: TodoSyncResult?): String? = when (result) {
     null -> null
-    is TodoSyncResult.Done -> context.getString(R.string.tooldetail_todo_sync_done, result.pulled, result.pushed, result.removed)
+    is TodoSyncResult.Done -> context.safeString(R.string.tooldetail_todo_sync_done, result.pulled, result.pushed, result.removed)
     TodoSyncResult.NoList -> context.getString(R.string.tooldetail_todo_sync_no_list)
     TodoSyncResult.NoPermission -> context.getString(R.string.tooldetail_todo_sync_no_permission)
-    is TodoSyncResult.Failed -> context.getString(R.string.tooldetail_todo_sync_failed, result.message)
+    is TodoSyncResult.Failed -> context.safeString(R.string.tooldetail_todo_sync_failed, result.message)
 }
 
 /**

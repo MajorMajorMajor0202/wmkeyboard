@@ -1,5 +1,7 @@
 package com.wasimaster.wmkeyboard.core.notes
 
+import com.wasimaster.wmkeyboard.core.engine.SearchStems
+import com.wasimaster.wmkeyboard.core.text.StemMatch
 import com.wasimaster.wmkeyboard.core.clipboard.capClipText
 import com.wasimaster.wmkeyboard.core.snippets.SnippetStore
 import com.wasimaster.wmkeyboard.core.util.SnapshotFile
@@ -29,8 +31,17 @@ import java.util.Locale
  * The trash is [Note.deletedAt]. Nothing is held outside the list for an
  * Undo; restoring is clearing the stamp, and [purgeTrash] forgets what has
  * sat there longer than [trashRetentionMillis].
+ *
+ * A locked note's body is sealed by [seal] in the file and open in memory
+ * (#560): [reload] opens it, [save] seals it again, and everything between
+ * reads [Note.body] as before. A locked note the file still holds in plain
+ * text, as every one did before this, is sealed the first time the file
+ * loads. Without a seal (no Keystore, as in a JVM test) the file stays plain.
  */
-class NoteStore(private val storageFile: File?) {
+class NoteStore(
+    private val storageFile: File?,
+    private val seal: Lazy<NoteSeal?> = NoteSeal.DEFAULT,
+) {
 
     @Serializable
     private data class Snapshot(
@@ -49,6 +60,16 @@ class NoteStore(private val storageFile: File?) {
     }
     private var nextId = 1L
     private val snapshotFile = storageFile?.let(::SnapshotFile)
+    private val sealLock = storageFile?.let { NoteSeal.lockFor(it) }
+
+    /**
+     * Each locked note's body as last opened or sealed, by id, with its
+     * sealed text, so a save reuses the sealed text of a note that did not
+     * change rather than sealing every locked note again: a Keystore call
+     * each, and new text in the file each time, which WM Notes' bridge would
+     * read as a change.
+     */
+    private val sealedBodies = java.util.concurrent.ConcurrentHashMap<Long, Pair<String, String>>()
 
     /**
      * The file's modification time as this process last saw it, from its own
@@ -97,6 +118,10 @@ class NoteStore(private val storageFile: File?) {
      * A locked note's body is never searched unless [searchLockedBodies]: the
      * keyboard masks locked notes, and a filter that matched on their text
      * would leak it one word at a time.
+     *
+     * After the notes holding [query] as typed come the ones holding another
+     * form of its words ("meetings" finds a note about a meeting), stemmed in
+     * [languageTag] ([SearchStems]), each group in [sort] order.
      */
     @Synchronized
     fun search(
@@ -105,14 +130,20 @@ class NoteStore(private val storageFile: File?) {
         sort: NoteSort = NoteSort.UPDATED,
         searchLockedBodies: Boolean = false,
         now: Long = System.currentTimeMillis(),
+        languageTag: String? = null,
     ): List<Note> {
         val needle = query.trim()
         if (needle.isEmpty()) return items(filter, sort, now)
-        return items(filter, sort, now).filter { note ->
-            note.displayTitle().contains(needle, ignoreCase = true) ||
-                note.tags.any { it.contains(needle, ignoreCase = true) } ||
-                ((!note.locked || searchLockedBodies) && note.body.contains(needle, ignoreCase = true))
-        }
+        return StemMatch.literalFirst(
+            items(filter, sort, now),
+            literal = { note ->
+                note.displayTitle().contains(needle, ignoreCase = true) ||
+                    note.tags.any { it.contains(needle, ignoreCase = true) } ||
+                    // The words, not the rich editor's tags (#1586): "span" or "color" finds no note.
+                    ((!note.locked || searchLockedBodies) && com.wasimaster.wmkeyboard.core.notes.rich.NoteMarkup.strip(note.body).contains(needle, ignoreCase = true))
+            },
+            stemmed = SearchStems.matcher(languageTag, needle) { note -> note.searchedText(searchLockedBodies) },
+        )
     }
 
     /** The live note edited most recently, for "add to the last note" and the panel's start. */
@@ -190,7 +221,8 @@ class NoteStore(private val storageFile: File?) {
         val contentChanged = note.title.trim() != stored.title || note.body != stored.body ||
             normalizeTags(note.tags) != stored.tags
         val next = normalize(
-            note,
+            // A note this phone can't open keeps its sealed text until its body is replaced.
+            note.copy(sealedBody = if (note.body == stored.body) stored.sealedBody else ""),
             id = stored.id,
             createdAt = stored.createdAt,
             updatedAt = if (contentChanged) now else stored.updatedAt,
@@ -200,11 +232,17 @@ class NoteStore(private val storageFile: File?) {
         return next
     }
 
-    /** [text] added to the end of the note, a blank line apart. The "add to the last note" path. */
+    /**
+     * [text] added to the end of the note, a blank line apart. The "add to the
+     * last note" path. Null, with the note left as it was, when there is no
+     * such note or [text] would not all fit in it: past [MAX_BODY_CHARS] its
+     * end would be cut (#1588).
+     */
     @Synchronized
     fun append(id: Long, text: String, now: Long = System.currentTimeMillis()): Note? {
         val stored = item(id) ?: return null
-        val body = if (stored.body.isBlank()) text else stored.body.trimEnd() + "\n\n" + text
+        val body = cleanBody(if (stored.body.isBlank()) text else stored.body.trimEnd() + "\n\n" + text)
+        if (body.length > MAX_BODY_CHARS) return null
         return update(stored.copy(body = body), now)
     }
 
@@ -214,8 +252,9 @@ class NoteStore(private val storageFile: File?) {
     @Synchronized
     fun setArchived(id: Long, archived: Boolean): Note? = change(id) { it.copy(archived = archived) }
 
+    /** Locks or unlocks the note. A note this phone can't open stays locked: unlocked, its text would be lost. */
     @Synchronized
-    fun setLocked(id: Long, locked: Boolean): Note? = change(id) { it.copy(locked = locked) }
+    fun setLocked(id: Long, locked: Boolean): Note? = change(id) { if (!locked && it.unreadable) it else it.copy(locked = locked) }
 
     @Synchronized
     fun setTags(id: Long, tags: List<String>, now: Long = System.currentTimeMillis()): Note? {
@@ -244,6 +283,29 @@ class NoteStore(private val storageFile: File?) {
 
     @Synchronized
     fun deleteForever(id: Long): Boolean = notes.removeAll { it.id == id }
+
+    /**
+     * Puts in [note] as another app holds it (WM Notes' live bridge), every
+     * field kept, its stamps and trash included: it replaces the note with the
+     * same id and creation time, the key a sync merges by, or is added under
+     * its own id. Normalised the way [add] and [update] store a note.
+     */
+    @Synchronized
+    fun put(note: Note): Note {
+        val index = notes.indexOfFirst { it.id == note.id && it.createdAt == note.createdAt }
+        // Another app that does not know the sealed field sends a note this
+        // phone can't open back with an empty body; its sealed text stays.
+        val known = notes.getOrNull(index)?.takeIf { it.unreadable && note.sealedBody.isEmpty() && note.body.isEmpty() }
+        val incoming = if (known != null) note.copy(sealedBody = known.sealedBody) else note
+        val stored = normalize(incoming, id = note.id, createdAt = note.createdAt, updatedAt = note.updatedAt, deletedAt = note.deletedAt)
+        if (index >= 0) notes[index] = stored else notes.add(stored)
+        if (stored.id >= nextId) nextId = stored.id + 1
+        return stored
+    }
+
+    /** Deletes for good the note keyed `id@createdAt`, as a sync names it. */
+    @Synchronized
+    fun deleteForever(id: Long, createdAt: Long): Boolean = notes.removeAll { it.id == id && it.createdAt == createdAt }
 
     /** Deletes every trashed note for good; returns how many went. */
     @Synchronized
@@ -344,7 +406,8 @@ class NoteStore(private val storageFile: File?) {
     fun save() {
         val file = snapshotFile ?: return
         val (ticket, snapshot) = synchronized(this) { file.ticket() to Snapshot(1, notes.toList(), tags.toList()) }
-        if (file.write(ticket) { json.encodeToString(snapshot) }) {
+        // Sealed here, outside the lock, with the encoding.
+        if (file.write(ticket) { json.encodeToString(snapshot.copy(notes = snapshot.notes.map(::sealedForFile))) }) {
             synchronized(this) { seenStamp = file.file.lastModified() }
         }
     }
@@ -357,13 +420,14 @@ class NoteStore(private val storageFile: File?) {
         snapshotFile?.supersede()
         notes.clear()
         tags.clear()
+        sealedBodies.clear()
         val file = storageFile
         if (file != null && file.exists()) {
             runCatching {
                 val snapshot = json.decodeFromString<Snapshot>(file.readText())
                 tags.addAll(snapshot.tags.map { it.copy(colour = NoteTagPalette.clamp(it.colour)) })
                 // Tags first, so a note's names take the list's casing.
-                notes.addAll(snapshot.notes.map { it.copy(tags = canonicalTags(it.tags)) })
+                notes.addAll(snapshot.notes.map { opened(it.copy(tags = canonicalTags(it.tags))) })
             }
             seenStamp = file.lastModified()
         } else {
@@ -371,6 +435,10 @@ class NoteStore(private val storageFile: File?) {
         }
         nextId = (notes.maxOfOrNull { it.id } ?: 0L) + 1
         purgeTrash()
+        // Locked notes from before #560's sealing, or from a restore that
+        // could not seal them: written back sealed straight away, not at the
+        // next edit, which may be weeks off.
+        if (sealPlainLocked()) save()
     }
 
     /** The file's modification time, or 0 with no file. */
@@ -416,6 +484,49 @@ class NoteStore(private val storageFile: File?) {
         }
     }
 
+    /** [note] with its sealed body opened, or with an empty body and the sealed text kept when it can't be. */
+    private fun opened(note: Note): Note {
+        if (note.sealedBody.isEmpty()) return note
+        val text = seal.value?.open(note.sealedBody) ?: return note.copy(body = "")
+        sealedBodies[note.id] = text to note.sealedBody
+        return note.copy(body = text, sealedBody = "")
+    }
+
+    /** Whether [note] is locked with its body in plain text, as the file must not keep it. */
+    private fun needsSeal(note: Note): Boolean = note.locked && note.sealedBody.isEmpty() && note.body.isNotEmpty()
+
+    /**
+     * Seals, ahead of the save that writes them, the locked notes held in
+     * plain text. True when there were some and every one sealed; false
+     * without a seal or when the Keystore refused, so a phone that can't seal
+     * does not rewrite the file on every load.
+     */
+    private fun sealPlainLocked(): Boolean {
+        // Those opened from sealed text just now are in [sealedBodies] already.
+        val plain = notes.filter { needsSeal(it) && sealedBodies[it.id]?.first != it.body }
+        if (plain.isEmpty()) return false
+        val s = seal.value ?: return false
+        for (note in plain) {
+            val sealed = s.seal(note.body, sealLock) ?: return false
+            sealedBodies[note.id] = note.body to sealed
+        }
+        return true
+    }
+
+    /**
+     * [note] as the file keeps it: a locked note's body sealed, reusing the
+     * sealed text when the body has not changed. Left plain when sealing
+     * fails, which keeps the text rather than losing it, as before #560.
+     */
+    private fun sealedForFile(note: Note): Note {
+        if (!needsSeal(note)) return note
+        val s = seal.value ?: return note
+        val sealed = sealedBodies[note.id]?.takeIf { it.first == note.body }?.second
+            ?: s.seal(note.body, sealLock)?.also { sealedBodies[note.id] = note.body to it }
+            ?: return note
+        return note.copy(body = "", sealedBody = sealed)
+    }
+
     private fun change(id: Long, transform: (Note) -> Note): Note? {
         val index = notes.indexOfFirst { it.id == id }
         if (index < 0) return null
@@ -432,12 +543,15 @@ class NoteStore(private val storageFile: File?) {
     private fun normalize(note: Note, id: Long, createdAt: Long, updatedAt: Long, deletedAt: Long?): Note = note.copy(
         id = id,
         title = capClipText(note.title.replace(NEWLINES, " ").trim(), MAX_TITLE_LENGTH),
-        body = capClipText(note.body.removePrefix(BOM).replace(CRLF, "\n").replace('\r', '\n'), MAX_BODY_CHARS),
+        body = capClipText(cleanBody(note.body), MAX_BODY_CHARS),
         tags = normalizeTags(note.tags),
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
     )
+
+    /** [raw] with its line breaks as a note keeps them, before any cut. */
+    private fun cleanBody(raw: String): String = raw.removePrefix(BOM).replace(CRLF, "\n").replace('\r', '\n')
 
     /**
      * Tags as a note stores them: cleaned, each once ignoring case, capped, and
@@ -490,4 +604,15 @@ class NoteStore(private val storageFile: File?) {
         private val CRLF = Regex("""\r\n""")
         private const val BOM = "﻿"
     }
+}
+
+/**
+ * What a search looks for another form of its words in: the title, the tags,
+ * and the body unless the note is locked and [lockedBodies] is off, without
+ * the rich editor's tags (#1586).
+ */
+fun Note.searchedText(lockedBodies: Boolean): String = buildString {
+    append(displayTitle())
+    for (tag in tags) append(' ').append(tag)
+    if (!locked || lockedBodies) append(' ').append(com.wasimaster.wmkeyboard.core.notes.rich.NoteMarkup.strip(body))
 }

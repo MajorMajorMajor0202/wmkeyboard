@@ -3,8 +3,9 @@
   "version": 1,
   "layout": {
     "id": "asset_sam_mve_columns",
-    "name": "Marwari (Pakistan) columns (Samsung)",
+    "name": "Marwari (Pakistan) Devanagari columns (Samsung)",
     "langId": "mve",
+    "script": "DEVANAGARI",
     "version": 2,
     "layers": {
       "letters": {

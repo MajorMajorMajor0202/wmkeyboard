@@ -10,14 +10,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.modules.FeatureModules
 import com.wasimaster.wmkeyboard.core.modules.ModuleState
 import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import com.wasimaster.wmkeyboard.core.semantic.SemanticDownloads
 import com.wasimaster.wmkeyboard.core.semantic.SemanticModels
+import com.wasimaster.wmkeyboard.core.semantic.SemanticNpu
 import com.wasimaster.wmkeyboard.core.settings.MeteredDecision
 import com.wasimaster.wmkeyboard.core.settings.SemanticSearchMode
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
@@ -125,6 +126,22 @@ internal fun SemanticSearchGroup(repository: SettingsRepository, settings: LiveS
                 }
             }
         }
+        // This chip's NPU build of the text encoder, once the text pack it
+        // reads tokens from is here.
+        val npuBuild = SemanticNpu.build()
+        if (pack != null && npuBuild != null && SemanticModels.isDownloaded(context.noBackupFilesDir, SemanticModels.Pack.TEXT)) {
+            item(level = SettingLevel.ADVANCED) {
+                val target = SemanticNpu.file(context.noBackupFilesDir, npuBuild.soc)
+                NpuBuildChoice(
+                    title = R.string.semantic_npu_title,
+                    info = stringResource(R.string.semantic_npu_info),
+                    build = npuBuild,
+                    target = target,
+                    failed = remember(states) { SemanticNpu.failedHere(context) },
+                    settings = settings,
+                ) { SemanticNpu.start(context) }
+            }
+        }
         if (mode == SemanticSearchMode.TEXT_AND_PICTURES) {
             item(level = SettingLevel.STANDARD) {
                 ToggleSetting(
@@ -132,6 +149,7 @@ internal fun SemanticSearchGroup(repository: SettingsRepository, settings: LiveS
                     stringResource(R.string.semantic_tag_stickers_subtitle),
                     settings.watch { it.semanticSearch.tagStickers },
                     default = SettingsDefaults.semanticSearch.tagStickers,
+                    info = stringResource(R.string.semantic_tag_stickers_info),
                 ) { on -> scope.launch { repository.updateSemanticSearch { it.copy(tagStickers = on) } } }
             }
         }

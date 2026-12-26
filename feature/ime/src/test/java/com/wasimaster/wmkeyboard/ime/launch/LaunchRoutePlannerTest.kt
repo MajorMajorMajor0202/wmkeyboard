@@ -64,11 +64,32 @@ class LaunchRoutePlannerTest {
             RomFamily.MOTOROLA to LaunchRoute.FLOAT_MOTOROLA,
             RomFamily.MEIZU to LaunchRoute.FLOAT_MEIZU,
             RomFamily.NUBIA to LaunchRoute.FLOAT_NUBIA,
+            RomFamily.TRANSSION to LaunchRoute.FLOAT_FREEFORM,
             RomFamily.CHROMEOS to LaunchRoute.FLOAT_FREEFORM,
         )
         for ((family, route) in firsts) {
             assertEquals(family.name, route, LaunchRoutePlanner.floating(traits(family = family), false).first())
         }
+    }
+
+    @Test
+    fun `transsion floats through its own display area when the shell can arm it`() {
+        assertEquals(
+            listOf(LaunchRoute.FLOAT_TRANSSION, LaunchRoute.FLOAT_FREEFORM, LaunchRoute.FLOAT_SHELL),
+            LaunchRoutePlanner.floating(traits(sdk = 36, family = RomFamily.TRANSSION, shell = true), false),
+        )
+    }
+
+    @Test
+    fun `transsion keeps guessing freeform without the shell or on another android`() {
+        assertEquals(
+            listOf(LaunchRoute.FLOAT_FREEFORM),
+            LaunchRoutePlanner.floating(traits(sdk = 36, family = RomFamily.TRANSSION, shell = false), false),
+        )
+        assertEquals(
+            listOf(LaunchRoute.FLOAT_FREEFORM, LaunchRoute.FLOAT_SHELL),
+            LaunchRoutePlanner.floating(traits(sdk = 35, family = RomFamily.TRANSSION, shell = true), false),
+        )
     }
 
     @Test
@@ -126,6 +147,15 @@ class LaunchRoutePlannerTest {
     @Test
     fun `huawei leads with its own split modes`() {
         assertEquals(LaunchRoute.SPLIT_HUAWEI, LaunchRoutePlanner.split(traits(family = RomFamily.HUAWEI)).first())
+    }
+
+    @Test
+    fun `coloros never splits through the trampoline, the shell leads`() {
+        assertEquals(emptyList<LaunchRoute>(), LaunchRoutePlanner.split(traits(family = RomFamily.COLOROS)))
+        assertEquals(
+            listOf(LaunchRoute.SPLIT_SHELL, LaunchRoute.SPLIT_HELPER),
+            LaunchRoutePlanner.split(traits(family = RomFamily.COLOROS, shell = true, helperOn = true)),
+        )
     }
 
     @Test

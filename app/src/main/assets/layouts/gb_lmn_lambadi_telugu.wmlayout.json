@@ -3,8 +3,8 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_lmn_lambadi_telugu",
-    "name": "Lambadi (Devanagari) (Gboard)",
-    "langId": "lmn",
+    "name": "Lambadi (Telugu) (Gboard)",
+    "langId": "lmn-Telu",
     "version": 1,
     "layers": {
       "letters": {
@@ -860,10 +860,11 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
               "longPress": [
-                "!",
-                "?"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Comma"
             },
@@ -881,14 +882,11 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Period"
             },

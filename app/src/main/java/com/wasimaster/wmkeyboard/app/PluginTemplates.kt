@@ -3,9 +3,11 @@ package com.wasimaster.wmkeyboard.app
 import android.content.Context
 import androidx.annotation.StringRes
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.plugins.InstalledPlugin
 import com.wasimaster.wmkeyboard.core.plugins.PluginActionSpec
 import com.wasimaster.wmkeyboard.core.plugins.PluginDraft
 import com.wasimaster.wmkeyboard.core.plugins.PluginFile
+import com.wasimaster.wmkeyboard.core.plugins.PluginLocales
 import com.wasimaster.wmkeyboard.core.plugins.PluginManifest
 import com.wasimaster.wmkeyboard.core.plugins.PluginManifestCodec
 import com.wasimaster.wmkeyboard.core.plugins.PluginPermission
@@ -39,12 +41,19 @@ internal enum class PluginTemplate(
     /** The settings page the manifest declares. */
     val settings: List<PluginSettingSpec> = emptyList(),
 ) {
-    BLANK(R.string.plugin_ide_template_blank_name, R.string.plugin_ide_template_blank_description, null, emptyList()),
+    BLANK(
+        R.string.plugin_ide_template_blank_name,
+        R.string.plugin_ide_template_blank_description,
+        null,
+        emptyList(),
+        apiVersion = PluginManifestCodec.PACKAGE_API,
+    ),
     TEXT_TOOLS(
         R.string.plugin_ide_template_text_tools_name,
         R.string.plugin_ide_template_text_tools_description,
         "text-tools.py",
         emptyList(),
+        apiVersion = PluginManifestCodec.PACKAGE_API,
     ),
     CIPHER(R.string.plugin_ide_template_cipher_name, R.string.plugin_ide_template_cipher_description, "cipher-tool.py", emptyList()),
     TODO(
@@ -52,12 +61,14 @@ internal enum class PluginTemplate(
         R.string.plugin_ide_template_todo_description,
         "todo-list.py",
         listOf(PluginPermission.Storage, PluginPermission.Reminders),
+        apiVersion = PluginManifestCodec.PACKAGE_API,
     ),
     KITCHEN_SINK(
         R.string.plugin_ide_template_kitchen_sink_name,
         R.string.plugin_ide_template_kitchen_sink_description,
         "ui-kitchen-sink.py",
         emptyList(),
+        apiVersion = PluginManifestCodec.PACKAGE_API,
     ),
     TEXT_ACTIONS(
         R.string.plugin_ide_template_text_actions_name,
@@ -68,6 +79,7 @@ internal enum class PluginTemplate(
             PluginActionSpec(id = "rot13", name = "ROT13", summary = "Shift each letter 13 places", icon = "lock"),
             PluginActionSpec(id = "quote", name = "Wrap in quotes", summary = "Put quotes around the selection"),
         ),
+        apiVersion = PluginManifestCodec.PACKAGE_API,
     ),
     TEXT_GENERATOR(
         R.string.plugin_ide_template_text_generator_name,
@@ -99,6 +111,16 @@ internal enum class PluginTemplate(
     fun script(context: Context): String =
         asset?.let { file -> context.assets.open("$ASSET_DIR/$file").bufferedReader().use { it.readText() } } ?: BLANK_PLUGIN_SCRIPT
 
+    /** What the picture on its card runs as, called [title]: the API level and settings its script is written for. */
+    fun plugin(title: String): InstalledPlugin = InstalledPlugin(
+        id = "template.${name.lowercase()}",
+        name = title,
+        version = "0.1.0",
+        apiVersion = apiVersion,
+        permissions = permissions.map { it.wire },
+        settings = settings,
+    )
+
     companion object {
         const val ASSET_DIR = "plugin-templates"
     }
@@ -128,6 +150,13 @@ internal fun newDraftFromTemplate(
     return workspace.create(manifest, template.script(context), "template:${template.name.lowercase()}")
 }
 
+/** Every file of the archive besides plugin.json and the entry script, by its name in the archive, as a draft keeps them. */
+internal fun PluginReadResult.Ok.files(): Map<String, ByteArray> = buildMap {
+    for ((name, source) in modules) put(name, source.toByteArray())
+    for ((name, bytes) in assets) put(PluginFile.ASSETS_PREFIX + name, bytes)
+    for ((tag, text) in locales) put(PluginLocales.PREFIX + tag + PluginLocales.SUFFIX, text.toByteArray())
+}
+
 /** What opening a plugin file as a draft came to. */
 internal sealed interface DraftImport {
     data class Created(val draft: PluginDraft) : DraftImport
@@ -148,7 +177,7 @@ internal sealed interface DraftImport {
  */
 internal fun importDraft(workspace: PluginWorkspace, input: InputStream): DraftImport =
     when (val read = PluginFile.read(input)) {
-        is PluginReadResult.Ok -> workspace.create(read.manifest, read.script, "import")?.let { draft ->
+        is PluginReadResult.Ok -> workspace.create(read.manifest, read.script, "import", files = read.files())?.let { draft ->
             workspace.snapshot(draft.draftId, SnapshotReason.IMPORT)
             DraftImport.Created(draft)
         } ?: DraftImport.Failed

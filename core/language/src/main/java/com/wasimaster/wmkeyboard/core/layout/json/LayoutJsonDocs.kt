@@ -80,6 +80,48 @@ object LayoutJsonDocs {
         "LayoutSpec.themeId" to "A theme of this layout's own, used while the layout is on screen. A layer's themeId beats it.",
         "LayoutSpec.version" to "The revision of the layout format. The app brings an older one up to date when it reads it.",
         "LayoutSpec.basedOn" to "The repository addon this layout was installed from, so a copy edited from it still credits the original when shared. Set by the app.",
+        "LayoutSpec.characterGroups" to
+            "Named lists of characters for the typing rules, such as \"tones\": [\"\u0E48\", \"\u0E49\"]. A rule writes {tones} to " +
+            "match any one of them. An item may be one character or a short cluster.",
+        "LayoutSpec.sequenceRules" to
+            "Typing rules, tried in order on every key: when the text before the cursor, with the key just typed, ends in a " +
+            "rule's pattern, that ending becomes its replace. The first rule that matches wins, once per key.",
+        "LayoutSpec.shiftCornerHintMode" to
+            "What a corner hint does while Shift shows the same character on the key: \"hide\" it, \"next_or_hide\" for the next " +
+            "alternate, or \"keep\" it there twice. Leave it out to follow the keyboard's setting.",
+        "LayoutSpec.cornerHints" to
+            "Whether this layout's keys draw their corner hints, whatever the Press and hold hints setting says. Leave it out to " +
+            "follow the setting.",
+        "LayoutSpec.cornerHintSource" to
+            "Where the corner hints come from: \"long_press\" for the first press and hold character, or \"shift\" for the " +
+            "character Shift draws. A key whose Shift only makes a capital keeps its press and hold hint. Leave it out to " +
+            "follow the setting.",
+        "LayoutSpec.ruleSets" to
+            "Shared rule sets that ship with the app, by id, such as \"thai\" or \"arabic_hamza\". They run after this " +
+            "layout's own rules.",
+        "LayoutSpec.addressHolds" to
+            "What the comma and full stop hold in email and web address fields, in place of the keyboard's own .com, / and the " +
+            "rest. Leave it out, or leave out one of its keys, for the keyboard's own.",
+        "AddressHolds.emailComma" to
+            "The press and hold of the @ key in an email address field, as a key. Only its popup is read: longPress, " +
+            "actionAlternates, alternateColumns and holdAsLaidOut.",
+        "AddressHolds.emailPeriod" to
+            "The press and hold of the full stop in an email address field, as a key such as {\"label\": \".\", \"longPress\": " +
+            "[\".com\", \".org\"]}. Only its popup is read. The key's usual entries follow, unless holdAsLaidOut is true.",
+        "AddressHolds.webComma" to
+            "The press and hold of the comma in a web address field, as a key. Only its popup is read. The key's usual " +
+            "entries follow, unless holdAsLaidOut is true.",
+        "AddressHolds.webPeriod" to
+            "The press and hold of the full stop in a web address field, as a key. Only its popup is read. The key's usual " +
+            "entries follow, unless holdAsLaidOut is true.",
+        "SequenceRule.pattern" to
+            "What the text before the cursor has to end in, the key just typed included. Characters as they are, {group} for " +
+            "any one item of a character group, {{ and }} for a brace.",
+        "SequenceRule.replace" to
+            "What the matched ending becomes. {group} writes back what that group matched, $1 to $9 the groups by place, and " +
+            "{to:from} the item of to at the place from matched. $$ is a dollar sign.",
+        "SequenceRule.undo" to
+            "Whether the Backspace right after this rule puts back what was typed, so a then 1 that became ā goes back to a1.",
 
         "LayerSpec.rows" to "The rows of keys, top to bottom. Each row is a list of keys, left to right.",
         "LayerSpec.numberRow" to
@@ -94,16 +136,30 @@ object LayoutJsonDocs {
         "LayerSpec.persistent" to
             "Keeps this layer on screen when the keyboard closes and opens again, instead of going back to the letters.",
         "LayerSpec.bottomRowAsLaidOut" to
-            "Draws the bottom row exactly as it is here. The Bottom row settings do not hide, move, swap or change its keys.",
+            "Keeps every bottom-row key where it is here. The Bottom row settings that move keys leave it alone; the emoji " +
+                "settings and a hidden 🌐 key still change a key in its own place.",
         "LayerSpec.themeId" to "A theme for while this layer is on screen, over the layout's theme and the settings.",
         "LayerSpec.flickHints" to
             "Whether this layer's flick keys draw their arms on the key face. Leave it out to follow the keyboard's setting.",
+        "LayerSpec.shiftCornerHintMode" to "This layer's own shiftCornerHintMode, over the layout's.",
+        "LayerSpec.cornerHints" to "This layer's own cornerHints, over the layout's.",
+        "LayerSpec.cornerHintSource" to "This layer's own cornerHintSource, over the layout's.",
         "LayerSpec.afterConsonant" to
             "On the letters layer of an Indic layout, the page of vowel signs to show after a consonant. Its keys show the " +
             "consonant with each sign, and a tap replaces the vowel sign already there.",
         "LayerSpec.grid" to
             "This layer's own grid, over the layout's: \"hex\" for a honeycomb, \"rect\" for plain rows on a honeycomb layout. " +
             "Leave it out to follow the layout.",
+        "LayerSpec.rowPages" to
+            "More pages for some rows. Swipe across such a row and the next page slides in where it was; swipe back to return. " +
+            "With glide typing on, the swipe has to be fast, straight and cross most of the row.",
+        "RowPages.row" to "Which row the pages are for, counting the top row of rows as 0.",
+        "RowPages.pages" to "The row's extra pages, in the order a swipe to the left brings them in.",
+        "RowPage.keys" to "The keys of this page, like a row of rows. Ignored when fill is set.",
+        "RowPage.fill" to
+            "Fills the page by itself: \"emoji\" for the emoji you use most, \"symbols\" for a symbol row set, \"digits\" for 1 to 0.",
+        "RowPage.symbolSet" to
+            "For a symbols fill, the id of the set, such as builtin_math or builtin_coding. Leave it out for Math.",
         "LayerSpec.direct" to
             "Keys on this layer type exactly what they say, past the layout's composer: an ABC page on a Japanese kana pad " +
             "types a, not あ. A reading still being typed is committed first.",
@@ -116,16 +172,25 @@ object LayoutJsonDocs {
         "LayoutAppearance.keyGapScale" to "Multiplies the spacing between keys, for this layout only. Leave it out to follow the setting.",
         "LayoutAppearance.sidePadLeftScale" to "Multiplies the padding on the left of the board, for this layout only. Leave it out to follow the setting.",
         "LayoutAppearance.sidePadRightScale" to "Multiplies the padding on the right of the board, for this layout only. Leave it out to follow the setting.",
+        "LayoutAppearance.fillRows" to
+            "Whether a row with fewer keys is widened to reach both edges, for this layout only. Leave it out to follow Stretch short rows.",
 
         "Key.label" to "What the key shows, and what it types unless output says something else.",
         "Key.output" to "What the key types, when that is not the label.",
-        "Key.shiftLabel" to "What the key shows and types while Shift is on. Leave it out and Shift makes the label a capital letter.",
+        "Key.shiftLabel" to
+            "What the key shows while Shift is on, and what it types unless shiftText says something else. Leave it out and Shift " +
+            "makes the label a capital letter.",
+        "Key.shiftText" to "What the key types while Shift is on, when that is not the shiftLabel.",
         "Key.action" to "What a tap does. Leave it out for a key that types its text.",
         "Key.width" to "How wide the key is, in standard keys. A space bar is often 4 and Shift 1.5.",
         "Key.rowSpan" to "How many rows the key covers, its own included. 2 makes a tall key, and the row below fits around it.",
         "Key.showOn" to "Which way up the screen has to be for this key to exist: ALWAYS, PORTRAIT or LANDSCAPE. A row left with no keys goes, with its height.",
         "Key.longPress" to
-            "The characters a press and hold offers, in order. The first one is also the small hint in the corner of the key.",
+            "The characters a press and hold offers, in order. The first one is also the small hint in the corner of the key. " +
+            "An entry can be {\"label\": \"ZWJ\", \"text\": \"\\u200D\"} to show one thing and type another.",
+        "Key.shiftLongPress" to
+            "What a press and hold offers instead of longPress while Shift is on, written the same way. Leave it out for the same " +
+            "characters either way. The keyboard adds nothing to this list.",
         "Key.actionAlternates" to
             "Press and hold entries that run an action instead of typing, such as Tab or a tool. They come after the longPress " +
             "characters.",
@@ -134,6 +199,9 @@ object LayoutJsonDocs {
         "Key.actionAlternatesAt" to
             "Where the actionAlternates go among the longPress characters: 0 puts them first, 1 after the first " +
             "character, and so on. Leave it out to put them after all the characters.",
+        "Key.holdAsLaidOut" to
+            "Keeps the hold popup to this key's own longPress and actionAlternates, in this order. The keyboard adds no " +
+            "shortcuts, accents, letters of other languages or marks to it, and does not sort it.",
         "Key.alternateColumns" to "How many columns this key's hold popup uses. 0 follows the setting.",
         "Key.clipboardAction" to "A clipboard shortcut that a press and hold runs instead of opening the popup.",
         "Key.holdAction" to
@@ -145,12 +213,16 @@ object LayoutJsonDocs {
         "Key.hint" to
             "Text to draw as the corner hint, in place of the first alternate, such as ,?! on a full stop. It changes " +
             "only what the corner shows, not what a hold types. iconHint wins when both are set.",
+        "Key.hintSource" to
+            "Where this key's corner hint comes from when it has no hint: \"long_press\" or \"shift\". Leave it out to follow " +
+            "the layout's cornerHintSource.",
         "Key.iconBesideLabel" to "On the space bar, draws the icon before the language name instead of in its place.",
         "Key.hideHint" to "Draws no corner hint on this key, even when it has alternates.",
         "Key.forceHint" to "Draws this key's corner hint even when hints are off in the settings. hideHint wins when both are on.",
         "Key.flick" to
             "What a short swipe in each of the eight directions (left, up, right, down, up_left, up_right, " +
-            "down_left, down_right) types instead of the tap, for a kana pad or a MessagEase-style board.",
+            "down_left, down_right) types instead of the tap, for a kana pad or a MessagEase-style board. A direction can " +
+            "be an object with a label and a text, like a longPress entry.",
         "Key.bendsVowels" to
             "A Moakey consonant: bending a flick partway turns its vowel into the next one, and the key's own letter starts the syllable.",
         "Key.flickShift" to
@@ -159,6 +231,12 @@ object LayoutJsonDocs {
         "Key.flickActions" to
             "Flicks that run an action instead of typing, by direction, such as moving the cursor. They win over flick " +
             "text in the same direction, and work on action keys too.",
+        "Key.flickReturn" to
+            "What swiping out to an arm and back again more than halfway runs, by direction, such as one case up " +
+            "for the word on an arm that turns Shift on. It wins over the capital the return would otherwise type.",
+        "Key.spaceCycle" to
+            "On a space key, what each further tap turns the space into, in order, such as \", \" then \". \" then " +
+            "\"? \". A tap after the last entry types a plain space again. Only in plain text fields.",
         "Key.multitap" to "What tapping the key again types in place of the last tap, in order. After the last entry the cycle goes back to the key itself.",
         "Key.labelScale" to "This key's label size, as a multiple of a letter's. Leave it out and the keyboard decides.",
         "Key.hintScale" to "This key's corner hint size, as a multiple of every hint's size, from 0.5 to 3. Leave it out to follow the setting.",
@@ -174,6 +252,11 @@ object LayoutJsonDocs {
         "Key.kanaVariantWhileComposing" to
             "While the kana you are typing has a small, ゛ or ゜ form, the key shows 小゛゜ and a tap changes that kana. " +
             "The rest of the time the key does its own action.",
+
+        "LabelledText.label" to
+            "What the key shows for this entry: in the popup, in the corner, or on the arm of a flick. It never changes with Shift. " +
+            "The same text has the same label everywhere on a key.",
+        "LabelledText.text" to "What choosing this entry types. Leave it out and it types the label.",
 
         "KeyAlternate.action" to "What choosing this entry does.",
         "KeyAlternate.label" to "What the popup draws for this entry. Blank draws the action's own glyph or icon.",
@@ -202,6 +285,7 @@ object LayoutJsonDocs {
         "action:edit_sequence.ops" to "The edits to run, first to last.",
         "action:shift" to "Shift. One tap gives one capital letter, a double tap gives caps lock.",
         "action:caps_lock" to "Turns caps lock on or off in one tap, with no one-letter step.",
+        "action:shift_off" to "Puts Shift and caps lock down. Does nothing when they are already off.",
         "action:delete" to "Deletes the character before the caret. It repeats while held, and a swipe deletes words.",
         "action:forward_delete" to "Deletes the character after the caret. It repeats while held.",
         "action:space" to "Types a space. Holding it opens the language picker, unless the key has alternates.",
@@ -225,6 +309,14 @@ object LayoutJsonDocs {
         "action:numpad" to "Opens the number pad. The keyboard makes this key by itself, and a layout does not use it.",
         "action:tool" to "Opens one of the keyboard's tools, the same as its toolbar button.",
         "action:tool.tool" to "Which tool the key opens.",
+        "action:tool.custom" to
+            "The id of one of your custom buttons to run instead of the tool, such as an app shortcut or a settings " +
+            "switch. The tool then only names the key for a build without custom buttons.",
+        "action:tool.format" to
+            "What the TIMESTAMP tool types from this key: time, date_time, date_long, hijri, time_place, iso, discord or unix, " +
+            "or a format of your own such as \"{weekday}, {time12}\". Leave it out for the clock's default format.",
+        "action:plugin" to "Opens one of your plugins in the Plugins panel, the way its toolbar tile does.",
+        "action:plugin.id" to "The plugin's id, from its manifest. A key naming a removed plugin opens the plugin list.",
         "action:layout" to "Shows one of your secondary layouts in place of the letters. A second press goes back.",
         "action:layout.id" to "The id of the secondary layout.",
         "action:layer" to
@@ -245,10 +337,17 @@ object LayoutJsonDocs {
         "action:add_stroke" to "Adds a stroke to the last Korean letter typed: ㄱ to ㅋ, ㄴ to ㄷ to ㅌ, ㅏ to ㅑ, and back.",
         "action:double_consonant" to "Changes the last Korean consonant typed to its double form and back: ㄱ to ㄲ, ㅂ to ㅃ.",
         "action:reading_column" to
-            "A scrolling list in place of the key. While a T9 pinyin reading is typed it lists the syllables " +
-            "the next keys could spell, to pick one. Otherwise it lists the key's longPress entries, to type one.",
+            "A scrolling list in place of the key. It lists the key's longPress entries, to type one, so a key " +
+            "with a rowSpan of 3 can hold a column of math symbols. While a T9 pinyin reading is typed it lists " +
+            "the syllables the next keys could spell instead. Allowed on panels such as the Numpad too.",
         "action:broadcast" to "Sends an Android broadcast, for an automation app like Tasker. It types nothing.",
         "action:broadcast.action" to "The intent action of the broadcast. An app must listen for this exact text.",
+        "action:broadcast.extras" to
+            "Intent extras sent with it, by name: a string, a number or true and false, each going in as what it is. A whole " +
+            "number goes as an int, or a long when it is too big for one, and a number with a point as a double.",
+        "action:broadcast.package" to
+            "The package of the one app to send it to, such as \"com.arlosoft.macrodroid\", for an app that takes only broadcasts " +
+            "addressed to it. Blank sends it to any app listening for the action.",
         "action:braille_dot" to
             "One dot key of the six-key braille layout. It fires when pressed, and the cell types when the last dot lifts.",
         "action:braille_dot.dot" to "The braille dot number, from 1 to 6.",

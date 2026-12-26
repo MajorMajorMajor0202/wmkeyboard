@@ -23,8 +23,10 @@ WM Keyboard ships no emoji font of its own. It draws emoji with whichever one yo
 
 - **System** (default): your phone's own emoji pack. On Samsung phones that's Samsung's set, not Google's.
 - **Google**: fetches Noto Color Emoji, the stock-Android look, once through the system font provider and caches it on the device.
-- **Installed**: a list of every emoji font you've installed, picked with one tap. Fonts arrive there from [Addons](/addons/installing/), such as Twemoji or OpenMoji, or from your own storage: **Add emoji font file** under the list takes a `.ttf` or `.otf`, keeps it, and selects it. That's the route on an offline build, and once a few are in the list you can move between them without picking a file again. Deleting the font you currently have selected falls back to System automatically.
+- **Installed**: a list of every emoji font you've installed, picked with one tap. Fonts arrive there from [Addons](/addons/installing/) or from your own storage: **Add emoji font file** under the list takes a `.ttf` or `.otf`, keeps it, and selects it. That's the route on an offline build, and once a few are in the list you can move between them without picking a file again. Deleting the font you currently have selected falls back to System automatically.
 - **Custom**: a single font file you import yourself, kept separate from the library. Each import replaces the last one, so use Installed if you want to keep more than one.
+
+Further down the same group, the emoji fonts in your addon repositories that you don't have yet (Twemoji and OpenMoji among them) show as cards, each with a sample of its emoji. Press a card for the font's page, or the arrow on it to install the font from here.
 
 Text you send is always plain Unicode, whichever font you pick. The app or phone on the other end draws it with its own emoji font. This setting only changes how emoji look while you're composing them.
 
@@ -32,11 +34,17 @@ Text you send is always plain Unicode, whichever font you pick. The app or phone
 An emoji font converted from a color format usually has no variation-selector table, so ❤️ (U+2764 + the invisible U+FE0F that makes it draw as color) can't resolve in it. WM Keyboard strips that invisible selector before handing the glyph to your chosen font, rather than let it fall back to the system font and look inconsistent with the rest of the row.
 :::
 
-Not every emoji font your phone can open is one it can draw. Android paints colour emoji from bitmap (CBDT) and layered (COLR) fonts, and the newer COLRv1 kind only from Android 13. A font whose pictures are stored as SVG or as Apple's `sbix`, or a COLRv1 font on an older phone, maps every emoji and then draws an empty space for each. WM Keyboard draws one emoji from the font when you pick it, and if nothing comes out it uses your phone's own emoji font instead, so the panel never turns into a grid of blank cells. The preview row shows the phone's emoji in that case: pick a different font file to get a different look.
+Not every emoji font your phone can open is one it can draw. Android paints colour emoji from bitmap (CBDT) and layered (COLR) fonts, and the newer COLRv1 kind only from Android 13. A font whose pictures are stored as SVG or as Apple's `sbix`, or a COLRv1 font on an older phone, maps every emoji and then draws an empty space for each. WM Keyboard draws one emoji from the font when you pick it, and if nothing comes out it uses your phone's own emoji font instead, so the panel never turns into a grid of blank cells. The preview row shows the phone's emoji in that case, with a line under it saying the font can't be drawn: pick a different font file to get a different look.
+
+Skin tones, families, flags and keycaps are sequences of several characters that a font has to join into one picture. Some fonts keep the rules for that in a form Android doesn't read, or have none, and in those a toned wave would come out as a yellow hand followed by a skin-coloured square. WM Keyboard lays out one such sequence from the font when you pick it. If the pieces come out separate, every sequence is drawn in your phone's own emoji font instead and single emoji keep the chosen font. A line under the preview row says when that happens.
+
+A font can also join most sequences and simply not have the newer ones, such as an iOS font without the head shaking emoji 🙂‍↔️. WM Keyboard lays out each sequence from the font before drawing it, and one that would come out in pieces is drawn in your phone's own emoji font instead, while the rest keep the chosen font.
 
 ## Fixing emoji that won't display
 
 Older phones and some OEM skins ship an emoji font that predates the newest emoji, and those show up as an empty "tofu" box. There's a one-tap fix for that, plus a toggle for tidying away whatever it can't reach.
+
+When the toggle under [Hiding the ones that are left](#hiding-the-ones-that-are-left) is off and your emoji font is missing some of the keyboard's emoji, a warning at the top of the Emoji screen says how many show as boxes. Its button picks the quickest fix: **Use Noto Color Emoji** when a complete Noto is already in your font library, **Get the newest emoji** to download one, or **Hide them** on a build without internet. The warning goes away once nothing is left to show as a box.
 
 ### Getting a font that has them
 
@@ -58,7 +66,7 @@ This toggle (on by default) checks both your chosen font and the phone's own sys
 
 <SettingsPath path="Emoji / Emoji panel / Added emoji" />
 
-The emoji panel lists the emoji of the Unicode release the app was built with, Emoji 17.0 today. When Unicode publishes a newer one, its emoji can be typed on other phones before an update of WM Keyboard carries them. This screen is the way round that wait. Whatever you add here joins the panel at the end of the tab you pick. Panel search and inline `:word` search find it by its name and keywords, and it can be a favourite and shows up in Recent like any built-in emoji.
+The emoji panel lists the emoji of the Unicode release the app was built with, Emoji 18.0 today. When Unicode publishes a newer one, its emoji can be typed on other phones before an update of WM Keyboard carries them. This screen is the way round that wait. Whatever you add here joins the panel at the end of the tab you pick. Panel search and inline `:word` search find it by its name and keywords, and it can be a favourite and shows up in Recent like any built-in emoji.
 
 There are two ways to add them:
 
@@ -112,6 +120,8 @@ The chip doesn't vanish at the space, which is exactly when you'd reach for it. 
 - the `:shortcode:` names, which mostly earn their place on two-word matches nothing else can reach. "Alarm clock" offers ⏰, "crossed fingers" offers 🤞. Two-letter codes are left out on purpose, because `:it:` and `:us:` are flags, and firing them at anyone typing "it" or "us" is the wrong-emoji case this whole feature avoids;
 - exact keyword hits from the emoji catalog, in whatever languages you have keyword packs for.
 
+Short function words such as "on", "the", "of", "with" or "for" don't fetch emoji from the last three sources. The catalog files every word of an emoji's name as a keyword, so "on" used to offer 🤣 (rolling on the floor laughing), 🍖 (meat on bone) and ⛱️ (umbrella on ground). The same goes for the articles and prepositions of the French, Spanish, Portuguese and Italian packs ("la", "de"). Words in the curated table still answer, so "no" keeps ❌.
+
 **Press an emoji suggestion**, the row under the switch, decides what happens when you tap one:
 
 - **Replace word** (default, Gboard-style): swaps the word you typed for the emoji. Typing "birthday" and tapping 🎂 leaves only 🎂.
@@ -120,6 +130,8 @@ The chip doesn't vanish at the space, which is exactly when you'd reach for it. 
 **Long-press a suggestion to get the other one for that insert.** With Replace word set, holding 🎂 keeps the word and gives you "birthday 🎂"; with Keep word set, holding it replaces the word. The setting decides which of the two a tap does, and the hold is the one-off for the other, so neither costs a trip to settings. Under TalkBack the long-press is announced by what it will actually do, not as "long press".
 
 Both of those describe tapping while the word is still being typed. Tap the chip after the space and there's no word left to replace, so the emoji lands at the cursor under either setting: "happy birthday " becomes "happy birthday 🎂". A hold there does the same thing as a tap, since there's no word left for the two modes to disagree about.
+
+Since 0.6.8 the emoji you tapped stays on the strip afterwards, first in the row, with the others the word was offering beside it, so tapping it again puts in a second 🎂, a third, or a different one from the same set. They stay as long as the cursor sits right after an emoji you put in this way, and go once you type a letter or move somewhere else. In 0.6.8 they only stayed when the emoji went in after the word; since 0.6.9 they stay when it takes the word's place too.
 
 ## Inline emoji search and shortcodes
 
@@ -155,9 +167,11 @@ A [keyboard mode](/typing/modes/#keyboard-modes) can set the emoji row its own w
 
 Once the row is showing (anything other than Off), three more settings appear:
 
-- **Emoji row content**: Most used (default), Recent, or Favourites. Whichever you pick, your favourited emoji always sort to the front.
+- **Emoji row content**: Most used (default), Recent, Favourites, or For what you type. The first three always sort your favourited emoji to the front. For what you type (since 0.6.8) fills the row with the emoji predicted for the word you're typing, the same ones the strip offers, and shows your recent emoji while there are none; it needs emoji suggestions on.
 - **Emoji in the row**: a slider from 3 to 16, defaulting to 8. The row splits its width into that many slots and shrinks the emoji to fit, so a higher number packs more emoji in at a smaller size.
 - **Scroll the emoji row**: on by default. Swipe the row sideways for the emoji past the visible slots. Turn it off and the row never moves: it shows exactly that many slots and nothing past the last one, so a sideways swipe can't slide the whole thing out from under your finger.
+
+Long-press an emoji in the row for the popup it has in the panel: favourite, skin tones, send as a sticker, and the [animated version](/emoji/picker/#animated-emoji) when **Animated emoji** is on and the emoji has one.
 
 Before you've used any emoji there's nothing of your own to fill the row with, so it starts on a set of 24 common ones. That's deliberately more than fits across a phone, which is what scrolling is on by default for. They're the only entries the **Default skin tone** setting applies to; everything the row picks up from your own history is already an exact emoji, tone included.
 

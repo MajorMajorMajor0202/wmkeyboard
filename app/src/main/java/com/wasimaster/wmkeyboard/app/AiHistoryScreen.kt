@@ -34,8 +34,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
@@ -45,6 +43,8 @@ import com.wasimaster.wmkeyboard.core.aihistory.AiHistoryStore
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ContentCopy
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.aichat.AiChatController
 import java.io.File
 import java.text.DateFormat
@@ -115,6 +115,7 @@ internal fun AiHistoryScreen(repository: SettingsRepository, settings: LiveSetti
                 stringResource(R.string.toolai_ai_history_subtitle),
                 historyOn,
                 default = SettingsDefaults.ai.historyEnabled,
+                info = stringResource(R.string.toolai_ai_history_info),
             ) { on ->
                 scope.launch {
                     repository.setAiHistoryEnabled(on)
@@ -136,6 +137,7 @@ internal fun AiHistoryScreen(repository: SettingsRepository, settings: LiveSetti
                     AiHistoryStore.MAX_ITEMS_CEILING.toFloat(),
                 display = { it.toInt().toString() },
                 default = SettingsDefaults.ai.historyMax.toFloat(),
+                info = stringResource(R.string.toolai_ai_history_max_info),
             ) { picked ->
                 scope.launch {
                     repository.setAiHistoryMax(picked.toInt())

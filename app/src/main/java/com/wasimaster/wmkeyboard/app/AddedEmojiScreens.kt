@@ -25,12 +25,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.emoji.EmojiCatalog
 import com.wasimaster.wmkeyboard.core.emoji.EmojiEntry
@@ -102,11 +103,11 @@ internal fun AddedEmojiSettings(repository: SettingsRepository, settings: LiveSe
                     val taken = found.take(room)
                     repository.editAddedEmoji { list -> list + taken.map(::toAddedEmoji) }
                     if (taken.isEmpty()) {
-                        context.resources.getQuantityString(
+                        context.resources.safeQuantityString(
                             R.plurals.langemoji_emoji_added_full, MAX_ADDED_EMOJI, MAX_ADDED_EMOJI,
                         )
                     } else {
-                        context.resources.getQuantityString(
+                        context.resources.safeQuantityString(
                             R.plurals.langemoji_emoji_added_import_done, taken.size, taken.size,
                         )
                     }
@@ -137,7 +138,7 @@ internal fun AddedEmojiSettings(repository: SettingsRepository, settings: LiveSe
         }
     }
     SettingsGroup(stringResource(R.string.langemoji_emoji_added_list_title)) {
-        item(visible = added.isEmpty()) { CaptionText(stringResource(R.string.langemoji_emoji_added_empty)) }
+        item(visible = added.isEmpty(), waitsOnSetting = false) { CaptionText(stringResource(R.string.langemoji_emoji_added_empty)) }
         for (entry in added) item(key = entry.emoji) {
             val builtIn = remember(bundled, entry.emoji) { EmojiCatalog.find(bundled, entry.emoji) != null }
             val label = entry.name.ifEmpty { entry.emoji }
@@ -161,7 +162,7 @@ internal fun AddedEmojiSettings(repository: SettingsRepository, settings: LiveSe
                 ),
             ) { editing = entry }
         }
-        item(visible = added.isNotEmpty()) {
+        item(visible = added.isNotEmpty(), waitsOnSetting = false) {
             ActionRow(
                 title = R.string.langemoji_emoji_added_clear_title,
                 subtitle = pluralStringResource(R.plurals.langemoji_emoji_added_count, added.size, added.size),

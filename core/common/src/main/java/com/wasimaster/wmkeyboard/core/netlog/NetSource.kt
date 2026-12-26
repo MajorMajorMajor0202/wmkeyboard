@@ -39,6 +39,9 @@ enum class NetSource(
 
     /** An emoji mix: its image, or a source's index of them. Only ever a host the user added. */
     EMOJI_MIX("emoji_mix", ToolbarTool.EMOJI_MIX),
+
+    /** A dynamic sticker feed the user added: its index, and the template packs it lists. */
+    DYNAMIC_STICKERS("dynamic_stickers", ToolbarTool.STICKER),
     WEB_SEARCH("web_search", ToolbarTool.WEB_SEARCH),
     IMAGE_SEARCH("image_search", ToolbarTool.IMAGE_SEARCH),
 
@@ -157,6 +160,12 @@ enum class NetSource(
 
     /** An interface language pack the standard GitHub build fetches when its language is picked. */
     DOWNLOAD_LANGUAGE("download_language"),
+
+    /**
+     * A help picture for a setting's "?" dialog, or a whole pack of them (data
+     * repository). Only after the user has said how they want the pictures.
+     */
+    DOWNLOAD_HELP("download_help"),
     ADDONS("addons"),
     KEYMAN("keyman"),
     SIGNAL_STICKERS("signal_stickers", ToolbarTool.STICKER),
@@ -188,6 +197,21 @@ enum class NetSource(
     SWITCHBOT("switchbot", ToolbarTool.HOME_ASSISTANT),
 
     /**
+     * The Remote tool (#1576): presses sent to a TV or player on the local
+     * network, and the SSDP and mDNS searches that find them. Only while its
+     * panel is open or its page is pairing; nothing leaves the local network.
+     */
+    REMOTE("remote", ToolbarTool.REMOTE),
+
+    /**
+     * A page opened in the Browser tool (#1783): the page's own address, once
+     * each time it is loaded. What the page then fetches for itself goes
+     * through Android's WebView and is not seen here, and a page in an
+     * incognito tab is not written down at all.
+     */
+    BROWSER("browser", ToolbarTool.BROWSER),
+
+    /**
      * The user's own Immich server, from the gallery (#1205): its timeline and
      * albums, their thumbnails, an original fetched to send, an upload.
      */
@@ -207,6 +231,13 @@ enum class NetSource(
      * quota, going live). Only ever on a press.
      */
     INVITES("invites", ToolbarTool.CALENDAR),
+
+    /**
+     * The events of the past on a calendar day (#1589), from Wikimedia's "On
+     * this day" feed. The month, the day and the language are all it is sent,
+     * and only when the user opens a day.
+     */
+    ON_THIS_DAY("on_this_day", ToolbarTool.CALENDAR),
 
     /**
      * A plugin's `wm.http` request (API 5): only to a host its manifest

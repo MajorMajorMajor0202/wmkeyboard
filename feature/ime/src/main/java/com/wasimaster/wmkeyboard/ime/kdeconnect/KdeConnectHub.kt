@@ -26,9 +26,12 @@ import com.wasimaster.wmkeyboard.core.kdeconnect.KdeMediaAction
 import com.wasimaster.wmkeyboard.core.kdeconnect.KdePairCode
 import com.wasimaster.wmkeyboard.core.kdeconnect.KdePhoneMedia
 import com.wasimaster.wmkeyboard.core.kdeconnect.KdeState
+import com.wasimaster.wmkeyboard.core.kdeconnect.KdeTransfer
+import com.wasimaster.wmkeyboard.core.kdeconnect.KdeTransferState
 import com.wasimaster.wmkeyboard.core.media.MediaControlManager
 import com.wasimaster.wmkeyboard.core.media.MediaSnapshot
 import com.wasimaster.wmkeyboard.core.netlog.InternetPermission
+import com.wasimaster.wmkeyboard.core.notify.BackgroundTasks
 import com.wasimaster.wmkeyboard.core.notify.NotificationIds
 import com.wasimaster.wmkeyboard.core.notify.NotificationKind
 import com.wasimaster.wmkeyboard.core.notify.WmNotifications
@@ -38,9 +41,13 @@ import com.wasimaster.wmkeyboard.core.settings.BackupDestination
 import com.wasimaster.wmkeyboard.core.settings.BackupInstall
 import com.wasimaster.wmkeyboard.core.settings.KdeLinkLifetime
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.settings.SyncMode
 import com.wasimaster.wmkeyboard.core.settings.sink.NearbySync
+import com.wasimaster.wmkeyboard.core.settings.sink.NearbySyncQueue
 import com.wasimaster.wmkeyboard.core.settings.sync.SyncNaming
 import com.wasimaster.wmkeyboard.core.settings.sync.SyncRunner
+import com.wasimaster.wmkeyboard.core.settings.sync.SyncScheduler
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.ime.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +63,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The one KDE Connect engine of this process, and the rules for when it runs.
@@ -89,11 +97,31 @@ object KdeConnectHub {
         /** The keyboard is on screen. Enough under [KdeLinkLifetime.KEYBOARD] and ALWAYS. */
         KEYBOARD,
 
+        /**
+         * The keyboard is hidden over the field it was shown for, which a
+         * computer may still type into (#1511). Enough where [KEYBOARD] is, but
+         * it is not the keyboard being up: requests still go to a notification.
+         */
+        FIELD,
+
         /** The tool's panel is open, a settings screen is showing devices, or a share is in flight. Always enough. */
         PANEL, SETTINGS, SHARE,
 
         /** The Send files tool's Nearby mode is up: its device list, or a direct link between two phones. Always enough. */
         NEARBY,
+
+        /**
+         * The background look for devices synced over KDE Connect (#308):
+         * a short window from a job, see [PhoneSyncWindow]. Always enough.
+         */
+        SYNC,
+
+        /**
+         * Files on their way to a computer (TG 17470): the link stays up until
+         * the last one has gone, after the screen or the share that sent them
+         * has closed. Always enough.
+         */
+        TRANSFER,
     }
 
     private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -125,8 +153,19 @@ object KdeConnectHub {
     private var batchDepth = 0
     private var reconcileOwed = false
 
+    /**
+     * By device, the hash of the sync file already handed to the link that is
+     * up now, so one meeting sends a file once however many events ask for it.
+     * Cleared when the device comes within reach again: a file sent on a link
+     * that dropped before the answer came goes once more on the next one.
+     */
+    private val sentOnLink = ConcurrentHashMap<String, String>()
+
     /** What [syncShareAlias] last set the alias to, so an unchanged answer costs no binder call. */
     private var shareAliasState: Int? = null
+
+    /** Sends still under way, each holding [Reason.TRANSFER] until it ends. Main thread only. */
+    private var sendingBatches = 0
 
     /** Whether the keyboard is on screen: decides between showing something in the panel and posting a notification. */
     private val keyboardUp: Boolean get() = Reason.KEYBOARD in reasons
@@ -230,6 +269,10 @@ object KdeConnectHub {
     /** True once a computer has been paired; false before the first unlock, when that cannot be known. */
     fun hasPairedDevices(): Boolean = engineOrNull()?.hasPairedDevices() == true
 
+    /** Every paired device as stored, without bringing the engine onto the network; empty before the first unlock. */
+    fun pairedDevices(): List<com.wasimaster.wmkeyboard.core.kdeconnect.KdeDevice> =
+        engineOrNull()?.pairedDevices().orEmpty()
+
     /**
      * Pairs with the computer whose pairing code was scanned
      * (`wmkeyboard://pair?...`): dials it directly and pairs without a prompt
@@ -272,20 +315,111 @@ object KdeConnectHub {
 
     /**
      * Sends [uris] (and [text], if any) to [deviceId]. Returns how many files
-     * were queued; the caller keeps whatever granted it the URIs alive until
-     * [activeOutgoing] drops to zero.
+     * were queued.
+     *
+     * The link stays up until they have gone, whatever closes meanwhile. With
+     * [background] the files are opened now, so the share that granted them
+     * can finish at once, and the shade shows how the send is going and how
+     * it ended (TG 17470): for a share from another app, which has no screen
+     * of its own to watch it on.
      */
-    fun send(context: Context, deviceId: String, uris: List<Uri>, text: String?): Int {
+    fun send(context: Context, deviceId: String, uris: List<Uri>, text: String?, background: Boolean = false): Int {
         val current = engine ?: return 0
         if (!text.isNullOrBlank()) {
             val trimmed = text.trim()
             val isUrl = trimmed.startsWith("http://") || trimmed.startsWith("https://")
             if (isUrl && !trimmed.any { it.isWhitespace() }) current.share.sendUrl(deviceId, trimmed) else current.share.sendText(deviceId, text)
         }
-        val files = uris.mapNotNull { outgoingFile(context, it) }
-        if (files.isNotEmpty()) current.share.sendFiles(deviceId, files)
+        val files = uris.mapNotNull { outgoingFile(context, it, keepOpen = background) }
+        if (files.isEmpty()) return 0
+        val before = current.state.value.device(deviceId)?.transfers.orEmpty().mapTo(HashSet()) { it.id }
+        current.share.sendFiles(deviceId, files)
+        val batch = current.state.value.device(deviceId)?.transfers.orEmpty()
+            .filter { it.outgoing && it.id !in before }
+            .mapTo(HashSet()) { it.id }
+        if (batch.isNotEmpty()) keepUpWhileSending(context.applicationContext, current, deviceId, batch, background)
         return files.size
     }
+
+    /**
+     * Holds [Reason.TRANSFER] until the transfers in [ids] are over, and with
+     * [notify] shows them in the shade as one job.
+     */
+    private fun keepUpWhileSending(context: Context, current: KdeConnectEngine, deviceId: String, ids: Set<Long>, notify: Boolean) {
+        main.launch {
+            sendingBatches++
+            hold(Reason.TRANSFER)
+        }
+        val over: () -> Unit = {
+            main.launch {
+                sendingBatches = (sendingBatches - 1).coerceAtLeast(0)
+                if (sendingBatches == 0) release(Reason.TRANSFER)
+            }
+        }
+        val name = current.state.value.device(deviceId)?.name.orEmpty()
+        if (notify) {
+            val started = BackgroundTasks.start(
+                context = context,
+                key = "kdeconnect-send/$deviceId/${ids.min()}",
+                title = context.safeString(R.string.ime_kde_send_title, name),
+                failure = context.getString(R.string.ime_kde_send_failed),
+                work = { progress ->
+                    val end = awaitSent(current, deviceId, ids) { mine ->
+                        val finished = mine.count { !it.isActive() }
+                        val now = mine.firstOrNull { it.state == KdeTransferState.RUNNING } ?: mine.firstOrNull { it.isActive() }
+                        val total = if (mine.all { it.size >= 0 }) mine.sumOf { it.size } else 0L
+                        progress.update(
+                            mine.sumOf { if (it.isActive()) it.done else it.size.coerceAtLeast(it.done) },
+                            total,
+                            now?.let { context.safeString(R.string.ime_kde_send_progress, finished + 1, mine.size, it.fileName) },
+                        )
+                    }
+                    val sent = end.isNotEmpty() && end.all { it.state == KdeTransferState.DONE }
+                    BackgroundTasks.Outcome(
+                        context.safeString(if (sent) R.string.ime_kde_send_done else R.string.ime_kde_send_partly, name),
+                        ok = sent,
+                    )
+                },
+                release = over,
+            )
+            if (started) return
+        }
+        io.launch {
+            try {
+                awaitSent(current, deviceId, ids)
+            } finally {
+                over()
+            }
+        }
+    }
+
+    /**
+     * The transfers in [ids] once none is waiting or running, or once nothing
+     * about them has moved for [SEND_STALL_MS]: a computer that stopped
+     * answering must not keep the link up for good. [onChange] sees each step.
+     */
+    private suspend fun awaitSent(
+        current: KdeConnectEngine,
+        deviceId: String,
+        ids: Set<Long>,
+        onChange: (List<KdeTransfer>) -> Unit = {},
+    ): List<KdeTransfer> {
+        fun mine(state: KdeState) = state.device(deviceId)?.transfers.orEmpty().filter { it.id in ids }
+        var seen = mine(current.state.value)
+        while (seen.any { it.isActive() }) {
+            onChange(seen)
+            val step = seen
+            val next = kotlinx.coroutines.withTimeoutOrNull(SEND_STALL_MS) {
+                current.state.first { mine(it) != step }
+            } ?: break
+            seen = mine(next)
+        }
+        onChange(seen)
+        return seen
+    }
+
+    private fun KdeTransfer.isActive(): Boolean =
+        state == KdeTransferState.WAITING || state == KdeTransferState.RUNNING
 
     fun activeOutgoing(deviceId: String): Int = state.value.device(deviceId)?.transfers.orEmpty().count {
         it.outgoing && (it.state == com.wasimaster.wmkeyboard.core.kdeconnect.KdeTransferState.WAITING ||
@@ -297,12 +431,19 @@ object KdeConnectHub {
         if (!settings.enabled || !DirectBoot.isUserUnlocked(context)) return false
         // Every KDE Connect socket needs the internet permission, LAN or not (#292).
         if (!InternetPermission.granted) return false
-        if (reasons.any { it == Reason.PANEL || it == Reason.SETTINGS || it == Reason.SHARE || it == Reason.NEARBY }) return true
+        if (reasons.any {
+                it == Reason.PANEL || it == Reason.SETTINGS || it == Reason.SHARE || it == Reason.NEARBY ||
+                    it == Reason.SYNC || it == Reason.TRANSFER
+            }
+        ) {
+            return true
+        }
         val lingering = System.currentTimeMillis() - keyboardLeftAtMs < KEYBOARD_LINGER_MS
         return when (settings.lifetime) {
             KdeLinkLifetime.PANEL -> false
-            KdeLinkLifetime.KEYBOARD -> Reason.KEYBOARD in reasons || lingering
-            KdeLinkLifetime.ALWAYS -> Reason.SERVICE in reasons || Reason.KEYBOARD in reasons || lingering
+            KdeLinkLifetime.KEYBOARD -> Reason.KEYBOARD in reasons || Reason.FIELD in reasons || lingering
+            KdeLinkLifetime.ALWAYS -> Reason.SERVICE in reasons || Reason.KEYBOARD in reasons ||
+                Reason.FIELD in reasons || lingering
         }
     }
 
@@ -318,8 +459,11 @@ object KdeConnectHub {
             traffic = KdeNetMeter,
         )
         engine = made
-        // A Nearby device location's writes go out through this engine.
-        NearbySync.transport = NearbySync.Transport { id, name, bytes -> made.sync.send(id, name, bytes) }
+        // A Nearby device location's writes go out through this engine, by
+        // the same rule as every other send of a sync file.
+        NearbySync.transport = NearbySync.Transport { id, name, bytes ->
+            sendSyncFile(context, made, id, name, bytes, NearbySyncQueue.hashOf(bytes))
+        }
         collectors = listOf(
             main.launch { made.state.collect { _state.value = it } },
             main.launch { made.events.collect(::onEvent) },
@@ -495,12 +639,18 @@ object KdeConnectHub {
             is KdeEvent.PairRequested -> if (Reason.PANEL !in reasons && Reason.SETTINGS !in reasons) notifyPairRequest(context, event)
             is KdeEvent.PairFailed -> WmNotifications.cancel(context, NotificationIds.CONNECT_PAIR)
             is KdeEvent.FileReceived -> if (!keyboardUp) notifyFile(context, event)
-            is KdeEvent.SyncReachable -> io.launch { syncWith(context, event.deviceId, event.deviceName, ask = true) }
+            is KdeEvent.SyncReachable -> {
+                sentOnLink.remove(event.deviceId)
+                io.launch { syncWith(context, event.deviceId, event.deviceName, ask = true) }
+            }
             is KdeEvent.SyncRequested -> io.launch { syncWith(context, event.deviceId, null, ask = false) }
             is KdeEvent.SyncFile -> io.launch { received(context, event) }
+            is KdeEvent.SyncDelivered -> io.launch {
+                NearbySyncQueue.of(context).delivered(event.deviceId, event.hash, System.currentTimeMillis())
+            }
             is KdeEvent.Ping -> if (!keyboardUp) notifyText(
                 context,
-                context.getString(R.string.ime_kde_notify_ping_title, event.deviceName),
+                context.safeString(R.string.ime_kde_notify_ping_title, event.deviceName),
                 event.message.ifBlank { context.getString(R.string.ime_kde_ping_default) },
             )
             else -> Unit
@@ -511,20 +661,25 @@ object KdeConnectHub {
     // ---- sync with a nearby computer ----
 
     /**
-     * A computer with WM Keyboard is in reach (or asked): with Sync with
-     * paired devices on it becomes a Nearby device location, our file in its
-     * mailbox goes to it, we ask for its file when [ask], and a pass runs.
+     * A computer or phone with WM Keyboard is in reach (or asked): with Sync
+     * with paired devices on it becomes a Nearby device location, our file in
+     * its mailbox goes to it unless it already has that one, and we ask for
+     * its file when [ask].
+     *
+     * No sync pass runs here. A pass reads and writes every location sync
+     * goes through, cloud ones included, and the link comes up every time the
+     * keyboard opens: a pass per meeting was a Drive upload per meeting, and
+     * each pass's new file went back to the device that set it off. Our file
+     * is kept current by the passes sync runs on its own timing, and every one
+     * of those hands it to the link. The one pass left is for a device that
+     * has no file of ours yet, the first time the two meet.
      */
     private suspend fun syncWith(context: Context, deviceId: String, deviceName: String?, ask: Boolean) {
         val repository = SettingsRepository(context)
         if (deviceName != null) repository.adoptNearbyDevice(deviceId, deviceName)
         if (!isSyncLocation(repository, deviceId)) return
-        sendOwn(context, deviceId)
+        if (!sendOwn(context, deviceId)) SyncRunner.run(context, repository)
         if (ask) engine?.sync?.request(deviceId)
-        SyncRunner.run(context, repository)
-        // A pass that found nothing new writes nothing, so nothing went out:
-        // the file already in the mailbox is the one to send.
-        sendOwn(context, deviceId)
     }
 
     private suspend fun isSyncLocation(repository: SettingsRepository, deviceId: String): Boolean {
@@ -534,26 +689,80 @@ object KdeConnectHub {
         }
     }
 
-    private fun sendOwn(context: Context, deviceId: String) {
-        val dir = NearbySync.dir(context, deviceId) ?: return
+    /** Hands our file for [deviceId] to the link. False when its mailbox holds none of ours yet. */
+    private fun sendOwn(context: Context, deviceId: String): Boolean {
+        val dir = NearbySync.dir(context, deviceId) ?: return false
         val me = BackupInstall.id(context)
-        val sync = engine?.sync ?: return
-        dir.listFiles().orEmpty()
-            .filter { it.isFile && SyncNaming.installId(it.name) == me }
-            .forEach { file -> runCatching { sync.send(deviceId, file.name, file.readBytes()) } }
+        val own = dir.listFiles().orEmpty().filter { it.isFile && SyncNaming.installId(it.name) == me }
+        if (own.isEmpty()) return false
+        val current = engine ?: return true
+        val queue = NearbySyncQueue.of(context)
+        own.forEach { file ->
+            runCatching {
+                val bytes = file.readBytes()
+                val hash = NearbySyncQueue.hashOf(bytes)
+                val now = System.currentTimeMillis()
+                // A file from before the queue counts too (#308): it is
+                // what waits for the device until a pass writes a newer one.
+                queue.enqueue(deviceId, file.name, hash, file.lastModified().takeIf { it > 0L } ?: now)
+                if (sendSyncFile(context, current, deviceId, file.name, bytes, hash)) queue.sent(deviceId, hash, now)
+            }
+        }
+        return true
     }
 
-    /** The computer's sync file: into its mailbox, its older copies out, then a pass. */
+    /**
+     * Sends one sync file to [deviceId], unless the device has said it keeps
+     * this very file, or it already went on the link that is up now. Without
+     * that, every meeting, every request and every pass sent the whole file
+     * again, several times over, to a device that had it (#308). True when it
+     * went now.
+     */
+    private fun sendSyncFile(
+        context: Context,
+        current: KdeConnectEngine,
+        deviceId: String,
+        name: String,
+        bytes: ByteArray,
+        hash: String,
+    ): Boolean {
+        if (NearbySyncQueue.of(context).peer(deviceId).deliveredHash == hash) return false
+        if (sentOnLink.put(deviceId, hash) == hash) return false
+        val went = current.sync.send(deviceId, name, bytes)
+        if (!went) sentOnLink.remove(deviceId, hash)
+        return went
+    }
+
+    /**
+     * The device's sync file: into its mailbox, its older copies out, and
+     * kept until sync's next pass merges it. The same file again, from a
+     * device that sends it at every meeting as 0.6.8 did, is only answered.
+     */
     private suspend fun received(context: Context, event: KdeEvent.SyncFile) {
         val repository = SettingsRepository(context)
         if (!isSyncLocation(repository, event.deviceId)) return
         val dir = NearbySync.dir(context, event.deviceId) ?: return
         val owner = SyncNaming.installId(event.fileName) ?: return
-        dir.listFiles().orEmpty()
-            .filter { it.name != event.fileName && SyncNaming.installId(it.name) == owner }
-            .forEach { it.delete() }
-        runCatching { File(dir, event.fileName).writeBytes(event.bytes) }.onFailure { return }
-        SyncRunner.run(context, repository)
+        val hash = NearbySyncQueue.hashOf(event.bytes)
+        val target = File(dir, event.fileName)
+        val known = target.isFile && runCatching { NearbySyncQueue.hashOf(target.readBytes()) == hash }.getOrDefault(false)
+        if (!known) {
+            dir.listFiles().orEmpty()
+                .filter { it.name != event.fileName && SyncNaming.installId(it.name) == owner }
+                .forEach { it.delete() }
+            runCatching { target.writeBytes(event.bytes) }.onFailure { return }
+        }
+        // Kept: the device can stop counting it as waiting for us (#308).
+        engine?.sync?.ack(event.deviceId, event.fileName, hash)
+        NearbySyncQueue.of(context).received(event.deviceId, System.currentTimeMillis())
+        if (known) return
+        // Merged when sync would merge anything else, not at once: a pass
+        // here wrote a new file that went straight back to the sender, whose
+        // pass did the same, and each one went to every cloud location too.
+        // Soon after a change merges it a minute from now; on a schedule, at
+        // the next scheduled pass; only when asked, at the next Sync now.
+        val auto = repository.settings.first().autoBackup
+        if (auto.sync.mode == SyncMode.SOON) SyncScheduler.requestSoon(context, auto)
     }
 
     private fun notifyPairRequest(context: Context, event: KdeEvent.PairRequested) {
@@ -563,8 +772,8 @@ object KdeConnectHub {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         WmNotifications.post(context, NotificationKind.CONNECT, NotificationIds.CONNECT_PAIR) {
-            setContentTitle(context.getString(R.string.ime_kde_notify_pair_title, event.deviceName))
-            setContentText(context.getString(R.string.ime_kde_notify_pair_body, event.verificationKey))
+            setContentTitle(context.safeString(R.string.ime_kde_notify_pair_title, event.deviceName))
+            setContentText(context.safeString(R.string.ime_kde_notify_pair_body, event.verificationKey))
             setAutoCancel(true)
             // The request itself lapses; a notification that outlives it offers a button that does nothing.
             setTimeoutAfter(PAIR_NOTIFICATION_MS)
@@ -579,7 +788,7 @@ object KdeConnectHub {
             .setDataAndType(uri, KdeReceivedFiles.mimeOf(event.fileName) ?: "*/*")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         WmNotifications.post(context, NotificationKind.CONNECT, NotificationIds.CONNECT_EVENT) {
-            setContentTitle(context.getString(R.string.ime_kde_notify_file_title, event.deviceName))
+            setContentTitle(context.safeString(R.string.ime_kde_notify_file_title, event.deviceName))
             setContentText(event.fileName)
             setAutoCancel(true)
             setContentIntent(
@@ -597,10 +806,10 @@ object KdeConnectHub {
         val forever = untilMs == KdeClipboardPause.FOREVER
         val time = if (forever) "" else android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(untilMs))
         val body = when {
-            deviceName != null && forever -> context.getString(R.string.ime_kde_notify_paused_device_forever, deviceName)
-            deviceName != null -> context.getString(R.string.ime_kde_notify_paused_device_until, deviceName, time)
+            deviceName != null && forever -> context.safeString(R.string.ime_kde_notify_paused_device_forever, deviceName)
+            deviceName != null -> context.safeString(R.string.ime_kde_notify_paused_device_until, deviceName, time)
             forever -> context.getString(R.string.ime_kde_notify_paused_all_forever)
-            else -> context.getString(R.string.ime_kde_notify_paused_all_until, time)
+            else -> context.safeString(R.string.ime_kde_notify_paused_all_until, time)
         }
         val resume = PendingIntent.getBroadcast(
             context, 5,
@@ -688,6 +897,7 @@ object KdeConnectHub {
     const val KEYBOARD_LINGER_MS = 60_000L
     private const val LOW_BATTERY = 15
     private const val PAIR_NOTIFICATION_MS = 25_000L
+    private const val SEND_STALL_MS = 120_000L
     const val ACTION_ACCEPT = "com.wasimaster.wmkeyboard.kdeconnect.ACCEPT"
     const val ACTION_REJECT = "com.wasimaster.wmkeyboard.kdeconnect.REJECT"
     const val ACTION_RESUME_CLIPBOARD = "com.wasimaster.wmkeyboard.kdeconnect.RESUME_CLIPBOARD"

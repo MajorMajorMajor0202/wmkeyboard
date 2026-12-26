@@ -36,6 +36,11 @@
          taken only while its engine is running. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- The Remote tool (#1576) sends infrared through ConsumerIrManager on
+         phones that have an emitter. A normal permission, granted at install;
+         nothing is sent until a remote's button is pressed. Its network
+         remotes use the multicast lock above for SSDP and mDNS discovery. -->
+    <uses-permission android:name="android.permission.TRANSMIT_IR" />
     <!-- Sync with the copy in a private space or work profile (#1017) goes
          over 127.0.0.1, which Android 17 closes between profiles for every
          app. Declared so that the user can open it again with
@@ -222,6 +227,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- LiteRT 2's litert-api AAR declares a data-sync foreground service
+         permission for Play's AI pack downloads, which this app does not use
+         (ai-delivery is excluded where litert is added). -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
+        tools:node="remove" />
     <!-- Move to phone's clock (#1144): an alarm handed to the phone's own
          clock app through AlarmClock.ACTION_SET_ALARM, which the clock app
          checks this for. Install-time, never asked; used only on that tap. -->
@@ -238,6 +249,8 @@
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Most phones have no infrared emitter; the Remote tool's network remotes work without one. -->
+    <uses-feature android:name="android.hardware.consumerir" android:required="false" />
 
     <!--
          Televisions. Both lines are about the *store*, not about the code:
@@ -289,6 +302,17 @@
         <!-- The password manager the WM Pass tool types logins from. Its certificate is checked. -->
         <package android:name="com.wasimaster.wmpass" />
         <provider android:authorities="com.wasimaster.wmpass.keyboard" />
+        <!-- WM Translate, which the translate list's WM Translate row asks. Its certificate is checked. -->
+        <package android:name="com.wasimaster.wmtranslate" />
+        <provider android:authorities="com.wasimaster.wmtranslate.keyboard" />
+        <!-- WM Calendar, which the Calendar tool can read and add to. Its certificate is checked. -->
+        <package android:name="com.wasimaster.wmcalendar" />
+        <provider android:authorities="com.wasimaster.wmcalendar.keyboard" />
+        <!-- WM Chroma, the colour picker the WM Chroma tool and the colour chip ask. Its certificate is checked. -->
+        <package android:name="com.wasimaster.wmchroma" />
+        <provider android:authorities="com.wasimaster.wmchroma.keyboard" />
+        <!-- WM Notes, which the live notes bridge answers and the note editor opens. Its certificate is checked. -->
+        <package android:name="com.wasimaster.wmnotes" />
         <!-- AnkiDroid, its provider and its note editor, for the Look up card's
              Add to Anki (#765). -->
         <package android:name="com.ichi2.anki" />
@@ -306,10 +330,23 @@
              entry API 30+ hides it from PackageManager and the smart home tool
              would offer a Google Home row on a phone that cannot use one. -->
         <package android:name="com.google.android.apps.chromecast.app" />
+        <!-- Clock apps, so the toolbar's alarm icon counts only an alarm a
+             clock app set, not any app's wake-up booked as an alarm clock. -->
+        <intent>
+            <action android:name="android.intent.action.SHOW_ALARMS" />
+        </intent>
         <!-- Speech recognisers, so the phone's recognizer can be any app's
              recognition service and not only the default (#993). -->
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- The voice windows (RECOGNIZE_SPEECH) and other keyboards, the
+             dictation last resorts when no recognition service will start. -->
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
         </intent>
         <!-- Speech synthesisers, for the vocabulary card's speaker button when
              Wiktionary has no recording (or the network is not to be used). -->
@@ -380,6 +417,13 @@
         <intent>
             <action android:name="android.intent.action.SEND_MULTIPLE" />
             <data android:mimeType="*/*" />
+        </intent>
+        <!-- Apps that can supply a picture, for the settings app's sheet of
+             them, "Pick pictures with other apps" (#1619). -->
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT" />
+            <category android:name="android.intent.category.OPENABLE" />
+            <data android:mimeType="image/*" />
         </intent>
         <!-- Mail apps, for the bug-report and "report this generation" rows. -->
         <intent>
@@ -467,6 +511,19 @@
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="ocr,barcode" />
+
+        <!--
+             The Browser tool's pages (#1783) run on Android's WebView. No
+             usage statistics about this app go to Google from it, and it
+             checks addresses against Safe Browsing's list of dangerous
+             sites, which is its default, said here so that it stays so.
+        -->
+        <meta-data
+            android:name="android.webkit.WebView.MetricsOptOut"
+            android:value="true" />
+        <meta-data
+            android:name="android.webkit.WebView.EnableSafeBrowsing"
+            android:value="true" />
 
         <!--
              Lets the documentation site ask Chrome whether this app is
@@ -568,11 +625,15 @@
                  App Link opens the browser with no chooser, which lands on
                  the page and its button. That is the fallback, not a bug.
 
-                 Two exact paths, never a prefix: this claims /open and
-                 /open/, so reading any other page of the documentation still
-                 opens a browser. Query and fragment take no part in matching,
-                 so /open/?link=… and /open/#wmkeyboard://… both arrive.
-                 WebOpenLink turns what arrives back into a wmkeyboard://
+                 The paths: /open and everything under /open/, the short
+                 links under /o/, and every path that starts with a capital
+                 letter, which is a short link on its own (ShortLinks: a code
+                 always starts with A to Z, and no page of the site does), so
+                 reading the documentation still opens a browser. Query and
+                 fragment take no part in matching, so /open/?link=… and
+                 /open/#wmkeyboard://… both arrive. Every <data> in one filter
+                 combines with every other, so each path is claimed on both
+                 hosts. WebOpenLink turns what arrives back into a wmkeyboard://
                  address and hands it to the same two parsers as any other
                  link. The hosts are WebOpenLink.HOSTS; change both.
             -->
@@ -580,10 +641,38 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="wmkeyboard.pages.dev" android:path="/open" />
-                <data android:scheme="https" android:host="wmkeyboard.pages.dev" android:path="/open/" />
-                <data android:scheme="https" android:host="wmkeyboard.app" android:path="/open" />
-                <data android:scheme="https" android:host="wmkeyboard.app" android:path="/open/" />
+                <data android:scheme="https" />
+                <data android:host="wmkeyboard.pages.dev" />
+                <data android:host="wmkeyboard.app" />
+                <data android:path="/open" />
+                <data android:pathPrefix="/open/" />
+                <data android:pathPrefix="/o/" />
+                <data android:pathPrefix="/A" />
+                <data android:pathPrefix="/B" />
+                <data android:pathPrefix="/C" />
+                <data android:pathPrefix="/D" />
+                <data android:pathPrefix="/E" />
+                <data android:pathPrefix="/F" />
+                <data android:pathPrefix="/G" />
+                <data android:pathPrefix="/H" />
+                <data android:pathPrefix="/I" />
+                <data android:pathPrefix="/J" />
+                <data android:pathPrefix="/K" />
+                <data android:pathPrefix="/L" />
+                <data android:pathPrefix="/M" />
+                <data android:pathPrefix="/N" />
+                <data android:pathPrefix="/O" />
+                <data android:pathPrefix="/P" />
+                <data android:pathPrefix="/Q" />
+                <data android:pathPrefix="/R" />
+                <data android:pathPrefix="/S" />
+                <data android:pathPrefix="/T" />
+                <data android:pathPrefix="/U" />
+                <data android:pathPrefix="/V" />
+                <data android:pathPrefix="/W" />
+                <data android:pathPrefix="/X" />
+                <data android:pathPrefix="/Y" />
+                <data android:pathPrefix="/Z" />
             </intent-filter>
 
             <!--
@@ -625,13 +714,11 @@
              renaming either alias strands everyone who switched. An alias must
              also follow its target in this file. LauncherNameTest holds both.
 
-             Long-press the launcher icon → straight into a settings screen.
-             Static shortcuts, so the platform publishes them at install time
-             and there is no ShortcutManager code to keep in step. Android reads
-             them off the enabled launcher entry, hence one copy per alias. The
-             shortcut intents are explicit (they name MainActivity) and carry
-             the same wmkeyboard://settings links as the filter above. See
-             res/xml/shortcuts.xml and app/SettingsDeepLink.kt.
+             Long-press the launcher icon: the settings pages and tools the
+             user put there (Tools › Shortcuts to tools), published at run time
+             as dynamic shortcuts on whichever alias is enabled
+             (app/ToolShortcuts.kt, AppIconMenu). They were static shortcuts
+             here once, which nothing can reorder or take away.
         -->
         <activity-alias
             android:name="com.wasimaster.wmkeyboard.app.LauncherFullName"
@@ -643,9 +730,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
         </activity-alias>
         <activity-alias
             android:name="com.wasimaster.wmkeyboard.app.LauncherShortName"
@@ -657,9 +741,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
         </activity-alias>
 
         <!--
@@ -761,6 +842,10 @@
                 <data android:pathPattern=".*\\..*\\.wmstickers" />
                 <data android:pathPattern=".*\\..*\\..*\\.wmstickers" />
                 <data android:pathPattern=".*\\..*\\..*\\..*\\.wmstickers" />
+                <data android:pathPattern=".*\\.wmdynstickers" />
+                <data android:pathPattern=".*\\..*\\.wmdynstickers" />
+                <data android:pathPattern=".*\\..*\\..*\\.wmdynstickers" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.wmdynstickers" />
                 <data android:pathPattern=".*\\.wmicons" />
                 <data android:pathPattern=".*\\..*\\.wmicons" />
                 <data android:pathPattern=".*\\..*\\..*\\.wmicons" />
@@ -844,6 +929,10 @@
                 <data android:pathPattern=".*\\..*\\.wmstickers" />
                 <data android:pathPattern=".*\\..*\\..*\\.wmstickers" />
                 <data android:pathPattern=".*\\..*\\..*\\..*\\.wmstickers" />
+                <data android:pathPattern=".*\\.wmdynstickers" />
+                <data android:pathPattern=".*\\..*\\.wmdynstickers" />
+                <data android:pathPattern=".*\\..*\\..*\\.wmdynstickers" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.wmdynstickers" />
                 <data android:pathPattern=".*\\.wmicons" />
                 <data android:pathPattern=".*\\..*\\.wmicons" />
                 <data android:pathPattern=".*\\..*\\..*\\.wmicons" />
@@ -1009,6 +1098,70 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- "Add to WM Keyboard clipboard" in other apps' share sheets (#1556),
+             and the same under the short app name, one of the two at a time
+             (#1602, core/util/AppName.kt): shared text into the keyboard's
+             clipboard history. Mostly for a work profile or private space, whose tab in the personal share
+             sheet starts that profile's copy of the app with the one clip
+             chosen. Ships disabled; Settings › Clipboard › History switches
+             it on. Never rename the alias, share targets are remembered by
+             component name. -->
+        <activity
+            android:name="com.wasimaster.wmkeyboard.app.ClipShareActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.app.ClipShareAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/clip_share_label"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ClipShareActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.app.ClipShareAliasShort"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/clip_share_label_short"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ClipShareActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- "Add to My GIFs" in other apps' share sheets (#1652): one video,
+             which becomes a GIF in the user's own offline pack once they have
+             picked the part to use. It takes videos only, one at a time. What
+             else the app offers for a shared video (Send to computer, Send
+             with WM Keyboard) is there as before. Never rename the alias,
+             share targets are remembered by component name. -->
+        <activity
+            android:name="com.wasimaster.wmkeyboard.app.VideoGifShareActivity"
+            android:enableOnBackInvokedCallback="true"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.WMKeyboard.Import" />
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.app.VideoGifShareAlias"
+            android:exported="true"
+            android:label="@string/video_gif_share_label"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.VideoGifShareActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity-alias>
+
         <activity
             android:name="com.wasimaster.wmkeyboard.app.ImportLinkActivity"
             android:enableOnBackInvokedCallback="true"
@@ -1148,7 +1301,8 @@
              encrypted link through a Send instance, or a device nearby. The
              alias is switched on by the keyboard while the tool and its share
              sheet setting are on; never rename it, share targets remember
-             component names. -->
+             component names. The second is the same entry under the short app
+             name, and at most one of the two is on (core/util/AppName.kt). -->
         <activity
             android:name="com.wasimaster.wmkeyboard.app.send.SendShareActivity"
             android:excludeFromRecents="true"
@@ -1160,6 +1314,19 @@
             android:enabled="false"
             android:exported="true"
             android:label="@string/send_share_label"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.send.SendShareActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.app.SendShareAliasShort"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/send_share_label_short"
             android:targetActivity="com.wasimaster.wmkeyboard.app.send.SendShareActivity">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -1253,14 +1420,17 @@
             </intent-filter>
         </activity>
         <!--
-             A keyboard tool on the home screen (#970): Add to home screen on a
-             tool's page pins a shortcut here. A text box of its own brings the
-             keyboard up with the tool's panel open, so a level or a compass
-             works like an app. Exported for the launchers that pin through the
-             old install-shortcut broadcast; the extra is checked against the
+             A keyboard tool opened from outside the keyboard (#970): its icon
+             on the home screen, its entry in the app list (the aliases below),
+             the app icon's menu, a search result or its page. A tool the
+             keyboard runs full screen opens full screen; any other brings the
+             keyboard up over a text box of its own with the tool's panel
+             open. Exported for the launchers that pin through the old
+             install-shortcut broadcast; the extra is checked against the
              tools with a panel and nothing else is read. Each tool is a
-             document of its own, so the compass and the clock are two entries
-             in Recents to switch between, and opening one again comes back to it.
+             document of its own, so the compass and the calculator are two
+             entries in Recents to switch between, and opening one again comes
+             back to it.
         -->
         <activity
             android:name="com.wasimaster.wmkeyboard.app.ToolShortcutActivity"
@@ -1271,6 +1441,836 @@
             android:theme="@style/Theme.WMKeyboard"
             android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
         <!--
+             The clock as the phone's clock app (#1797): what a tap on the
+             shade's clock starts with no alarm set. Off here, and switched on
+             only while no other app answers, so nobody with a clock app gets
+             a chooser (ClockAppEntry).
+        -->
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.app.ClockAppEntry"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_clock"
+            android:label="@string/ime_tool_clock"
+            android:roundIcon="@mipmap/ic_tool_app_clock"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SHOW_ALARMS" />
+                <action android:name="android.intent.action.SHOW_TIMERS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+        <!--
+             The Browser tool as an app that opens web links (Telegram 17696):
+             what Android lists in its "Open with" sheet. Off here, and
+             switched on only by Open links from other apps on the tool's
+             page (BrowserLinkEntry); it passes the link on to the tool's full
+             screen and finishes.
+        -->
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.app.BrowserLinkEntry"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_browser"
+            android:label="@string/browser_link_entry_label"
+            android:roundIcon="@mipmap/ic_tool_app_browser"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+        </activity-alias>
+        <!--
+             A tool's own entry in the app list, one per tool with a panel,
+             each off until its switch on the tool's page (or on Tools ›
+             Shortcuts to tools) turns it on. The component state is the
+             setting (ToolAppList), so renaming one drops it from every list
+             it was in. Generated with the icons they wear.
+        -->
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.EMOJI"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_emoji"
+            android:label="@string/ime_tool_emoji"
+            android:roundIcon="@mipmap/ic_tool_app_emoji"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.CLIPBOARD"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_clipboard"
+            android:label="@string/ime_tool_clipboard"
+            android:roundIcon="@mipmap/ic_tool_app_clipboard"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.SNIPPETS"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_snippets"
+            android:label="@string/ime_tool_snippets"
+            android:roundIcon="@mipmap/ic_tool_app_snippets"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.TEXT_EDIT"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_text_edit"
+            android:label="@string/ime_tool_text_edit"
+            android:roundIcon="@mipmap/ic_tool_app_text_edit"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.TRACKPAD"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_trackpad"
+            android:label="@string/ime_tool_trackpad"
+            android:roundIcon="@mipmap/ic_tool_app_trackpad"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.COMPASS"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_compass"
+            android:label="@string/ime_tool_compass"
+            android:roundIcon="@mipmap/ic_tool_app_compass"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.LEVEL"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_level"
+            android:label="@string/fonts_tool_level_title"
+            android:roundIcon="@mipmap/ic_tool_app_level"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.MOON_PHASE"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_moon_phase"
+            android:label="@string/fonts_tool_moon_phase_title"
+            android:roundIcon="@mipmap/ic_tool_app_moon_phase"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.WEATHER"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_weather"
+            android:label="@string/ime_tool_weather"
+            android:roundIcon="@mipmap/ic_tool_app_weather"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.CALENDAR"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_calendar"
+            android:label="@string/ime_tool_calendar"
+            android:roundIcon="@mipmap/ic_tool_app_calendar"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.THEMES"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_themes"
+            android:label="@string/ime_tool_themes"
+            android:roundIcon="@mipmap/ic_tool_app_themes"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.SOUND_HAPTICS"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_sound_haptics"
+            android:label="@string/ime_tool_sound_haptics"
+            android:roundIcon="@mipmap/ic_tool_app_sound_haptics"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.NUMPAD"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_numpad"
+            android:label="@string/ime_tool_numpad"
+            android:roundIcon="@mipmap/ic_tool_app_numpad"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.HANDWRITING"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_handwriting"
+            android:label="@string/ime_tool_handwriting"
+            android:roundIcon="@mipmap/ic_tool_app_handwriting"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.CAMERA"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_camera"
+            android:label="@string/ime_tool_camera"
+            android:roundIcon="@mipmap/ic_tool_app_camera"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.DICTIONARY"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_dictionary"
+            android:label="@string/ime_tool_dictionary"
+            android:roundIcon="@mipmap/ic_tool_app_dictionary"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.VOCABULARY"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_vocabulary"
+            android:label="@string/ime_tool_vocabulary"
+            android:roundIcon="@mipmap/ic_tool_app_vocabulary"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.TRANSLATE"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_translate"
+            android:label="@string/ime_tool_translate"
+            android:roundIcon="@mipmap/ic_tool_app_translate"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.GIF"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_gif"
+            android:label="@string/ime_tool_gif"
+            android:roundIcon="@mipmap/ic_tool_app_gif"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.STICKER"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_sticker"
+            android:label="@string/ime_tool_sticker"
+            android:roundIcon="@mipmap/ic_tool_app_sticker"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.WEB_SEARCH"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_web_search"
+            android:label="@string/fonts_tool_web_search_title"
+            android:roundIcon="@mipmap/ic_tool_app_web_search"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.IMAGE_SEARCH"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_image_search"
+            android:label="@string/fonts_tool_image_search_title"
+            android:roundIcon="@mipmap/ic_tool_app_image_search"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.OCR"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_ocr"
+            android:label="@string/fonts_tool_ocr_title"
+            android:roundIcon="@mipmap/ic_tool_app_ocr"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.QR_SCAN"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_qr_scan"
+            android:label="@string/fonts_tool_qr_scan_title"
+            android:roundIcon="@mipmap/ic_tool_app_qr_scan"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.DOC_SCAN"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_doc_scan"
+            android:label="@string/fonts_tool_doc_scan_title"
+            android:roundIcon="@mipmap/ic_tool_app_doc_scan"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.VOICE"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_voice"
+            android:label="@string/fonts_tool_voice_title"
+            android:roundIcon="@mipmap/ic_tool_app_voice"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.GRAMMAR"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_grammar"
+            android:label="@string/fonts_tool_grammar_title"
+            android:roundIcon="@mipmap/ic_tool_app_grammar"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.WIKIPEDIA"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_wikipedia"
+            android:label="@string/ime_tool_wikipedia"
+            android:roundIcon="@mipmap/ic_tool_app_wikipedia"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.SYMBOLS"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_symbols"
+            android:label="@string/fonts_tool_symbols_title"
+            android:roundIcon="@mipmap/ic_tool_app_symbols"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.CALCULATOR"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_calculator"
+            android:label="@string/ime_tool_calculator"
+            android:roundIcon="@mipmap/ic_tool_app_calculator"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.UNIT_CONVERT"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_unit_convert"
+            android:label="@string/fonts_tool_unit_convert_title"
+            android:roundIcon="@mipmap/ic_tool_app_unit_convert"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.CURRENCY"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_currency"
+            android:label="@string/fonts_tool_currency_title"
+            android:roundIcon="@mipmap/ic_tool_app_currency"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.QR_GEN"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_qr_gen"
+            android:label="@string/fonts_tool_qr_gen_title"
+            android:roundIcon="@mipmap/ic_tool_app_qr_gen"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.PASSWORD_GEN"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_password_gen"
+            android:label="@string/fonts_tool_password_gen_title"
+            android:roundIcon="@mipmap/ic_tool_app_password_gen"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.AI"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_ai"
+            android:label="@string/fonts_tool_ai_title"
+            android:roundIcon="@mipmap/ic_tool_app_ai"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.MODES"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_modes"
+            android:label="@string/fonts_tool_modes_title"
+            android:roundIcon="@mipmap/ic_tool_app_modes"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.TYPING_TEST"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_typing_test"
+            android:label="@string/fonts_tool_typing_test_title"
+            android:roundIcon="@mipmap/ic_tool_app_typing_test"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.MEDIA_CONTROL"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_media_control"
+            android:label="@string/fonts_tool_media_control_title"
+            android:roundIcon="@mipmap/ic_tool_app_media_control"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.PLUGINS"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_plugins"
+            android:label="@string/ime_tool_plugins"
+            android:roundIcon="@mipmap/ic_tool_app_plugins"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.APP_LAUNCHER"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_app_launcher"
+            android:label="@string/fonts_tool_app_launcher_title"
+            android:roundIcon="@mipmap/ic_tool_app_app_launcher"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.LEARN_FROM_TEXT"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_learn_from_text"
+            android:label="@string/ime_tool_learn_from_text"
+            android:roundIcon="@mipmap/ic_tool_app_learn_from_text"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.KDE_CONNECT"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_kde_connect"
+            android:label="@string/ime_tool_kde_connect"
+            android:roundIcon="@mipmap/ic_tool_app_kde_connect"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.FIND_REPLACE"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_find_replace"
+            android:label="@string/ime_tool_find_replace"
+            android:roundIcon="@mipmap/ic_tool_app_find_replace"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.NOTES"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_notes"
+            android:label="@string/ime_tool_notes"
+            android:roundIcon="@mipmap/ic_tool_app_notes"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.AI_REPLY"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_ai_reply"
+            android:label="@string/ime_tool_ai_reply"
+            android:roundIcon="@mipmap/ic_tool_app_ai_reply"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.LOCATION"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_location"
+            android:label="@string/ime_tool_location"
+            android:roundIcon="@mipmap/ic_tool_app_location"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.CLOCK"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_clock"
+            android:label="@string/ime_tool_clock"
+            android:roundIcon="@mipmap/ic_tool_app_clock"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.HOME_ASSISTANT"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_home_assistant"
+            android:label="@string/ime_tool_home_assistant"
+            android:roundIcon="@mipmap/ic_tool_app_home_assistant"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.GALLERY"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_gallery"
+            android:label="@string/ime_tool_gallery"
+            android:roundIcon="@mipmap/ic_tool_app_gallery"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.TEXT_REPEAT"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_text_repeat"
+            android:label="@string/fonts_tool_text_repeat_title"
+            android:roundIcon="@mipmap/ic_tool_app_text_repeat"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.SEND_FILES"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_send_files"
+            android:label="@string/ime_tool_send_files"
+            android:roundIcon="@mipmap/ic_tool_app_send_files"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.TODO"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_todo"
+            android:label="@string/ime_tool_todo"
+            android:roundIcon="@mipmap/ic_tool_app_todo"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.WM_PASS"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_wm_pass"
+            android:label="@string/ime_tool_wm_pass"
+            android:roundIcon="@mipmap/ic_tool_app_wm_pass"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.EMOJI_MIX"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_emoji_mix"
+            android:label="@string/ime_tool_emoji_mix"
+            android:roundIcon="@mipmap/ic_tool_app_emoji_mix"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.MUSIC_ID"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_music_id"
+            android:label="@string/ime_tool_music_id"
+            android:roundIcon="@mipmap/ic_tool_app_music_id"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.SPEED_TEST"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_speed_test"
+            android:label="@string/fonts_tool_speed_test_title"
+            android:roundIcon="@mipmap/ic_tool_app_speed_test"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.FILES"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_files"
+            android:label="@string/ime_tool_files"
+            android:roundIcon="@mipmap/ic_tool_app_files"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.WM_CHROMA"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_wm_chroma"
+            android:label="@string/ime_tool_wm_chroma"
+            android:roundIcon="@mipmap/ic_tool_app_wm_chroma"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.REMOTE"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_remote"
+            android:label="@string/ime_tool_remote"
+            android:roundIcon="@mipmap/ic_tool_app_remote"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.tool.BROWSER"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tool_app_browser"
+            android:label="@string/ime_tool_browser"
+            android:roundIcon="@mipmap/ic_tool_app_browser"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.ToolShortcutActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!--
              The AI chat as a sheet over the app the user was in (#697). Opened
              by the floating AI button with the screen's text, and by "Ask AI"
              in the text selection menu with the selected text. Either way the
@@ -1279,9 +2279,9 @@
              each time, so closing it lands back in the app it was opened over.
         -->
         <!--
-             WM Pass's "Use a place from WM Keyboard". Exported for WM Pass to
-             start for a result; the activity itself answers only WM Pass,
-             checked by its signing certificate.
+             WM Pass's and WM Notes' "Use a place from WM Keyboard". Exported
+             for them to start for a result; the activity itself answers only
+             those two, checked by their signing certificates.
         -->
         <activity
             android:name="com.wasimaster.wmkeyboard.app.PlaceShareActivity"
@@ -1386,6 +2386,23 @@
             android:theme="@style/Theme.WMKeyboard.Sheet" />
 
         <!--
+             The app lock's check in front of a tool of the keyboard's (#1811),
+             over the app the keyboard is open in. Started by the keyboard.
+             Not rebuilt when the phone turns, so the check that is up keeps
+             answering to the window that raised it.
+        -->
+        <activity
+            android:name="com.wasimaster.wmkeyboard.app.lock.ToolUnlockActivity"
+            android:configChanges="colorMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
+            android:enableOnBackInvokedCallback="true"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/privacy_lock_title"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.wasimaster.wmkeyboard.toolunlock"
+            android:theme="@style/Theme.WMKeyboard.Import" />
+
+        <!--
              The Look up card (#765): a word from another app, defined over it.
              Opened by the floating button's Look up with the text around a
              tapped word, and by "Look up" in the text selection menu (the alias
@@ -1429,6 +2446,15 @@
             android:exported="false"
             android:label="@string/share_sheet_title"
             android:theme="@style/Theme.WMKeyboard.Sheet" />
+        <!-- The sheet of apps a picture can be picked with (#1619). It runs in
+             the asking screen's task, so the pick can be handed back. -->
+        <activity
+            android:name="com.wasimaster.wmkeyboard.app.PicturePickActivity"
+            android:enableOnBackInvokedCallback="true"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/picture_pick_title"
+            android:theme="@style/Theme.WMKeyboard.Sheet" />
         <activity
             android:name="com.wasimaster.wmkeyboard.app.TextActionsActivity"
             android:enableOnBackInvokedCallback="true"
@@ -1442,6 +2468,20 @@
             android:label="@string/text_actions_menu_label"
             android:targetActivity="com.wasimaster.wmkeyboard.app.TextActionsActivity">
             <intent-filter android:label="@string/text_actions_menu_label">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+        <!-- The same entry under the short app name; at most one of the two is
+             on (core/util/AppName.kt). -->
+        <activity-alias
+            android:name="com.wasimaster.wmkeyboard.app.TextActionsSelectionMenuShort"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/app_name_short"
+            android:targetActivity="com.wasimaster.wmkeyboard.app.TextActionsActivity">
+            <intent-filter android:label="@string/app_name_short">
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
@@ -1535,6 +2575,28 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- The notes vault's folder (#1211): Android's folder picker, the same
+             shape, for an Obsidian or Zettel Notes vault. -->
+        <activity
+            android:name="com.wasimaster.wmkeyboard.app.VaultPickActivity"
+            android:enableOnBackInvokedCallback="true"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- One alarm's own sound, from the Clock tool (#1791): Android's
+             sound list or its file picker, the same shape. -->
+        <activity
+            android:name="com.wasimaster.wmkeyboard.app.ClockSoundPickActivity"
+            android:enableOnBackInvokedCallback="true"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- The gallery editor's "Replace the original" (#708): Android's consent
              dialog for changing a photo another app made, which only an
              activity can ask for. -->
@@ -1577,6 +2639,16 @@
              shows Android's own consent dialog for deleting the screenshot a
              reply was drafted from. No noHistory, for the reason the scanner
              below has none: the dialog's result comes back to this activity. -->
+        <!-- Invisible trampoline that opens the phone's voice window when no
+             recognition service will start for the keyboard; the words are
+             committed once the field has the keyboard back. -->
+        <activity
+            android:name="com.wasimaster.wmkeyboard.app.VoiceWindowActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name="com.wasimaster.wmkeyboard.app.ReplyShotDeleteActivity"
             android:excludeFromRecents="true"
@@ -1649,13 +2721,50 @@
         </provider>
 
         <!-- What the keyboard's file manager picks, read by the tool that asked
-             the way it reads a pick from Android's picker. Not exported, and it
-             grants nothing: only this process can reach it. LocalFilesProvider
-             says why, and src/play removes it. -->
+             the way it reads a pick from Android's picker. Not exported. It
+             grants one file, read only, to the app the Files tool's Open with
+             hands it to, and nothing else. LocalFilesProvider says why, and
+             src/play removes it. -->
+        <!-- WM Calendar's way in: call("ai_config") only, from the real WM Calendar (its certificate
+             is checked on every call), and the AI setup only once the person shares it in the
+             Calendar tool's settings. -->
+        <provider
+            android:name="com.wasimaster.wmkeyboard.ime.wmcalendar.CalendarBridgeProvider"
+            android:authorities="${applicationId}.calendar"
+            android:exported="true" />
+
+        <!-- WM Translate's way in: call() only, from the real WM Translate (its certificate is
+             checked on every call), and the translate setup only once the person shares it in
+             the Translate tool's settings. -->
+        <provider
+            android:name="com.wasimaster.wmkeyboard.ime.wmtranslate.TranslateBridgeProvider"
+            android:authorities="${applicationId}.translate"
+            android:exported="true" />
+
+        <!-- WM Notes' live way into the notes: call() only, from the real WM Notes (its
+             certificate is checked on every call), and the notes only once the person shares
+             them in the Notes tool's settings. -->
+        <provider
+            android:name="com.wasimaster.wmkeyboard.ime.wmnotes.NotesBridgeProvider"
+            android:authorities="${applicationId}.notes"
+            android:exported="true" />
+
         <provider
             android:name="com.wasimaster.wmkeyboard.core.files.LocalFilesProvider"
             android:authorities="${applicationId}.localfiles"
-            android:exported="false" />
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!-- Files on the servers and clouds the Files tool browses (the backup
+             locations), read only, fetched into the cache on open. Not
+             exported: another app reaches one file only through the grant a
+             Share or Open with gives it. In every build, Play's included,
+             since it needs no storage permission. -->
+        <provider
+            android:name="com.wasimaster.wmkeyboard.core.files.RemoteFilesProvider"
+            android:authorities="${applicationId}.remotefiles"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <!-- Same trampoline pattern for the file manager's storage pair, on
              Android 7 to 10. From Android 11 it asks through SpecialAccessActivity. -->
@@ -1830,6 +2939,48 @@
                 android:resource="@xml/system_buttons_service" />
         </service>
 
+        <!-- The Trackpad tool's mouse mode (#1411) on a phone without Shizuku.
+             Its one action is touching the screen where the keyboard's own
+             mouse pointer is (dispatchGesture), and only while the user
+             clicks, scrolls or drags on the trackpad. Reads nothing: no window
+             content, no window list, no events. Off until the user enables it
+             in Settings › Accessibility, behind its own disclosure. Same
+             process as the keyboard, which calls it directly. See
+             TouchMouseService. -->
+        <service
+            android:name="com.wasimaster.wmkeyboard.core.accessibility.TouchMouseService"
+            android:exported="true"
+            android:label="@string/touch_mouse_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/touch_mouse_service" />
+        </service>
+
+        <!-- All five services above as one entry (WMAccessibilityService), for
+             the user who picks Privacy › Permissions › One accessibility
+             entry. Disabled here, so it is not listed until that switch turns
+             it on and the five off (AccessibilityEntries.setMerged); the two
+             are never listed together. It runs the same parts as the five,
+             each only when its feature asks. Same process as the keyboard.
+             Never rename the component: the grant is stored against it. -->
+        <service
+            android:name="com.wasimaster.wmkeyboard.core.accessibility.WMAccessibilityService"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/combined_accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/combined_accessibility_service" />
+        </service>
+
         <!-- Notification listener with two jobs, both user-visible. The
              media-control tool needs it because the platform hands the active
              media session only to an enabled listener. One-time-code capture
@@ -1881,6 +3032,13 @@
              :feature:ime, next to the keyboard it talks to. -->
         <receiver
             android:name="com.wasimaster.wmkeyboard.ime.KeyboardControlReceiver"
+            android:exported="false" />
+
+        <!-- Told when the launcher has pinned a home-screen icon (#1645). Not
+             exported: only the PendingIntent handed over with the request
+             names it. -->
+        <receiver
+            android:name="com.wasimaster.wmkeyboard.app.ShortcutPinnedReceiver"
             android:exported="false" />
 
         <!-- The clock tool: alarm and timer wake-ups, the buttons on its
@@ -2013,6 +3171,18 @@
             android:exported="true"
             android:icon="@drawable/ic_qs_floating_button"
             android:label="@string/qs_floating_button_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- The privacy shade up and down as a Quick Settings tile (#1428). -->
+        <service
+            android:name="com.wasimaster.wmkeyboard.app.PrivacyShadeTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_privacy_shade"
+            android:label="@string/qs_privacy_shade_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

@@ -275,6 +275,23 @@ class SettingsCrumbTrailTest {
     }
 
     @Test
+    fun `a sibling picked from under a seeded step replaces that step`() {
+        // #1583: Keyboard modes opened from search reads Home › Advanced ›
+        // Keyboard modes, with Advanced seeded. Picking Appearance beside
+        // Advanced pops to Home and opens Appearance at once, so Home is
+        // never drawn to trim the trail itself.
+        val walk = walkTo("a" to "Home")
+        walk.trail.seed(listOf(SettingsCrumb("seed:Advanced", "Advanced", "advanced")))
+        walk.push("b", "Keyboard modes")
+
+        walk.trail.goTo(walk.trail.path.first { it.entryId == "a" })
+        walk.push("c", "Appearance")
+
+        assertEquals(listOf("a", "c"), walk.stack)
+        assertEquals(listOf("Home", "Appearance"), walk.trail.path.map { it.title })
+    }
+
+    @Test
     fun `a saved path remembers which steps nobody opened`() {
         val walk = walkTo("a" to "Home")
         walk.trail.seed(listOf(SettingsCrumb("seed:Typing", "Typing", "typing")))
@@ -285,5 +302,36 @@ class SettingsCrumbTrailTest {
         val restored = SettingsCrumbTrail.Saver.restore(saved)!!
 
         assertEquals(listOf(false, true, false), restored.path.map { it.seeded })
+    }
+
+    @Test
+    fun `a result the assistant opened wears its own path, and back returns to the assistant`() {
+        // Copying a link there wrote "Home › Extensions › Settings assistant ›
+        // Stickers › Offer your stickers as you type".
+        val walk = walkTo("a" to "Home", "b" to "Extensions", "c" to "Settings assistant")
+        // Stickers is a page right under Home, so nothing is seeded.
+        walk.trail.seed(emptyList(), cover = true)
+        walk.push("d", "Stickers")
+
+        assertEquals(listOf("Home"), walk.titles(walk.trail.ancestorsOf("d")))
+        assertEquals(listOf("Home", "Stickers"), walk.titles(walk.trail.path))
+
+        walk.trail.forget(walk.stack.removeAt(walk.stack.lastIndex))
+        walk.back("c", "Settings assistant")
+        assertEquals(listOf("Home", "Extensions", "Settings assistant"), walk.titles(walk.trail.path))
+    }
+
+    @Test
+    fun `a saved path remembers which steps a jump covered`() {
+        val walk = walkTo("a" to "Home", "b" to "Settings assistant")
+        walk.trail.seed(listOf(SettingsCrumb("seed:Typing", "Typing", "typing")), cover = true)
+        walk.push("c", "Personal dictionary")
+        val scope = SaverScope { true }
+
+        val saved = with(SettingsCrumbTrail.Saver) { scope.save(walk.trail) }!!
+        val restored = SettingsCrumbTrail.Saver.restore(saved)!!
+
+        assertEquals(listOf("Home", "Typing", "Personal dictionary"), restored.path.map { it.title })
+        assertEquals(listOf("Home", "Typing"), restored.ancestorsOf("c").map { it.title })
     }
 }

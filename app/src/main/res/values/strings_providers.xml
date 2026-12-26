@@ -23,6 +23,7 @@
     <string name="providers_open">Open settings</string>
     <!-- A provider's own screen (ProviderPage.kt). -->
     <string name="providers_page_on_title">Use this provider</string>
+    <string name="providers_page_on_info">Puts this provider to use. The tool asks it when its turn comes in the order of the list, so a provider higher in the list is asked first. Turn this off to keep the provider set up and stop the tool asking it.</string>
     <!-- %1$s is the tool, such as Translate. -->
     <string name="providers_page_on_subtitle">%1$s asks it in its place on the list</string>
     <!-- %1$s is the tool, such as Translate. -->
@@ -46,6 +47,8 @@
     <string name="providers_status_needs_model">Needs a model name</string>
     <string name="providers_status_needs_packs">Import a GIF pack first</string>
     <string name="providers_status_unavailable">Not available in this build</string>
+    <string name="providers_type_plugin_by">From the plugin %1$s</string>
+    <string name="providers_status_plugin_off">Its plugin is off or removed</string>
     <string name="providers_status_unknown">Added by a newer version of the app</string>
     <string name="providers_status_off">Off</string>
     <!-- A LanguageTool row in the grammar tool's list. %1$s is the server's host. -->
@@ -76,6 +79,8 @@
     <!-- A download whose size is not known yet. -->
     <string name="providers_summary_downloading_wait">Downloading</string>
     <string name="providers_summary_paused">Download paused</string>
+    <!-- A downloaded file an update replaces; the page it opens has the download. -->
+    <string name="providers_summary_outdated">Newer version out, open to update</string>
     <!-- The other models on the phone besides the one named before it. -->
     <plurals name="providers_summary_more_models">
         <item quantity="one">%1$d more model</item>
@@ -102,6 +107,10 @@
     <!-- The phone's speech recognizer, set to always use the recognizer service. -->
     <string name="providers_summary_system_online">Always the recognizer service</string>
     <string name="providers_summary_deepl_write">DeepL Write on</string>
+    <!-- A LibreSpeed speed test row: the server picked from the public list, and the company that runs it. -->
+    <string name="providers_summary_librespeed_server">%1$s</string>
+    <string name="providers_summary_librespeed_sponsored">%1$s, run by %2$s</string>
+    <string name="providers_summary_librespeed_pick">Pick a server</string>
     <string name="providers_usage_title">Usage</string>
     <string name="providers_usage_month_title">This month on this phone</string>
     <string name="providers_usage_none">Nothing sent yet</string>
@@ -133,6 +142,22 @@
     <string name="providers_usage_window_plan_named">on the %1$s plan</string>
     <string name="providers_usage_resets">starts again %1$s</string>
     <string name="providers_usage_seen">seen %1$s</string>
+    <string name="providers_usage_unit_characters">characters</string>
+    <!-- Brave's prepaid plans (#1385): the monthly quota header says 0, meaning no cap, and the account's credit is not reported. -->
+    <string name="providers_usage_uncapped">No monthly cap: searches are paid from your account\'s credit, which the service does not report</string>
+    <string name="providers_usage_estimate_title">Free credit left</string>
+    <!-- %1$s searches left, %2$s searches the month's free credit pays for (Brave: 1,000). -->
+    <string name="providers_usage_estimate">About %1$s of %2$s free searches left this month, by this phone\'s count. Searches made elsewhere with the same key are not counted.</string>
+    <!-- #1382: the screen listing every paid or limited service. -->
+    <string name="providers_credits_title">Credit and usage</string>
+    <string name="providers_credits_subtitle">What is left with each paid or limited service: search, AI, translation</string>
+    <string name="providers_credits_link_subtitle">Every paid or limited service on one screen</string>
+    <string name="providers_credits_empty">None of the services you have switched on is paid or limited. Brave Search, Tavily, DeepL with your own key and the online AI services are listed here once they are on.</string>
+    <string name="providers_credits_check_all_title">Check all</string>
+    <string name="providers_credits_check_all_subtitle">Asks each service that can say for what is left on your account</string>
+    <!-- %1$s is a count like "12 requests". -->
+    <string name="providers_credits_counted">This month on this phone: %1$s</string>
+    <string name="search_kw_provider_credits">credit credits balance quota usage limit remaining paid api key brave tavily deepl openrouter deepseek</string>
     <string name="providers_summary_privatemode_phone">Encrypted on this phone, attestation not checked</string>
     <string name="providers_summary_privatemode_proxy">Through your Privatemode proxy</string>
 
@@ -149,6 +174,8 @@
     <string name="providers_type_use_existing">Use %1$s</string>
     <string name="providers_type_existing_key">%1$s, key ending %2$s</string>
     <string name="providers_type_new_server">Add another server</string>
+    <string name="providers_preset_online">OpenAI-compatible service at %1$s. Paste its key and pick a model.</string>
+    <string name="providers_preset_server">OpenAI-compatible server you run. The address points at this phone; change it to your computer\'s.</string>
     <string name="providers_tag_free">Free software</string>
     <string name="providers_tag_on_device">On the phone</string>
     <string name="providers_tag_self_hosted">Your own server</string>
@@ -183,11 +210,19 @@
     <string name="providers_field_model_checkpoint_hint">Optional. The checkpoint\'s file name as the server lists it; empty uses the server\'s own.</string>
     <string name="providers_field_key_borrowed_hint">Optional. Empty uses the key you set up for the same service on the AI list.</string>
     <string name="providers_field_key_automatic1111_hint">Optional. user:password when the web UI was started with --api-auth.</string>
+    <string name="providers_field_key_searxng_hint">Optional. For an instance behind a login: user:password for basic auth, or a token the proxy in front checks.</string>
     <string name="providers_field_account">Account ID</string>
     <string name="providers_field_account_hint">On the Cloudflare dashboard: Workers AI, then Use REST API.</string>
+    <string name="providers_field_temperature">Temperature</string>
+    <string name="providers_field_temperature_hint">From 0 to 2. Lower is steadier, higher more varied. Blank uses the provider\'s default.</string>
+    <string name="providers_field_top_p">Top P</string>
+    <string name="providers_field_top_p_hint">From 0 to 1. Lower keeps to the likeliest words. Blank uses the provider\'s default.</string>
+    <string name="providers_field_sampling_bad">Not a number in range, so the provider\'s default is used.</string>
+    <string name="providers_field_sampling_skipped">Models that refuse these are sent neither: thinking models, OpenAI\'s reasoning models, and on Claude top_p whenever a temperature is set.</string>
     <string name="providers_field_secret">Access secret</string>
     <string name="providers_field_secret_hint">The project\'s access secret from the ACRCloud console. Signs each request together with the key.</string>
     <string name="providers_field_path">Endpoint path</string>
+    <string name="providers_field_path_ai_hint">Optional. For a service whose chat route is not /chat/completions, such as /v1/generate. It is added to the address as typed; a whole address with https:// replaces it. Leave it empty for /chat/completions</string>
     <string name="providers_field_path_hint">Optional. For a server with its own route, such as /v1/transcribe. It is added to the address as typed. Leave it empty to use /audio/transcriptions</string>
     <string name="providers_field_model_required_hint">Required. A model that can read images, for example qwen2.5vl:7b.</string>
     <string name="providers_field_engine">Engine</string>

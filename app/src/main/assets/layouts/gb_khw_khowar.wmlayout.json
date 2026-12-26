@@ -5,6 +5,9 @@
     "id": "asset_gb_khw_khowar",
     "name": "Khowar (Gboard)",
     "langId": "khw",
+    "ruleSets": [
+      "arabic_hamza"
+    ],
     "version": 1,
     "layers": {
       "letters": {
@@ -676,10 +679,12 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
+              "output": ">",
               "longPress": [
-                "!",
-                "?"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Comma"
             },
@@ -697,14 +702,12 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
+              "output": "<",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Period"
             },

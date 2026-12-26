@@ -7,6 +7,7 @@ import android.content.Intent
 import android.text.format.Formatter
 import androidx.core.app.NotificationCompat
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.notify.NotificationIds
 import com.wasimaster.wmkeyboard.core.notify.NotificationKind
@@ -29,13 +30,17 @@ import com.wasimaster.wmkeyboard.core.notify.WmNotifications
  */
 internal object UpdateNotifications {
 
-    /** Redraws the shade for one state. Called for every state the manager reaches. */
-    fun render(context: Context, state: UpdateState) {
+    /**
+     * Redraws the shade for one state. Called for every state the manager
+     * reaches. With the app [appInFront] the card already says how it ended,
+     * so nothing is posted about that (#1877).
+     */
+    fun render(context: Context, state: UpdateState, appInFront: Boolean) {
         when (state) {
             is UpdateState.Downloading -> downloading(context, state)
-            UpdateState.Downloaded -> ready(context)
+            UpdateState.Downloaded -> if (appInFront) clear(context) else ready(context)
             is UpdateState.Failed ->
-                if (state.cancelled) clear(context) else failed(context, state)
+                if (state.cancelled || appInFront) clear(context) else failed(context, state)
             // Nothing in flight and nothing waiting: an offer nobody has
             // accepted belongs on the card, not in the shade, and an install
             // that is running is about to take the process with it anyway.
@@ -59,7 +64,7 @@ internal object UpdateNotifications {
             setContentTitle(context.getString(R.string.update_notify_downloading_title))
             if (state.totalBytes > 0L) {
                 setContentText(
-                    context.getString(
+                    context.safeString(
                         CommonR.string.common_notify_download_progress,
                         Formatter.formatShortFileSize(context, state.bytesDownloaded),
                         Formatter.formatShortFileSize(context, state.totalBytes),

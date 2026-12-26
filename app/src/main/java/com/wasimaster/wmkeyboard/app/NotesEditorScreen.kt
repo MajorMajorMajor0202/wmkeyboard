@@ -38,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,8 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -59,18 +58,30 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.app.lock.LocalAppLock
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Close
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Fingerprint
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.MoreVert
 import com.wasimaster.wmkeyboard.core.notes.Note
+import com.wasimaster.wmkeyboard.core.notes.NoteAttachments
 import com.wasimaster.wmkeyboard.core.notes.NoteChecklist
+import com.wasimaster.wmkeyboard.core.notes.rich.NoteMarkup
+import com.wasimaster.wmkeyboard.core.settings.NoteEditorKind
 import com.wasimaster.wmkeyboard.core.notes.NoteFiles
 import com.wasimaster.wmkeyboard.core.notes.NoteStore
 import com.wasimaster.wmkeyboard.core.notes.NoteTag
 import com.wasimaster.wmkeyboard.core.notes.SuggestedNoteTag
+import com.wasimaster.wmkeyboard.ime.CaptureLimits
 import com.wasimaster.wmkeyboard.ime.ui.ChatMarkdown
 import com.wasimaster.wmkeyboard.ime.ui.ChatMarkdownColors
+import com.wasimaster.wmkeyboard.ime.ui.NoteInPage
+import com.wasimaster.wmkeyboard.ime.ui.NoteReadSections
+import com.wasimaster.wmkeyboard.ime.ui.NoteShape
+import com.wasimaster.wmkeyboard.ime.ui.rememberNoteFolds
+import com.wasimaster.wmkeyboard.ime.wmnotes.WmNotesLink
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +106,8 @@ internal fun NoteEditorScreen(
     noteId: Long,
     onOpenNote: (Long) -> Unit = {},
     onNavigate: (String) -> Unit = {},
+    /** What the keyboard's editor sent the note here to add (#1586): a photo, the camera, a drawing or a scan. */
+    startAdd: String? = null,
     onDone: () -> Unit,
 ) {
     RegisterHidingHeader()
@@ -114,7 +127,7 @@ internal fun NoteEditorScreen(
         LockedNoteGate(onUnlocked = { unlocked = true }, onCancel = onDone)
         return
     }
-    NoteEditorForm(settings, state, initial, onOpenNote, onNavigate, onDone)
+    NoteEditorForm(settings, state, initial, onOpenNote, onNavigate, startAdd, onDone)
 }
 
 /** The fingerprint ask in front of a locked note opened by its route. */
@@ -165,6 +178,7 @@ private fun NoteEditorForm(
     initial: Note?,
     onOpenNote: (Long) -> Unit,
     onNavigate: (String) -> Unit,
+    startAdd: String?,
     onDone: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -181,9 +195,28 @@ private fun NoteEditorForm(
     var tagDraft by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(NoteEditorMode.EDIT) }
     var menu by remember { mutableStateOf(false) }
+    // WM Notes keeps the keyboard's note ids, so a note here opens there by its id.
+    val wmNotes = remember { WmNotesLink.installed(context) }
     var lockInfo by remember { mutableStateOf(false) }
     var savedAt by remember { mutableLongStateOf(0L) }
     var message by remember { mutableStateOf<String?>(null) }
+    // Rich text or Markdown (#1586): the setting, or the other one for this visit from the menu.
+    // Sent here from the keyboard to add a picture, the note opens rich whatever the setting.
+    val editorKind = settings.watch { it.notes.editor }
+    var flipped by rememberSaveable { mutableStateOf(startAdd != null && editorKind == NoteEditorKind.MARKDOWN) }
+    val rich = (editorKind == NoteEditorKind.RICH) != flipped
+    // An edit past what a note holds is refused whole, never cut (#1588).
+    val fits: (Int, Int) -> Boolean = { before, after ->
+        val refused = CaptureLimits.refuses(before, after, NoteStore.MAX_BODY_CHARS)
+        if (refused) message = context.safeString(R.string.notes_full_message, NoteStore.MAX_BODY_CHARS)
+        !refused
+    }
+    val richController = remember { NoteRichController(fits) }
+    // Folded sections and the heading kept in view (#1588), for the rich editor and the Preview.
+    val folds = rememberNoteFolds(initial?.id ?: 0L)
+    val foldOn = settings.watch { it.notes.foldHeadings }
+    val sticky = settings.watch { it.notes.stickyHeadings }
+    SideEffect { folds.noteId = id }
     val stored = remember(state.active, state.archived, state.trash, id) {
         (state.active + state.archived + state.trash).firstOrNull { it.id == id }
     }
@@ -226,10 +259,15 @@ private fun NoteEditorForm(
         }
     }
 
+    val richTools = if (rich) {
+        rememberNoteRichTools(body, { body = it }, richController, settings, startAdd)
+    } else {
+        null
+    }
     ResizeForKeyboard()
     Column(modifier = Modifier.imePadding().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (renderMarkdown) {
+            if (renderMarkdown && !rich) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
                     SegmentedButton(
                         selected = mode == NoteEditorMode.EDIT,
@@ -276,6 +314,37 @@ private fun NoteEditorForm(
                             }
                         },
                     )
+                    // The other editor for this note, this visit (#1586); the setting decides the next one.
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (rich) R.string.notes_rich_edit_markdown else R.string.notes_rich_edit_rich)) },
+                        onClick = {
+                            menu = false
+                            richController.values.clear()
+                            flipped = !flipped
+                        },
+                    )
+                    if (rich) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.notes_rich_rearrange)) },
+                            onClick = { menu = false; richTools?.panel = RichPanel.REARRANGE },
+                        )
+                    }
+                    if (foldOn && (rich || mode == NoteEditorMode.PREVIEW) && NoteShape.of(body).sections.isNotEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.notes_fold_all_action)) },
+                            onClick = {
+                                menu = false
+                                // Every caret goes with its section; the fields start over at the top.
+                                richController.values.clear()
+                                richController.focused = null
+                                folds.setAll(body, fold = true)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.notes_unfold_all_action)) },
+                            onClick = { menu = false; folds.setAll(body, fold = false) },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.notes_share_md_action)) },
                         onClick = { menu = false; scope.launch { save(); shareNote(context, title, body, tags, NoteFiles.Format.MARKDOWN)?.let { message = it } } },
@@ -284,6 +353,18 @@ private fun NoteEditorForm(
                         text = { Text(stringResource(R.string.notes_share_txt_action)) },
                         onClick = { menu = false; scope.launch { save(); shareNote(context, title, body, tags, NoteFiles.Format.TEXT)?.let { message = it } } },
                     )
+                    if (wmNotes) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.notes_open_in_wmnotes_action)) },
+                            onClick = {
+                                menu = false
+                                scope.launch {
+                                    save()
+                                    if (id != 0L) WmNotesLink.openNote(context, id)?.let { runCatching { context.startActivity(it) } }
+                                }
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.notes_trash_action)) },
                         onClick = {
@@ -324,8 +405,17 @@ private fun NoteEditorForm(
             onUseHeading = { heading -> title = heading.take(NoteStore.MAX_TITLE_LENGTH) },
             onOpenNote = onOpenNote,
             onNavigate = onNavigate,
+            tags = tags,
+            onAddTag = { name -> if (tags.none { it.equals(name, ignoreCase = true) }) tags = tags + name },
         )
-        if (mode == NoteEditorMode.PREVIEW && renderMarkdown) {
+        if (rich) {
+            // The note as it reads, edited in place (#1586).
+            NoteRichBody(
+                body, richController, folds, foldOn, sticky,
+                onBody = { body = it },
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+        } else if (mode == NoteEditorMode.PREVIEW && renderMarkdown) {
             Surface(tonalElevation = 1.dp, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
                 Box(Modifier.padding(12.dp)) {
                     if (body.isBlank()) {
@@ -333,13 +423,35 @@ private fun NoteEditorForm(
                     } else {
                         val ink = MaterialTheme.colorScheme.onSurface
                         // The app has an activity, so the platform's own selection and Copy bar work here.
-                        SelectionContainer {
-                            ChatMarkdown(
-                                body,
-                                ChatMarkdownColors(text = ink, dim = ink.copy(alpha = 0.65f), codeBackground = ink.copy(alpha = 0.10f), link = MaterialTheme.colorScheme.primary),
-                                fontSize = MaterialTheme.typography.bodyLarge.fontSize,
-                                onTaskToggle = { task -> NoteChecklist.toggleTask(body, task.line)?.let { body = it } },
-                            )
+                        val scroll = LocalScreenScroll.current
+                        val page = LocalScreenPagePlace.current
+                        val inPage = remember { NoteInPage() }
+                        NoteReadSections(
+                            state = folds,
+                            source = body,
+                            shown = body,
+                            lineShift = 0,
+                            foldOn = foldOn,
+                            sticky = sticky,
+                            scroll = scroll,
+                            scrolled = {
+                                inPage.page = page?.at
+                                (scroll?.value ?: 0) - inPage.top()
+                            },
+                            inPage = inPage,
+                            barBackground = MaterialTheme.colorScheme.background,
+                            barInk = ink,
+                        ) { readFolds ->
+                            SelectionContainer {
+                                ChatMarkdown(
+                                    body,
+                                    ChatMarkdownColors(text = ink, dim = ink.copy(alpha = 0.65f), codeBackground = ink.copy(alpha = 0.10f), link = MaterialTheme.colorScheme.primary),
+                                    fontSize = MaterialTheme.typography.bodyLarge.fontSize,
+                                    onTaskToggle = { task -> NoteChecklist.toggleTask(body, task.line)?.let { body = it } },
+                                    localImage = { url -> NoteAttachments.file(context.filesDir, url)?.takeIf { it.isFile } },
+                                    folds = readFolds,
+                                )
+                            }
                         }
                     }
                 }
@@ -347,7 +459,7 @@ private fun NoteEditorForm(
         } else {
             OutlinedTextField(
                 value = body,
-                onValueChange = { body = it.take(NoteStore.MAX_BODY_CHARS) },
+                onValueChange = { if (fits(body.length, it.length)) body = it },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 8,
                 label = { Text(stringResource(R.string.notes_field_body_label)) },
@@ -395,8 +507,11 @@ private fun NoteEditorForm(
 
     RegisterDock {
         Surface(tonalElevation = 2.dp) {
+          Column {
+            if (richTools != null) NoteRichToolbar(richTools, body)
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val words = remember(body) { body.split(Regex("""\s+""")).count { it.isNotEmpty() } }
+                // Words, not markup: a coloured word's tags are not words (#1586).
+                val words = remember(body) { NoteMarkup.strip(body).split(Regex("""\s+""")).count { it.isNotEmpty() } }
                 Text(
                     stringResource(
                         R.string.notes_counter,
@@ -413,6 +528,7 @@ private fun NoteEditorForm(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+          }
         }
     }
 
@@ -484,7 +600,8 @@ private fun shareNote(context: Context, title: String, body: String, tags: List<
     val uri = runCatching {
         val dir = File(context.cacheDir, "notes").apply { mkdirs() }
         val file = File(dir, NoteFiles.fileName(note, format, HashSet()))
-        file.writeText(if (format == NoteFiles.Format.MARKDOWN) NoteFiles.toText(note) else body)
+        // As plain text, the words without the rich editor's tags (#1586).
+        file.writeText(if (format == NoteFiles.Format.MARKDOWN) NoteFiles.toText(note) else NoteMarkup.strip(body))
         FileProvider.getUriForFile(context, "${context.packageName}.clipboard", file)
     }.getOrNull() ?: return context.getString(R.string.notes_share_error)
     val intent = Intent(Intent.ACTION_SEND).apply {

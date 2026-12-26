@@ -13,6 +13,7 @@ import com.wasimaster.wmkeyboard.core.layout.LayoutSpec
 import com.wasimaster.wmkeyboard.core.layout.PanelKind
 import com.wasimaster.wmkeyboard.core.layout.PanelLayoutSpec
 import com.wasimaster.wmkeyboard.core.layout.compile
+import com.wasimaster.wmkeyboard.core.layout.compiledSequenceRules
 import com.wasimaster.wmkeyboard.core.layout.compileNamed
 import com.wasimaster.wmkeyboard.core.layout.expandForTablet
 import com.wasimaster.wmkeyboard.core.layout.fillRowFor
@@ -26,6 +27,7 @@ import com.wasimaster.wmkeyboard.core.layout.repair
 import com.wasimaster.wmkeyboard.core.layout.secondaryLayouts
 import com.wasimaster.wmkeyboard.core.layout.tabletGridWidth
 import com.wasimaster.wmkeyboard.core.layout.televisionGridColumns
+import com.wasimaster.wmkeyboard.core.layout.withBottomRowOf
 import com.wasimaster.wmkeyboard.core.layout.withQwertyHolds
 import com.wasimaster.wmkeyboard.core.settings.DeviceForm
 
@@ -52,6 +54,8 @@ fun compileLayoutSet(
     landscape: Boolean = false,
     /** The page `?123` opens when [spec] has no symbols page of its own. */
     symbolsPage: SymbolsPage = SymbolsPage.STANDARD,
+    /** The symbols pages show the letters' bottom row and number row; see [withLettersRowsOnSymbols]. */
+    lettersRowsOnSymbols: Boolean = false,
 ): LayoutSet {
     val safe = spec.repair().spec
     val compiled = safe.compile(LayoutLayer.LETTERS).forScreen(landscape)
@@ -74,7 +78,7 @@ fun compileLayoutSet(
     // page it names is one of the pages compiled below.
     val consonantLayer = safe.layer(LayoutLayer.LETTERS)?.afterConsonant
         ?.takeIf { it.isAnExtraGrid() && it in safe.layers }
-    return LayoutSet(
+    val set = LayoutSet(
         letters = when {
             reflow -> letters.gridForTelevision()
             gridWidth != null -> letters.expandForTablet(form, numberRowShown)
@@ -134,6 +138,27 @@ fun compileLayoutSet(
         handwriting = safe.handwriting,
         strip = safe.strip,
         authoredHolds = authored,
+        sequenceRules = safe.compiledSequenceRules(),
+        addressHolds = safe.addressHolds,
+    )
+    return if (lettersRowsOnSymbols) set.withLettersRowsOnSymbols() else set
+}
+
+/**
+ * This set with the letters' bottom row under both symbols pages, and the
+ * number row this layout wrote for its letters over the first of them (#1430):
+ * the "Bottom row and number row from Letters" setting.
+ *
+ * The second page's slot never had the digits: it shows the arrows and
+ * comparison signs there are no keys for anywhere else, and keeps them. A
+ * layout with no number row of its own changes nothing in that slot.
+ */
+fun LayoutSet.withLettersRowsOnSymbols(): LayoutSet {
+    val digits = numberRows[LayoutMode.LETTERS]
+    return copy(
+        symbols = symbols.withBottomRowOf(letters, gridWidth),
+        symbolsShifted = symbolsShifted.withBottomRowOf(letters, gridWidth),
+        numberRows = if (digits == null) numberRows else numberRows + (LayoutMode.SYMBOLS to digits),
     )
 }
 
@@ -143,6 +168,9 @@ fun compileLayoutSet(
  * user's own; on an edit of a shipped layout, only the keys whose popup no
  * longer matches the shipped key typing the same text. Empty for a shipped
  * layout as it ships.
+ *
+ * A key that keeps its popup to itself ([Key.holdAsLaidOut]) counts whatever
+ * it holds.
  *
  * A key with no popup counts too: a popup left empty, or emptied, is one the
  * user wrote, and [withQwertyHolds] must not lend it QWERTY's symbol (an @
@@ -160,11 +188,11 @@ fun authoredHolds(spec: LayoutSpec, letters: KeyboardLayout): Set<Key> {
     } else {
         null
     }
-    if (shipped == spec) return emptySet()
+    if (shipped == spec) return keys.filterTo(HashSet()) { it.holdAsLaidOut }
     if (shipped == null) return keys.toSet()
     val shippedHolds = shipped.repair().spec.compile(LayoutLayer.LETTERS).rows.flatten()
         .associate { (it.output ?: it.label) to it.longPress }
-    return keys.filterTo(HashSet()) { shippedHolds[it.output ?: it.label] != it.longPress }
+    return keys.filterTo(HashSet()) { it.holdAsLaidOut || shippedHolds[it.output ?: it.label] != it.longPress }
 }
 
 /** The layer keys that already have a slot of their own on [LayoutSet]. */

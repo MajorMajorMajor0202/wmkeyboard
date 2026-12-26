@@ -69,7 +69,50 @@ object FlashcardImport {
         return out
     }
 
+    /**
+     * What the note types in use say the language of their word is: the
+     * voice a card template reads the word's field in (`{{tts es_ES:Front}}`),
+     * else that field's own name, as a "Spanish" field beside an "English"
+     * one says it. Locale tags and names as the deck wrote them, not all of
+     * them languages. Anki states a language nowhere else, and neither the
+     * deck's name nor its words count: both would be a guess.
+     */
+    fun statedLanguages(
+        notes: List<AnkiNote>,
+        fieldNames: Map<Long, List<String>>,
+        templates: Map<Long, String>,
+    ): Set<String> {
+        val out = LinkedHashSet<String>()
+        for (id in notes.mapTo(LinkedHashSet()) { it.notetypeId }) {
+            val names = fieldNames[id].orEmpty()
+            val term = names.getOrNull(rolesFor(names, names.size).term)?.trim() ?: continue
+            val voices = TTS_TAG.findAll(templates[id].orEmpty())
+                .filter { it.groupValues[2].trim().equals(term, ignoreCase = true) }
+                .map { it.groupValues[1] }
+                .toSet()
+            when {
+                voices.isNotEmpty() -> out += voices
+                !isColumnName(term) -> out += term
+            }
+        }
+        return out
+    }
+
+    /** A voice tag: its locale, then whatever options and filters, then the field it reads. */
+    private val TTS_TAG = Regex("""\{\{\s*tts\s+([A-Za-z]{2,3}(?:[_-][A-Za-z0-9]+)*)(?:\s[^{}:]*)?(?::[^{}:]*)*:([^{}:]+)\}\}""")
+
+    /** Whether [name] only says which part of a card a field is. */
+    private fun isColumnName(name: String): Boolean = name.trim().lowercase(Locale.ROOT).let { lower ->
+        lower in TERM_NAMES || lower in EXAMPLE_NAMES || lower in READING_NAMES || lower in META_HEADERS
+    }
+
     // ------------------------------------------------------- delimited text
+
+    /** [cards] out of a text, and [termColumn], the name of the column their words are in when that could name a language. */
+    data class TextCards(val cards: List<Card>, val termColumn: String? = null)
+
+    /** The cards [readText] finds. */
+    fun cardsFromText(raw: String, fileName: String = ""): List<Card> = readText(raw, fileName).cards
 
     /**
      * Cards from term/definition text. Reads Anki's `#separator:` / `#columns:`
@@ -81,9 +124,9 @@ object FlashcardImport {
      * also what repairs Quizlet's comma export, where a comma inside a
      * definition is not quoted.
      */
-    fun cardsFromText(raw: String, fileName: String = ""): List<Card> {
+    fun readText(raw: String, fileName: String = ""): TextCards {
         val text = raw.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
-        if (!isCardText(text)) return emptyList()
+        if (!isCardText(text)) return TextCards(emptyList())
         val lines = text.split('\n')
         var separator: String? = null
         var header: List<String>? = null
@@ -105,9 +148,9 @@ object FlashcardImport {
             bodyStart = i + 1
         }
         val body = lines.drop(bodyStart).joinToString("\n")
-        val sep = separator ?: detectSeparator(body, fileName) ?: return emptyList()
+        val sep = separator ?: detectSeparator(body, fileName) ?: return TextCards(emptyList())
         val rows = splitRows(body, sep).filter { row -> row.any { it.isNotBlank() } }
-        if (rows.isEmpty()) return emptyList()
+        if (rows.isEmpty()) return TextCards(emptyList())
 
         var dataRows = rows
         if (header == null && looksLikeHeader(rows[0])) {
@@ -130,7 +173,9 @@ object FlashcardImport {
             }
             out += card ?: continue
         }
-        return out
+        val termColumn = names?.let { it.getOrNull(rolesFor(it, it.size).term) }
+            ?.trim()?.takeIf { it.isNotEmpty() && !isColumnName(it) }
+        return TextCards(out, termColumn)
     }
 
     // ----------------------------------------------------------------- pack
@@ -324,14 +369,18 @@ object FlashcardImport {
         return rows
     }
 
-    private val CLOZE = Regex("""\{\{c\d+::""")
-    private val SOUND = Regex("""\[sound:[^\]]*]""")
-    private val BREAK = Regex("""<\s*/?\s*(br|div|p|li|tr|hr)\b[^>]*>""", RegexOption.IGNORE_CASE)
-    private val TAG = Regex("""</?[A-Za-z][^<>]*>""")
-    private val COMMENT = Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL)
-    private val STYLE = Regex("""<(style|script)\b[^>]*>.*?</\1\s*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val ENTITY = Regex("""&(#x[0-9A-Fa-f]+|#\d+|[A-Za-z]+);""")
-    private val FURIGANA = Regex(""" ?([^\s\[\]]+)\[([\u3040-\u30FF\u30FC]+)]""")
+    // Built on first use: each compiled Regex holds native ICU sets for the
+    // life of the process, about 26 KB across this file's patterns.
+    private val CLOZE by lazy { Regex("""\{\{c\d+::""") }
+    private val SOUND by lazy { Regex("""\[sound:[^\]]*]""") }
+    private val BREAK by lazy { Regex("""<\s*/?\s*(br|div|p|li|tr|hr)\b[^>]*>""", RegexOption.IGNORE_CASE) }
+    private val TAG by lazy { Regex("""</?[A-Za-z][^<>]*>""") }
+    private val COMMENT by lazy { Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL) }
+    private val STYLE by lazy {
+        Regex("""<(style|script)\b[^>]*>.*?</\1\s*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    }
+    private val ENTITY by lazy { Regex("""&(#x[0-9A-Fa-f]+|#\d+|[A-Za-z]+);""") }
+    private val FURIGANA by lazy { Regex(""" ?([^\s\[\]]+)\[([\u3040-\u30FF\u30FC]+)]""") }
     private val NAMED_ENTITIES = mapOf(
         "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ",
         "ndash" to "–", "mdash" to "—", "hellip" to "…", "lsquo" to "‘", "rsquo" to "’",

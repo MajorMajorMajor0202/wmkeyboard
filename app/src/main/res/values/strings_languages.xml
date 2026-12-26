@@ -52,6 +52,8 @@
     <string name="languages_layouts_title">Layouts</string>
     <!-- Description of the button beside the Layouts heading that opens every layout card of the language in a full-screen grid. -->
     <string name="languages_layouts_gallery_open">Show all layouts</string>
+    <!-- Description of the search button beside the Layouts heading that opens the language's More layouts page, where the layout search box is. -->
+    <string name="languages_layouts_search_open">Search more layouts</string>
     <string name="languages_layouts_info">Each card shows the keyboard as it looks with your theme and settings. Tap a card to turn that layout on or off. Scroll the row sideways to see all the layouts.</string>
     <string name="languages_layout_keep_one">At least one layout must stay on.</string>
 
@@ -166,6 +168,12 @@
     <string name="languages_space_after_suggestion_subtitle">Add a space when you select a word from the suggestion strip</string>
     <!-- %1$s is the English name of the language, for example "Bengali". -->
     <string name="languages_space_after_suggestion_info">Turn this off to type a word you select from the suggestion strip in <xliff:g id="language" example="Bengali">%1$s</xliff:g> without a space after it, so you can add an ending straight away. Other languages still get the space. The Space after a suggestion switch in Typing turns the space off for all languages.</string>
+    <string name="languages_suggestion_text_group">Suggestion text</string>
+    <!-- %1$s is the English name of the language, for example "Chinese". -->
+    <string name="languages_suggestion_text_size_own">Set for <xliff:g id="language" example="Chinese">%1$s</xliff:g> only</string>
+    <string name="languages_suggestion_text_size_global">Same as in Appearance › Toolbar</string>
+    <!-- %1$s is the English name of the language, for example "Chinese". -->
+    <string name="languages_suggestion_text_size_info">Gives <xliff:g id="language" example="Chinese">%1$s</xliff:g> its own size for the words in the suggestion strip, and for the candidate row in Chinese, Japanese and Cantonese. Your other languages keep the size in Appearance › Toolbar. Use it for a script that needs larger text to read, such as a font with Pinyin over the characters. Past 1.6 times the normal size, words grow only as far as the height of the row and the width of their space allow. For larger words, raise Toolbar height under Layout &amp; size. Reset the row to follow Appearance › Toolbar again.</string>
     <string name="languages_glide_group">Glide typing</string>
     <string name="languages_glide_radius_own">Set for <xliff:g id="language" example="Japanese">%1$s</xliff:g> only</string>
     <string name="languages_glide_radius_global">Same as in Typing › Gestures › Glide typing</string>
@@ -221,6 +229,7 @@
     <string name="languages_fancy_style_title">Style</string>
     <string name="languages_fancy_style_row_title">Fancy style</string>
     <string name="languages_fancy_style_row_subtitle">The lettering the fancy keyboard types. Also switchable from the strip over the keys.</string>
+    <string name="languages_fancy_style_row_info">The lettering that the fancy text keyboard types, such as bold or script. The strip above the keys changes the same setting while you type. The default is bold.</string>
     <string name="languages_fancy_fonts_group">Your fonts</string>
     <string name="languages_fancy_fonts_info">Make a style from any alphabet: copy a font\'s letters from a fancy-text website and paste them in. Your fonts join the strip over the keys after the built-in styles. Letters you leave out type plain. Separate the letters with spaces to give one letter several characters, such as (a) (b) (c).</string>
     <string name="languages_fancy_fonts_add_title">Add a font</string>
@@ -255,9 +264,24 @@
     <string name="languages_fancy_arrange_reset_subtitle">Every style, in the order they ship</string>
     <string name="languages_fancy_arrange_reset_action">Reset</string>
     <string name="languages_vietnamese_tones_title">Tone marks</string>
+    <string name="languages_vietnamese_old_tones_title">Old-style tone marks</string>
+    <string name="languages_vietnamese_old_tones_subtitle">Write hòa, khỏe and thúy instead of hoà, khoẻ and thuý</string>
+    <string name="languages_vietnamese_old_tones_info">Vietnamese has two ways to write the tone of a word that ends in oa, oe or uy. The new style puts it on the last vowel, as in hoà, khoẻ and thuý. The old style puts it on the first, as in hòa, khỏe and thúy. This sets how Telex and VNI type these words and how they are suggested. No other word changes. Your word list and your own words work for both styles, and a word already in your text keeps its style when you go back into it.</string>
     <string name="languages_vietnamese_strict_tones_title">Only tone real syllables</string>
     <string name="languages_vietnamese_strict_tones_subtitle">A tone key is a letter unless the word is one the language spells</string>
     <string name="languages_vietnamese_strict_tones_info">Telex and VNI mark a tone whenever the vowels allow it, so typing fas gives fá even though f is not a Vietnamese onset and there is no word there. With this on, a tone key that would land on something that is not a word is typed as the letter it is drawn as instead, and only a syllable the language actually spells takes a tone. mix is still mĩ, because that is a word.</string>
+    <string name="languages_vietnamese_bare_w_title">Telex w on its own</string>
+    <string name="languages_vietnamese_bare_w_subtitle">What w types when there is no a, o or u for it to mark</string>
+    <string name="languages_vietnamese_bare_w_info">Telex writes ư for a w with no letter to mark, so tw is tư. Keep it as a w at the start of a word and the rest of that word is typed as plain letters too, since no Vietnamese word starts with w: week, was and Windows come out as you type them. You can also keep it as a w everywhere. ư is still uw, and a w after a, o or u still marks it.</string>
+    <string name="languages_vietnamese_bare_w_horn_title">ư</string>
+    <string name="languages_vietnamese_bare_w_horn_subtitle">w is ư and tw is tư, as Telex has it</string>
+    <string name="languages_vietnamese_bare_w_start_title">w to start a word</string>
+    <string name="languages_vietnamese_bare_w_start_subtitle">A word that starts with w is typed as plain letters. tw is still tư.</string>
+    <string name="languages_vietnamese_bare_w_letter_title">Always w</string>
+    <string name="languages_vietnamese_bare_w_letter_subtitle">w only marks an a, o or u you have typed. Type uw for ư.</string>
+    <string name="languages_vietnamese_forms_first_title">Suggest marked forms first</string>
+    <string name="languages_vietnamese_forms_first_subtitle">For ban, show bản, bán, bạn and bắn before longer words like bằng</string>
+    <string name="languages_vietnamese_forms_first_info">The suggestions always include the words your letters could be with their marks on. Normally they are ranked together with longer words, which finds a word in fewer keys. Turn this on if you type words without marks and pick the right one: every form of the letters you typed comes first, the commonest in front, and longer words come after. Needs the Vietnamese word list.</string>
     <string name="languages_vietnamese_restore_marks_title">Fill in left-out marks</string>
     <string name="languages_vietnamese_restore_marks_subtitle">With the Vietnamese word list, tieng becomes tiếng when it can only be one word</string>
     <string name="languages_vietnamese_restore_marks_info">Telex and VNI type only the marks you spell. With this on, a word you finish without one of its marks gets it from the Vietnamese word list, but only when the list has one way to read it: tieng becomes tiếng and duong becomes đường. A word the list already has is never changed, and a spelling like toan, which can be toàn, toán or toản, stays as you typed it. One backspace takes the change back. This needs autocorrect on and the Vietnamese word list on the device.</string>
@@ -266,11 +290,20 @@
     <string name="languages_numeral_system_subtitle">The digits that the number row and the keypad show while you type <xliff:g id="language" example="Arabic">%1$s</xliff:g></string>
     <!-- %1$s is the English name of the language. %2$s is the digits of that
          language, shown as a range, for example "٠-٩". -->
-    <string name="languages_numeral_system_info">You select the digits for <xliff:g id="language" example="Arabic">%1$s</xliff:g>: its own digits, which are <xliff:g id="numeral_system" example="٠-٩">%2$s</xliff:g>, or 0-9. This applies to this language only. The keys always show the digits that you select. To set where the keyboard also types them, open Layout &amp; size, then Numerals.</string>
+    <string name="languages_numeral_system_info">You select the digits for <xliff:g id="language" example="Arabic">%1$s</xliff:g>: its own digits, which are <xliff:g id="numeral_system" example="٠-٩">%2$s</xliff:g>, or 0-9. This applies to this language only. The keys always show the digits that you select. To set where the keyboard also types them, open Layout &amp; size, then Symbols layer, and look under Numerals.</string>
 
     <string name="languages_secondary_title">Also suggest from</string>
     <!-- %1$s is the English name of the language this screen is about. -->
     <string name="languages_picker_hidden_group">Language switcher</string>
+    <!-- A language switched off with its downloads kept (#1484), on its own
+         page and on the Languages screen. -->
+    <string name="languages_off_title">Use this language</string>
+    <string name="languages_off_subtitle">Off keeps its downloads, but takes it out of the switcher and of suggestions</string>
+    <!-- %1$s is the English name of the language. -->
+    <string name="languages_off_info">Switched off, <xliff:g id="language" example="Swedish">%1$s</xliff:g> is out of the language switcher, and no keyboard suggests its words through Also suggest from, as if you had removed it. Nothing it downloaded is deleted, so switching it back on is instant: it comes back with its layouts and its Also suggest from picks as they were. It stays on the Languages screen, struck through, with a switch to turn it back on. To keep a language for its words only, use Do not show in the language switcher instead.</string>
+    <!-- Under a switched-off language on the Languages screen. %1$s is its
+         layouts, separated by commas. -->
+    <string name="languages_off_row_subtitle">Off, downloads kept · <xliff:g id="layouts" example="QWERTY, Dvorak">%1$s</xliff:g></string>
     <string name="languages_picker_hidden_title">Do not show in the language switcher</string>
     <string name="languages_picker_hidden_subtitle">Keep this language for its suggestions only</string>
     <string name="languages_picker_hidden_info"><xliff:g id="language" example="Bangla (Romanized)">%1$s</xliff:g> stays on, but the globe key, the spacebar swipe and the language list do not stop at it. Its words continue to show on each keyboard that has it below Also suggest from. Use this when you want a language only for its words, such as English suggestions on a Swedish keyboard, and one keyboard less to switch through.</string>
@@ -292,8 +325,17 @@
     <string name="languages_raw_keys_chip_title">Show the keys you pressed</string>
     <string name="languages_raw_keys_chip_subtitle">prshn/ next to প্রশ্ন on the strip</string>
     <string name="languages_raw_keys_chip_info">Khipro keys such as f and / change the letters before them, so the word on the strip does not always show which keys you pressed.\n\nWith this on, the second word on the strip is the keys exactly as you pressed them, modifiers included. Tap it to write those keys as they are, in English letters. The space bar does not change: it writes the Bengali word.\n\nWith this off, the keys show only when they are all letters and English is mixed in on the layout, for English words that the dictionary does not know.</string>
+    <!-- Khipro layouts: where the ; key sits (#1794). The "dari" is the Bangla full stop, the key that types ।. -->
+    <string name="languages_khipro_keys_group">Khipro\'s keys</string>
+    <string name="languages_khipro_semicolon_title">Place of the ; key</string>
+    <string name="languages_khipro_semicolon_subtitle">On Khipro Classic and Khipro Dark</string>
+    <string name="languages_khipro_semicolon_info">The ; key sits right after the spacebar, where a thumb going for a space can press it by mistake.\n\nMove it to the left of the spacebar, or let it trade places with the । key, so that । is next to the spacebar and ; comes after it.\n\nThe setting is for Khipro Classic and Khipro Dark as they came. A layout you changed in the layout editor keeps its keys where you put them.</string>
+    <string name="languages_khipro_semicolon_right_label">Right of space</string>
+    <string name="languages_khipro_semicolon_left_label">Left of space</string>
+    <string name="languages_khipro_semicolon_dari_label">Swap with ।</string>
     <string name="languages_phonetic_strip_source_title">Suggestions after them</string>
     <string name="languages_phonetic_strip_source_subtitle">Which language fills the rest of the strip</string>
+    <string name="languages_phonetic_strip_source_info">After the phonetic readings of what you typed, the rest of the suggestion strip is filled with words. This sets where those words come from. English only offers English words. The other choice offers words of the layout\'s own language only. Smart offers both and puts first the language of the text around the cursor.</string>
     <string name="languages_phonetic_strip_source_smart_label">Smart</string>
     <!-- %1$s is the English name of the language, for example "Bengali". -->
     <string name="languages_phonetic_strip_source_native_label"><xliff:g id="language" example="Bengali">%1$s</xliff:g> only</string>
@@ -347,7 +389,7 @@ The model runs on the phone, and nothing you type leaves it. One download covers
     <!-- %1$s is the English name of the language, for example "Bengali". -->
     <string name="languages_neural_leads_info">The space bar usually writes what the phonetic rules spell. When that is not a word in the <xliff:g id="language" example="Bengali">%1$s</xliff:g> word list or among your own words, and the known-spellings list has nothing for what you typed, this lets the model\'s best reading that is in the word list go first instead, so a space writes it. The rules\' spelling comes right after it in the strip, one tap away.
 
-On test words the space bar wrote the right word more often in every language that has this switch: for example 53%% of the time instead of 25%% in Bengali, 62%% instead of 44%% in Kannada, and 48%% instead of 40%% in Hindi. The cost: a name or a rare word spelled correctly by the rules, but missing from the word list, can come out as a listed word that looks like it. Words the list knows are left alone.</string>
+On test words the space bar wrote the right word more often in every language that has this switch: for example for 53 words in 100 instead of 25 in Bengali, 62 instead of 44 in Kannada, and 48 instead of 40 in Hindi. The cost: a name or a rare word spelled correctly by the rules, but missing from the word list, can come out as a listed word that looks like it. Words the list knows are left alone.</string>
     <!-- %1$s is the size on the phone, for example "13 MB". -->
     <string name="languages_neural_phonetic_delete_title">Delete the neural suggestions model?</string>
     <string name="languages_neural_phonetic_delete_body">Neural suggestions turn off on every language that has them. Turning them on again downloads the model again.</string>
@@ -407,6 +449,10 @@ The word you are typing shows as Unicode until you finish it. When the text box 
 With this on, the keyboard draws Burmese in its own copy of Noto Sans Myanmar, a Unicode font, whatever font the phone uses. The font is downloaded once from WM Keyboard\'s data repository (195 KB) the first time the keys need it. A Myanmar font you picked under Appearance still comes first.</string>
     <string name="languages_ansi_version_option">Version <xliff:g id="number" example="2">%1$d</xliff:g></string>
     <string name="languages_secondary_info">The keyboard offers words from these languages while you type <xliff:g id="language" example="Bengali">%1$s</xliff:g>. Autocorrect never changes them.</string>
+    <string name="languages_secondary_only_title">Leave this language\'s words off the strip</string>
+    <string name="languages_secondary_only_subtitle">Suggest only from the languages that are on above</string>
+    <!-- %1$s is the English name of the language this screen is about. -->
+    <string name="languages_secondary_only_info">With this on, the suggestion strip shows no <xliff:g id="language" example="Vietnamese">%1$s</xliff:g> words while you type <xliff:g id="language_again" example="Vietnamese">%1$s</xliff:g>, only words from the other languages that are on in this group. Words you added to your personal dictionary, contacts and app names still show. You can keep the <xliff:g id="language_third" example="Vietnamese">%1$s</xliff:g> word list: the keyboard uses it to know which words are spelled correctly, so it does not change them.</string>
     <!-- Toast after adding a romanized language pairs it with a same-script
          language. %1$s and %2$s are English names of the two languages. -->
     <string name="languages_auto_pair_toast"><xliff:g id="language_one" example="Bangla (Romanized)">%1$s</xliff:g> and <xliff:g id="language_two" example="English">%2$s</xliff:g> now suggest each other\'s words. You can change this on each language\'s page.</string>
@@ -428,6 +474,7 @@ With this on, the keyboard draws Burmese in its own copy of Noto Sans Myanmar, a
     <!-- Under the word list of a language that ships one in the app. -->
     <string name="languages_words_builtin">Built-in list</string>
     <string name="languages_words_builtin_more">Built-in list. A bigger list is available.</string>
+    <string name="languages_words_stands_in">In use: this language is set to your own word lists, and the keyboard cannot get any words from them, so it reads this list until it can.</string>
     <string name="languages_words_missing">For suggestions, autocorrect and glide typing</string>
     <!-- Dialog that opens from Download on the word list. -->
     <string name="languages_words_download_title">Download a word list</string>
@@ -602,6 +649,7 @@ With this on, the keyboard draws Burmese in its own copy of Noto Sans Myanmar, a
     <string name="languages_rime_group_title">Conversion engine</string>
     <string name="languages_rime_group_info">The built-in engine converts with the dictionaries above. RIME is the open-source engine behind Weasel, Squirrel and Trime. It reads RIME schemas, learns the words you pick, and can type schemas you import yourself. It needs its own library and schema packs, which it compiles on the phone.</string>
     <string name="languages_rime_engine_title">Engine</string>
+    <string name="languages_rime_engine_info">The engine that converts readings for this language. With RIME, each layout of the language converts through the RIME schema you pick for it. The keys stay the same.</string>
     <string name="languages_rime_engine_builtin">Built-in</string>
     <string name="languages_rime_engine_rime">RIME</string>
     <string name="languages_rime_engine_subtitle">With RIME, the layouts of this language convert through the RIME schema you pick for each. The keys stay the same.</string>
@@ -611,11 +659,13 @@ With this on, the keyboard draws Burmese in its own copy of Noto Sans Myanmar, a
     <!-- %1$s and %2$s are sizes such as 1.2 MB and 2.9 MB. -->
     <string name="languages_rime_library_installing">Downloading the RIME library: <xliff:g id="done" example="1.2 MB">%1$s</xliff:g> of <xliff:g id="total" example="2.9 MB">%2$s</xliff:g></string>
     <string name="languages_rime_library_installing_unsized">Downloading the RIME library…</string>
-    <string name="languages_rime_library_failed">The RIME library did not download.</string>
+    <string name="languages_rime_library_failed">The RIME library did not download. If GitHub can\'t be reached from here, set a GitHub mirror under Privacy › Downloads.</string>
     <string name="languages_rime_status_title">RIME status</string>
     <string name="languages_rime_status_off">Download a schema pack below. RIME starts when one is compiled.</string>
     <string name="languages_rime_status_locked">RIME starts after you unlock the phone. Until then the built-in engine types.</string>
-    <string name="languages_rime_status_needs_library">Waiting for the RIME library.</string>
+    <string name="languages_rime_status_needs_library">Compile waits for the RIME library. Download it from the banner above.</string>
+    <string name="languages_rime_status_library_coming">Compiles as soon as the RIME library has downloaded.</string>
+    <string name="languages_rime_status_library_failed">Can\'t compile: the RIME library did not download. If GitHub can\'t be reached from here, set a GitHub mirror under Privacy › Downloads, then retry above.</string>
     <string name="languages_rime_status_needs_deploy">The schemas changed and need to be compiled again.</string>
     <string name="languages_rime_status_deploying_start">Getting ready to compile…</string>
     <!-- %1$s is a schema name such as 朙月拼音. %2$d and %3$d count schemas. -->
@@ -649,6 +699,7 @@ With this on, the keyboard draws Burmese in its own copy of Noto Sans Myanmar, a
     <string name="languages_mozc_group_title">Conversion engine</string>
     <string name="languages_mozc_group_info">The built-in engine converts with the kana dictionary above. Mozc is Google\'s open-source Japanese engine, the one behind Google Japanese Input. It converts whole sentences, learns what you pick, and lets you move the boundaries between the parts of a reading. It needs its own library and dictionary.</string>
     <string name="languages_mozc_engine_title">Japanese engine</string>
+    <string name="languages_mozc_engine_info">The engine that converts Japanese readings into kanji. With Mozc, every Japanese layout converts through Mozc: romaji, flick, 12-key and kana. The keys stay the same, and the arrow keys change the length of the part being converted.</string>
     <string name="languages_mozc_engine_mozc">Mozc</string>
     <string name="languages_mozc_engine_subtitle">With Mozc, every Japanese layout converts through Mozc: romaji, flick, 12-key and kana. The keys stay the same. The arrow keys resize the part of the reading being converted.</string>
     <!-- %1$s is a size such as 2.9 MB. -->
@@ -671,6 +722,50 @@ With this on, the keyboard draws Burmese in its own copy of Noto Sans Myanmar, a
     <string name="languages_mozc_clear_title">Forget what Mozc learned</string>
     <string name="languages_mozc_clear_subtitle">Clears the conversions, predictions and reading boundaries Mozc learned from your picks. The dictionary stays.</string>
     <string name="languages_mozc_clear_done">Cleared.</string>
+    <string name="languages_mozc_dictionary_title">Mozc dictionary</string>
+    <string name="languages_mozc_dictionary_subtitle">Standard has Mozc\'s own words. Extended adds about two million more: places, titles and newer words.</string>
+    <string name="languages_mozc_dictionary_standard">Standard</string>
+    <string name="languages_mozc_dictionary_extended">Extended</string>
+    <string name="languages_mozc_dictionary_info">Standard is Mozc\'s open-source dictionary, which leaves out the words Google mined from the web for Google Japanese Input. Extended adds about two million words from the Mozc UT dictionaries: Japanese Wikipedia\'s titles, SudachiDict, NEologd, EDICT2 and place names. It is a larger download. Mozc keeps converting with the dictionary you have until the one you picked is downloaded.</string>
+    <string name="languages_mozc_numbers_title">Numbers in the reading</string>
+    <string name="languages_mozc_numbers_subtitle">Digits join the reading and convert: 2026 offers ２０２６ and 二〇二六, and a postal code like 100-0001 its address.</string>
+    <string name="languages_mozc_numbers_info">On, digits you type on a Japanese layout become part of the reading, so Mozc converts them like any other: full-width and kanji numerals, and a seven-digit postal code typed with its hyphen to the address Japan Post files it under. Off, digits are typed as they are and end the reading, as with the built-in engine.</string>
+    <string name="languages_mozc_zenz_title">Neural conversion</string>
+    <string name="languages_mozc_zenz_subtitle">A small language model converts the whole reading too, and its answer comes first. Needs a 21 MB model and llama.cpp.</string>
+    <string name="languages_mozc_zenz_info">Open-source Mozc has no neural model. This adds zenz, Keita Miwa\'s kana-kanji model from azooKey, run on the phone with llama.cpp. It reads the text before the caret and the reading, writes its own conversion, and puts it first, with Mozc\'s list after it. It can be wrong in ways Mozc is not, since it writes freely. It appears a moment after Mozc\'s list, so typing never waits on it, and it is used only for readings of four kana or more. Nothing leaves the phone.</string>
+    <string name="languages_mozc_zenz_library_missing">Neural conversion runs on llama.cpp, which is not on this phone yet.</string>
+    <string name="languages_mozc_zenz_library_installing">Downloading llama.cpp: <xliff:g id="done" example="1.2 MB">%1$s</xliff:g> of <xliff:g id="total" example="9.8 MB">%2$s</xliff:g></string>
+    <string name="languages_mozc_zenz_library_installing_unsized">Downloading llama.cpp…</string>
+    <string name="languages_mozc_zenz_library_failed">llama.cpp did not download.</string>
+
+    <!-- The Chewing engine for Zhuyin (libchewing, 新酷音). Chewing is the
+         engine's name and stays in Latin letters; Zhuyin is the input method. -->
+    <string name="languages_chewing_group_title">Zhuyin conversion</string>
+    <string name="languages_chewing_group_info">The built-in engine converts Zhuyin with the pinyin dictionary, a word at a time. Chewing (新酷音) is the open-source engine behind many of Taiwan\'s Zhuyin keyboards: you type a whole sentence and it converts it phrase by phrase, learning the phrases you pick. It needs its own library and dictionary.</string>
+    <string name="languages_chewing_engine_title">Zhuyin engine</string>
+    <string name="languages_chewing_engine_info">The engine that converts Zhuyin (bopomofo) into characters on the Zhuyin layout. With Chewing, the composing text shows the sentence converted as you type, and the strip offers the whole sentence first, then the phrases it can start with. Enter writes what the composing text shows. The 12-key Zhuyin pad stays on the built-in engine. Chewing writes Traditional characters.</string>
+    <string name="languages_chewing_engine_chewing">Chewing</string>
+    <string name="languages_chewing_engine_subtitle">With Chewing, the Zhuyin layout converts whole sentences phrase by phrase, as Taiwan\'s Zhuyin keyboards do. Tone marks are optional.</string>
+    <!-- %1$s is a size such as 560 KB. -->
+    <string name="languages_chewing_library_missing">Chewing needs its library, about <xliff:g id="size" example="560 KB">%1$s</xliff:g>. The built-in engine types until it is here.</string>
+    <string name="languages_chewing_library_missing_unsized">Chewing needs its library. The built-in engine types until it is here.</string>
+    <!-- %1$s and %2$s are sizes such as 120 KB and 560 KB. -->
+    <string name="languages_chewing_library_installing">Downloading the Chewing library: <xliff:g id="done" example="120 KB">%1$s</xliff:g> of <xliff:g id="total" example="560 KB">%2$s</xliff:g></string>
+    <string name="languages_chewing_library_installing_unsized">Downloading the Chewing library…</string>
+    <string name="languages_chewing_library_failed">The Chewing library did not download.</string>
+    <string name="languages_chewing_status_title">Chewing status</string>
+    <string name="languages_chewing_status_off">Chewing starts when you pick it above.</string>
+    <string name="languages_chewing_status_locked">Chewing starts after you unlock the phone. Until then the built-in engine types.</string>
+    <string name="languages_chewing_status_needs_library">Waiting for the Chewing library.</string>
+    <string name="languages_chewing_status_needs_data">Download the Chewing dictionary below. Chewing starts when it is here.</string>
+    <string name="languages_chewing_status_starting">Starting…</string>
+    <!-- %1$s is the dictionary's release, such as 2026.3.22. -->
+    <string name="languages_chewing_status_ready">Ready, dictionary <xliff:g id="version" example="2026.3.22">%1$s</xliff:g></string>
+    <!-- %1$s is libchewing's own error message, in English. -->
+    <string name="languages_chewing_status_failed">Chewing did not start: <xliff:g id="detail" example="dictionary: invalid data">%1$s</xliff:g></string>
+    <string name="languages_chewing_clear_title">Forget what Chewing learned</string>
+    <string name="languages_chewing_clear_subtitle">Clears the phrases Chewing learned from your picks. The dictionary stays.</string>
+    <string name="languages_chewing_clear_done">Cleared.</string>
 
     <string name="languages_cjk_traditional_title">Traditional characters</string>
     <string name="languages_cjk_traditional_subtitle">The keyboard converts candidates to Traditional (繁體). With the phrase table pack, it converts word by word, so 头发 becomes 頭髮.</string>
@@ -680,10 +775,18 @@ With this on, the keyboard draws Burmese in its own copy of Noto Sans Myanmar, a
     <string name="languages_cjk_traditional_info">The keyboard converts each candidate from Simplified (简体) to Traditional (繁體) before it shows the candidate. Some Simplified characters have more than one Traditional form, and the word decides which one is correct: 发 is 發 in 發展 but 髮 in 頭髮, and 后 is 後 in 後來 but 后 in 皇后. With the phrase table pack downloaded, the keyboard reads whole words, so it writes the correct form. Without the pack, or for a word that is in no table, it converts one character at a time.</string>
     <string name="languages_cjk_traditional_button_title">繁 button</string>
     <string name="languages_cjk_traditional_button_subtitle">A button beside the candidates switches between Simplified and Traditional</string>
+    <string name="languages_cjk_traditional_button_info">Shows a 繁 button beside the candidates. A tap changes the candidates between Simplified and Traditional characters, without a visit to the settings. This setting is off by default.</string>
+    <string name="languages_cjk_kyujitai_title">Old character forms</string>
+    <string name="languages_cjk_kyujitai_subtitle">Candidates come out in kyujitai (舊字體): 國 for 国, 學 for 学</string>
+    <string name="languages_cjk_kyujitai_info">The keyboard converts each candidate from the new forms used today (shinjitai) to the old forms (kyujitai), with OpenCC\'s Japanese tables. Some new forms stand for more than one old one, and the word decides: 弁 is 辯 in 弁論 but 辨 in 弁当. Kana are not changed. Mozc and the built-in conversion both follow this setting.</string>
+    <string name="languages_cjk_kyujitai_button_title">舊 button</string>
+    <string name="languages_cjk_kyujitai_button_subtitle">A button beside the candidates switches between the new and the old forms</string>
+    <string name="languages_cjk_kyujitai_button_info">Shows a 舊 button beside the candidates. A tap changes the candidates between the new character forms and the old forms. This setting is off by default.</string>
     <string name="languages_cjk_reading_in_field_title">Show the reading in the text field</string>
     <string name="languages_cjk_reading_in_field_subtitle">Off, the pinyin you type shows only on the keyboard, before the candidates</string>
     <string name="languages_cjk_reading_in_field_info">On, the pinyin, zhuyin or Jyutping that you type shows underlined in the text field until you pick a candidate. Off, the text field stays as it is, and the keyboard shows what you typed at the start of the candidate strip. Only the candidate you pick goes into the text field, the way fcitx5 works.</string>
     <string name="languages_cjk_reading_on_switch_title">When you switch language mid-reading</string>
+    <string name="languages_cjk_reading_on_switch_info">What happens to a reading you have typed and not yet converted when you change language. Type the first candidate puts the best candidates into the text field. Type what you typed puts the pinyin or zhuyin letters there. Discard it puts nothing there. The default is Type the first candidate.</string>
     <string name="languages_cjk_reading_on_switch_convert">Type the first candidate</string>
     <string name="languages_cjk_reading_on_switch_convert_desc">The best candidates for everything that you typed go into the text field</string>
     <string name="languages_cjk_reading_on_switch_typed">Type what you typed</string>
@@ -708,6 +811,7 @@ With this on, the keyboard draws Burmese in its own copy of Noto Sans Myanmar, a
     <string name="languages_braille_download_info">Download liblouis\'s tables to type contracted braille. They work offline after the download.</string>
     <string name="languages_braille_table_title">Contractions</string>
     <string name="languages_braille_table_subtitle">Which contracted braille your words are read as. A word types when you press space or another key. Needs the tables above.</string>
+    <string name="languages_braille_table_info">Which contracted braille the chord keyboard reads your cells as. With a table picked, the cells you type become the word when you press space or another key. The tables above must be downloaded first.</string>
     <string name="languages_braille_table_uncontracted">None, English letter by letter</string>
     <string name="languages_nikud_download_info">Download Phonikud to add niqqud to Hebrew text: select it and tap Add niqqud. It works offline after the download, and uses a lot of memory while it runs.</string>
     <string name="languages_tashkeel_download_info">Download CATT to add tashkeel to Arabic text: select it and tap Add tashkeel. It works offline after the download.</string>
@@ -733,6 +837,7 @@ With this on, the keyboard draws Burmese in its own copy of Noto Sans Myanmar, a
     <string name="languages_cjk_hanja_subtitle">Show the Hanja for the word you are typing on the suggestion strip</string>
     <string name="languages_cjk_hanja_info">Tap one to write it in place of the Hangul. An ending stays in Hangul, so 학교에 can become 學校에. Needs the Hanja dictionary above. To see every choice for a word, turn on the scrolling suggestion strip.</string>
     <string name="languages_cjk_lazy_title">Lazy pronunciation (懶音)</string>
+    <string name="languages_cjk_lazy_info">Many Cantonese speakers merge certain sounds, for example n and l at the start of a syllable. With this on, a reading typed with a merged sound also finds the words written with the original sound. This setting is on by default.</string>
     <!-- Only "Match merged sounds" and "before" need translation. The rest is
          Jyutping spelling and stays as it is. -->
     <string name="languages_cjk_lazy_subtitle">Match merged sounds: n↔l, ng↔∅, gw→g before -o, -ng↔-n, -k↔-t…</string>
@@ -744,6 +849,9 @@ With this on, the keyboard draws Burmese in its own copy of Noto Sans Myanmar, a
          stays as it is. -->
     <string name="languages_cjk_loose_marks_subtitle">かつこう also finds 学校 (がっこう)</string>
     <!-- The kana are examples and stay as they are. -->
+    <string name="languages_cjk_kana_backspace_title">Backspace takes a whole kana</string>
+    <string name="languages_cjk_kana_backspace_subtitle">While typing romaji, Backspace removes the last kana instead of the last letter</string>
+    <string name="languages_cjk_kana_backspace_info">Off, Backspace on a reading that is not converted yet takes back the last letter you typed, so こんにちは becomes こんにちh, as in Google Japanese Input. On, it takes the whole last kana with every letter that spelled it, so こんにちは becomes こんにち. A letter still waiting for its vowel goes on its own. Once the reading is converted, Backspace works the same either way.</string>
     <string name="languages_cjk_loose_marks_info">On the Flick and Kana JIS layouts, a small kana, a ゛ or a ゜ is an extra key. With this on, a plain kana also matches those forms: か finds が, つ finds っ and づ, は finds ば and ぱ, や finds ゃ. When two words are almost equally common, the one that you typed exactly comes first. A kana that you typed with a mark is not changed, and Romaji typing is not changed.</string>
     <string name="languages_cjk_full_width_space_title">Full-width space</string>
     <!-- 　 is the full-width space itself, drawn between the brackets, and stays
@@ -777,6 +885,10 @@ With this on, the keyboard draws Burmese in its own copy of Noto Sans Myanmar, a
     <string name="languages_cjk_pinyin_group_title">Pinyin</string>
     <string name="languages_cjk_double_pinyin_title">Double Pinyin scheme</string>
     <string name="languages_cjk_double_pinyin_info">Double Pinyin: type each syllable with exactly two keys. It needs the Pinyin dictionary above.</string>
+    <!-- Switch, shown while a Double Pinyin scheme is on. "Syllable" is the two keys that type one. -->
+    <string name="languages_cjk_double_pinyin_backspace_title">Backspace deletes a whole syllable</string>
+    <string name="languages_cjk_double_pinyin_backspace_subtitle">Both keys of the last Double Pinyin syllable go at once</string>
+    <string name="languages_cjk_double_pinyin_backspace_info">While you type in Double Pinyin, one press of Backspace removes both keys of the syllable before the cursor. If you have typed only its first key, that key goes on its own. Stroke filters and numbers still lose one key at a time.</string>
     <!-- Row, and the title of its editor screen, for a Double Pinyin scheme the
          user writes themselves. -->
     <string name="languages_cjk_double_pinyin_custom_title">Custom Double Pinyin scheme</string>

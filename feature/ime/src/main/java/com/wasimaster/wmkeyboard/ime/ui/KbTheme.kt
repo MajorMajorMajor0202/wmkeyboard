@@ -45,6 +45,11 @@ import androidx.compose.ui.graphics.toArgb
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.foundation.layout.fillMaxSize
 import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -56,7 +61,10 @@ import com.wasimaster.wmkeyboard.core.layout.language
 import com.wasimaster.wmkeyboard.core.layout.resolveLayout
 import com.wasimaster.wmkeyboard.core.fonts.LayoutFonts
 import com.wasimaster.wmkeyboard.core.emoji.EmojiFontShaping
+import com.wasimaster.wmkeyboard.core.settings.AnimationSettings
 import com.wasimaster.wmkeyboard.core.settings.withRotation
+import com.wasimaster.wmkeyboard.core.settings.axesFor
+import com.wasimaster.wmkeyboard.core.theme.FontRole
 import com.wasimaster.wmkeyboard.core.settings.rotates
 import com.wasimaster.wmkeyboard.core.settings.RotationState
 import com.wasimaster.wmkeyboard.core.settings.AutoThemeTrigger
@@ -66,6 +74,7 @@ import com.wasimaster.wmkeyboard.core.theme.colorScheme
 import com.wasimaster.wmkeyboard.core.theme.recoloredBy
 import com.wasimaster.wmkeyboard.ime.AppColors
 import com.wasimaster.wmkeyboard.core.settings.ColorVisionFilter
+import com.wasimaster.wmkeyboard.core.settings.GlideTrailColor
 import com.wasimaster.wmkeyboard.core.settings.KeyboardSettings
 import com.wasimaster.wmkeyboard.core.settings.ThemeMode
 import com.wasimaster.wmkeyboard.core.settings.activeThemeSpec
@@ -115,6 +124,8 @@ import com.wasimaster.wmkeyboard.core.theme.KeyTextureScale
 import com.wasimaster.wmkeyboard.core.theme.TextureSlice
 import com.wasimaster.wmkeyboard.core.theme.ThemeAnimation
 import com.wasimaster.wmkeyboard.core.theme.ThemeBackgroundImage
+import com.wasimaster.wmkeyboard.core.theme.IMAGE_BRIGHTNESS_MIN
+import com.wasimaster.wmkeyboard.core.theme.imageBrightnessFilter
 import com.wasimaster.wmkeyboard.core.theme.ThemeSpec
 import com.wasimaster.wmkeyboard.core.theme.BOARD_EFFECT_DENSITY_RANGE
 import com.wasimaster.wmkeyboard.core.theme.BOARD_EFFECT_HALF_LIFE_RANGE
@@ -129,9 +140,21 @@ import com.wasimaster.wmkeyboard.core.theme.TOUCH_BLOOM_LIGHT_RANGE
 import com.wasimaster.wmkeyboard.core.theme.TOUCH_BLOOM_RADIUS_RANGE
 import com.wasimaster.wmkeyboard.core.theme.TOUCH_BLOOM_WOBBLE_RANGE
 import com.wasimaster.wmkeyboard.core.theme.TouchBloomSpec
+import com.wasimaster.wmkeyboard.core.theme.GlideTrailSpec
+import com.wasimaster.wmkeyboard.core.theme.MAX_TRAIL_COLORS
+import com.wasimaster.wmkeyboard.core.theme.TRAIL_FLOW_RANGE
+import com.wasimaster.wmkeyboard.core.theme.TRAIL_GLOW_RANGE
+import com.wasimaster.wmkeyboard.core.theme.TRAIL_RING_SIZE_RANGE
+import com.wasimaster.wmkeyboard.core.theme.TRAIL_SPARKLE_AMOUNT_RANGE
+import com.wasimaster.wmkeyboard.core.theme.TouchRingMode
+import com.wasimaster.wmkeyboard.core.theme.TrailPalette
+import com.wasimaster.wmkeyboard.core.theme.TrailSparkleKind
+import com.wasimaster.wmkeyboard.core.theme.touchRingModeOrNull
+import com.wasimaster.wmkeyboard.core.theme.trailSparkleKindOrNull
 import com.wasimaster.wmkeyboard.core.theme.KeyLightingColorMode
 import com.wasimaster.wmkeyboard.core.theme.KeyPressMotion
 import com.wasimaster.wmkeyboard.core.theme.keyLightingColorModeOrNull
+import com.wasimaster.wmkeyboard.core.theme.MAX_LIGHTING_COLORS
 import com.wasimaster.wmkeyboard.core.theme.keyPressMotionOrNull
 import com.wasimaster.wmkeyboard.core.theme.KeyLightingPattern
 import com.wasimaster.wmkeyboard.core.theme.KeyLightingSpec
@@ -152,10 +175,16 @@ import com.wasimaster.wmkeyboard.core.theme.resolveMaterial
 import com.wasimaster.wmkeyboard.core.theme.withRuleSheet
 import com.wasimaster.wmkeyboard.core.theme.brush
 import com.wasimaster.wmkeyboard.core.theme.castsElevationShadow
+import com.wasimaster.wmkeyboard.core.theme.chipOutlineKind
 import com.wasimaster.wmkeyboard.core.theme.hueShift
 import com.wasimaster.wmkeyboard.core.theme.keyShapeFor
 import com.wasimaster.wmkeyboard.core.theme.keyShapeKindOrNull
+import com.wasimaster.wmkeyboard.core.theme.toolShapeKindOrNull
 import com.wasimaster.wmkeyboard.core.theme.keyTextureScaleOrDefault
+import com.wasimaster.wmkeyboard.core.theme.popupGlass
+import com.wasimaster.wmkeyboard.core.theme.popupKey
+import com.wasimaster.wmkeyboard.core.theme.popupKeyUnlessBlurred
+import com.wasimaster.wmkeyboard.core.theme.pictureKeyShows
 import com.wasimaster.wmkeyboard.core.theme.popupOnKeyOrNull
 import com.wasimaster.wmkeyboard.core.theme.safeContainerKind
 import androidx.compose.ui.layout.ContentScale
@@ -199,11 +228,15 @@ data class KbTheme(
     /** Landscape override for [backgroundImage]; null falls back to it. */
     val backgroundImageLandscape: String?,
     val backgroundImageOpacity: Float,
+    /** The picture's brightness; see [ThemeSpec.backgroundImageBrightness]. */
+    val backgroundImageBrightness: Float = 1f,
     val backgroundImageBlur: Float,
     /** Play the background as an animated image; see [ThemeSpec.backgroundAnimated]. */
     val backgroundAnimated: Boolean,
     val keyShapeKind: KeyShapeKind,
     val keyGradient: GradientSpec?,
+    /** [keyGradient] on every key with a face; see [ThemeSpec.keyGradientEveryKey]. */
+    val keyGradientEveryKey: Boolean = false,
     /** Image drawn over the letter-key colour, clipped to the key shape. */
     val keyTexture: String?,
     /** Modifier-key texture; null falls back to [keyTexture]. */
@@ -257,12 +290,18 @@ data class KbTheme(
     val enterKey: Color,
     val enterKeyText: Color,
     val pressedKey: Color,
+    /** Label colours while a letter, a function key and Enter are held; null keeps the label's own. */
+    val pressedKeyText: Color? = null,
+    val pressedModifierKeyText: Color? = null,
+    val pressedEnterKeyText: Color? = null,
     val keyBorder: Color?,
     val keyBorderWidthDp: Float,
     /** Lift under each key; already 0 for a shape that must not cast one. */
     val keyElevation: Dp,
     /** Colour of that lift's shadow; null draws the platform's black. */
     val keyShadow: Color?,
+    /** The halo round key letters over a photo (#1222); null draws none. */
+    val labelOutline: Color? = null,
     val accent: Color,
     /** Colour of the glide-typing trail; defaults to [accent] when a theme leaves it unset. */
     val gestureTrail: Color,
@@ -322,6 +361,9 @@ data class KbTheme(
     val emojiSearchText: Color? = null,
     val clipChip: Color? = null,
     val clipChipText: Color? = null,
+    /** The round buttons on a clipboard card and their icons; null draws them as [cardButtonFill] and [cardButtonInk] say. */
+    val cardButton: Color? = null,
+    val cardButtonIcon: Color? = null,
     val keyRadiusDp: Int,
     /**
      * The function keys' and the action keys' (Enter, space) own corner
@@ -347,6 +389,8 @@ data class KbTheme(
     val toolHeightDp: Int = 38,
     /** Glyph size inside a tool button; a user setting a theme doesn't override. */
     val toolIconSizeDp: Int,
+    /** Side of a keyboard-owned field's small buttons (#1153); a user setting, which no theme sets. */
+    val fieldButtonDp: Int = 32,
     val animation: ThemeAnimation,
     val animationSpeed: Float,
     /**
@@ -376,14 +420,24 @@ data class KbTheme(
     val keyLighting: KbLighting? = null,
     /** Light from the finger and keys dipping under it; null is off. Read through [liveTouchBloom]. */
     val touchBloom: KbTouchBloom? = null,
+    /** The glide trail's colours, glow and sparkles, and the touch rings. Read through [liveTrail]. */
+    val trail: KbTrail = KbTrail.Plain,
     /** Hand-drawn key art that replaces the faces; null draws them from the colours. */
     val keySkin: KeySkinSpec? = null,
+    /** How the key labels' font moves, resolved; null is still. Read through [liveFontMotion]. */
+    val fontMotion: KbFontMotion? = null,
     /**
      * Draw [boardEffect] as one frame and stop its clock, as reduce motion
      * does, without stilling anything else. Set by power saving's moving-theme
      * drop (#1160) through [accessibilityAdjusted].
      */
     val boardEffectStill: Boolean = false,
+    /** Every layout drawn as a honeycomb; see [ThemeSpec.honeycomb]. */
+    val honeycomb: Boolean = false,
+    /** A honeycomb's corners kept pointed; see [ThemeSpec.honeycombPointed]. */
+    val honeycombPointed: Boolean = false,
+    /** [honeycomb] stops above the bottom row; see [ThemeSpec.honeycombPlainBottomRow]. */
+    val honeycombPlainBottomRow: Boolean = false,
 )
 
 /** A [BoardEffectSpec] with its kind known, its colours chosen and its ranges enforced. */
@@ -419,6 +473,8 @@ data class KbLighting(
     val hueSpanDeg: Float,
     val decayMs: Int,
     val colorMode: KeyLightingColorMode = KeyLightingColorMode.FIXED,
+    /** [KeyLightingSpec.palette] resolved; read only under [KeyLightingColorMode.PALETTE]. */
+    val palette: List<Color> = emptyList(),
 )
 
 /**
@@ -479,11 +535,110 @@ internal fun resolveTouchBloom(spec: TouchBloomSpec, accent: Color): KbTouchBloo
 }
 
 /**
+ * A [GlideTrailSpec] resolved: its kinds known and its ranges held. [colors]
+ * run tail to head; empty draws the theme's one trail colour.
+ */
+@Immutable
+data class KbTrail(
+    val colors: List<Color> = emptyList(),
+    val flow: Float = 0f,
+    val glow: Float = 0f,
+    val sparkles: TrailSparkleKind? = null,
+    val sparkleAmount: Float = 1f,
+    val liftBurst: Boolean = false,
+    val ring: TouchRingMode? = null,
+    val ringSizeDp: Float = 72f,
+    val lightsKeys: Boolean = true,
+    /**
+     * The theme's own head colour, kept for the touch rings while [rainbow]
+     * has taken [colors] over. Null when [colors] are the theme's.
+     */
+    val themeHead: Color? = null,
+    /**
+     * [colors] are the user's rainbow rather than the theme's, so a straight
+     * line runs through them too ([drawTrailBand]); see [rainbow].
+     */
+    val bandInColors: Boolean = false,
+) {
+    /** Whether a glide throws anything off, along the line or where it ends. */
+    val sheds: Boolean get() = sparkles != null || liftBurst
+
+    /**
+     * This trail with its moving parts taken away and its look kept: the
+     * colours stand still and nothing is thrown or ringed. What reduce motion
+     * and power saving's moving-theme drop leave of it.
+     */
+    fun still(): KbTrail = copy(flow = 0f, sparkles = null, liftBurst = false, ring = null)
+
+    /**
+     * This trail drawn as a rainbow ([GlideTrailColor.RAINBOW]), tail to head.
+     * [solid] is the theme's one trail colour, which the rings keep when the
+     * theme gave the trail no colours of its own.
+     */
+    fun rainbow(solid: Color): KbTrail =
+        copy(colors = RainbowTrail, themeHead = colors.lastOrNull() ?: solid, bandInColors = true)
+
+    companion object {
+        /** The theme editor's rainbow palette, built once. */
+        private val RainbowTrail: List<Color> = TrailPalette.RAINBOW.colors.map { Color(it.toInt()) }
+
+        /** The one-colour trail, lighting the keys a glide crosses. */
+        val Plain = KbTrail()
+    }
+}
+
+internal fun resolveTrail(spec: GlideTrailSpec): KbTrail = KbTrail(
+    colors = spec.colors.take(MAX_TRAIL_COLORS).map { Color(it.toInt()) },
+    flow = spec.flow.finiteOr(0f).coerceIn(TRAIL_FLOW_RANGE),
+    glow = spec.glow.finiteOr(0f).coerceIn(TRAIL_GLOW_RANGE),
+    sparkles = trailSparkleKindOrNull(spec.sparkles),
+    sparkleAmount = spec.sparkleAmount.finiteOr(1f).coerceIn(TRAIL_SPARKLE_AMOUNT_RANGE),
+    liftBurst = spec.liftBurst,
+    ring = touchRingModeOrNull(spec.ring),
+    ringSizeDp = spec.ringSizeDp.finiteOr(72f).coerceIn(TRAIL_RING_SIZE_RANGE),
+    lightsKeys = spec.lightsKeys,
+)
+
+/**
+ * The glide trail as the keyboard draws it: its moving parts only while the
+ * theme's effects play, its colours and glow always.
+ */
+internal val KbTheme.liveTrail: KbTrail
+    get() = if (motion.themeEffects) trail else trail.still()
+
+/**
+ * The colour at the trail's head when it holds still: the last of its colours,
+ * or its one colour. What a chord's straight band and a touch ring are drawn
+ * in. The theme's, whatever colours the user draws the trail in.
+ */
+internal val KbTheme.trailHead: Color
+    get() = trail.themeHead ?: trail.colors.lastOrNull() ?: gestureTrail
+
+/** The colours a straight trail line runs through, or none for [trailHead] alone. */
+internal val KbTheme.trailBandColors: List<Color>
+    get() = if (trail.bandInColors) trail.colors else emptyList()
+
+/** This theme with the glide trail in the colours the user picked for it. */
+internal fun KbTheme.withTrailColor(color: GlideTrailColor): KbTheme = when (color) {
+    GlideTrailColor.THEME -> this
+    GlideTrailColor.RAINBOW -> copy(trail = trail.rainbow(gestureTrail))
+}
+
+/**
  * The touch bloom as the keyboard draws it: off under reduce motion and power
- * saving (which sets it), since there is no still picture of a touch.
+ * saving (which sets it), since there is no still picture of a touch. The key
+ * motion picked under Appearance > Animations goes over the theme's.
  */
 internal val KbTheme.liveTouchBloom: KbTouchBloom?
-    get() = touchBloom?.takeIf { motion.themeEffects }
+    get() = withOwnKeyPress(touchBloom?.takeIf { motion.themeEffects }, motion.animations)
+
+/**
+ * The font motion as the keyboard runs it: off under reduce motion and power
+ * saving, like the touch bloom, and under power saving's moving-theme drop.
+ * The rest axes still apply; only the moving stops.
+ */
+internal val KbTheme.liveFontMotion: KbFontMotion?
+    get() = fontMotion?.takeIf { motion.themeEffects && !boardEffectStill }
 
 internal fun resolveLighting(spec: KeyLightingSpec, accent: Color): KbLighting? {
     val pattern = keyLightingPatternOrNull(spec.pattern) ?: return null
@@ -497,6 +652,7 @@ internal fun resolveLighting(spec: KeyLightingSpec, accent: Color): KbLighting? 
         hueSpanDeg = spec.hueSpanDeg.coerceIn(LIGHTING_HUE_SPAN_RANGE),
         decayMs = spec.decayMs.coerceIn(LIGHTING_DECAY_RANGE),
         colorMode = keyLightingColorModeOrNull(spec.colorMode) ?: KeyLightingColorMode.FIXED,
+        palette = spec.palette.take(MAX_LIGHTING_COLORS).map { Color(it.toInt()) },
     )
 }
 
@@ -530,6 +686,18 @@ data class KbFrost(
     val dispersion: Float,
     /** The picture shows only on the panes, the board hiding it; see `FrostSpec.cutout`. */
     val cutout: Boolean = false,
+    /** What popups and menus wear over that picture instead of this; see `FrostSpec.popupGlass`. */
+    val popupGlass: KbFrost? = null,
+    /** The colour they lay over the board there, or null for the popup colour; see `FrostSpec.popupKey`. */
+    val popupKey: Color? = null,
+    /** [popupKey] only where the app behind cannot be blurred; see `FrostSpec.popupKeyUnlessBlurred`. */
+    val popupKeyUnlessBlurred: Boolean = false,
+    /** The keys kept off the picture on the keys, and how they look; null when every key shows it. */
+    val uncut: KbUncut? = null,
+    /** The keys' own picture while the picture is on them, or null for the background image; see `FrostSpec.keyPicture`. */
+    val keyPicture: String? = null,
+    /** The board softens under an open glass popup; see `FrostSpec.blurBehindPopups`. */
+    val blurBehindPopups: Boolean = true,
 ) {
     fun has(surface: FrostSurface): Boolean = surface in surfaces
 
@@ -550,6 +718,26 @@ data class KbFrost(
             else -> BackdropKind.WALLPAPER
         }
     }
+}
+
+/**
+ * The keys that keep the theme's own look while its picture is on the others
+ * (#1675; `FrostSpec.pictureKeys`), and that look: the fills, gradient and
+ * glass the theme had before the picture went on its keys (`CutoutColors`).
+ * Null fills are a theme cut by a build that kept nothing; such a key is its
+ * class's fill made opaque.
+ */
+@Immutable
+data class KbUncut(
+    val pictureKeys: List<String>,
+    val key: Color?,
+    val modifierKey: Color?,
+    val keyGradient: GradientSpec?,
+    /** The theme's own glass, for the rim and grain; null for a theme that had none. */
+    val glass: KbFrost?,
+) {
+    /** Whether the key named [ids], most specific first, of [surface] shows the picture. */
+    fun showsPicture(ids: List<String>, surface: FrostSurface): Boolean = pictureKeyShows(pictureKeys, ids, surface)
 }
 
 /** The picture a glass theme is sampling; see [KbFrost.backdropKind]. */
@@ -582,6 +770,15 @@ data class KbMotion(
      * stops them, through [KbTheme.boardEffectStill] and the nulled looks.
      */
     val themeEffects: Boolean = true,
+    /**
+     * The animations picked under Appearance > Animations (#1860). All off here
+     * is off everywhere. Every one of them but the panels' is off until the user
+     * picks it, so a pick is an answer of its own: reduce motion, the phone's
+     * Remove animations and the heavy-load trim leave them playing (#1885,
+     * #1894). Power saving's Drop animations is the one that stills them, in
+     * the settings object (underPowerSaving).
+     */
+    val animations: AnimationSettings = AnimationSettings(),
 ) {
     companion object {
         /** Everything still. */
@@ -597,11 +794,16 @@ data class KbMotion(
 
         /**
          * The flags [settings] asks for, all off under reduce motion but the
-         * theme's own effects, which have a switch to play through it.
+         * theme's own effects, which have a switch to play through it, and the
+         * animations picked by hand, which play through it whatever it is.
+         * The panels keep the motion they have always had and so stay still.
          */
         fun of(settings: KeyboardSettings): KbMotion =
             if (settings.reduceMotion) {
-                None.copy(themeEffects = settings.accessibility.themeEffectsWithReduceMotion)
+                None.copy(
+                    themeEffects = settings.accessibility.themeEffectsWithReduceMotion,
+                    animations = settings.accessibility.animations,
+                )
             } else {
                 KbMotion(
                     any = true,
@@ -610,6 +812,7 @@ data class KbMotion(
                     languageSwitch = settings.accessibility.languageSwitchMotion,
                     autopilot = settings.layoutBehavior.autopilotAnimate,
                     toolResults = settings.accessibility.toolResultMotion,
+                    animations = settings.accessibility.animations,
                 )
             }
     }
@@ -654,9 +857,10 @@ fun KbTheme.toolShape() = keyShapeFor(toolShapeKind, toolRadiusDp)
 /**
  * The resolved outline behind a chip — the tool-panel buttons, the style
  * strips, the plugin buttons. Defaults to the 12dp soft rectangle every chip
- * drew before a theme could say otherwise.
+ * drew before a theme could say otherwise. A circle is a pill here; see
+ * [chipOutlineKind].
  */
-fun KbTheme.chipShape() = keyShapeFor(chipShapeKind, chipRadiusDp)
+fun KbTheme.chipShape() = keyShapeFor(chipOutlineKind(chipShapeKind), chipRadiusDp)
 
 /**
  * The emoji search bar's fill (gap list item 28): the theme's own, else
@@ -675,6 +879,30 @@ fun KbTheme.clipChipFill(): Color = clipChip ?: accent.copy(alpha = if (dark) 0.
 
 /** Text and glyphs on the recently-copied chip, and its outline's hue. */
 fun KbTheme.clipChipInk(): Color = clipChipText ?: accent
+
+/** The fill of the round buttons on a clipboard card: the theme's own, else the key colour laid on the board. */
+fun KbTheme.cardButtonFill(): Color = cardButton ?: key.compositeOver(board.copy(alpha = 1f))
+
+/**
+ * The icon on those buttons: the theme's own, else [ink], the colour it has
+ * by its job (the accent while pinned, the quieter text otherwise). The fill
+ * is a key's and the ink is the panel's, and nothing keeps the two apart: a
+ * theme with dark keys on a bright board drew black on near-black (Telegram
+ * 17037). An ink that cannot be told from the fill gives way to the keys' own
+ * text, and then to black or white.
+ */
+internal fun KbTheme.cardButtonInk(ink: Color): Color {
+    cardButtonIcon?.let { return it }
+    val fill = cardButtonFill().compositeOver(board.copy(alpha = 1f))
+    return when {
+        contrastRatio(ink.compositeOver(fill), fill) >= CardButtonMinContrast -> ink
+        contrastRatio(keyText.compositeOver(fill), fill) >= CardButtonMinContrast -> keyText
+        else -> maxContrastOn(fill)
+    }
+}
+
+/** The least an icon on a card's button may stand out from it. Low: only what cannot be seen is replaced. */
+private const val CardButtonMinContrast = 1.8f
 
 /**
  * The resolved outline of the list-menu popups — the language picker, the
@@ -874,6 +1102,30 @@ private fun latinFirstIds(
 internal val LocalThinLatinKeyLabels = staticCompositionLocalOf { false }
 
 internal val LocalScriptLabelFont = staticCompositionLocalOf<(ScriptId) -> FontFamily?> { { null } }
+
+/** A Latin-first chain ([KeyboardFonts.latinFirstFamily]) with the axes each half draws at. */
+internal data class ChainSpec(
+    val latinId: String,
+    val scriptId: String,
+    val latinAxes: Map<String, Float>,
+    val scriptAxes: Map<String, Float>,
+) {
+    /** Blocking; a Google half is a provider round trip. */
+    fun build(context: Context): FontFamily? =
+        KeyboardFonts.latinFirstFamily(context, latinId, scriptId, latinAxes, scriptAxes)
+}
+
+/**
+ * [chain] if it is cached or can be had now: both halves local files, a few
+ * milliseconds. Null for a pair with a Google half not yet built.
+ */
+internal fun buildChainNow(context: Context, chain: ChainSpec): FontFamily? =
+    KeyboardFonts.cachedLatinFirstFamily(chain.latinId, chain.scriptId, chain.latinAxes, chain.scriptAxes)
+        ?: if (KeyboardFonts.isLocal(chain.latinId) && KeyboardFonts.isLocal(chain.scriptId)) {
+            chain.build(context)
+        } else {
+            null
+        }
 
 /**
  * Respells an emoji for whatever [LocalEmojiFontFamily] resolves to — see
@@ -1082,7 +1334,8 @@ internal fun defaultKbTheme(
         popupShapeKind = settings.popup.shape,
         menuShapeKind = safeContainerKind(settings.popup.shape),
         popupHeightDp = settings.popup.heightDp,
-        toolRadiusDp = settings.toolCircleRadiusDp,
+        // No shape is no background, which a radius of 0 already means everywhere.
+        toolRadiusDp = if (settings.toolShape == KeyShapeKind.NONE) 0 else settings.toolCircleRadiusDp,
         toolShapeKind = settings.toolShape,
         chipRadiusDp = DEFAULT_CHIP_RADIUS_DP,
         chipShapeKind = KeyShapeKind.ROUNDED,
@@ -1090,6 +1343,7 @@ internal fun defaultKbTheme(
         toolWidthDp = settings.toolbarBehavior.toolWidthDp,
         toolHeightDp = settings.toolbarBehavior.toolHeightDp,
         toolIconSizeDp = settings.toolbarBehavior.iconSizeDp,
+        fieldButtonDp = settings.toolbarBehavior.fieldButtonDp,
         animation = ThemeAnimation.NONE,
         animationSpeed = 1f,
         reduceMotion = settings.reduceMotion,
@@ -1099,6 +1353,28 @@ internal fun defaultKbTheme(
 
 /** What the rounded and cut chip shapes use when a theme sets no chip radius. */
 private const val DEFAULT_CHIP_RADIUS_DP = 12
+
+/**
+ * The popups' colour: the theme's own, or the board lifted toward the key
+ * label.
+ *
+ * A light theme's keyText is dark, so a heavy blend produced a dark popup,
+ * and popupText also falls back to keyText (dark), giving an unreadable
+ * dark-on-dark key preview. A light theme needs a subtle lift (like the dark
+ * branch) so the dark popupText stays legible.
+ *
+ * Over a background image it is the board at full strength, which is also
+ * what lies under the picture. Picking an image makes the board colour
+ * see-through, so the lift was all that was left of the popup: a faint sheet
+ * with the keys' own letters showing through its own (#1631). A glass theme's
+ * popups are see-through on purpose, over keys that blur behind them.
+ */
+private fun popupColor(spec: ThemeSpec, board: Color, keyText: Color): Color {
+    spec.popupBackground?.let { return colorOf(it) }
+    val pictured = spec.backgroundImage != null || spec.backgroundImageLandscape != null
+    val base = if (pictured && spec.frost?.enabled != true) board.copy(alpha = 1f) else board
+    return blendOver(keyText, base, if (spec.dark) 0.20f else 0.06f)
+}
 
 /** Resolves a stored [ThemeSpec] into a [KbTheme], deriving nullable fields. */
 private fun specKbTheme(spec: ThemeSpec, settings: KeyboardSettings): KbTheme {
@@ -1145,12 +1421,14 @@ private fun specKbTheme(spec: ThemeSpec, settings: KeyboardSettings): KbTheme {
         backgroundImage = spec.backgroundImage,
         backgroundImageLandscape = spec.backgroundImageLandscape,
         backgroundImageOpacity = spec.backgroundImageOpacity,
+        backgroundImageBrightness = spec.backgroundImageBrightness.coerceIn(IMAGE_BRIGHTNESS_MIN, 1f),
         backgroundImageBlur = spec.backgroundImageBlur,
         // Blur wins when a theme file claims both: playing a blurred animation
         // re-renders the effect every frame, which the editor already forbids.
         backgroundAnimated = spec.backgroundAnimated && spec.backgroundImageBlur == 0f,
         keyShapeKind = spec.keyShape,
         keyGradient = spec.keyGradient,
+        keyGradientEveryKey = spec.keyGradientEveryKey,
         keyTexture = spec.keyTexture,
         keyTextureModifier = spec.keyTextureModifier,
         keyTextureEnter = spec.keyTextureEnter,
@@ -1188,6 +1466,9 @@ private fun specKbTheme(spec: ThemeSpec, settings: KeyboardSettings): KbTheme {
         enterKey = colorOf(spec.enterKeyBackground),
         enterKeyText = colorOf(spec.enterKeyText),
         pressedKey = pressed,
+        pressedKeyText = spec.pressedKeyText?.let(::colorOf),
+        pressedModifierKeyText = spec.pressedModifierKeyText?.let(::colorOf),
+        pressedEnterKeyText = spec.pressedEnterKeyText?.let(::colorOf),
         keyBorder = spec.keyBorderColor?.let(::colorOf),
         keyBorderWidthDp = spec.keyBorderWidthDp,
         // Guarded twice: a shape that cannot tessellate a shadow gets none,
@@ -1197,14 +1478,10 @@ private fun specKbTheme(spec: ThemeSpec, settings: KeyboardSettings): KbTheme {
             spec.keyElevationDp.coerceIn(0f, MAX_ELEVATION_DP).dp,
         ).takeIf { keyCastsShadow(spec) } ?: 0.dp,
         keyShadow = spec.keyShadowColor?.let(::colorOf),
+        labelOutline = spec.keyTextOutline?.let(::colorOf),
         accent = accent,
         gestureTrail = spec.gestureTrailColor?.let(::colorOf) ?: accent,
-        // A light theme's keyText is dark, so a heavy blend produced a dark
-        // popup — and popupText also falls back to keyText (dark), giving an
-        // unreadable dark-on-dark key preview. A light theme needs a subtle
-        // lift (like the dark branch) so the dark popupText stays legible.
-        popup = spec.popupBackground?.let(::colorOf)
-            ?: blendOver(keyText, board, if (spec.dark) 0.20f else 0.06f),
+        popup = popupColor(spec, board, keyText),
         popupText = spec.popupText?.let(::colorOf) ?: keyText,
         popupOnKey = popupOnKey,
         popupBorder = spec.popupBorderColor?.let(::colorOf),
@@ -1257,7 +1534,12 @@ private fun specKbTheme(spec: ThemeSpec, settings: KeyboardSettings): KbTheme {
         emojiSearchText = spec.emojiSearchText?.let(::colorOf),
         clipChip = spec.clipboardChipBackground?.let(::colorOf),
         clipChipText = spec.clipboardChipText?.let(::colorOf),
+        cardButton = spec.cardButtonBackground?.let(::colorOf),
+        cardButtonIcon = spec.cardButtonIcon?.let(::colorOf),
         keyRadiusDp = spec.keyCornerRadiusDp ?: settings.keyCornerRadiusDp,
+        honeycomb = spec.honeycomb,
+        honeycombPointed = spec.honeycombPointed,
+        honeycombPlainBottomRow = spec.honeycombPlainBottomRow,
         modifierKeyRadiusDp = spec.modifierKeyCornerRadiusDp?.coerceIn(KEY_OVERRIDE_RADIUS_RANGE),
         actionKeyRadiusDp = spec.actionKeyCornerRadiusDp?.coerceIn(KEY_OVERRIDE_RADIUS_RANGE),
         popupRadiusDp = spec.popupCornerRadiusDp ?: settings.popup.cornerRadiusDp,
@@ -1265,8 +1547,12 @@ private fun specKbTheme(spec: ThemeSpec, settings: KeyboardSettings): KbTheme {
         menuShapeKind = keyShapeKindOrNull(spec.menuShape)
             ?: safeContainerKind(keyShapeKindOrNull(spec.popupShape) ?: settings.popup.shape),
         popupHeightDp = popupHeightDp,
-        toolRadiusDp = spec.toolCircleRadiusDp ?: settings.toolCircleRadiusDp,
-        toolShapeKind = keyShapeKindOrNull(spec.toolShape) ?: settings.toolShape,
+        toolRadiusDp = if ((toolShapeKindOrNull(spec.toolShape) ?: settings.toolShape) == KeyShapeKind.NONE) {
+            0
+        } else {
+            spec.toolCircleRadiusDp ?: settings.toolCircleRadiusDp
+        },
+        toolShapeKind = toolShapeKindOrNull(spec.toolShape) ?: settings.toolShape,
         chipRadiusDp = spec.chipCornerRadiusDp ?: DEFAULT_CHIP_RADIUS_DP,
         chipShapeKind = keyShapeKindOrNull(spec.chipShape) ?: KeyShapeKind.ROUNDED,
         cardShapeKind = keyShapeKindOrNull(spec.cardShape)
@@ -1275,6 +1561,7 @@ private fun specKbTheme(spec: ThemeSpec, settings: KeyboardSettings): KbTheme {
             ?: settings.toolbarBehavior.toolWidthDp,
         toolHeightDp = settings.toolbarBehavior.toolHeightDp,
         toolIconSizeDp = settings.toolbarBehavior.iconSizeDp,
+        fieldButtonDp = settings.toolbarBehavior.fieldButtonDp,
         animation = spec.animation,
         animationSpeed = spec.animationSpeed,
         reduceMotion = settings.reduceMotion,
@@ -1284,6 +1571,8 @@ private fun specKbTheme(spec: ThemeSpec, settings: KeyboardSettings): KbTheme {
         boardEffect = spec.boardEffect?.let { resolveBoardEffect(it, accent, keyText) },
         keyLighting = spec.keyLighting?.let { resolveLighting(it, accent) },
         touchBloom = spec.touchBloom?.let { resolveTouchBloom(it, accent) },
+        trail = spec.glideTrail?.let(::resolveTrail) ?: KbTrail.Plain,
+        fontMotion = resolveFontMotion(spec.fontMotions),
         keySkin = spec.keySkin?.bounded()?.takeIf { it.slots.isNotEmpty() || it.board != null },
     )
 }
@@ -1315,6 +1604,23 @@ internal fun resolveFrost(spec: FrostSpec, dark: Boolean): KbFrost? {
         refraction = spec.refraction.coerceIn(FROST_REFRACTION_RANGE),
         dispersion = spec.dispersion.coerceIn(FROST_DISPERSION_RANGE),
         cutout = spec.cutout,
+        // Not cut itself, so this resolves one level deep whatever a file says.
+        popupGlass = spec.popupGlass?.let { resolveFrost(it.copy(cutout = false), dark) },
+        popupKey = spec.popupKey?.let(::colorOf),
+        popupKeyUnlessBlurred = spec.popupKeyUnlessBlurred,
+        uncut = spec.pictureKeys?.takeIf { spec.cutout }?.let { keys ->
+            val before = spec.beforeCutout
+            KbUncut(
+                pictureKeys = keys,
+                key = before?.key?.let(::colorOf),
+                modifierKey = before?.modifierKey?.let(::colorOf),
+                keyGradient = before?.keyGradient,
+                // Not cut itself, as for the popups.
+                glass = before?.glass?.takeIf { it.enabled }?.let { resolveFrost(it.copy(cutout = false), dark) },
+            )
+        },
+        keyPicture = spec.keyPicture?.takeIf { spec.cutout },
+        blurBehindPopups = spec.blurBehindPopups,
     )
 }
 
@@ -1395,6 +1701,14 @@ private fun KeyOverride.mapColors(f: (Color) -> Color): KeyOverride {
     )
 }
 
+/** The glass's rim colours put through [f], and its popups' own colours. */
+private fun KbFrost.mapColors(f: (Color) -> Color): KbFrost = copy(
+    rimLight = f(rimLight),
+    rimShadow = f(rimShadow),
+    popupGlass = popupGlass?.mapColors(f),
+    popupKey = popupKey?.let(f),
+)
+
 /** Every colour in the theme put through [f]; non-colour fields untouched. */
 private fun KbTheme.mapColors(f: (Color) -> Color): KbTheme = copy(
     board = f(board),
@@ -1411,6 +1725,9 @@ private fun KbTheme.mapColors(f: (Color) -> Color): KbTheme = copy(
     enterKey = f(enterKey),
     enterKeyText = f(enterKeyText),
     pressedKey = f(pressedKey),
+    pressedKeyText = pressedKeyText?.let(f),
+    pressedModifierKeyText = pressedModifierKeyText?.let(f),
+    pressedEnterKeyText = pressedEnterKeyText?.let(f),
     keyBorder = keyBorder?.let(f),
     accent = f(accent),
     gestureTrail = f(gestureTrail),
@@ -1436,19 +1753,26 @@ private fun KbTheme.mapColors(f: (Color) -> Color): KbTheme = copy(
     emojiSearchText = emojiSearchText?.let(f),
     clipChip = clipChip?.let(f),
     clipChipText = clipChipText?.let(f),
+    cardButton = cardButton?.let(f),
+    cardButtonIcon = cardButtonIcon?.let(f),
     keyOverrides = if (keyOverrides.isEmpty()) {
         keyOverrides
     } else {
         keyOverrides.mapValues { (_, override) -> override.mapColors(f) }
     },
-    frost = frost?.copy(rimLight = f(frost.rimLight), rimShadow = f(frost.rimShadow)),
+    frost = frost?.mapColors(f),
     material = material?.copy(
         edgeColor = material.edgeColor?.let { f(Color(it.toInt())).argbLong() },
         labelColor = material.labelColor?.let { f(Color(it.toInt())).argbLong() },
     ),
     boardEffect = boardEffect?.copy(colors = boardEffect.colors.map(f)),
-    keyLighting = keyLighting?.copy(color = f(keyLighting.color)),
+    keyLighting = keyLighting?.copy(color = f(keyLighting.color), palette = keyLighting.palette.map(f)),
     touchBloom = touchBloom?.copy(color = f(touchBloom.color)),
+    trail = if (trail.colors.isEmpty()) {
+        trail
+    } else {
+        trail.copy(colors = trail.colors.map(f), themeHead = trail.themeHead?.let(f))
+    },
 )
 
 /** Near-black or near-white, whichever reads on [background]. */
@@ -1512,6 +1836,10 @@ internal fun KbTheme.accessibilityAdjusted(settings: KeyboardSettings): KbTheme 
             boardEffect = null,
             keyLighting = null,
             touchBloom = null,
+            // The one colour the trail always had, which the contrast pass
+            // left alone; a glide still lights nothing, the lighting being gone.
+            trail = KbTrail.Plain,
+            fontMotion = null,
             keySkin = null,
             key = key,
             modifierKey = modifier,
@@ -1523,6 +1851,10 @@ internal fun KbTheme.accessibilityAdjusted(settings: KeyboardSettings): KbTheme 
             // thing on the key a low-vision reader cannot make out (#493).
             hintText = maxContrastOn(key),
             enterKeyText = maxContrastOn(kb.enterKey),
+            // Picked against the theme's pressed faces, which this mode repaints.
+            pressedKeyText = null,
+            pressedModifierKeyText = null,
+            pressedEnterKeyText = null,
             popupText = maxContrastOn(kb.popup),
             chipText = maxContrastOn(kb.chip),
             chipActiveText = maxContrastOn(kb.chipActive),
@@ -1536,6 +1868,8 @@ internal fun KbTheme.accessibilityAdjusted(settings: KeyboardSettings): KbTheme 
             emojiSearchText = null,
             clipChip = null,
             clipChipText = null,
+            cardButton = null,
+            cardButtonIcon = null,
         )
     }
 
@@ -1543,7 +1877,8 @@ internal fun KbTheme.accessibilityAdjusted(settings: KeyboardSettings): KbTheme 
     // per frame stops, and everything it paints once stays. The animated
     // background shows its first frame as a plain image, the board effect
     // holds one frame, and the effects that exist only as motion (lighting,
-    // the touch bloom, press particles, the colour cycle) go.
+    // the touch bloom, press particles, the trail's sparkles, rings and
+    // flowing colours, the colour cycle) go.
     if (!settings.accessibility.themeMotion) {
         kb = kb.copy(
             backgroundAnimated = false,
@@ -1551,6 +1886,8 @@ internal fun KbTheme.accessibilityAdjusted(settings: KeyboardSettings): KbTheme 
             keyEffect = null,
             keyLighting = null,
             touchBloom = null,
+            trail = kb.trail.still(),
+            fontMotion = null,
             boardEffectStill = true,
         )
     }
@@ -1749,7 +2086,7 @@ fun KeyboardThemeProvider(
                     spec
                 }
             specKbTheme(shown, settings)
-        }.accessibilityAdjusted(settings)
+        }.withTrailColor(settings.gesture.trailColor).accessibilityAdjusted(settings)
     }
     val kb = animatedKbTheme(resolved)
     // The chosen font rides in through the Material typography, so every
@@ -1789,7 +2126,15 @@ fun KeyboardThemeProvider(
     // Burmese's Unicode key font: Myanmar in the keyboard's own Noto face, for
     // a phone whose Myanmar font is a Zawgyi one.
     val unicodeMyanmar = settings.suggestionStrip.burmeseUnicodeKeysOn
-    val keyFontFamily = remember(
+    // The font that wins, by id: the script's face where the board has one,
+    // else the Latin side — the user's own pick, then the layout's face, then
+    // the theme's. Only a deliberate pick counts: "default" is the absence of
+    // one and lets the layout and theme speak. The user's face used to sit last
+    // there, so any theme or layout carrying a font silently overruled the
+    // English font setting while the per-script ones kept winning (#561).
+    // An id rather than a family, because a variable font's axes are looked up
+    // for the font that actually draws ([boardFontAxes]).
+    val boardPick = remember(
         scriptId,
         layoutFontId,
         layoutFontsInstalled,
@@ -1801,23 +2146,20 @@ fun KeyboardThemeProvider(
         settings.customScriptFontNames,
         unicodeMyanmar,
     ) {
-        KeyboardFonts.scriptFamily(
-            context,
-            scriptId,
-            settings.scriptFontIds[scriptId.name] ?: KeyboardFonts.DEFAULT_ID,
-            layoutFontId,
-            themeScriptFontId,
-            unicodeMyanmar,
-        ) // The Latin/Cyrillic/Greek side of the same order: the user's own
-            // pick, then the layout's face, then the theme's. Only a deliberate
-            // pick counts — "default" is the absence of one and lets the layout
-            // and theme speak. The user's face used to sit last here, so any
-            // theme or layout carrying a font silently overruled the English
-            // font setting while the per-script ones above kept winning (#561).
-            ?: settings.keyFontId.takeIf { it != KeyboardFonts.DEFAULT_ID }
-                ?.let { KeyboardFonts.family(context, it) }
-            ?: layoutFontId?.let { KeyboardFonts.family(context, it) }
-            ?: themeFontId?.let { KeyboardFonts.family(context, it) }
+        boardFontPick(context, settings, scriptId, layoutFontId, themeFontId, themeScriptFontId, unicodeMyanmar)
+    }
+    // The theme the font axes come from: its own, and its per-script ones.
+    val fontTheme = remember(settings, darkSlot) { settings.activeThemeSpec(darkSlot) }
+    // The long-press highlight's shape, from the same theme; see [LocalPopupHighlight].
+    val popupHighlight = remember(fontTheme) { popupHighlightOf(fontTheme) }
+    // And the held key's shape and highlight; see [LocalPressedKey].
+    val pressedKey = remember(fontTheme) { pressedKeyOf(fontTheme) }
+    val axesOf: (String, Boolean, FontRole) -> Map<String, Float> = remember(settings.fontAxes, fontTheme, scriptId) {
+        { id, latinSide, role -> boardFontAxes(settings, fontTheme, scriptId, id, latinSide, role) }
+    }
+    val keyAxes = remember(boardPick, axesOf) { axesOf(boardPick.id, boardPick.latinSide, FontRole.KEYS) }
+    val keyFontFamily = remember(boardPick, keyAxes) {
+        KeyboardFonts.family(context, boardPick.id, keyAxes)
     }
     // A non-Latin board draws in its script's face, and a FontFamily never
     // looks for a glyph in another font, so every Latin character on it — an
@@ -1850,6 +2192,7 @@ fun KeyboardThemeProvider(
         settings.enabledLayoutIds,
         settings.customLayouts,
         themeFontId,
+        settings.fontAxes,
         settings.keyFontId,
         settings.scriptFontIds,
         settings.customFontName,
@@ -1871,7 +2214,13 @@ fun KeyboardThemeProvider(
                     themeSpec?.scriptFontIds?.get(script.name),
                     unicodeMyanmar,
                 ) ?: continue
-                KeyboardFonts.latinFirstFamily(context, latinId, scriptFontId)
+                KeyboardFonts.latinFirstFamily(
+                    context,
+                    latinId,
+                    scriptFontId,
+                    boardFontAxes(settings, themeSpec, script, latinId, true, FontRole.KEYS),
+                    boardFontAxes(settings, themeSpec, script, scriptFontId, false, FontRole.KEYS),
+                )
             }
         }
     }
@@ -1880,28 +2229,67 @@ fun KeyboardThemeProvider(
     // label jump on a switch to Avro. Built from local files that takes a few
     // milliseconds, once per process. A Google face is a provider round trip,
     // so that pair alone is built off the main thread and lands a frame late.
-    val chainNow = remember(latinFirstIds) {
+    // The pair with the axes each half draws at, per place on the board. The
+    // Latin half takes the Latin side's axes, the script half its own.
+    val chains = remember(latinFirstIds, axesOf) {
         latinFirstIds?.let { (latinId, scriptFontId) ->
-            KeyboardFonts.cachedLatinFirstFamily(latinId, scriptFontId)
-                ?: if (KeyboardFonts.isLocal(latinId) && KeyboardFonts.isLocal(scriptFontId)) {
-                    KeyboardFonts.latinFirstFamily(context, latinId, scriptFontId)
-                } else {
-                    null
-                }
+            FontRole.entries.associateWith { role ->
+                ChainSpec(latinId, scriptFontId, axesOf(latinId, true, role), axesOf(scriptFontId, false, role))
+            }
         }
     }
+    val keyChain = chains?.get(FontRole.KEYS)
+    val chainNow = remember(keyChain) { keyChain?.let { buildChainNow(context, it) } }
     // Keyed by the pair it was built for: produceState keeps its last value
     // until the effect runs, and a chain for the previous board must not draw
     // a frame of this one.
-    val chainLate by produceState<Pair<Pair<String, String>, FontFamily?>?>(null, latinFirstIds) {
-        val ids = latinFirstIds ?: return@produceState
+    val chainLate by produceState<Pair<ChainSpec, FontFamily?>?>(null, keyChain) {
+        val chain = keyChain ?: return@produceState
         if (chainNow != null) return@produceState
-        value = ids to withContext(Dispatchers.IO) {
-            KeyboardFonts.latinFirstFamily(context, ids.first, ids.second)
+        value = chain to withContext(Dispatchers.IO) { chain.build(context) }
+    }
+    val chainedFontFamily = chainNow ?: chainLate?.takeIf { it.first == keyChain }?.second
+    val boardFontFamily = chainedFontFamily ?: keyFontFamily
+    // The hints', the strip's and the bubbles' faces, where their axes were
+    // pulled apart from the keys'; null follows the typography. A chained
+    // board's Google half is a provider round trip, so those are built off the
+    // main thread and arrive a frame late; every other face is local or a
+    // Compose download, and is had here.
+    val roleFamilies by produceState<Map<FontRole, FontFamily?>>(emptyMap(), boardPick, chains, axesOf) {
+        val out = HashMap<FontRole, FontFamily?>()
+        for (role in listOf(FontRole.HINTS, FontRole.STRIP, FontRole.POPUP)) {
+            val chain = chains?.get(role)
+            out[role] = if (chain != null) {
+                if (chain == keyChain) null else withContext(Dispatchers.IO) { chain.build(context) }
+            } else {
+                val axes = axesOf(boardPick.id, boardPick.latinSide, role)
+                if (axes == keyAxes) null else KeyboardFonts.family(context, boardPick.id, axes)
+            }
+        }
+        value = out
+    }
+    val boardFonts = remember(boardPick, keyAxes, keyChain, roleFamilies, chainedFontFamily != null) {
+        val labelId = keyChain?.latinId ?: boardPick.id
+        val variations = KeyboardFonts.variations(context, labelId)
+            ?: keyChain?.let { KeyboardFonts.variations(context, it.scriptId) }
+        if (variations == null && roleFamilies.values.all { it == null }) {
+            BoardFonts.None
+        } else {
+            val build: (Map<String, Float>) -> FontFamily? = if (keyChain != null && chainedFontFamily != null) {
+                { axes -> buildChainNow(context, keyChain.copy(latinAxes = axes, scriptAxes = keyChain.scriptAxes + axes)) }
+            } else {
+                { axes -> KeyboardFonts.family(context, boardPick.id, axes) }
+            }
+            BoardFonts(
+                hint = roleFamilies[FontRole.HINTS],
+                strip = roleFamilies[FontRole.STRIP],
+                popup = roleFamilies[FontRole.POPUP],
+                variations = variations,
+                keyAxes = variations?.clamp(keyChain?.latinAxes ?: keyAxes).orEmpty(),
+                build = build,
+            )
         }
     }
-    val chainedFontFamily = chainNow ?: chainLate?.takeIf { it.first == latinFirstIds }?.second
-    val boardFontFamily = chainedFontFamily ?: keyFontFamily
     // See [LocalScriptLabelFont]. Resolved per script on first ask, then kept
     // for as long as the font settings and the theme stay what they are.
     val themeScriptFonts = remember(settings, darkSlot) {
@@ -1910,6 +2298,8 @@ fun KeyboardThemeProvider(
     val scriptLabelFont = remember(
         themeFontId,
         themeScriptFonts,
+        settings.fontAxes,
+        axesOf,
         settings.keyFontId,
         settings.scriptFontIds,
         settings.customFontName,
@@ -1919,8 +2309,8 @@ fun KeyboardThemeProvider(
     ) {
         val latin by lazy {
             settings.keyFontId.takeIf { it != KeyboardFonts.DEFAULT_ID }
-                ?.let { KeyboardFonts.family(context, it) }
-                ?: themeFontId?.let { KeyboardFonts.family(context, it) }
+                ?.let { KeyboardFonts.family(context, it, settings.axesFor(it)?.keys.orEmpty()) }
+                ?: themeFontId?.let { KeyboardFonts.family(context, it, axesOf(it, true, FontRole.KEYS)) }
         }
         val resolved = HashMap<ScriptId, FontFamily?>()
         val resolve: (ScriptId) -> FontFamily? = { script ->
@@ -1935,6 +2325,7 @@ fun KeyboardThemeProvider(
                         null,
                         themeScriptFonts[script.name],
                         unicodeMyanmar,
+                        axesOf = { id -> settings.axesFor(id)?.keys.orEmpty() },
                     ) ?: latin ?: FontFamily.Default
                 ).also { resolved[script] = it }
             }
@@ -1980,6 +2371,9 @@ fun KeyboardThemeProvider(
             LocalEmojiFontFamily provides emojiFontFamily,
             LocalEmojiShaper provides emojiShaper,
             LocalScriptLabelFont provides scriptLabelFont,
+            LocalBoardFonts provides boardFonts,
+            LocalPopupHighlight provides popupHighlight,
+            LocalPressedKey provides pressedKey,
             content = content,
         )
     }
@@ -2098,6 +2492,8 @@ private fun lerpKbTheme(a: KbTheme, b: KbTheme, t: Float): KbTheme {
         backgroundImage = if (past) b.backgroundImage else a.backgroundImage,
         backgroundImageLandscape = if (past) b.backgroundImageLandscape else a.backgroundImageLandscape,
         backgroundImageOpacity = lerpF(a.backgroundImageOpacity, b.backgroundImageOpacity, t),
+        // Discrete, like the blur below: it is part of the glass bake's key.
+        backgroundImageBrightness = if (past) b.backgroundImageBrightness else a.backgroundImageBrightness,
         // Discrete, like the image path it belongs to. Interpolating it meant
         // every frame of the crossfade asked for a blur radius no cached decode
         // had, so switching between two themes whose blurs differed re-decoded
@@ -2113,6 +2509,7 @@ private fun lerpKbTheme(a: KbTheme, b: KbTheme, t: Float): KbTheme {
         toolbar = lerpColorOrNull(a.toolbar, b.toolbar, t),
         navigationBar = lerpColorOrNull(a.navigationBar, b.navigationBar, t),
         keyGradient = lerpGradient(a.keyGradient, b.keyGradient, t, a.key, b.key),
+        keyGradientEveryKey = if (past) b.keyGradientEveryKey else a.keyGradientEveryKey,
         // Discrete like the background image: a texture is a decoded file.
         keyTexture = if (past) b.keyTexture else a.keyTexture,
         keyTextureModifier = if (past) b.keyTextureModifier else a.keyTextureModifier,
@@ -2143,10 +2540,14 @@ private fun lerpKbTheme(a: KbTheme, b: KbTheme, t: Float): KbTheme {
         enterKey = lerp(a.enterKey, b.enterKey, t),
         enterKeyText = lerp(a.enterKeyText, b.enterKeyText, t),
         pressedKey = lerp(a.pressedKey, b.pressedKey, t),
+        pressedKeyText = lerpColorOrNull(a.pressedKeyText, b.pressedKeyText, t),
+        pressedModifierKeyText = lerpColorOrNull(a.pressedModifierKeyText, b.pressedModifierKeyText, t),
+        pressedEnterKeyText = lerpColorOrNull(a.pressedEnterKeyText, b.pressedEnterKeyText, t),
         keyBorder = lerpColorOrNull(a.keyBorder, b.keyBorder, t),
         keyBorderWidthDp = lerpF(a.keyBorderWidthDp, b.keyBorderWidthDp, t),
         keyElevation = lerpDp(a.keyElevation, b.keyElevation, t),
         keyShadow = lerpColorOrNull(a.keyShadow, b.keyShadow, t),
+        labelOutline = lerpColorOrNull(a.labelOutline, b.labelOutline, t),
         accent = lerp(a.accent, b.accent, t),
         gestureTrail = lerp(a.gestureTrail, b.gestureTrail, t),
         popup = lerp(a.popup, b.popup, t),
@@ -2185,9 +2586,14 @@ private fun lerpKbTheme(a: KbTheme, b: KbTheme, t: Float): KbTheme {
         emojiSearchText = lerpOptional(a.emojiSearchText, b.emojiSearchText, t),
         clipChip = lerpOptional(a.clipChip, b.clipChip, t),
         clipChipText = lerpOptional(a.clipChipText, b.clipChipText, t),
+        cardButton = lerpOptional(a.cardButton, b.cardButton, t),
+        cardButtonIcon = lerpOptional(a.cardButtonIcon, b.cardButtonIcon, t),
         oneHandedPanel = lerp(a.oneHandedPanel, b.oneHandedPanel, t),
         oneHandedPanelIcon = lerp(a.oneHandedPanelIcon, b.oneHandedPanelIcon, t),
         keyRadiusDp = lerpI(a.keyRadiusDp, b.keyRadiusDp, t),
+        honeycomb = if (past) b.honeycomb else a.honeycomb,
+        honeycombPointed = if (past) b.honeycombPointed else a.honeycombPointed,
+        honeycombPlainBottomRow = if (past) b.honeycombPlainBottomRow else a.honeycombPlainBottomRow,
         modifierKeyRadiusDp = lerpI(a.modifierKeyRadiusDp ?: a.keyRadiusDp, b.modifierKeyRadiusDp ?: b.keyRadiusDp, t)
             .takeIf { a.modifierKeyRadiusDp != null || b.modifierKeyRadiusDp != null },
         actionKeyRadiusDp = lerpI(a.actionKeyRadiusDp ?: a.keyRadiusDp, b.actionKeyRadiusDp ?: b.keyRadiusDp, t)
@@ -2207,6 +2613,7 @@ private fun lerpKbTheme(a: KbTheme, b: KbTheme, t: Float): KbTheme {
         toolWidthDp = if (past) b.toolWidthDp else a.toolWidthDp,
         toolHeightDp = if (past) b.toolHeightDp else a.toolHeightDp,
         toolIconSizeDp = if (past) b.toolIconSizeDp else a.toolIconSizeDp,
+        fieldButtonDp = if (past) b.fieldButtonDp else a.fieldButtonDp,
         animation = if (past) b.animation else a.animation,
         animationSpeed = lerpF(a.animationSpeed, b.animationSpeed, t),
         reduceMotion = b.reduceMotion,
@@ -2217,7 +2624,9 @@ private fun lerpKbTheme(a: KbTheme, b: KbTheme, t: Float): KbTheme {
         boardEffect = if (past) b.boardEffect else a.boardEffect,
         keyLighting = if (past) b.keyLighting else a.keyLighting,
         touchBloom = if (past) b.touchBloom else a.touchBloom,
+        trail = if (past) b.trail else a.trail,
         keySkin = if (past) b.keySkin else a.keySkin,
+        fontMotion = if (past) b.fontMotion else a.fontMotion,
         boardEffectStill = if (past) b.boardEffectStill else a.boardEffectStill,
     )
 }
@@ -2344,38 +2753,58 @@ fun BoxScope.BoardBackground(
         val solid = kb.board.copy(alpha = 1f)
         Box(modifier = Modifier.matchParentSize().drawBehind { drawRect(solid) })
     }
+    // A preview in the settings app crops the picture to the shape the real
+    // board last had, not to its own shorter box (#1379); see
+    // FrostBackdrop.imageAspect. The keyboard itself keeps its own box.
+    val backdrop = LocalFrostBackdrop.current
+    val previewHost = LocalKeyboardPreviewHost.current
+    val boardContext = LocalContext.current
+    val previewAspect = if (previewHost) {
+        remember(boardContext, landscape) { KeyboardBoardShape.aspect(boardContext, landscape) }
+    } else {
+        null
+    }
+    SideEffect { backdrop.imageAspect = previewAspect }
     // Animated backgrounds play through Coil (its loader already carries the
     // GIF/animated-WebP decoders for the media tools) and stop by themselves
     // when the keyboard leaves the screen. Reduce motion — which power saving
     // also sets — falls back to the still path below, whose BitmapFactory
     // decode of the same file is its first frame. Blur is structurally
     // excluded (editor + specKbTheme), so the two paths never fight.
-    if (kb.backgroundAnimated && !kb.reduceMotion && imagePath != null) {
-        AsyncImage(
-            model = remember(imagePath) { File(imagePath) },
-            contentDescription = null,
-            imageLoader = rememberMediaImageLoader(),
-            contentScale = ContentScale.Crop,
-            alpha = kb.backgroundImageOpacity,
-            modifier = Modifier.matchParentSize(),
-        )
+    if (kb.backgroundAnimated && !kb.reduceMotion && imagePath != null && !boardHidesImage(kb, imagePath)) {
+        PictureFrame(previewAspect) {
+            AsyncImage(
+                model = remember(imagePath) { File(imagePath) },
+                contentDescription = null,
+                imageLoader = rememberMediaImageLoader(),
+                contentScale = ContentScale.Crop,
+                alpha = kb.backgroundImageOpacity,
+                colorFilter = imageBrightnessFilter(kb.backgroundImageBrightness),
+                modifier = Modifier.matchParentSize(),
+            )
+        }
     } else if (!boardShowsFrostedImage(kb, imagePath) && !boardHidesImage(kb, imagePath)) {
-        ThemeBackgroundImage(
-            path = imagePath,
-            blur = kb.backgroundImageBlur,
-            opacity = kb.backgroundImageOpacity,
-            targetW = targetW,
-            targetH = targetH,
-        )
+        PictureFrame(previewAspect) {
+            ThemeBackgroundImage(
+                path = imagePath,
+                blur = kb.backgroundImageBlur,
+                opacity = kb.backgroundImageOpacity,
+                targetW = targetW,
+                targetH = targetH,
+                brightness = kb.backgroundImageBrightness,
+            )
+        }
     }
     // The glass: what the surfaces sample — the image above, baked blurred,
     // or the wallpaper's band — and the board's own place for them to sample
     // it against. Nothing is composed for a theme without glass.
     val frost = kb.frost
-    val backdrop = LocalFrostBackdrop.current
     val blurLive = windowFrostLive(kb)
-    val kind = frost?.backdropKind(hasImage = imagePath != null, blurLive = blurLive)
-    if (frost != null) FrostBackdropLoader(kb, imagePath, kind, targetW, targetH)
+    // The keys' own picture, where the theme gives them one (#1675): the glass
+    // samples it, and the board keeps the image above.
+    val glassImage = frost?.keyPicture ?: imagePath
+    val kind = frost?.backdropKind(hasImage = glassImage != null, blurLive = blurLive)
+    if (frost != null) FrostBackdropLoader(kb, glassImage, kind, targetW, targetH)
     // The wallpaper backdrop is the board's picture, under the tint: what a
     // theme that wanted the app blurred gets instead where it cannot be, and
     // what a theme that asked for the wallpaper gets everywhere. A theme image
@@ -2388,21 +2817,26 @@ fun BoxScope.BoardBackground(
     if (frostedBoard) {
         val picture = backdrop.bitmap
         if (picture != null) {
-            Image(
-                bitmap = picture,
-                contentDescription = null,
-                modifier = Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop,
-                alpha = if (kind == BackdropKind.IMAGE) kb.backgroundImageOpacity else 1f,
-            )
+            PictureFrame(previewAspect) {
+                Image(
+                    bitmap = picture,
+                    contentDescription = null,
+                    modifier = Modifier.matchParentSize(),
+                    contentScale = ContentScale.Crop,
+                    alpha = if (kind == BackdropKind.IMAGE) kb.backgroundImageOpacity else 1f,
+                )
+            }
         } else if (kind == BackdropKind.IMAGE) {
-            ThemeBackgroundImage(
-                path = imagePath,
-                blur = kb.backgroundImageBlur,
-                opacity = kb.backgroundImageOpacity,
-                targetW = targetW,
-                targetH = targetH,
-            )
+            PictureFrame(previewAspect) {
+                ThemeBackgroundImage(
+                    path = imagePath,
+                    blur = kb.backgroundImageBlur,
+                    opacity = kb.backgroundImageOpacity,
+                    targetW = targetW,
+                    targetH = targetH,
+                    brightness = kb.backgroundImageBrightness,
+                )
+            }
         }
     }
     val boardModifier = if (frost != null) {
@@ -2469,19 +2903,46 @@ private fun boardShowsFrostedImage(kb: KbTheme, imagePath: String?): Boolean {
 }
 
 /**
- * Whether the board leaves its image to the keys: a still image under a theme
- * that shows its picture on the keys only (`FrostSpec.cutout`). The board is
- * then its own colour between the keys, and each key draws its slice of the
- * picture through the glass. A playing animation has no frame for the keys
- * to sample, so it stays on the board, and the look falls back to an
- * ordinary see-through-key theme until reduce motion stills it.
+ * Whether the board leaves its image to the keys: a theme that shows its
+ * picture on the keys only (`FrostSpec.cutout`). The board is then its own
+ * colour between the keys, and each key draws its slice of the picture
+ * through the glass: a still one baked, a playing one sliced from the moving
+ * drawable (see FrostBackdrop.animated). Before #1394 a playing picture stayed
+ * on the board, under a board colour the cut had made opaque, so neither the
+ * keys nor the board showed it. Keys with a picture of their own (#1675)
+ * leave the board its image.
  */
 private fun boardHidesImage(kb: KbTheme, imagePath: String?): Boolean {
     val frost = kb.frost ?: return false
-    if (imagePath == null || !frost.cutout) return false
-    if (kb.backgroundAnimated && !kb.reduceMotion) return false
+    if (imagePath == null || !frost.cutout || frost.keyPicture != null) return false
     return frost.backdrop == com.wasimaster.wmkeyboard.core.theme.FrostBackdropSource.AUTO ||
         frost.backdrop == com.wasimaster.wmkeyboard.core.theme.FrostBackdropSource.IMAGE
+}
+
+/**
+ * [content], a picture filling its box, laid into a frame of [aspect] (width
+ * over height) as wide as the board and running from its top, clipped to the
+ * board: the crop the real board gives the picture, on a preview whose own box
+ * is shorter (#1379). Null draws [content] in the board's own box.
+ */
+@Composable
+private fun BoxScope.PictureFrame(aspect: Float?, content: @Composable BoxScope.() -> Unit) {
+    if (aspect == null || aspect <= 0f) {
+        content()
+        return
+    }
+    Box(modifier = Modifier.matchParentSize().clipToBounds()) {
+        Box(
+            modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
+                val width = constraints.maxWidth
+                val height = constraints.maxHeight
+                val frameHeight = maxOf(height, (width / aspect).roundToInt())
+                val placeable = measurable.measure(Constraints.fixed(width, frameHeight))
+                layout(width, height) { placeable.place(0, 0) }
+            },
+            content = content,
+        )
+    }
 }
 
 /** Every stop at least [floor] opaque; see the fallback note in [BoardBackground]. */

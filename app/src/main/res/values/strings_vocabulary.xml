@@ -34,6 +34,17 @@
         <item quantity="one">Imported %d word.</item>
         <item quantity="other">Imported %d words.</item>
     </plurals>
+    <!-- The question before imported files are saved; the app's language row is under it. -->
+    <plurals name="vocab_import_language_title">
+        <item quantity="one">Import %d pack?</item>
+        <item quantity="other">Import %d packs?</item>
+    </plurals>
+    <string name="vocab_import_language_body">Pick the language of the words, not of their meanings. The words are read aloud in it, and an export keeps it.</string>
+    <string name="vocab_import_language_mixed_body">Pick the language of the words, not of their meanings. The words are read aloud in it, and an export keeps it. Packs that already have a set language keep it.</string>
+    <string name="vocab_pack_more_desc">More actions</string>
+    <string name="vocab_pack_language_action">Language: <xliff:g id="language" example="Spanish">%1$s</xliff:g></string>
+    <string name="vocab_pack_language_taken_error"><xliff:g id="language" example="Spanish">%1$s</xliff:g> already has a pack with the same file name as “<xliff:g id="name" example="Verbs">%2$s</xliff:g>”. Delete one of them to change the language.</string>
+    <string name="vocab_pack_language_error">Could not change the language.</string>
     <string name="vocab_import_error">That file is not a vocabulary pack, an Anki deck or a list of words and meanings.</string>
     <string name="vocab_import_empty_error">The file has no words. Cards whose front is longer than a word are skipped.</string>
     <string name="vocab_import_too_large_error">The file is larger than the app accepts.</string>
@@ -52,6 +63,11 @@
     <string name="vocab_list_export_subtitle">Save as a .wmvocab.json file to share or publish</string>
     <string name="vocab_list_exported">Saved.</string>
     <string name="vocab_list_export_error">Could not write the file.</string>
+    <string name="vocab_list_save_error">Could not save the list. Check that the phone has free space, then try again.</string>
+    <plurals name="vocab_lists_exported">
+        <item quantity="one">%1$d list saved to one zip. Import that zip under Vocabulary packs on any phone.</item>
+        <item quantity="other">%1$d lists saved to one zip. Import that zip under Vocabulary packs on any phone.</item>
+    </plurals>
     <string name="vocab_list_bulk_title">Add many words</string>
     <string name="vocab_list_bulk_subtitle">Paste a list, one word per line</string>
     <string name="vocab_list_delete_title">Delete list</string>

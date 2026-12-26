@@ -215,7 +215,7 @@ class CorrectionMemory(private val storageFile: File?) {
         }
         // Written outside the lock; a failed write makes the store dirty
         // again, so the next save retries.
-        if (!file.write(ticket) { json }) PredictionNative.cmMarkUnsaved(native)
+        if (file.write(ticket) { json }) LearnedStores.correctionsWritten() else PredictionNative.cmMarkUnsaved(native)
     }
 
     @Synchronized
@@ -310,6 +310,9 @@ class CorrectionMemory(private val storageFile: File?) {
         /** ...when the spelling is itself a word ("form"): the bar is higher,
          * and the engine asks the bigram context as well. */
         const val APPLY_KNOWN_AT = 3
+
+        /** ...and past this many, without asking the context (#1334). */
+        const val APPLY_KNOWN_ANYWHERE_AT = 6
 
         /** A fix has to outnumber the next most common fix of the same
          * spelling by this factor before it is the fix. */

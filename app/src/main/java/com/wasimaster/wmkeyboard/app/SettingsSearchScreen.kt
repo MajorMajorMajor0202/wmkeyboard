@@ -1,8 +1,11 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.settings.SettingsHistory
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.BugReport
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Share
 import com.wasimaster.wmkeyboard.app.share.ShareSheetRoute
+import android.content.res.Resources
 import androidx.annotation.StringRes
 import com.wasimaster.wmkeyboard.app.assistant.SettingsAssistantGate
 import com.wasimaster.wmkeyboard.core.providers.ProviderCatalog
@@ -10,6 +13,7 @@ import com.wasimaster.wmkeyboard.core.providers.ProviderEnv
 import com.wasimaster.wmkeyboard.core.providers.ProviderEnvironment
 import com.wasimaster.wmkeyboard.core.providers.ProviderTypes
 import com.wasimaster.wmkeyboard.core.settings.SettingsDepth
+import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.settings.availableVoiceEngines
 import com.wasimaster.wmkeyboard.core.settings.providerChain
 import com.wasimaster.wmkeyboard.core.settings.resolveProviders
@@ -39,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Animation
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Assistant
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Dns
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.VolunteerActivism
@@ -76,6 +81,10 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Accessibility
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.AspectRatio
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Close
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ContentPaste
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Contrast
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Numbers
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.OpenWith
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Reorder
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Add
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.EmojiEmotions
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Extension
@@ -101,6 +110,7 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Security
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.TextFields
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.TouchApp
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Tune
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Extension as ExtensionIcon
 import com.wasimaster.wmkeyboard.core.settings.Extension
 import com.wasimaster.wmkeyboard.core.settings.extensionsResolved
@@ -163,7 +173,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
@@ -191,6 +200,7 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Lightbulb
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Sort
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Spellcheck
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Shortcut
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SmartButton
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Preview
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Vibration
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ViewDay
@@ -494,6 +504,7 @@ internal fun HighlightableRow(
     // [RowTouch]. A group's wrapper passes on whatever it sits in, so the rows
     // inside it each keep their own.
     val touch = if (coarse) LocalRowTouch.current else remember { RowTouch() }
+    val resources = LocalContext.current.resources
     CompositionLocalProvider(
         LocalRowLinkKey provides RowLinkKey(title, highlightKey),
         LocalRowTouch provides touch,
@@ -501,12 +512,13 @@ internal fun HighlightableRow(
         val bare = depthControl.depth == SettingsDepth.SIMPLE
         val whatIsThis = if (info != null && bare) remember(title, info) { RowInfo(title.orEmpty(), info) } else null
         val hold = if (coarse) null else rememberRowHold(disabledReason, whatIsThis)
-        // A row an update brought wears a gold border until the user puts the
-        // new settings bar away (#970).
-        val isNew = !coarse && when {
-            highlightKey != 0 -> highlightKey in NewSettings.titles
-            title == null || NewSettings.titles.isEmpty() -> false
-            else -> NewSettings.entries.any { it.title == title }
+        // A row an update brought wears a gold border (#970) until it is
+        // tapped, or for a day from when it was first on screen (#1242),
+        // whether or not the new settings bar is still up.
+        val isNew = !coarse && NewSettings.isNew(highlightKey, title)
+        if (isNew) {
+            val context = LocalContext.current
+            LaunchedEffect(highlightKey, title) { NewSettings.sighted(context, highlightKey, title) }
         }
         // Inside a group card the border takes the card's own corners: the
         // card clips to them, and a rounder end corner cut a 12 dp outline (#1184).
@@ -515,7 +527,8 @@ internal fun HighlightableRow(
             requested = requested,
             rank = if (coarse) HighlightRank.SECTION else HighlightRank.ROW,
             modifier = Modifier
-                .then(if (coarse || touch == null) Modifier else Modifier.armRowTouch(touch))
+                .then(if (coarse || touch == null) Modifier else Modifier.armRowTouch(touch, highlightKey, resources))
+                .then(if (isNew) Modifier.clearsNewOnTap(highlightKey, title) else Modifier)
                 .settingLinkHold(hold, disabledReason, whatIsThis)
                 .then(if (isNew) Modifier.border(1.5.dp, NewSettingGold, newBorderShape) else Modifier),
         ) {
@@ -526,15 +539,49 @@ internal fun HighlightableRow(
 }
 
 /**
- * Marks [touch] on the row's first press, watched on the way down and never
- * consumed, so every control inside still gets the whole gesture.
+ * A tap on a new row (#1242), not a drag that scrolls past it: seen to, so
+ * its gold border goes. Watched on the way down and never consumed, as
+ * [armRowTouch] is, so the row's own controls still get the tap.
  */
-private fun Modifier.armRowTouch(touch: RowTouch): Modifier = pointerInput(touch) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        touch.touched = true
+@Composable
+private fun Modifier.clearsNewOnTap(titleRes: Int, title: String?): Modifier {
+    val context = LocalContext.current
+    return pointerInput(titleRes, title) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var moved = false
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                if (!change.pressed) {
+                    if (!moved) NewSettings.touched(context, titleRes, title)
+                    break
+                }
+            }
+        }
     }
 }
+
+/**
+ * Marks [touch] on the row's first press, watched on the way down and never
+ * consumed, so every control inside still gets the whole gesture.
+ *
+ * Every press also tells the change history which row it was (#1568), by the
+ * resource name of [highlightKey], so a change the press makes is filed
+ * under the row and the top bar's undo can go back to it. Looked up on the
+ * press, not while composing: a page draws dozens of rows and most are never
+ * touched.
+ */
+private fun Modifier.armRowTouch(touch: RowTouch, @StringRes highlightKey: Int, resources: Resources): Modifier =
+    pointerInput(touch, highlightKey) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            touch.touched = true
+            SettingsHistory.markRow(
+                highlightKey.takeIf { it != 0 }?.let { runCatching { resources.getResourceEntryName(it) }.getOrNull() },
+            )
+        }
+    }
 
 /**
  * A row drawn only because the new settings walk pointed at it: the setting
@@ -678,14 +725,20 @@ private fun HighlightFrame(
     // flash, while the hold below still has a second or so to run.
     val centred = remember { BooleanArray(1) }
     val bring: suspend () -> Unit = {
-        val viewport = scroll?.viewportSize ?: 0
+        // The new settings card floats over the foot of the page (#1348): the
+        // part of the viewport it covers is not view, so the row is centred
+        // in what is left above it, and never brought in under it.
+        val bar = NewSettings.barHeight.toFloat()
+        val viewport = (scroll?.viewportSize ?: 0) - bar.toInt()
         val h = height[0]
         if (centred[0] && viewport > h && h > 0) {
             // A viewport-tall box with the row at its middle: the scroll that
             // fits all of it in view is the one that centres the row. Near
             // either end of the page the scroll stops short, as it should.
             val above = (viewport - h) / 2f
-            requester.bringIntoView(Rect(0f, -above, 1f, h + above))
+            requester.bringIntoView(Rect(0f, -above, 1f, h + above + bar))
+        } else if (bar > 0f && h > 0) {
+            requester.bringIntoView(Rect(0f, 0f, 1f, h + bar))
         } else {
             requester.bringIntoView()
         }
@@ -821,9 +874,12 @@ internal object SettingsRouteIcons {
         "languages" to { Icons.Outlined.Language },
         "appearance" to { Icons.Outlined.Palette },
         "appearance/keys" to { Icons.Outlined.RoundedCorner },
+        "appearance/animations" to { Icons.Outlined.Animation },
         "appearance/toolbar" to { Icons.Outlined.ViewDay },
         "appearance/toolbox" to { Icons.Outlined.Apps },
+        "appearance/toolbox/arrange" to { Icons.Outlined.Reorder },
         "themes" to { Icons.Outlined.Palette },
+        "themes/modes" to { Icons.Outlined.Contrast },
         "photos" to { Icons.Outlined.Wallpaper },
         "photo_browse" to { Icons.Outlined.PhotoLibrary },
         "photo_library" to { Icons.Outlined.Collections },
@@ -834,6 +890,10 @@ internal object SettingsRouteIcons {
         "layout/size" to { Icons.Outlined.FormatSize },
         "layout/onehanded" to { SymbolIcons.MobileHandLeft },
         "layout/panels" to { Icons.Outlined.Dashboard },
+        "layout/numberrow" to { Icons.Outlined.Numbers },
+        "layout/arrowrow" to { Icons.Outlined.OpenWith },
+        "layout/symbols" to { Icons.Outlined.Tag },
+        "layout/bottomrow" to { Icons.Outlined.SpaceBar },
         "keymaps" to { Icons.Outlined.GridOn },
         "rows" to { Icons.Outlined.ViewAgenda },
         "rows/symbol" to { Icons.Outlined.Tag },
@@ -849,6 +909,7 @@ internal object SettingsRouteIcons {
         "emoji" to { Icons.Outlined.EmojiEmotions },
         "emoji/panel" to { Icons.Outlined.GridView },
         "emoji/mixes" to { Icons.Outlined.Interests },
+        "dynamic_stickers" to { Icons.Outlined.TextFields },
         "kaomoji" to { Icons.Outlined.SentimentSatisfied },
         "kaomoji/faces" to { Icons.Outlined.SentimentSatisfied },
         "kaomoji/tags" to { Icons.Outlined.Label },
@@ -862,6 +923,8 @@ internal object SettingsRouteIcons {
         "voice" to { Icons.Outlined.Mic },
         "expander" to { Icons.AutoMirrored.Outlined.TextSnippet },
         "tools" to { Icons.Outlined.Widgets },
+        APP_SHORTCUTS_ROUTE to { Icons.Outlined.Shortcut },
+        CustomButtons.ROUTE to { Icons.Outlined.SmartButton },
         "sticker_packs" to { SymbolIcons.Sticker },
         "vocab/packs" to { Icons.Outlined.AutoStories },
         "vocab/lists" to { Icons.Outlined.AutoStories },
@@ -880,6 +943,7 @@ internal object SettingsRouteIcons {
         "permissions" to { Icons.Outlined.Key },
         "network_activity" to { Icons.Outlined.NetworkCheck },
         "applock" to { Icons.Outlined.Fingerprint },
+        "home" to { Icons.Outlined.Home },
         "automation" to { Icons.Outlined.Checklist },
         "datasaver" to { Icons.Outlined.DataSaverOn },
         "servers" to { Icons.Outlined.Dns },
@@ -901,10 +965,13 @@ internal object SettingsRouteIcons {
         "backup/history" to { Icons.Outlined.History },
         "backup/contents" to { Icons.Outlined.Checklist },
         "about" to { Icons.Outlined.Info },
+        "about/top_bar" to { Icons.Outlined.SmartButton },
         "supporters" to { Icons.Outlined.VolunteerActivism },
         "import_hub" to { Icons.Outlined.FileOpen },
         "storage" to { Icons.Outlined.PieChart },
         "resources" to { Icons.Outlined.Memory },
+        "tool_dashboard" to { Icons.Outlined.Handyman },
+        "provider_credits" to { com.wasimaster.wmkeyboard.core.icons.symbols.PluginSymbols.Savings },
         "debug_info" to { Icons.Outlined.BugReport },
         "feature_libraries" to { Icons.Outlined.Extension },
         "statistics" to { Icons.Outlined.QueryStats },
@@ -916,6 +983,7 @@ internal object SettingsRouteIcons {
         "learnedcorrections" to { Icons.Outlined.Spellcheck },
         "phoneformats" to { Icons.Outlined.Phone },
         "cliprules" to { Icons.AutoMirrored.Outlined.Rule },
+        "clipdetects" to { Icons.Outlined.Tag },
         "hwshortcuts" to { SymbolIcons.KeyboardExternalInput },
         "musicapps" to { Icons.Outlined.MusicNote },
         "launchercombos" to { Icons.Outlined.VerticalSplit },
@@ -923,6 +991,7 @@ internal object SettingsRouteIcons {
         "kdeconnect/devices" to { Icons.Outlined.Devices },
         "send/instances" to { Icons.Outlined.Dns },
         "send/history" to { Icons.Outlined.History },
+        "files/servers" to { Icons.Outlined.Dns },
         "supporters" to { Icons.Outlined.VolunteerActivism },
     )
 
@@ -939,7 +1008,7 @@ private class SettingsSearchCorpus(
 )
 
 /**
- * The last corpus built, kept for the life of the process and keyed by the
+ * The last corpus built, kept while the settings app is in use and keyed by the
  * locales its strings were read in.
  *
  * Coming back from a result used to rebuild it, which left the screen without
@@ -956,6 +1025,11 @@ private object SearchCorpusCache {
 
     fun put(locales: String, corpus: SettingsSearchCorpus) {
         held = locales to corpus
+        // Not for the life of the process, which is the keyboard's: once
+        // searched, every row carries its match forms and stems, about 2 MB
+        // with the vocabulary (estimate). Gone once no screen of the app has
+        // been started for half a minute; an open search screen keeps its own.
+        com.wasimaster.wmkeyboard.core.util.StartedActivities.onAllStopped("settings.searchCorpus") { held = null }
     }
 }
 
@@ -1025,7 +1099,12 @@ internal fun SettingsSearchScreen(
                 c.index,
                 instances,
                 runnable = { _, type -> ProviderCatalog.runnable(type, env) },
-                listed = { tool, typeId -> current.providerChain(tool, env).entries.any { it.typeId == typeId } },
+                // The offline build hides an online service's row from its list
+                // ([ProvidersGroup]), so having it listed keeps nothing findable.
+                listed = { tool, typeId ->
+                    !(OfflineBuild.isThisBuild && ProviderCatalog.hiddenOffline(ProviderTypes.of(typeId))) &&
+                        current.providerChain(tool, env).entries.any { it.typeId == typeId }
+                },
             )
         }
     }
@@ -1479,8 +1558,22 @@ private fun ResultRow(
                     )
                 }
             },
+            trailing = entry.tool?.takeIf { entry.opensTool }?.let { tool -> { OpenToolButton(tool) } },
             onClick = open,
         )
+    }
+}
+
+/**
+ * Opens a tool from its search result, the way its home-screen icon does
+ * ([ToolLaunch.intent]): full screen, or its screen in this app. The row
+ * itself still opens the tool's settings page.
+ */
+@Composable
+private fun OpenToolButton(tool: ToolbarTool) {
+    val context = LocalContext.current
+    TextButton(onClick = { runCatching { context.startActivity(ToolLaunch.intent(context, tool)) } }) {
+        Text(stringResource(R.string.tool_open_action))
     }
 }
 

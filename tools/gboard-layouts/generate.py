@@ -41,6 +41,111 @@ SUBTAG = {
     "TAI_THAM": "Lana", "TAI_VIET": "Tavt", "TAI_LE": "Tale", "NEW_TAI_LUE": "Talu", "SAURASHTRA": "Saur", "BAMUM": "Bamu",
     "COPTIC": "Copt", "LISU": "Lisu", "HANIFI_ROHINGYA": "Rohg", "ADLAM": "Adlm", "WARANG_CITI": "Wara",
 }
+# Names for the boards Gboard calls the same as another of the language's, or
+# by the language alone when the board is not its usual one: "English (Gboard)"
+# was Gboard's PC board, "French (Gboard)" its BÉPO (#1598). And for the ones
+# whose name came out with the language in it twice ("Arabic Arabic (2)"), or
+# with a script the keys are not in.
+BOARD_NAMES = {
+    "gb_adx_amdo_tibetan": "Amdo Tibetan",
+    "gb_ar_arabic_two": "Arabic 2",
+    "gb_bal_latn_balochi_latin": "Baluchi (Latin)",
+    "gb_bar_bavarian": "Austro-Bavarian",
+    "gb_bas_basaa": "Basaá",
+    "gb_bci_baoule": "Baoulé",
+    "gb_bcq_bench_2": "Bench (Ethiopic)",
+    "gb_ber_tfng_tamazight_tifinagh": "Tamazight (Tifinagh)",
+    "gb_ber_tfng_tamazight_tifinagh_amazigh": "Tamazight (Tifinagh) No Shift",
+    "gb_bg_bulgarian_phonetic": "Bulgarian Phonetic",
+    "gb_bgq_bagri": "Bagri (Devanagari)",
+    "gb_bgq_bagri_arabic": "Bagri (Arabic)",
+    "gb_bhb_bhili_2": "Bhili (Gujarati)",
+    "gb_blk_pao_karen": "Pa'O Karen",
+    "gb_bn_in_bengali_india": "Bengali (India)",
+    "gb_bo_tibetan_alphabetical": "Tibetan Alphabetical",
+    "gb_bum_bulu_bene": "Bulu-Bene",
+    "gb_ccp_chakma_compact": "Chakma Compact",
+    "gb_chr_cherokee_2": "Cherokee with Shift",
+    "gb_de_german": "German AZERTY",
+    "gb_dyu_jula_2": "Jula (N’Ko)",
+    "gb_en_english_philippines": "English Philippines",
+    "gb_en_pcqwerty": "English PC",
+    "gb_fr_bepo": "French BÉPO",
+    "gb_gez_geez_dynamic": "Ge'ez",
+    "gb_gju_gujari_2": "Gujari (Devanagari)",
+    "gb_gno_gondi_telugu": "Gondi (Telugu)",
+    "gb_grt_garo_2": "Garo (Bengali)",
+    "gb_gsw_alsatian": "Swiss German Alsatian",
+    "gb_gux_gourmanche": "Gourmanché",
+    "gb_gwc_kalam_kohistani": "Gawri",
+    "gb_hdy_qwerty_with_apostrophe": "Hadiyya (Latin) QWERTY (')",
+    "gb_he_hebrew_qwerty": "Hebrew QWERTY",
+    "gb_hlb_halbi_2": "Halbi (Odia)",
+    "gb_khg_khams_tibetan": "Khams Tibetan",
+    "gb_kk_kazakh_pc": "Kazakh PC",
+    "gb_kmz_khorasani_turkic_latin": "Khorasani Turkic (Latin)",
+    "gb_kmz_turkish_q": "Khorasani Turkic (Latin) Turkish-Q",
+    "gb_ktb_qwerty_with_apostrophe": "Kambaata (Latin) QWERTY (')",
+    "gb_ku_arab_kurdish_2": "Kurdish (Arabic) 2",
+    "gb_kxv_kuvi_devanagari": "Kuvi (Devanagari)",
+    "gb_kxv_kuvi_latin": "Kuvi (Latin)",
+    "gb_kxv_kuvi_telugu": "Kuvi (Telugu)",
+    "gb_kyu_kayah_li": "Western Kayah (Kayah Li)",
+    "gb_lmn_lambadi_kannada": "Lambadi (Kannada)",
+    "gb_lmn_lambadi_telugu": "Lambadi (Telugu)",
+    "gb_mak_makassarese": "Makassarese Lontara",
+    "gb_osa_latn_osage": "Osage",
+    "gb_phr_pahari_pothwari": "Pahari-Pothwari",
+    "gb_psi_pashayi": "Southeast Pashayi",
+    "gb_rkt_rangpuri_2": "Rangpuri (Devanagari)",
+    "gb_skr_saraiki_2": "Saraiki 2",
+    "gb_stv_qwerty_with_apostrophe": "Silte (Latin) QWERTY (')",
+    "gb_stv_silte": "Silte (Ethiopic)",
+    "gb_ta_tamil_phonetic": "Tamil Phonetic",
+    "gb_unr_mundari": "Mundari (Devanagari)",
+    "gb_unr_mundari_2": "Mundari (Latin)",
+    "gb_unr_mundari_3": "Mundari (Odia)",
+    "gb_ur_urdu_in": "Urdu India",
+    "gb_ur_urdu_pakistan": "Urdu Pakistan",
+    "gb_vas_vasavi_2": "Vasavi (Gujarati)",
+    "gb_yi_yiddish_2": "Yiddish 2",
+}
+# Languages for the boards whose script the app has an entry for and
+# resolve_language could not see: the entry is in SamsungLanguages or
+# RomanizedLanguages, or the keys were still code point numbers when the script
+# was counted (read_points). Their files keep the names they shipped with.
+BOARD_LANGUAGES = {
+    "gb_bgq_bagri": "bgq-Deva",
+    "gb_bhb_bhili_2": "bhb-Gujr",
+    "gb_ff_fula_adlam": "ff-Adlm",
+    "gb_gju_gujari_2": "gju-Deva",
+    "gb_gno_gondi_telugu": "gno-Telu",
+    "gb_grt_garo_2": "grt-Beng",
+    "gb_hlb_halbi_2": "hlb-Orya",
+    "gb_kmz_khorasani_turkic_latin": "kmz-Latn",
+    "gb_kmz_turkish_q": "kmz-Latn",
+    "gb_lmn_lambadi_kannada": "lmn-Knda",
+    "gb_lmn_lambadi_telugu": "lmn-Telu",
+    "gb_osa_latn_osage": "osa",
+    "gb_rkt_rangpuri_2": "rkt-Deva",
+}
+# Scripts for the boards that are not in their language's, where it has no
+# entry in theirs. A language new to the app takes its first board's script.
+BOARD_SCRIPTS = {
+    "gb_bcq_bench_2": "ETHIOPIC",
+    "gb_dyu_jula_2": "NKO",
+    "gb_hdy_qwerty_with_apostrophe": "LATIN",
+    "gb_ktb_qwerty_with_apostrophe": "LATIN",
+    "gb_kxv_kuvi_devanagari": "DEVANAGARI",
+    "gb_kxv_kuvi_latin": "LATIN",
+    "gb_kxv_kuvi_telugu": "TELUGU",
+    "gb_mak_makassarese": "BUGINESE",
+    "gb_stv_qwerty_with_apostrophe": "LATIN",
+    "gb_unr_mundari": "DEVANAGARI",
+    "gb_unr_mundari_2": "LATIN",
+    "gb_unr_mundari_3": "ORIYA",
+    "gb_vas_vasavi_2": "GUJARATI",
+}
 PUNCT_COMMA = {",", "،", "、", "，", "፣", "၊", "་"}
 PUNCT_PERIOD = {".", "۔", "।", "。", "።", "။", "።", "༎", "᱾"}
 
@@ -503,6 +608,7 @@ class Decider:
         label = entry.get("label") or ""
         own_name = label.lower() == pretty_language(entry["ime"]).lower() or label.lower() in lang_name.lower()
         title = lang_name if not label or own_name else f"{lang_name} {label}"
+        title = BOARD_NAMES.get(file_id, title)
         layers = build_layers(entry)
         # Where several of Gboard's own keyboards share these keys, the key
         # offers what any of them does.
@@ -516,10 +622,49 @@ class Decider:
                     extra = [a for a in alts[typed] if a not in have and a != typed]
                     if extra:
                         key["longPress"] = have + extra
+        layers = read_points(layers)
+        lang_id = BOARD_LANGUAGES.get(file_id, lang_id)
+        own_script = {"script": BOARD_SCRIPTS[file_id]} if file_id in BOARD_SCRIPTS else {}
         self.new_layouts[file_id] = dict(
-            id=f"asset_{file_id}", name=f"{title} (Gboard)", langId=lang_id, version=1, layers=layers
+            id=f"asset_{file_id}", name=f"{title} (Gboard)", langId=lang_id, **own_script, version=1, layers=layers
         )
+        sets = rule_sets(layers)
+        if sets:
+            self.new_layouts[file_id]["ruleSets"] = sets
         self.extra[lang_id].append(f"asset_{file_id}")
+
+
+def read_points(value):
+    """Characters for the "U+1E93B" Gboard writes on some supplementary-plane keys.
+
+    Done to the finished layers rather than as the keys are read: what a key
+    types decides a board's file name, and those two have shipped.
+    """
+    if isinstance(value, str):
+        return re.sub(r"U\+([0-9A-F]{4,6})", lambda m: chr(int(m.group(1), 16)), value)
+    if isinstance(value, list):
+        return [read_points(v) for v in value]
+    if isinstance(value, dict):
+        return {k: read_points(v) for k, v in value.items()}
+    return value
+
+
+def rule_sets(layers):
+    """The shipped typing-rule sets (app assets/sequence_rules) a new layout names:
+    Thai or Lao order on a board of that script's letters, the hamza forms on a
+    board with a hamza or madda mark. Counted on the letters, so a baht sign on a
+    symbols page does not make a Latin board Thai."""
+    letters = json.dumps(layers.get("letters", {}), ensure_ascii=False)
+    everything = json.dumps(layers, ensure_ascii=False)
+    sets = []
+    if sum("\u0e01" <= c <= "\u0e2e" for c in letters) >= 10:
+        sets.append("thai")
+    if sum("\u0e81" <= c <= "\u0eae" for c in letters) >= 10:
+        sets.append("lao")
+    arabic = sum("\u0621" <= c <= "\u064a" or "\u0671" <= c <= "\u06d3" for c in letters)
+    if arabic >= 10 and any(c in everything for c in "\u0653\u0654\u0655"):
+        sets.append("arabic_hamza")
+    return sets
 
 
 BUILTIN_GRIDS = {}

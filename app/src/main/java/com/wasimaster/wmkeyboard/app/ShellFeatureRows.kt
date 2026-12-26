@@ -1,6 +1,8 @@
 package com.wasimaster.wmkeyboard.app
 
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -11,10 +13,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.app.launcher.LauncherShizukuRow
+import com.wasimaster.wmkeyboard.core.accessibility.AccessibilityEntries
 import com.wasimaster.wmkeyboard.core.accessibility.ScreenContextService
 import com.wasimaster.wmkeyboard.core.media.hasNotificationAccess
 import com.wasimaster.wmkeyboard.core.otp.NotificationOtpCapture
@@ -52,15 +54,18 @@ internal fun ShellFeaturesGroup(repository: SettingsRepository) {
 
     fun report(result: Boolean?) {
         version++
-        Toast.makeText(
-            context,
-            when (result) {
-                null -> R.string.shell_access_result_no_access
-                true -> R.string.shell_access_result_done
-                false -> R.string.shell_access_result_failed
-            },
-            Toast.LENGTH_SHORT,
-        ).show()
+        val refusal = ShellGrants.lastRefusal
+        val text = when {
+            result == true -> context.getString(R.string.shell_access_result_done)
+            // Android's own words, where it gave any (#1628).
+            result == false && refusal != null -> context.safeString(R.string.shell_access_result_refused, refusal)
+            result == false -> context.getString(R.string.shell_access_result_failed)
+            // A door is open, so "allow the keyboard first" is not it: Shizuku
+            // or Sui said yes and then never ran the command.
+            shizuku -> context.getString(R.string.shell_access_result_not_started)
+            else -> context.getString(R.string.shell_access_result_no_access)
+        }
+        Toast.makeText(context, text, if (result == true) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
     }
 
     fun run(block: suspend () -> Boolean?) {
@@ -81,13 +86,14 @@ internal fun ShellFeaturesGroup(repository: SettingsRepository) {
                 stringResource(R.string.shell_access_enabled_subtitle),
                 enabled,
                 default = false,
+                info = stringResource(R.string.shell_access_enabled_info),
             ) {
                 enabled = it
                 ShellFeatures.setEnabled(context, it)
             }
         }
         item(visible = enabled) { LauncherShizukuRow() }
-        item(visible = enabled && ShellAccess.suPresent) {
+        item(visible = enabled && ShellAccess.suPresent, waitsOnSetting = ShellAccess.suPresent) {
             ToggleSetting(
                 R.string.tooldetail_launcher_root_title,
                 stringResource(R.string.tooldetail_launcher_root_subtitle),
@@ -112,7 +118,25 @@ internal fun ShellFeaturesGroup(repository: SettingsRepository) {
                 value = if (missing == 0) stringResource(R.string.privacy_permissions_status_granted) else missing.toString(),
             ) {
                 if (missing == 0) return@NavRow
-                run { ShellGrants.grantRuntimePermissions(context)?.let { it > 0 } }
+                if (!ready) {
+                    report(null)
+                    return@NavRow
+                }
+                scope.launch {
+                    val outcome = ShellGrants.grantRuntimePermissions(context)
+                    if (outcome != null && outcome.granted in 1 until outcome.asked) {
+                        // Some went through: say how many, not a flat "Done"
+                        // that leaves the row's count unexplained.
+                        version++
+                        Toast.makeText(
+                            context,
+                            context.safeString(R.string.shell_access_result_partial, outcome.granted, outcome.asked),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    } else {
+                        report(outcome?.let { it.granted > 0 })
+                    }
+                }
             }
         }
         item(visible = enabled) {
@@ -125,7 +149,7 @@ internal fun ShellFeaturesGroup(repository: SettingsRepository) {
                 if (!granted) run { ShellGrants.allowNotificationListener(context, LISTENER_SERVICE) }
             }
         }
-        item(visible = enabled && android.os.Build.VERSION.SDK_INT >= 35) {
+        item(visible = enabled && android.os.Build.VERSION.SDK_INT >= 35, waitsOnSetting = android.os.Build.VERSION.SDK_INT >= 35) {
             val granted = remember(version) { ShellGrants.readsSensitiveNotifications(context) }
             NavRow(
                 R.string.shell_access_sensitive_codes_title,
@@ -147,7 +171,11 @@ internal fun ShellFeaturesGroup(repository: SettingsRepository) {
                 stringResource(R.string.shell_access_screen_content_subtitle),
                 value = statusText(granted),
             ) {
-                if (!granted) run { ShellGrants.enableAccessibilityService(context, ScreenContextService::class.java.name) }
+                if (!granted) {
+                    // The single entry, when the user chose one, stands in for it.
+                    val service = AccessibilityEntries.activeComponent(context, ScreenContextService::class.java)
+                    run { ShellGrants.enableAccessibilityService(context, service.className) }
+                }
             }
         }
         item(visible = enabled) {
@@ -176,6 +204,7 @@ internal fun ShellFeaturesGroup(repository: SettingsRepository) {
                 stringResource(R.string.shell_access_reply_screen_subtitle),
                 readsScreen,
                 default = false,
+                info = stringResource(R.string.shell_access_reply_screen_info),
             ) {
                 readsScreen = it
                 ShellFeatures.setReplyReadsScreen(context, it)
@@ -187,6 +216,7 @@ internal fun ShellFeaturesGroup(repository: SettingsRepository) {
                 stringResource(R.string.shell_access_capture_subtitle),
                 captures,
                 default = false,
+                info = stringResource(R.string.shell_access_capture_info),
             ) {
                 captures = it
                 ShellFeatures.setCapturesScreen(context, it)

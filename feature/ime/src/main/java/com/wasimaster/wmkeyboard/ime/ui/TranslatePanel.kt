@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +48,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,9 +64,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +79,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.providers.ProviderTool
 import com.wasimaster.wmkeyboard.core.settings.KeyboardSettings
@@ -80,19 +87,37 @@ import com.wasimaster.wmkeyboard.core.settings.TranslateEngine
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
 import com.wasimaster.wmkeyboard.core.tools.TranslateClient
 import com.wasimaster.wmkeyboard.core.tools.TranslateProviders
+import com.wasimaster.wmkeyboard.core.icons.IconSlots
+import com.wasimaster.wmkeyboard.core.modules.ModuleFailure
+import com.wasimaster.wmkeyboard.core.modules.ModuleState
 import com.wasimaster.wmkeyboard.core.translate.OfflineModelState
 import com.wasimaster.wmkeyboard.core.translate.OfflineTranslateLanguages
 import com.wasimaster.wmkeyboard.core.translate.OfflineTranslation
 import com.wasimaster.wmkeyboard.core.translate.TranslateModuleState
 import com.wasimaster.wmkeyboard.core.ui.ScrollRail
 import com.wasimaster.wmkeyboard.core.ui.rememberScrollRailState
+import com.wasimaster.wmkeyboard.ime.CaretText
 import com.wasimaster.wmkeyboard.ime.FocusRegion
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
 import com.wasimaster.wmkeyboard.ime.ProviderPicks
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.TranslateUi
+import com.wasimaster.wmkeyboard.ime.lookup.SearchCompletions
 import com.wasimaster.wmkeyboard.core.ui.DisabledReason
+import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.OpenInNew
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.BookmarkAdd
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Bookmark
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelMetrics
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelTabs
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelHeaderField
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelTabHeight
+import com.wasimaster.wmkeyboard.ime.wmtranslate.WmTranslateBridge
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 /**
  * The translate panel's service callbacks, bundled into one [KeyboardScreen]
@@ -118,11 +143,15 @@ data class TranslateCallbacks(
     val onTranslate: () -> Unit = {},
     /** Reads the translation aloud in its own language (#1085). */
     val onSpeak: () -> Unit = {},
+    /** A suggestion under the text box, tapped (#1085): it becomes the text, translated. */
+    val onSuggestion: (String) -> Unit = {},
+    /** A word of the translation, tapped (#1085): the Dictionary looks it up. */
+    val onLookUp: (String) -> Unit = {},
 )
 
 /**
  * How tall the panel stands while its text is typed into, keys underneath:
- * 260dp at the default font size.
+ * 264dp at the default font size.
  *
  * Issue #378. The budget was a flat 260dp, but the rows it pays for — the text
  * box, the language chips, the translation and Replace/Insert — are set in sp
@@ -151,10 +180,47 @@ private val TranslateCompactLines =
     List(TranslateQueryLines) { 19.sp } + listOf(16.sp, 19.sp, 19.sp, 18.sp)
 
 /** Everything else in the typed-in panel: header, paddings, the suggestion strip's row. */
-private val TranslateCompactChrome = 169.dp
+private val TranslateCompactChrome = 173.dp
 
 /** How many lines of the text box show while it has the keys, before it scrolls. */
 private const val TranslateQueryLines = 3
+
+/**
+ * Whether the small panel ([com.wasimaster.wmkeyboard.core.settings.TranslateSettings.smallPanel])
+ * has only its box to show: the translation is going into the field (#1624),
+ * and there is no error and no download to speak of.
+ */
+private fun TranslateUi.typesQuietly(): Boolean = liveTyping && error == null && !offersDownload()
+
+/**
+ * How tall the small panel stands while its text is typed into (#1624): the
+ * header, which carries the language chips, and two lines of the text box.
+ * A line of translation and the buttons are paid for only while they show.
+ * The box takes just the lines it needs and leaves the rest to the
+ * translation, as in [translateCompactHeight]. The suggestion strip's row
+ * comes back out of it in [FullBleedTool].
+ */
+@Composable
+private fun translateSmallHeight(state: KeyboardUiState): Dp {
+    val translate = state.translate
+    val buttons = !translate.liveTyping || state.settings.translate.manual || translate.offersDownload()
+    return with(LocalDensity.current) {
+        val line = 19.sp.toDp()
+        val box = TranslateBoxPadding + line * TranslateSmallQueryLines
+        val result = if (translate.typesQuietly()) 0.dp else line + 8.dp
+        val actions = if (buttons) 18.sp.toDp() + TranslateActionPadding else 0.dp
+        FullBleedHeaderHeight + captureStripHeight(state) + box + result + actions
+    }
+}
+
+/** How many lines of the text box the small panel pays for. */
+private const val TranslateSmallQueryLines = 2
+
+/** The margins and paddings above and below the text box's lines. */
+private val TranslateBoxPadding = 28.dp
+
+/** What a button's height adds to its line, and the space under its row. */
+private val TranslateActionPadding = 20.dp
 
 /** The most the text box grows before it scrolls. */
 private val TranslateQueryMaxHeight = 96.dp
@@ -226,55 +292,36 @@ internal fun TranslateTool(
     val menus = remember { TranslateMenus() }
     val sideBySide = shortLandscape()
     // Issue #695: sideways, with the keys back under the panel, the panel is
-    // cut down to its header and the text box below it got no height at all,
-    // so what was typed never showed. While typing, the header carries the
-    // text and its translation instead, and the language chips move down into
-    // whatever room the body has left.
-    val typingSideways = sideBySide && state.mediaSearchActive
+    // cut down to about its header, and a text box below that got no height at
+    // all. While typing there is no header, then, and the whole of the panel
+    // is one row of everything ([TranslateSideways], #1777). With the keys put
+    // down, and in the floating box, it has the room it has at rest.
+    val typingSideways = sideBySide && state.mediaSearchActive &&
+        !state.captureKeysLowered && !LocalInFloatingBox.current
+    // Upright, over the keys. With the keys put down the panel has their room,
+    // and the floating box has its own size.
+    val small = state.settings.translate.smallPanel && state.mediaSearchActive &&
+        !sideBySide && !state.captureKeysLowered && !LocalInFloatingBox.current
     FullBleedTool(
         state,
-        title = if (sideBySide) "" else stringResource(R.string.ime_tool_translate),
+        title = if (sideBySide || small) "" else stringResource(R.string.ime_tool_translate),
         onClose = onClose,
         compact = state.mediaSearchActive,
         // Translations run long, and the text being translated is a box of
         // several lines in the panel itself rather than the header's one-line
         // search bar: room for both over the keys.
-        compactHeight = translateCompactHeight(),
-        headerActions = if (typingSideways) {
-            {
-                TranslateQueryBox(
-                    state = state,
-                    focused = state.focusedIndex(FocusRegion.SEARCH) == 0,
-                    onQueryTap = onQueryTap,
-                    onPaste = callbacks.onPaste,
-                    onClear = callbacks.onClear,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(max = FullBleedHeaderHeight),
-                    singleLine = true,
-                )
-                TranslateResult(
-                    state,
-                    Modifier
-                        .weight(1f)
-                        .heightIn(max = FullBleedHeaderHeight)
-                        .padding(start = 8.dp),
-                    callbacks.onSpeak,
-                )
-                TranslateActionRow(
-                    state,
-                    callbacks,
-                    Modifier.padding(start = 8.dp),
-                    actionModifier = Modifier.widthIn(min = TranslateHeaderActionMinWidth),
-                )
-            }
+        compactHeight = if (small) translateSmallHeight(state) else translateCompactHeight(),
+        headerHidden = typingSideways,
+        compactFloor = if (typingSideways) translateSidewaysFloor(state) else FullBleedHeaderHeight,
+        headerActions = if (small) {
+            { TranslateLanguageRow(state, callbacks, menus, panelHeaderField(), narrow = true) }
         } else if (sideBySide) {
             {
-                TranslateLanguageRow(state, callbacks, menus, Modifier.weight(1f))
+                TranslateLanguageRow(state, callbacks, menus, panelHeaderField())
                 TranslateActionRow(
                     state,
                     callbacks,
-                    Modifier.padding(start = 8.dp),
+                    Modifier.padding(start = PanelMetrics.RowGap, end = PanelMetrics.HeaderInset),
                     actionModifier = Modifier.widthIn(min = TranslateHeaderActionMinWidth),
                 )
             }
@@ -282,16 +329,196 @@ internal fun TranslateTool(
             null
         },
     ) {
-        if (typingSideways) {
-            TranslateLanguageRow(state, callbacks, menus, Modifier.fillMaxWidth().padding(horizontal = 8.dp))
+        if (typingSideways && state.settings.translate.twoRowsSideways) {
+            TranslateSidewaysTwoRows(state, callbacks, onQueryTap, menus, onClose)
+        } else if (typingSideways) {
+            TranslateSideways(state, callbacks, onQueryTap, menus, onClose)
         } else {
-            TranslatePanel(state, callbacks, onQueryTap, menus, sideBySide)
+            TranslatePanel(state, callbacks, onQueryTap, menus, sideBySide, small)
         }
     }
 }
 
 /** How narrow Replace and Insert may get when they share the header with the chips. */
 private val TranslateHeaderActionMinWidth = 96.dp
+
+/**
+ * The panel typed into on a phone held sideways (#1777): the text and its
+ * translation side by side, each as tall as the panel, between the way back
+ * and the controls. The languages are always there, to see and to change.
+ * Where the panel is two rows of controls tall they sit over Replace and
+ * Insert. Where the screen spares it no more than a header's height, the
+ * chips shrink to language codes and the buttons follow them in the same row.
+ */
+@Composable
+private fun TranslateSideways(
+    state: KeyboardUiState,
+    callbacks: TranslateCallbacks,
+    onQueryTap: () -> Unit,
+    menus: TranslateMenus,
+    onClose: () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val stacked = maxHeight >= translateSidewaysControlsHeight() && maxWidth >= TranslateSidewaysStackWidth
+        val singleLine = maxHeight < TranslateSidewaysLinesHeight
+        // A row of them would take the place of the translation itself.
+        val suggestions = maxHeight >= TranslateSidewaysSuggestionsHeight
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = PanelMetrics.HeaderInset),
+            horizontalArrangement = Arrangement.spacedBy(PanelMetrics.RowGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ToolCircle(
+                slot = IconSlots.CHROME_PANEL_BACK,
+                description = stringResource(R.string.ime_panel_back_desc),
+                active = false,
+                onClick = onClose,
+            )
+            if (!stacked) {
+                TranslateLanguageRow(state, callbacks, menus, narrow = true, codes = true)
+            }
+            TranslateQueryBox(
+                state = state,
+                focused = state.focusedIndex(FocusRegion.SEARCH) == 0,
+                onQueryTap = onQueryTap,
+                onPaste = callbacks.onPaste,
+                onClear = callbacks.onClear,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                singleLine = singleLine,
+            )
+            TranslateResult(
+                state,
+                Modifier.weight(1f).fillMaxHeight(),
+                callbacks,
+                suggestions = suggestions,
+            )
+            if (stacked) {
+                val width = if (state.settings.translate.manual) TranslateAskingWidth else TranslateControlsWidth
+                Column(
+                    modifier = Modifier.width(width),
+                    verticalArrangement = Arrangement.spacedBy(PanelMetrics.RowGap),
+                ) {
+                    TranslateLanguageRow(state, callbacks, menus, Modifier.fillMaxWidth(), narrow = true)
+                    TranslateActionRow(state, callbacks, Modifier.fillMaxWidth(), shareRow = true)
+                }
+            } else {
+                TranslateActionRow(
+                    state,
+                    callbacks,
+                    Modifier,
+                    actionModifier = Modifier.widthIn(min = TranslateHeaderActionMinWidth),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * [TranslateSideways] in two rows, for **Two rows when sideways** (#1920):
+ * the text and its translation across the whole width on top, and under
+ * them the way back, the languages and the buttons, so the text box is not
+ * squeezed between the controls.
+ */
+@Composable
+private fun TranslateSidewaysTwoRows(
+    state: KeyboardUiState,
+    callbacks: TranslateCallbacks,
+    onQueryTap: () -> Unit,
+    menus: TranslateMenus,
+    onClose: () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val textRow = maxHeight - PanelMetrics.Action - PanelMetrics.RowGap * 2
+        val singleLine = textRow < TranslateSidewaysLinesHeight
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = PanelMetrics.HeaderInset, end = PanelMetrics.HeaderInset, top = PanelMetrics.RowGap),
+            verticalArrangement = Arrangement.spacedBy(PanelMetrics.RowGap),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(PanelMetrics.RowGap),
+            ) {
+                TranslateQueryBox(
+                    state = state,
+                    focused = state.focusedIndex(FocusRegion.SEARCH) == 0,
+                    onQueryTap = onQueryTap,
+                    onPaste = callbacks.onPaste,
+                    onClear = callbacks.onClear,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    singleLine = singleLine,
+                )
+                TranslateResult(
+                    state,
+                    Modifier.weight(1f).fillMaxHeight(),
+                    callbacks,
+                    suggestions = textRow >= TranslateSidewaysSuggestionsHeight,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(PanelMetrics.RowGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ToolCircle(
+                    slot = IconSlots.CHROME_PANEL_BACK,
+                    description = stringResource(R.string.ime_panel_back_desc),
+                    active = false,
+                    onClick = onClose,
+                )
+                TranslateLanguageRow(state, callbacks, menus, Modifier.weight(1f), narrow = true)
+                TranslateActionRow(
+                    state,
+                    callbacks,
+                    Modifier,
+                    actionModifier = Modifier.widthIn(min = TranslateHeaderActionMinWidth),
+                )
+            }
+        }
+    }
+}
+
+/** The language chips over Replace and Insert, the column [TranslateSideways] stacks them in. */
+@Composable
+private fun translateSidewaysControlsHeight(): Dp = panelTabHeight() + PanelMetrics.RowGap + PanelMetrics.Action
+
+/**
+ * The least [TranslateSideways] gets: three lines of text, or its two rows of
+ * controls, as far as the screen can spare that. The usual share of the
+ * screen left it one line on a phone (#1777), so it may have a little more
+ * of it, the app keeping enough for its own text field.
+ */
+@Composable
+private fun translateSidewaysFloor(state: KeyboardUiState): Dp {
+    val line = with(LocalDensity.current) { 19.sp.toDp() }
+    val lines = line * TranslateQueryLines + TranslateBoxPadding
+    // Two rows (#1920): two lines of text over a row of buttons.
+    val wanted = if (state.settings.translate.twoRowsSideways) {
+        line * 2 + TranslateBoxPadding + PanelMetrics.Action + PanelMetrics.RowGap * 2
+    } else {
+        maxOf(lines, translateSidewaysControlsHeight())
+    }
+    return toolPanelHeight(state, wanted, FullBleedHeaderHeight, TranslateSidewaysScreenShare)
+}
+
+private const val TranslateSidewaysScreenShare = 0.86f
+
+/** Below this the text box has a single line, and tighter margins around it. */
+private val TranslateSidewaysLinesHeight = 60.dp
+
+/** From this tall there is room for the suggestions over the translation. */
+private val TranslateSidewaysSuggestionsHeight = 130.dp
+
+/** Narrower than this the controls do not get a column of their own. */
+private val TranslateSidewaysStackWidth = 560.dp
+
+private val TranslateControlsWidth = 232.dp
+
+/** The same, with the Translate button beside the other two (#1226). */
+private val TranslateAskingWidth = 320.dp
 
 /**
  * Translation window: the query types into the panel's own search bar
@@ -307,7 +534,8 @@ private val TranslateHeaderActionMinWidth = 96.dp
  * becomes the button.
  *
  * [sideBySide] leaves the chips and the actions to the tool's header and puts
- * the text beside the result; see [TranslateTool].
+ * the text beside the result; see [TranslateTool]. [small] leaves the chips to
+ * the header, and drops the result while it is going into the field (#1624).
  */
 @Composable
 private fun TranslatePanel(
@@ -316,6 +544,7 @@ private fun TranslatePanel(
     onQueryTap: () -> Unit,
     menus: TranslateMenus,
     sideBySide: Boolean,
+    small: Boolean,
 ) {
     PanelFocusTarget(
         panel = PanelMode.TRANSLATE,
@@ -351,11 +580,12 @@ private fun TranslatePanel(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight(),
-                callbacks.onSpeak,
+                callbacks,
             )
         }
         return
     }
+    val quiet = small && state.translate.typesQuietly()
     TranslateStack(
         query = {
             TranslateQueryBox(
@@ -367,8 +597,16 @@ private fun TranslatePanel(
                 modifier = Modifier.fillMaxWidth(),
             )
         },
-        languages = { TranslateLanguageRow(state, callbacks, menus) },
-        result = { TranslateResult(state, Modifier.fillMaxSize(), callbacks.onSpeak) },
+        // A slot needs something in it to be measured.
+        languages = { if (small) Spacer(Modifier) else TranslateLanguageRow(state, callbacks, menus) },
+        result = {
+            if (quiet) {
+                Spacer(Modifier)
+            } else {
+                TranslateResult(state, Modifier.fillMaxSize(), callbacks, suggestions = !small)
+            }
+        },
+        resultLines = if (quiet) 0 else TranslateResultFloorLines,
         actions = {
             TranslateActionRow(
                 state,
@@ -389,8 +627,8 @@ private fun TranslatePanel(
  * The upright panel, top to bottom: the text, the chips, the result, the
  * actions. The chips and the actions are measured first, so a long text never
  * pushes Replace and Insert off the bottom edge (#501). The text takes what it
- * needs of the rest, short of [TranslateResultFloorLines] kept for the result,
- * and scrolls inside that; the result gets everything the text left.
+ * needs of the rest, short of [resultLines] kept for the result, and scrolls
+ * inside that; the result gets everything the text left.
  *
  * A Column's weights could not do the last part (#713): each weighted child
  * gets its share of the room whether it uses it or not, so the text was held
@@ -404,6 +642,7 @@ private fun TranslateStack(
     result: @Composable () -> Unit,
     actions: @Composable () -> Unit,
     modifier: Modifier,
+    resultLines: Int,
 ) {
     Layout(contents = listOf(query, languages, result, actions), modifier = modifier) { slots, constraints ->
         val (queryNodes, languageNodes, resultNodes, actionNodes) = slots
@@ -414,7 +653,7 @@ private fun TranslateStack(
         val languageRow = languageNodes.first().measure(loose.upTo(height))
         val actionRow = actionNodes.first().measure(loose.upTo(height - languageRow.height))
         val rest = (height - languageRow.height - actionRow.height).coerceAtLeast(0)
-        val floor = minOf(TranslateResultFloorLines * 19.sp.roundToPx() + 8.dp.roundToPx(), rest / 2)
+        val floor = if (resultLines == 0) 0 else minOf(resultLines * 19.sp.roundToPx() + 8.dp.roundToPx(), rest / 2)
         val box = queryNodes.first().measure(loose.upTo(rest - floor))
         val resultHeight = (rest - box.height).coerceAtLeast(0)
         val resultBox = resultNodes.first().measure(Constraints.fixed(width, resultHeight))
@@ -444,6 +683,10 @@ private fun TranslateLanguageRow(
     callbacks: TranslateCallbacks,
     menus: TranslateMenus,
     modifier: Modifier = Modifier,
+    /** In the small panel's header (#1624): the languages alone, which need all of its width. */
+    narrow: Boolean = false,
+    /** The languages as their codes, for a row that has the text boxes in it too (#1777). */
+    codes: Boolean = false,
 ) {
     val kb = LocalKbTheme.current
     val translate = state.translate
@@ -456,7 +699,7 @@ private fun TranslateLanguageRow(
     // Pick mode (#727): a chooser of the providers that are on takes the
     // engine chip's place, since choosing the phone is choosing the engine.
     val providers = rememberProviderChoices(ProviderTool.TRANSLATE, state.settings)
-    val engineChip = OfflineTranslation.available && InternetPermission.granted && providers == null
+    val engineChip = !narrow && OfflineTranslation.available && InternetPermission.granted && providers == null
     val menu = menus.open
     val rows = menu?.let { translateMenuRows(it, translate, target, engine, state.settings, menus.showAll) }.orEmpty()
     val pick: (TranslateMenu, String) -> Unit = { which, key ->
@@ -512,10 +755,12 @@ private fun TranslateLanguageRow(
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(modifier = Modifier.weight(1f, fill = false)) {
             TranslateChip(
-                label = sourceLabel(translate),
+                label = if (codes) sourceCode(translate) else sourceLabel(translate),
                 strong = translate.sourceOverride.isNotBlank(),
                 focused = focusedChip == headerChips.indexOf(TranslateMenu.SOURCE),
                 description = stringResource(R.string.ime_translate_select_source_desc),
+                // Nothing detected yet has no code to show.
+                icon = Icons.Outlined.AutoMode.takeIf { codes && sourceCode(translate).isEmpty() },
             ) { menus.open = TranslateMenu.SOURCE }
             if (menu == TranslateMenu.SOURCE) {
                 TranslateMenuPopup(rows, focusedRow, { pick(TranslateMenu.SOURCE, it) }) { menus.open = null }
@@ -568,7 +813,7 @@ private fun TranslateLanguageRow(
         }
         Box(modifier = Modifier.weight(1f, fill = false)) {
             TranslateChip(
-                label = TranslateClient.languageName(target),
+                label = if (codes) target.uppercase(Locale.ROOT) else TranslateClient.languageName(target),
                 strong = true,
                 focused = focusedChip == headerChips.indexOf(TranslateMenu.TARGET),
                 description = stringResource(R.string.ime_translate_select_language_desc),
@@ -577,7 +822,7 @@ private fun TranslateLanguageRow(
                 TranslateMenuPopup(rows, focusedRow, { pick(TranslateMenu.TARGET, it) }) { menus.open = null }
             }
         }
-        Spacer(Modifier.weight(1f))
+        if (!narrow) Spacer(Modifier.weight(1f))
         // Says which service answered only when it is the one the user
         // brought (#331): DeepL falls back to the usual service for a
         // language it does not have, and that switch should not be silent.
@@ -586,7 +831,7 @@ private fun TranslateLanguageRow(
         // The on-device engine standing in while offline (#452) says so too:
         // the chip still reads "Online".
         val via = when {
-            translate.translated.isEmpty() || providers != null -> null
+            narrow || translate.translated.isEmpty() || providers != null -> null
             translate.offlineStandIn -> R.string.ime_translate_offline_standin_label
             translate.viaServer -> R.string.ime_translate_server_label
             translate.viaDeepL -> R.string.ime_translate_deepl_label
@@ -610,7 +855,7 @@ private fun TranslateLanguageRow(
                 color = kb.accent,
             )
         }
-        if (providers != null) {
+        if (providers != null && !narrow) {
             ProviderChooser(providers, onPick = { ProviderPicks.choose(ProviderTool.TRANSLATE, it) })
         } else if (engineChip) {
             Box {
@@ -638,10 +883,19 @@ private fun TranslateLanguageRow(
 /**
  * The translation, the error in its place, or the offer of the models it
  * needs. A translation has a speaker at its corner that reads it aloud in its
- * own language (#1085).
+ * own language (#1085), and a tap on one of its words looks that word up.
+ * While the box is typed into, the words and idioms it could be heading for
+ * sit over the result ([SearchCompletions]).
  */
 @Composable
-private fun TranslateResult(state: KeyboardUiState, modifier: Modifier, onSpeak: () -> Unit = {}) {
+private fun TranslateResult(
+    state: KeyboardUiState,
+    modifier: Modifier,
+    callbacks: TranslateCallbacks,
+    /** Off in the small panel (#1624), whose line or two are all for the translation. */
+    suggestions: Boolean = true,
+) {
+    val onSpeak = callbacks.onSpeak
     val kb = LocalKbTheme.current
     val translate = state.translate
     val animate = kb.motion.toolResults
@@ -654,26 +908,98 @@ private fun TranslateResult(state: KeyboardUiState, modifier: Modifier, onSpeak:
         if (offer) {
             TranslateDownloadOffer(translate = translate, modifier = Modifier.fillMaxSize(), animate = animate)
         } else {
-            Box(Modifier.fillMaxSize()) {
-                val speakable = translate.translated.isNotEmpty() && translate.error == null
-                TranslateText(state, animate, Modifier.fillMaxSize().padding(end = if (speakable) TranslateSpeakSize else 0.dp))
-                if (speakable) {
-                    val speak = stringResource(R.string.ime_translate_speak_desc)
-                    IconHint(speak, modifier = Modifier.align(Alignment.TopEnd)) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.VolumeUp,
-                            contentDescription = speak,
-                            tint = kb.secondaryText,
-                            modifier = Modifier
-                                .size(TranslateSpeakSize)
-                                .clip(CircleShape)
-                                .clickable(onClick = onSpeak)
-                                .padding(5.dp),
-                        )
+            Column(Modifier.fillMaxSize()) {
+                if (suggestions && state.mediaSearchActive) TranslateSuggestions(callbacks.onSuggestion)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    val speakable = translate.translated.isNotEmpty() && translate.error == null
+                    TranslateText(
+                        state,
+                        animate,
+                        Modifier.fillMaxSize().padding(end = if (speakable) TranslateSpeakSize else 0.dp),
+                        onWordTap = callbacks.onLookUp.takeIf { speakable },
+                    )
+                    if (speakable) {
+                        WmTranslateButtons(state, Modifier.align(Alignment.BottomEnd))
+                        val speak = stringResource(R.string.ime_translate_speak_desc)
+                        IconHint(speak, modifier = Modifier.align(Alignment.TopEnd)) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.VolumeUp,
+                                contentDescription = speak,
+                                tint = kb.secondaryText,
+                                modifier = Modifier
+                                    .size(TranslateSpeakSize)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onSpeak)
+                                    .padding(5.dp),
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Open in WM Translate and Save to its history, at the result's foot, when the app is on the
+ * phone. Both carry the text, its translation and the languages; Save is a call, Open starts
+ * the app.
+ */
+@Composable
+private fun WmTranslateButtons(state: KeyboardUiState, modifier: Modifier) {
+    val context = LocalContext.current
+    val installed = remember { WmTranslateBridge.installed(context) }
+    if (!installed) return
+    val kb = LocalKbTheme.current
+    val translate = state.translate
+    val scope = rememberCoroutineScope()
+    val target = state.settings.translateTargetLang
+    var saved by remember(translate.translated) { mutableStateOf(false) }
+    Row(modifier) {
+        val open = stringResource(R.string.ime_translate_open_app_desc)
+        IconHint(open) {
+            Icon(
+                Icons.AutoMirrored.Outlined.OpenInNew,
+                contentDescription = open,
+                tint = kb.secondaryText,
+                modifier = Modifier.size(TranslateSpeakSize).clip(CircleShape)
+                    .clickable { WmTranslateBridge.open(context, translate.sourceText, translate.translated, translate.detectedSource, target) }
+                    .padding(5.dp),
+            )
+        }
+        val save = stringResource(R.string.ime_translate_save_app_desc)
+        IconHint(save) {
+            Icon(
+                if (saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkAdd,
+                contentDescription = save,
+                tint = if (saved) kb.accent else kb.secondaryText,
+                modifier = Modifier.size(TranslateSpeakSize).clip(CircleShape)
+                    .clickable(enabled = !saved) {
+                        scope.launch {
+                            saved = withContext(Dispatchers.IO) {
+                                WmTranslateBridge.save(context, translate.sourceText, translate.translated, translate.detectedSource, target)
+                            }
+                        }
+                    }
+                    .padding(5.dp),
+            )
+        }
+    }
+}
+
+/** The suggestions over the result while the box is typed into (#1085); nothing when there are none. */
+@Composable
+private fun TranslateSuggestions(onPick: (String) -> Unit) {
+    val phrases by SearchCompletions.translate.collectAsState()
+    if (phrases.isEmpty()) return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(top = 2.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(PanelMetrics.ChipGap),
+    ) {
+        PanelTabs { for (phrase in phrases) ToolPanelChip(phrase) { onPick(phrase) } }
     }
 }
 
@@ -682,7 +1008,13 @@ private val TranslateSpeakSize = 28.dp
 
 /** The translation, or the line standing in for it, fading in where it changed. */
 @Composable
-private fun TranslateText(state: KeyboardUiState, animate: Boolean, modifier: Modifier) {
+private fun TranslateText(
+    state: KeyboardUiState,
+    animate: Boolean,
+    modifier: Modifier,
+    /** A word of the translation, tapped; null while there is no translation to tap. */
+    onWordTap: ((String) -> Unit)? = null,
+) {
     val kb = LocalKbTheme.current
     val translate = state.translate
     RevealedText(
@@ -704,6 +1036,7 @@ private fun TranslateText(state: KeyboardUiState, animate: Boolean, modifier: Mo
         modifier = modifier
             .padding(vertical = 4.dp)
             .verticalScroll(rememberScrollState()),
+        onWordTap = onWordTap,
     )
 }
 
@@ -723,8 +1056,12 @@ private fun RevealedText(
     fontSize: TextUnit,
     animate: Boolean,
     modifier: Modifier,
+    /** The word under a tap, for a text whose words look themselves up (#1085). */
+    onWordTap: ((String) -> Unit)? = null,
 ) {
     var settled by remember { mutableStateOf(text) }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val wordTap by rememberUpdatedState(onWordTap)
     val keep = remember(text) { if (animate) revealStart(settled, text) else text.length }
     val fade = remember(text) { Animatable(if (keep < text.length) 0f else 1f) }
     LaunchedEffect(text) {
@@ -740,7 +1077,23 @@ private fun RevealedText(
             withStyle(SpanStyle(color = color.copy(alpha = color.alpha * p))) { append(text, keep, text.length) }
         }
     }
-    Text(text = shown, color = color, fontSize = fontSize, modifier = modifier)
+    Text(
+        text = shown,
+        color = color,
+        fontSize = fontSize,
+        onTextLayout = { layout = it },
+        modifier = if (onWordTap == null) {
+            modifier
+        } else {
+            modifier.pointerInput(text) {
+                detectTapGestures { position ->
+                    val laid = layout?.takeIf { it.layoutInput.text.text == text } ?: return@detectTapGestures
+                    val span = CaretText.wordSpanAt(text, laid.getOffsetForPosition(position)) ?: return@detectTapGestures
+                    wordTap?.invoke(text.substring(span.first, span.last + 1))
+                }
+            }
+        },
+    )
 }
 
 /**
@@ -783,16 +1136,23 @@ private fun TranslateActionRow(
     // Translate only when asked (#1226): the button that sends, first in the row.
     val asks = state.settings.translate.manual && !offerDownload
     val lead = if (asks) 1 else 0
+    // Going into the field as it changes (#1624), it has nothing left to insert.
+    val inserts = !translate.liveTyping
+    val buttons = when {
+        offerDownload -> 1
+        inserts -> 2 + lead
+        else -> lead
+    }
     PanelFocusTarget(
         panel = PanelMode.TRANSLATE,
         region = FocusRegion.ACTIONS,
-        count = if (offerDownload) 1 else 2 + lead,
-        columns = if (offerDownload) 1 else 2 + lead,
+        count = buttons,
+        columns = buttons.coerceAtLeast(1),
         onActivate = { index ->
             when {
                 offerDownload -> callbacks.onDownload()
                 asks && index == 0 -> if (state.mediaQuery.isNotBlank()) callbacks.onTranslate()
-                translate.translated.isEmpty() -> Unit
+                !inserts || translate.translated.isEmpty() -> Unit
                 index == lead -> callbacks.onReplace()
                 else -> callbacks.onInsert()
             }
@@ -834,14 +1194,14 @@ private fun TranslateActionRow(
                     disabledReason = DisabledReason(stringResource(R.string.ime_disabled_translate_empty_box)),
                 ) { callbacks.onTranslate() }
             }
-            TranslateAction(
+            if (inserts) TranslateAction(
                 label = stringResource(R.string.ime_translate_replace_action),
                 icon = Icons.Outlined.SwapVert,
                 enabled = translate.translated.isNotEmpty(),
                 modifier = sized.focusRing(focusedAction == lead, kb.chipShape()),
                 disabledReason = nothing,
             ) { callbacks.onReplace() }
-            TranslateAction(
+            if (inserts) TranslateAction(
                 label = stringResource(R.string.ime_insert_action),
                 icon = null,
                 enabled = translate.translated.isNotEmpty(),
@@ -873,7 +1233,10 @@ private fun TranslateQueryBox(
     val shape = kb.cardShape()
     val hint = stringResource(R.string.ime_translate_hint)
     val clearable = state.mediaQuery.isNotEmpty()
-    val buttonsWidth = if (clearable) TranslatePasteSize * 2 else TranslatePasteSize
+    // As big as the other buttons on the keyboard's own fields (#1153), in
+    // the same room: the box is no taller for a bigger one (#1655).
+    val pasteSize = rowButtonSide()
+    val buttonsWidth = if (clearable) pasteSize * 2 else pasteSize
     Box(
         modifier = modifier
             .padding(top = if (singleLine) 4.dp else 2.dp, bottom = if (singleLine) 4.dp else 6.dp)
@@ -914,7 +1277,8 @@ private fun TranslateQueryBox(
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset(x = buttonsWidth),
+                .offset(x = buttonsWidth)
+                .fieldButtonRoom(),
         ) {
             // Issue #1092: a box that kept the last message after it was
             // inserted, with no way to empty it but deleting by hand.
@@ -924,7 +1288,7 @@ private fun TranslateQueryBox(
                     contentDescription = stringResource(CommonR.string.common_clear),
                     tint = kb.secondaryText,
                     modifier = Modifier
-                        .size(TranslatePasteSize)
+                        .size(pasteSize)
                         .clip(CircleShape)
                         .clickable(onClick = onClear)
                         .padding(4.dp),
@@ -938,7 +1302,7 @@ private fun TranslateQueryBox(
                 contentDescription = stringResource(CommonR.string.common_paste),
                 tint = kb.secondaryText,
                 modifier = Modifier
-                    .size(TranslatePasteSize)
+                    .size(pasteSize)
                     .clip(CircleShape)
                     .clickable(onClick = onPaste)
                     .padding(4.dp),
@@ -953,9 +1317,6 @@ private fun TranslateQueryBox(
  * the result keeps the rest.
  */
 private const val TranslateQueryIdleLines = 5
-
-/** The paste button in the text box's corner, padding included. */
-private val TranslatePasteSize = 28.dp
 
 /**
  * What the source chip says: the user's pick, or what was detected, or the
@@ -973,6 +1334,16 @@ private fun sourceLabel(translate: TranslateUi): String = when {
         TranslateClient.languageName(translate.detectedSource),
     )
     else -> TranslateClient.languageName(translate.detectedSource)
+}
+
+/** [sourceLabel] as a language code, or "" while the language is still to be detected. */
+private fun sourceCode(translate: TranslateUi): String {
+    if (translate.sourceOverride.isNotBlank()) return translate.sourceOverride.uppercase(Locale.ROOT)
+    val unknown = translate.detectedSource.isBlank() ||
+        (translate.translated.isEmpty() && translate.missingModels.isEmpty())
+    if (unknown) return ""
+    val code = translate.detectedSource.uppercase(Locale.ROOT)
+    return if (translate.sourceGuessed) "$code?" else code
 }
 
 /**
@@ -1108,7 +1479,8 @@ private fun TranslateChip(
             .chipBorder(kb, kb.chipShape())
             .focusRing(focused, kb.chipShape())
             .clickable { onClick() }
-            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            .heightIn(min = panelTabHeight())
+            .padding(start = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -1295,7 +1667,10 @@ private fun TranslateModuleOffer(translate: TranslateUi, modifier: Modifier = Mo
                 fontSize = 13.sp,
             )
             (module as? TranslateModuleState.Missing)?.failed == true -> Text(
-                stringResource(R.string.ime_translate_module_failed_error),
+                ModuleFailure.message(
+                    (module as TranslateModuleState.Missing).cause ?: ModuleState.Missing(failed = true),
+                    R.string.ime_translate_module_failed_error,
+                ).let { if (it.arg.isEmpty()) stringResource(it.res) else stringResource(it.res, it.arg) },
                 color = kb.accent,
                 fontSize = 13.sp,
             )
@@ -1335,7 +1710,8 @@ private fun TranslateAction(
                 .background(if (enabled) kb.chipActive else kb.chip)
                 .chipBorder(kb, shape)
                 .clickable(enabled = enabled) { onClick() }
-                .padding(vertical = 7.dp),
+                .heightIn(min = PanelMetrics.Action)
+                .padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {

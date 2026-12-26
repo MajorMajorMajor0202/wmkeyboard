@@ -9,11 +9,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.res.stringResource
-import com.wasimaster.wmkeyboard.theme.R
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import kotlin.math.roundToInt
 
 /**
@@ -53,7 +59,9 @@ data class GradientSpec(
  * [keyShapeKindOrNull] turns NONE away there.
  *
  * Order is the order the shape picker lists them in: no shape first, then the
- * four plain outlines, then the decorative ones.
+ * four plain outlines, then the decorative ones, then the catalogue of
+ * Material 3 Expressive shapes (#1515), cookies and stars and a heart, which
+ * came last and so sit at the end: a new value only ever goes on the end.
  *
  * A value added here is not readable by an older build — `ThemeCodec.decode`
  * drops a theme whose enum name it does not know — so a theme exported with
@@ -74,6 +82,36 @@ enum class KeyShapeKind {
     SCALLOP,
     TICKET,
     CIRCLE,
+    COOKIE,
+    SUNNY,
+    FLOWER,
+    CLOVER,
+    OVAL,
+    SEMICIRCLE,
+    TRIANGLE,
+    ARROW,
+    FAN,
+    DIAMOND,
+    CLAMSHELL,
+    PENTAGON,
+    GEM,
+    VERY_SUNNY,
+    COOKIE_4,
+    COOKIE_6,
+    COOKIE_7,
+    COOKIE_9,
+    CLOVER_8,
+    BURST,
+    SOFT_BURST,
+    BOOM,
+    SOFT_BOOM,
+    PUFFY,
+    PUFFY_DIAMOND,
+    GHOST,
+    PIXEL_CIRCLE,
+    PIXEL_TRIANGLE,
+    BUN,
+    HEART,
 }
 
 /**
@@ -91,6 +129,14 @@ fun keyShapeKindOrNull(name: String?): KeyShapeKind? =
     }
 
 /**
+ * [keyShapeKindOrNull] for the tools' background, the one surface besides the
+ * keys that may be none (#1481): a tool is its icon, and with no shape behind
+ * it the icon still reads. Takes the place of a background radius of 0.
+ */
+fun toolShapeKindOrNull(name: String?): KeyShapeKind? =
+    name?.let { wanted -> KeyShapeKind.entries.firstOrNull { it.name == wanted } }
+
+/**
  * The shape a container (list-menu popup, panel card) may safely inherit from
  * a decorative key, chip or popup shape: the four plain outlines pass
  * through, everything else falls back to rounded. A hexagon or a scallop on
@@ -101,6 +147,17 @@ fun safeContainerKind(kind: KeyShapeKind): KeyShapeKind = when (kind) {
     KeyShapeKind.ROUNDED, KeyShapeKind.SHARP, KeyShapeKind.CUT, KeyShapeKind.SQUIRCLE -> kind
     else -> KeyShapeKind.ROUNDED
 }
+
+/**
+ * The shape a chip draws for the [kind] its theme asks for. A circle becomes a
+ * pill: on a key it is drawn inside the box, so it covers only the middle of
+ * any box up to 1.6 times as wide as it is tall. A chip with a short word is
+ * such a box, so "Chat" was a small circle its letters ran to the edge of,
+ * with gaps either side, beside chips that were pills (#1634). A pill covers
+ * the whole chip and is still a circle on a square one.
+ */
+fun chipOutlineKind(kind: KeyShapeKind): KeyShapeKind =
+    if (kind == KeyShapeKind.CIRCLE) KeyShapeKind.PILL else kind
 
 /**
  * Whether a surface wearing [kind] may also cast a hardware elevation shadow.
@@ -125,6 +182,31 @@ fun safeContainerKind(kind: KeyShapeKind): KeyShapeKind = when (kind) {
  */
 fun castsElevationShadow(kind: KeyShapeKind): Boolean = when (kind) {
     KeyShapeKind.SCALLOP, KeyShapeKind.TICKET -> false
+    // Every outline of the #1515 catalogue that curves inwards anywhere: the
+    // waves, the lobes, the points, the steps and the heart's cleft.
+    KeyShapeKind.COOKIE,
+    KeyShapeKind.SUNNY,
+    KeyShapeKind.FLOWER,
+    KeyShapeKind.CLOVER,
+    KeyShapeKind.ARROW,
+    KeyShapeKind.VERY_SUNNY,
+    KeyShapeKind.COOKIE_4,
+    KeyShapeKind.COOKIE_6,
+    KeyShapeKind.COOKIE_7,
+    KeyShapeKind.COOKIE_9,
+    KeyShapeKind.CLOVER_8,
+    KeyShapeKind.BURST,
+    KeyShapeKind.SOFT_BURST,
+    KeyShapeKind.BOOM,
+    KeyShapeKind.SOFT_BOOM,
+    KeyShapeKind.PUFFY,
+    KeyShapeKind.PUFFY_DIAMOND,
+    KeyShapeKind.GHOST,
+    KeyShapeKind.PIXEL_CIRCLE,
+    KeyShapeKind.PIXEL_TRIANGLE,
+    KeyShapeKind.BUN,
+    KeyShapeKind.HEART,
+    -> false
     // Draws the rounded outline wherever it draws at all.
     KeyShapeKind.NONE,
     KeyShapeKind.ROUNDED,
@@ -137,6 +219,15 @@ fun castsElevationShadow(kind: KeyShapeKind): Boolean = when (kind) {
     KeyShapeKind.SLANT,
     KeyShapeKind.HEXAGON,
     KeyShapeKind.CIRCLE,
+    // Convex: rounding a corner off with a curve keeps a polygon convex.
+    KeyShapeKind.OVAL,
+    KeyShapeKind.SEMICIRCLE,
+    KeyShapeKind.TRIANGLE,
+    KeyShapeKind.FAN,
+    KeyShapeKind.DIAMOND,
+    KeyShapeKind.CLAMSHELL,
+    KeyShapeKind.PENTAGON,
+    KeyShapeKind.GEM,
     -> true
 }
 
@@ -200,6 +291,13 @@ data class ThemeSpec(
     val backgroundImageLandscape: String? = null,
     /** Alpha applied to the background image itself (shared by both orientations). */
     val backgroundImageOpacity: Float = 1f,
+    /**
+     * How bright the background image is drawn, 1 as the file has it and
+     * [IMAGE_BRIGHTNESS_MIN] at the darkest (#1222). Unlike the opacity it
+     * darkens the picture itself, so nothing behind it shows through, and it
+     * reaches the picture on the keys too. An older build ignores it.
+     */
+    val backgroundImageBrightness: Float = 1f,
     /** Blur radius applied to the background image (0 = sharp, 25 = heavy). */
     val backgroundImageBlur: Float = 0f,
     /**
@@ -261,6 +359,28 @@ data class ThemeSpec(
     // Keys
     val keyShape: KeyShapeKind = KeyShapeKind.ROUNDED,
     /**
+     * Draw every layout's keys as a honeycomb (#1390): hexagons, every other
+     * row half a key over, the rows fitted into each other, as a layout's own
+     * `grid: "hex"` draws its keys. A part of how the keys look, so it sits
+     * with the key shape; a layout that asks for a honeycomb gets one either
+     * way. Corners round by the key radius unless the shape is Sharp (#1392).
+     */
+    val honeycomb: Boolean = false,
+    /**
+     * Keep a honeycomb's hexagons pointed whatever the key radius and shape
+     * (#1563): how 0.6.7 drew them, before the corners followed the radius
+     * (#1392). Applies to every honeycomb this theme draws, the layouts' own
+     * as well as [honeycomb]'s.
+     */
+    val honeycombPointed: Boolean = false,
+    /**
+     * Leave the bottom row (Symbols, comma, Space, period, Enter) out of
+     * [honeycomb]'s hexagons: it is drawn as a plain row of this theme's key
+     * shape under the honeycomb. Only for [honeycomb]; a layout's own
+     * honeycomb is drawn the way its author laid it out.
+     */
+    val honeycombPlainBottomRow: Boolean = false,
+    /**
      * Absolute path of an image drawn on every letter key, clipped to the key
      * shape, over the key colour. Never set in exports — the bytes travel in
      * [assets] under `"keyTexture"`. The class-specific slots below fall back
@@ -286,8 +406,21 @@ data class ThemeSpec(
     val keyTextureOpacity: Float = 1f,
     /** Painted over letter keys when set (subtle sheen); stops may be translucent. */
     val keyGradient: GradientSpec? = null,
+    /**
+     * Paints [keyGradient] over every key with a face, not the letter keys
+     * alone: Shift, delete, `?123`, the emoji and tool keys, the space bar and
+     * Enter take the same gradient, and follow it when it changes (#1578).
+     * A key's own gradient face still wins on that key.
+     */
+    val keyGradientEveryKey: Boolean = false,
     val keyBackground: Long = 0xFF303338,
     val keyText: Long = 0xFFE9E9EE,
+    /**
+     * A soft outline drawn round every key's letters (#1222), so they read
+     * over a busy photo whatever its colours. Null draws none. Alpha is
+     * honoured: a half-strength black is a shadow, a full one an outline.
+     */
+    val keyTextOutline: Long? = null,
     val modifierKeyBackground: Long = 0xFF222428,
     val modifierKeyText: Long? = null,
     /**
@@ -301,6 +434,17 @@ data class ThemeSpec(
     val enterKeyBackground: Long = 0xFF4C8DF6,
     val enterKeyText: Long = 0xFF0B1220,
     val pressedKeyBackground: Long? = null,
+    /**
+     * The label colour while a letter key is held; null keeps [keyText].
+     * A pressed face that is much lighter or darker than the key needs its
+     * own label colour, or the letter vanishes under the finger (Telegram
+     * 7588).
+     */
+    val pressedKeyText: Long? = null,
+    /** The same for the function keys (Shift, delete, ?123…); null keeps their label colour. */
+    val pressedModifierKeyText: Long? = null,
+    /** The same for Enter; null keeps the function keys' label colour, as Enter always did. */
+    val pressedEnterKeyText: Long? = null,
     val keyBorderColor: Long? = null,
     val keyBorderWidthDp: Float = 0f,
     /**
@@ -456,6 +600,13 @@ data class ThemeSpec(
     val clipboardChipBackground: Long? = null,
     /** Text and glyphs on that chip; null keeps [suggestionText]. */
     val clipboardChipText: Long? = null,
+    /**
+     * The round buttons on a clipboard card: pin, delete, and one per link or
+     * number found in the clip. Null keeps the key colour they always drew on.
+     */
+    val cardButtonBackground: Long? = null,
+    /** The icon on those buttons; null keeps [secondaryText]'s colour where it reads on the fill. */
+    val cardButtonIcon: Long? = null,
     // Chips (tool-panel buttons, style strips, plugin buttons)
     /** Text on an unselected chip; null derives from the modifier-key text. */
     val chipText: Long? = null,
@@ -529,6 +680,11 @@ data class ThemeSpec(
     /** The floating style's bubble height, in dp; see [popupHeightDp]. */
     val popupFloatingHeightDp: Int? = null,
     val keyHeightDp: Int? = null,
+    /**
+     * The number row's height, in dp; 0 draws it at the key height, null
+     * follows the global setting (#1376).
+     */
+    val numberRowHeightDp: Int? = null,
     val keyGapScale: Float? = null,
     /**
      * Legacy symmetric side padding. Still honoured, and still written when a
@@ -552,8 +708,10 @@ data class ThemeSpec(
      * Key-label font, as a font id the font system already understands
      * (`serif`, `google:<Name>`, `installed:<id>`, …). Null follows the global
      * font setting. A font the device does not have falls back to the global
-     * setting rather than erroring: fonts travel as their own addon, listed as
-     * a dependency of the theme in a repo, never embedded in the theme file.
+     * setting rather than erroring: a font is an addon of its own, listed as a
+     * dependency of the theme in a repo. Only a file shared as a whole setup
+     * carries the font too (`ThemeFonts`), and the import installs it beside
+     * the theme rather than keeping it in here.
      * Per-script faces still win over this, so a display face never blanks a
      * non-Latin board — [scriptFontIds] is how a theme keeps its look on those
      * boards anyway.
@@ -582,6 +740,23 @@ data class ThemeSpec(
      * entry, not the theme.
      */
     val scriptFontIds: Map<String, String> = emptyMap(),
+    /**
+     * Variable-font axis values for [fontId], per place on the board; see
+     * [FontAxesSpec]. Null draws the font at its own defaults. Like the font,
+     * these lose to the user's own tuning of the font that ends up drawn: a
+     * font the user tuned on the Fonts screen keeps their numbers whichever
+     * theme wears it. One unknown key to an older build.
+     */
+    val fontAxes: FontAxesSpec? = null,
+    /** The same for each of [scriptFontIds], keyed the same way. */
+    val scriptFontAxes: Map<String, FontAxesSpec> = emptyMap(),
+    /**
+     * How the key labels' font moves, up to [MAX_FONT_MOTIONS]; see
+     * [FontMotionSpec]. Only a variable font can move: on a static face these
+     * draw nothing. Held still by reduce motion and power saving, like the
+     * board effect.
+     */
+    val fontMotions: List<FontMotionSpec> = emptyList(),
     /**
      * Key sound, as a KeySoundStyle name. A string rather than the enum for
      * the reason spelled out above [PhotoAttribution]; an unknown name costs
@@ -667,9 +842,24 @@ data class ThemeSpec(
      * They reach the keyboard through `applyThemeOverrides`, which lays them
      * onto `IconSettings.themeIcons` — under the user's own icon pack and their
      * per-slot picks, so a theme dresses the slots nobody has claimed and never
-     * overrules a standing choice.
+     * overrules a standing choice. Unless the theme names its own icon set in
+     * [keyIconPack]: then these come first on the keys.
      */
     val keyIcons: Map<String, String> = emptyMap(),
+    /**
+     * The icon set this theme's keys wear (#1488), so a theme can have the
+     * glyphs that read on its own colours: an installed icon pack's id (or its
+     * name, which is what survives an export to another phone), or `""` for
+     * the app's own icons. Null follows the Icons screen, which is what every
+     * theme did before the field existed.
+     *
+     * Set, the theme decides the keys outright: its own [keyIcons] first, then
+     * this set, and the Icons screen's pack and per-key picks no longer reach
+     * the Keys group. Tools and every other icon keep following the Icons
+     * screen. A pack this phone does not have counts as null, the way a
+     * missing font does.
+     */
+    val keyIconPack: String? = null,
     /**
      * Key pictures drawn nine-slice rather than fitted, keyed by the picture's
      * transport slot ([ASSET_KEY_TEXTURE], [ASSET_KEY_TEXTURE_ENTER],
@@ -716,6 +906,16 @@ data class ThemeSpec(
      */
     val wallpaperRoles: Map<String, Long> = emptyMap(),
     /**
+     * Colours taken off the colour picker's Palette tab, by the shade they
+     * were: `tone:primary:40` to the colour that shade had then. With
+     * [followWallpaper] on, a colour still equal to one of these takes the
+     * same palette and tone from today's wallpaper, rather than being matched
+     * by its lightness and how colourful it is, which kept little more than
+     * the hue (Telegram 17184). Kept up to date by [withPalettePicks] as the
+     * editor saves; keys built by [wallpaperToneKey].
+     */
+    val wallpaperPicks: Map<String, Long> = emptyMap(),
+    /**
      * Frosted glass: which surfaces show what is behind them blurred, and how
      * the glass is dressed; see [FrostSpec]. Null is no glass at all, which is
      * every theme written before the field existed. A nested nullable class so
@@ -735,6 +935,13 @@ data class ThemeSpec(
     val keyLighting: KeyLightingSpec? = null,
     /** Light from the finger and keys that dip under it; see [TouchBloomSpec]. */
     val touchBloom: TouchBloomSpec? = null,
+    /**
+     * The glide trail's colours, glow and sparkles, the rings round a touch
+     * and whether a glide lights the keys it crosses; see [GlideTrailSpec].
+     * Null is the one-colour trail every theme had before the field existed,
+     * with a glide lighting the keys it crosses.
+     */
+    val glideTrail: GlideTrailSpec? = null,
     /** Hand-drawn key art that replaces the key faces; see [KeySkinSpec]. */
     val keySkin: KeySkinSpec? = null,
     /**
@@ -807,6 +1014,8 @@ data class KeyOverride(
      */
     val pressedBackground: Long? = null,
     val text: Long? = null,
+    /** This key's label while held; null follows its class's pressed label colour. */
+    val pressedText: Long? = null,
     val border: Long? = null,
     val popupBackground: Long? = null,
     val popupText: Long? = null,
@@ -882,18 +1091,54 @@ data class KeyOverride(
     /** How far that halo reaches past the key, in dp; null is [DEFAULT_KEY_GLOW_DP]. */
     val glowDp: Float? = null,
     /**
+     * How much of this key's glow lands on the keys round it, 0..1: their
+     * faces take a wash of the glow's colour on the side that faces this key,
+     * strongest at the edge nearest it, the way a lit key colours its
+     * neighbours (#1473). Null or 0 keeps the light in the gaps. See
+     * [KEY_GLOW_SPILL_RANGE].
+     */
+    val glowSpill: Float? = null,
+    /**
+     * The glow's colour while the key is held; null keeps [glow]. Set on a key
+     * with no glow at rest, the key lights up only under the finger.
+     */
+    val pressedGlow: Long? = null,
+    /**
+     * How bright the glow is while the key is held, as a multiple of how it
+     * looks at rest: under 1 dims it, over 1 brightens it, and the light on
+     * the neighbouring keys follows. Null is 1. See
+     * [KEY_PRESSED_GLOW_STRENGTH_RANGE].
+     */
+    val pressedGlowStrength: Float? = null,
+    /**
      * This key's own corner radius for the rounded and cut shapes, in dp;
      * null follows the board's. See [KEY_OVERRIDE_RADIUS_RANGE].
      */
     val cornerRadiusDp: Int? = null,
+    /**
+     * Whether this key is a pane of the theme's frosted glass; null follows
+     * its class ([FrostSpec]'s surfaces: letters, function keys, Enter,
+     * space). True makes one key glass on a theme whose glass leaves its
+     * class out; false keeps one key solid. Nothing on a theme without glass.
+     */
+    val glass: Boolean? = null,
+    /**
+     * This key's label in its own variable-font axes, by tag: a heavier Enter,
+     * a condensed space bar. Laid over the board's own values for the label,
+     * so a key that only widens keeps the theme's weight. Set by a rule sheet's
+     * `font-variation` too. A font without the axis ignores it.
+     */
+    val fontAxes: Map<String, Float>? = null,
 ) {
     val isEmpty: Boolean
-        get() = background == null && text == null && border == null &&
+        get() = fontAxes.isNullOrEmpty() && background == null && text == null && border == null &&
             popupBackground == null && popupText == null && hint == null &&
             texture == null && pressedTexture == null && effect == null && effectParam == null &&
             pressedBackground == null &&
             labelScale == null && bold == null && shape == null &&
-            gradient == null && glow == null && glowDp == null && cornerRadiusDp == null
+            gradient == null && glow == null && glowDp == null && cornerRadiusDp == null &&
+            glass == null && pressedText == null &&
+            glowSpill == null && pressedGlow == null && pressedGlowStrength == null
 
     /**
      * The kind of burst this key throws on its own, or null when it follows
@@ -955,6 +1200,12 @@ val KEY_GLOW_RANGE = 1f..16f
 
 /** What [KeyOverride.glowDp] means when the key names a glow and no reach. */
 const val DEFAULT_KEY_GLOW_DP = 4f
+
+/** Bounds of [KeyOverride.glowSpill]. */
+val KEY_GLOW_SPILL_RANGE = 0f..1f
+
+/** Bounds of [KeyOverride.pressedGlowStrength]: from dark under the finger to three times as bright. */
+val KEY_PRESSED_GLOW_STRENGTH_RANGE = 0f..3f
 
 /** Bounds of [KeyOverride.cornerRadiusDp]; the board's own radius slider shares them. */
 val KEY_OVERRIDE_RADIUS_RANGE = 0..28
@@ -1085,6 +1336,33 @@ object ThemeCodec {
 
     fun encodeList(themes: List<ThemeSpec>): String = themeJson.encodeToString(themes)
 
+    /**
+     * [encodeList] written straight to [out]. A library of imported key art
+     * runs to tens of millions of characters, and as one string it cost the
+     * string, the builder it grew in and the bytes it was saved as, all at
+     * once (#1622).
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    fun encodeListTo(themes: List<ThemeSpec>, out: OutputStream) =
+        themeJson.encodeToStream(ListSerializer(ThemeSpec.serializer()), themes, out)
+
+    /** [decodeList] read from [input]. Throws on text that does not parse, where [decodeList] answers empty. */
+    @OptIn(ExperimentalSerializationApi::class)
+    fun decodeListFrom(input: InputStream): List<ThemeSpec> =
+        themeJson.decodeFromStream(ListSerializer(ThemeSpec.serializer()), input)
+
+    /**
+     * [encodeList] as the tree a backup or a sync holds, with no text in
+     * between: the tree shares the key art's strings with [themes], where the
+     * text copied every one of them, in one piece (#1622).
+     */
+    fun encodeListToTree(themes: List<ThemeSpec>): JsonElement =
+        themeJson.encodeToJsonElement(ListSerializer(ThemeSpec.serializer()), themes)
+
+    /** [decodeList] of a tree, sharing its strings. Throws on one that is not a list of themes. */
+    fun decodeListFromTree(tree: JsonElement): List<ThemeSpec> =
+        themeJson.decodeFromJsonElement(ListSerializer(ThemeSpec.serializer()), tree)
+
     fun decodeList(json: String): List<ThemeSpec> {
         // A blank value is what a user with no themes of their own has stored,
         // which is most of them; parsing it only to catch the exception cost a
@@ -1100,6 +1378,58 @@ object ThemeCodec {
         if (json.isBlank()) return null
         return runCatching { themeJson.decodeFromString<ThemeSpec>(json) }.getOrNull()
     }
+
+    /**
+     * Writes [theme] as a theme file. [openLook] is the look of the family an
+     * import should switch to, counted as [selfAndVariants] lists them. The
+     * file names it ahead of the theme's own fields, only when it is not the
+     * first one, and a build that does not know the key reads past it.
+     *
+     * Without it an import always switched to the family's first look (#1825):
+     * somebody who had dressed the second one saw a plain keyboard come back.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    fun encodeFileTo(theme: ThemeSpec, out: OutputStream, openLook: Int = 0) {
+        if (openLook !in 1..theme.variants.size) {
+            themeJson.encodeToStream(theme, out)
+            return
+        }
+        out.write("{\"$OPEN_LOOK\":$openLook,".toByteArray())
+        themeJson.encodeToStream(theme, WithoutFirstByte(out))
+    }
+
+    /** The look [encodeFileTo] named in the theme file [json]; 0, the first, when it names none. */
+    fun openLook(json: String): Int =
+        OPEN_LOOK_START.find(json.take(OPEN_LOOK_HEAD_CHARS))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
+    /**
+     * Whether [theme] says nothing but its name. The decoder takes any JSON
+     * object with an `id` and a `name`, so a file that was never a theme comes
+     * out as this: the default colours under the file's own name.
+     */
+    fun isBlank(theme: ThemeSpec): Boolean = theme == ThemeSpec(id = theme.id, name = theme.name)
+
+    private const val OPEN_LOOK = "openLook"
+    private const val OPEN_LOOK_HEAD_CHARS = 64
+    private val OPEN_LOOK_START = Regex("^\\s*\\{\\s*\"$OPEN_LOOK\"\\s*:\\s*(\\d{1,3})\\s*,")
+
+    /** Passes everything on but the very first byte: the theme's own opening brace. */
+    private class WithoutFirstByte(private val out: OutputStream) : OutputStream() {
+        private var dropped = false
+
+        override fun write(b: Int) {
+            if (dropped) out.write(b) else dropped = true
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (len <= 0) return
+            val skip = if (dropped) 0 else 1
+            dropped = true
+            out.write(b, off + skip, len - skip)
+        }
+
+        override fun flush() = out.flush()
+    }
 }
 
 /**
@@ -1108,10 +1438,18 @@ object ThemeCodec {
  * image travels with the theme instead of a device-local path that only resolves
  * on the source phone. A path that no longer resolves becomes null.
  */
-fun ThemeSpec.withEmbeddedImages(): ThemeSpec {
-    fun encode(path: String?) = path?.let {
-        runCatching { Base64.encodeToString(File(it).readBytes(), Base64.NO_WRAP) }.getOrNull()
-    }
+fun ThemeSpec.withEmbeddedImages(): ThemeSpec = withEmbeddedImages(::base64Of)
+
+/**
+ * [withEmbeddedImages] with each picture's text made by [picture], which gets
+ * the picture's path and answers what goes in the file, or null for a picture
+ * that cannot be read. The theme file export hands in a stand-in for each
+ * picture and streams the picture itself in its place as the file is written:
+ * a 37 MB GIF read whole and turned into base64 text in memory ran the phone
+ * out of memory, and the picture was left out of the file (#1825).
+ */
+fun ThemeSpec.withEmbeddedImages(picture: (String) -> String?): ThemeSpec {
+    fun encode(path: String?) = path?.let(picture)
     val portrait = encode(backgroundImage)
     val landscape = encode(backgroundImageLandscape)
     // The generic slots: every auxiliary image the theme points at, keyed by
@@ -1163,9 +1501,141 @@ fun ThemeSpec.withEmbeddedImages(): ThemeSpec {
         assets = embedded,
         // Each variant embeds its own images; the nested-variant strip keeps
         // the one-level contract even for hand-edited files.
-        variants = variants.map { it.withEmbeddedImages().copy(variants = emptyList()) },
-    )
+        variants = variants.map { it.withEmbeddedImages(picture).copy(variants = emptyList()) },
+    ).withKeyPictureAt(null)
 }
+
+/** [path]'s bytes as base64, or null when the file cannot be read. */
+private fun base64Of(path: String): String? =
+    runCatching { Base64.encodeToString(File(path).readBytes(), Base64.NO_WRAP) }.getOrNull()
+
+/**
+ * Writes base64 [text] to [file] as the bytes it stands for, a slice at a
+ * time: decoding a big GIF's text in one go held the text's bytes and the
+ * picture's at once, on top of the file being read (#1825).
+ */
+internal fun writeBase64(text: String, file: File) {
+    try {
+        // Base64OutputStream's decoding constructor is hidden from apps, so
+        // the text is read through Base64InputStream instead, one char per
+        // byte straight off the String: no copy of the whole text is made.
+        val chars = object : java.io.InputStream() {
+            private var pos = 0
+
+            override fun read(): Int = if (pos < text.length) text[pos++].code and 0xFF else -1
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (len == 0) return 0
+                if (pos >= text.length) return -1
+                val n = minOf(len, BASE64_SLICE, text.length - pos)
+                for (i in 0 until n) b[off + i] = text[pos + i].code.toByte()
+                pos += n
+                return n
+            }
+        }
+        android.util.Base64InputStream(chars, Base64.DEFAULT).use { decoder ->
+            file.outputStream().buffered().use { out -> decoder.copyTo(out) }
+        }
+    } catch (e: java.io.IOException) {
+        // Text that is not base64: no half-written picture left behind.
+        file.delete()
+        throw e
+    }
+}
+
+/** Characters of base64 decoded per slice by [writeBase64]. */
+private const val BASE64_SLICE = 64 * 1024
+
+/**
+ * [id], a key's or an icon slot's, as a piece of a file name. Letters and
+ * digits stay; anything else becomes its code between underscores, so `,` is
+ * `_2c_`. Two ids never share a name: the comma and the full stop once both
+ * came out as `k`, and the last of them written was the K key's picture too.
+ */
+fun pictureFileTag(id: String): String = buildString {
+    for (c in id) {
+        if (c.isLetterOrDigit()) append(c) else append('_').append(c.code.toString(radix = 16)).append('_')
+    }
+}
+
+/**
+ * The key overrides [withExtractedImages] points at the files it writes.
+ * Split out, with [extractedKeyIcons], to keep that method inside its dex
+ * budget.
+ */
+private fun ThemeSpec.extractedKeyOverrides(write: (String, String?) -> String?): Map<String, KeyOverride> =
+    keyOverrides.mapValues { (key, override) ->
+        val tag = pictureFileTag(key)
+        override.copy(
+            texture = write(
+                "${id}_keytex_$tag.img",
+                assets["$ASSET_KEY_OVERRIDE_TEXTURE_PREFIX$key"],
+            ) ?: override.texture,
+            pressedTexture = write(
+                "${id}_keypress_$tag.img",
+                assets["$ASSET_KEY_OVERRIDE_PRESSED_PREFIX$key"],
+            ) ?: override.pressedTexture,
+        )
+    }
+
+/**
+ * The key icons [withExtractedImages] writes out of [ThemeSpec.assets].
+ * Driven off the asset keys rather than off `keyIcons`, because on the way
+ * in that map is empty and the slots are only named in `assets`. The file
+ * name carries no extension: what the bytes are is settled by sniffing them,
+ * the same way a pack's own icon is.
+ */
+private fun ThemeSpec.extractedKeyIcons(write: (String, String?) -> String?): Map<String, String> {
+    val extracted = assets.keys
+        .filter { it.startsWith(ASSET_KEY_ICON_PREFIX) }
+        .mapNotNull { key ->
+            val slot = key.removePrefix(ASSET_KEY_ICON_PREFIX)
+            val tag = pictureFileTag(slot)
+            write("${id}_keyicon_$tag.img", assets[key])?.let { slot to it }
+        }
+    return if (extracted.isEmpty()) keyIcons else extracted.toMap()
+}
+
+/**
+ * This theme with the glass's own key picture ([FrostSpec.keyPicture], #1675)
+ * set to [path]; unchanged without glass. A step of its own so the two image
+ * methods stay inside their dex budgets: a FrostSpec copy costs a register per
+ * field.
+ */
+private fun ThemeSpec.withKeyPictureAt(path: String?): ThemeSpec {
+    val glass = frost ?: return this
+    if (glass.keyPicture == path) return this
+    return copy(frost = glass.copy(keyPicture = path))
+}
+
+/**
+ * Bytes on disk of every image [withEmbeddedImages] would read, without
+ * reading any of them: what a caller checks before it builds the payload,
+ * so a theme library too big for the heap is turned away first (#1508).
+ */
+fun ThemeSpec.embeddedImageBytes(): Long =
+    localImagePaths().sumOf { path -> runCatching { File(path).length() }.getOrDefault(0L) }
+
+/** Every picture file this theme and its looks point at, as [withEmbeddedImages] reads them. */
+fun ThemeSpec.localImagePaths(): List<String> = buildList {
+    addAll(listOfNotNull(backgroundImage, backgroundImageLandscape))
+    for ((_, path) in assetPaths()) path?.let(::add)
+    for (decal in decals) decal.image?.let(::add)
+    addAll(keyEffectImages)
+    for (override in keyOverrides.values) addAll(listOfNotNull(override.texture, override.pressedTexture))
+    addAll(keyIcons.values)
+    for (variant in variants) addAll(variant.localImagePaths())
+}
+
+/**
+ * How many pictures travel inside this theme and its looks. Both image steps
+ * pass over a picture they cannot read or write rather than losing the whole
+ * theme to it, so this against [localImagePaths] is how a caller knows that
+ * one was left out, and can say so.
+ */
+fun ThemeSpec.embeddedImageCount(): Int =
+    listOfNotNull(backgroundImageBase64, backgroundImageLandscapeBase64).size + assets.size +
+        variants.sumOf { it.embeddedImageCount() }
 
 /** Slot name → local path, for every auxiliary image field. */
 private fun ThemeSpec.assetPaths(): List<Pair<String, String?>> = listOf(
@@ -1175,6 +1645,7 @@ private fun ThemeSpec.assetPaths(): List<Pair<String, String?>> = listOf(
     ASSET_KEY_TEXTURE_SPACE to keyTextureSpace,
     ASSET_KEY_TEXTURE_PRESSED to keyTexturePressed,
     ASSET_POPUP_TEXTURE to popupTexture,
+    ASSET_KEY_PICTURE to frost?.keyPicture,
 )
 
 const val ASSET_KEY_TEXTURE = "keyTexture"
@@ -1183,6 +1654,9 @@ const val ASSET_KEY_TEXTURE_ENTER = "keyTextureEnter"
 const val ASSET_KEY_TEXTURE_SPACE = "keyTextureSpace"
 const val ASSET_KEY_TEXTURE_PRESSED = "keyTexturePressed"
 const val ASSET_POPUP_TEXTURE = "popupTexture"
+
+/** The keys' own picture, [FrostSpec.keyPicture] (#1675). */
+const val ASSET_KEY_PICTURE = "keyPicture"
 
 /** Prefix of a decal image's transport slot; the decal's id follows it. */
 const val ASSET_DECAL_PREFIX = "decal:"
@@ -1220,7 +1694,7 @@ fun ThemeSpec.withExtractedImages(dir: File): ThemeSpec {
     fun write(name: String, b64: String?): String? = b64?.let {
         runCatching {
             dir.mkdirs()
-            File(dir, name).apply { writeBytes(Base64.decode(it, Base64.DEFAULT)) }.absolutePath
+            File(dir, name).apply { writeBase64(it, this) }.absolutePath
         }.getOrNull()
     }
     val extracted = copy(
@@ -1253,41 +1727,13 @@ fun ThemeSpec.withExtractedImages(dir: File): ThemeSpec {
             }
             extracted.ifEmpty { keyEffectImages }
         },
-        keyOverrides = keyOverrides.mapValues { (key, override) ->
-            // The map key is a letter or an action name, so it is safe in a
-            // filename once the non-word characters are out of it — the only
-            // ids that carry any are hand-written ones.
-            val tag = key.filter { it.isLetterOrDigit() }.ifEmpty { "k" }
-            override.copy(
-                texture = write(
-                    "${id}_keytex_$tag.img",
-                    assets["$ASSET_KEY_OVERRIDE_TEXTURE_PREFIX$key"],
-                ) ?: override.texture,
-                pressedTexture = write(
-                    "${id}_keypress_$tag.img",
-                    assets["$ASSET_KEY_OVERRIDE_PRESSED_PREFIX$key"],
-                ) ?: override.pressedTexture,
-            )
-        },
-        // Driven off the asset keys rather than off `keyIcons`, because on the
-        // way in that map is empty and the slots are only named in `assets`.
-        // The file name carries no extension: what the bytes are is settled by
-        // sniffing them, the same way a pack's own icon is.
-        keyIcons = run {
-            val extracted = assets.keys
-                .filter { it.startsWith(ASSET_KEY_ICON_PREFIX) }
-                .mapNotNull { key ->
-                    val slot = key.removePrefix(ASSET_KEY_ICON_PREFIX)
-                    val tag = slot.filter { it.isLetterOrDigit() }.ifEmpty { "i" }
-                    write("${id}_keyicon_$tag.img", assets[key])?.let { slot to it }
-                }
-            if (extracted.isEmpty()) keyIcons else extracted.toMap()
-        },
+        keyOverrides = extractedKeyOverrides(::write),
+        keyIcons = extractedKeyIcons(::write),
         assets = emptyMap(),
         // Variant filenames key off each variant's own id, which is globally
         // unique, so a family extracts without collisions.
         variants = variants.map { it.withExtractedImages(dir) },
-    )
+    ).withKeyPictureAt(write("${id}_keypic.img", assets[ASSET_KEY_PICTURE]) ?: frost?.keyPicture)
     if (textureSlices.isEmpty()) return extracted
     // Each cut is tied to the file just written for its slot. A slot with no
     // bytes in this file keeps whatever tie it had.
@@ -1569,7 +2015,8 @@ fun themeFromSeed(id: String, name: String, seed: Long, dark: Boolean): ThemeSpe
 /**
  * The Ocean family's other looks: the flat colorways, then Pitch black —
  * which is the same idea taken all the way down rather than a design of its
- * own. Every id predates the family grouping and stays stable.
+ * own — and All black, which is Pitch black with a plain Enter key. Every id
+ * but All black's predates the family grouping, and all of them stay stable.
  */
 private val OceanVariants: List<ThemeSpec> = listOf(
     themeFromSeed("builtin_forest", "Forest", 0xFF3E8E5A, dark = true),
@@ -1582,6 +2029,19 @@ private val OceanVariants: List<ThemeSpec> = listOf(
         boardBackground = 0xFF000000,
         keyBackground = 0xFF1A1C21,
         modifierKeyBackground = 0xFF101216,
+        toolCircleBackground = 0xFF1E2025,
+        chipBackground = 0xFF15171B,
+        popupBackground = 0xFF24262C,
+    ),
+    // All black: Pitch black with Enter drawn like ?123, shift and delete, so
+    // nothing on the board is coloured. The accent stays for Shift and the
+    // active tool, which have to show their state.
+    themeFromSeed("builtin_all_black", "All black", 0xFF4C8DF6, dark = true).copy(
+        boardBackground = 0xFF000000,
+        keyBackground = 0xFF1A1C21,
+        modifierKeyBackground = 0xFF101216,
+        enterKeyBackground = 0xFF101216,
+        enterKeyText = 0xFFE9E9EE,
         toolCircleBackground = 0xFF1E2025,
         chipBackground = 0xFF15171B,
         popupBackground = 0xFF24262C,
@@ -1823,6 +2283,40 @@ private val FrostTheme: ThemeSpec = ThemeSpec(
 )
 
 /**
+ * The font-motion showcase: the system font, whose Roboto is variable on most
+ * phones from Android 12, swelling a weight step heavier under the finger and
+ * leaning heavier while Shift is on. On a phone whose system font is static it
+ * is an ordinary warm dark theme: the motions have no axes to move.
+ */
+private val SwellTheme: ThemeSpec =
+    themeFromSeed("builtin_swell", "Swell", 0xFFE0A030, dark = true).copy(
+        fontMotions = listOf(
+            FontMotionSpec(
+                trigger = FontMotionTrigger.TOUCH.name,
+                axes = mapOf("wght" to 900f),
+                radiusDp = 120f,
+                decayMs = 550,
+                wobble = 0.5f,
+                scale = 1.35f,
+            ),
+            FontMotionSpec(
+                trigger = FontMotionTrigger.GLIDE.name,
+                axes = mapOf("wght" to 800f),
+                radiusDp = 90f,
+                decayMs = 450,
+                scale = 1.25f,
+            ),
+            FontMotionSpec(
+                trigger = FontMotionTrigger.SHIFT.name,
+                axes = mapOf("wght" to 700f),
+                target = FontMotionTarget.ALL.name,
+                wobble = 0.3f,
+                scale = 1.1f,
+            ),
+        ),
+    )
+
+/**
  * Built-in gallery themes. Users can't edit these in place — the editor
  * duplicates one into a custom theme instead — so ids stay stable.
  *
@@ -1877,40 +2371,11 @@ val BuiltInThemes: List<ThemeSpec> = listOf(
         keyBorderColor = 0x338A94A6,
         keyBorderWidthDp = 1f,
     ),
+    ExpressiveWidgetTheme,
     FrostTheme,
+    SwellTheme,
 ) + ExpressiveThemes + PaletteThemes
 
-/**
- * The name resource of every theme in [BuiltInThemes], keyed by the id of the
- * theme. The ids stay exactly as they are stored and as they are written into a
- * `.wmtheme.json` file; only the label on screen comes from the resource.
- *
- * The entries for [PaletteThemes] live next to those themes, in the same file.
- */
-private val BuiltInThemeNameRes: Map<String, Int> = mapOf(
-    "builtin_ocean" to R.string.core_theme_builtin_ocean_label,
-    "builtin_forest" to R.string.core_theme_builtin_forest_label,
-    "builtin_sunset" to R.string.core_theme_builtin_sunset_label,
-    "builtin_berry" to R.string.core_theme_builtin_berry_label,
-    "builtin_crimson" to R.string.core_theme_builtin_crimson_label,
-    "builtin_slate" to R.string.core_theme_builtin_slate_label,
-    "builtin_pitch" to R.string.core_theme_builtin_pitch_label,
-    "builtin_snow" to R.string.core_theme_builtin_snow_label,
-    "builtin_mint" to R.string.core_theme_builtin_mint_label,
-    "builtin_rose" to R.string.core_theme_builtin_rose_label,
-    "builtin_sand" to R.string.core_theme_builtin_sand_label,
-    "builtin_nebula" to R.string.core_theme_builtin_nebula_label,
-    "builtin_sunset_drift" to R.string.core_theme_builtin_sunset_drift_label,
-    "builtin_aurora" to R.string.core_theme_builtin_aurora_label,
-    "builtin_deep_sea" to R.string.core_theme_builtin_deep_sea_label,
-    "builtin_glacier" to R.string.core_theme_builtin_glacier_label,
-    "builtin_bubble" to R.string.core_theme_builtin_bubble_label,
-    "builtin_facet" to R.string.core_theme_builtin_facet_label,
-    "builtin_frost" to R.string.core_theme_builtin_frost_label,
-    "builtin_frost_wallpaper" to R.string.core_theme_builtin_frost_wallpaper_label,
-    "builtin_frost_light" to R.string.core_theme_builtin_frost_light_label,
-    "builtin_frost_liquid" to R.string.core_theme_builtin_frost_liquid_label,
-) + ExpressiveThemeNameRes + PaletteThemeNameRes
 
 /**
  * The name resource of the built-in theme with this [id], or null when the id
@@ -1918,18 +2383,6 @@ private val BuiltInThemeNameRes: Map<String, Int> = mapOf(
  */
 @StringRes
 fun builtInThemeNameRes(id: String): Int? = BuiltInThemeNameRes[id]
-
-/**
- * The family label of every built-in theme that heads one, keyed by the
- * parent's id — the counterpart of [ThemeSpec.familyName], which only custom
- * themes carry, so a built-in family's label can translate.
- */
-private val BuiltInThemeFamilyNameRes: Map<String, Int> = mapOf(
-    "builtin_ocean" to R.string.core_theme_family_ocean_label,
-    "builtin_snow" to R.string.core_theme_family_snow_label,
-    "builtin_deep_sea" to R.string.core_theme_family_gradient_label,
-    "builtin_frost" to R.string.core_theme_family_frost_label,
-) + ExpressiveThemeFamilyNameRes + PaletteThemeFamilyNameRes
 
 /**
  * The family-label resource of the built-in family headed by [parentId], or

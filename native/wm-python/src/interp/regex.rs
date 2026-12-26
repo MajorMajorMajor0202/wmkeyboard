@@ -7,22 +7,32 @@
 //!
 //! Supported: literals, `.`, classes with ranges and negation, `\d \D \w \W \s
 //! \S \b \B`, anchors, groups (capturing, `(?:…)`, `(?P<name>…)`), alternation,
-//! and `* + ? {m,n}` greedy and lazy. Not supported: backreferences,
-//! lookaround, possessive quantifiers. Subjects are matched as grapheme
+//! `* + ? {m,n}` greedy and lazy, lookahead `(?=…)` `(?!…)`, fixed-width
+//! lookbehind `(?<=…)` `(?<!…)`, backreferences `\1` and `(?P=name)`, and the
+//! inline flags `(?i)`, `(?m)`, `(?s)`. Not supported: possessive quantifiers,
+//! atomic groups, conditionals and `(?x)`. Subjects are matched as grapheme
 //! clusters, so `m.start()` counts clusters, as PyMini's do.
 
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::error::{AbortKind, PyError};
+use super::value::Value;
 use super::text::{char_is_letter, char_is_number, char_is_whitespace, graphemes, parse_swift_int, str_compare, str_eq, swift_lower, swift_upper};
 
 pub(crate) const IGNORE_CASE: i64 = 2;
 pub(crate) const MULTILINE: i64 = 8;
 pub(crate) const DOT_ALL: i64 = 16;
+pub(crate) const UNICODE: i64 = 32;
+pub(crate) const VERBOSE: i64 = 64;
+pub(crate) const ASCII: i64 = 256;
+/// Not one of Python's flags: marks a pattern made from bytes, which
+/// searches bytes. Hidden from `pattern.flags`.
+pub(crate) const BYTES: i64 = 1 << 40;
 
-/// Longest subject this engine will scan.
-pub(crate) const MAX_SUBJECT: usize = 40_000;
+/// Longest subject this engine will scan: as long as a string may be. The
+/// step budget, not the length, is what bounds a slow pattern.
+pub(crate) const MAX_SUBJECT: usize = 10_000_000;
 /// Deepest nested backtrack before giving up, which bounds the stack.
 pub(crate) const MAX_DEPTH: u32 = 2_000;
 
@@ -36,15 +46,35 @@ fn verr(message: &str) -> PyError {
     PyError::new(message, "ValueError")
 }
 
-/// A subject as grapheme clusters.
+/// A subject as grapheme clusters, or bytes as one character each.
 pub struct Subject {
     text: Rc<str>,
     b: Rc<[u32]>,
+    /// Bytes read as Latin-1, one character a byte; what comes out of a
+    /// match goes back to bytes.
+    pub(crate) bytes: bool,
 }
 
 impl Subject {
     pub(crate) fn new(text: Rc<str>, b: Rc<[u32]>) -> Subject {
-        Subject { text, b }
+        Subject { text, b, bytes: false }
+    }
+
+    /// [data] to search with a bytes pattern.
+    pub(crate) fn of_bytes(data: &[u8]) -> Subject {
+        let text: Rc<str> = Rc::from(latin1_text(data));
+        let mut b: Vec<u32> = text.char_indices().map(|(i, _)| i as u32).collect();
+        b.push(text.len() as u32);
+        Subject { text, b: b.into(), bytes: true }
+    }
+
+    /// A piece of the subject as the script sees it: bytes for a bytes subject.
+    pub(crate) fn piece(&self, s: &str) -> Value {
+        if self.bytes {
+            Value::bytes(&latin1_bytes(s))
+        } else {
+            Value::str(s)
+        }
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -91,6 +121,10 @@ enum ClassItem {
     Digit(bool),
     Word(bool),
     Space(bool),
+    /// `\d`, `\w` and `\s` under `re.ASCII`.
+    AsciiDigit(bool),
+    AsciiWord(bool),
+    AsciiSpace(bool),
 }
 
 struct Class {
@@ -121,6 +155,9 @@ impl Class {
                 ClassItem::Digit(want) => char_is_number(c) == *want,
                 ClassItem::Word(want) => (char_is_letter(c) || char_is_number(c) || c == "_") == *want,
                 ClassItem::Space(want) => char_is_whitespace(c) == *want,
+                ClassItem::AsciiDigit(want) => (c.len() == 1 && c.as_bytes()[0].is_ascii_digit()) == *want,
+                ClassItem::AsciiWord(want) => (c.len() == 1 && (c.as_bytes()[0].is_ascii_alphanumeric() || c == "_")) == *want,
+                ClassItem::AsciiSpace(want) => (c.len() == 1 && b" \t\n\r\x0b\x0c".contains(&c.as_bytes()[0])) == *want,
             };
             if hit {
                 break;
@@ -147,6 +184,27 @@ enum Node {
     AnchorStart,
     AnchorEnd,
     WordBoundary(bool),
+    /// `(?=…)`, `(?!…)` (ahead) and `(?<=…)`, `(?<!…)` (behind, [width]
+    /// characters back). [negate] for the `!` forms.
+    Look { behind: Option<usize>, negate: bool, node: Box<Node> },
+    /// `\1` or `(?P=name)`: the text a group captured, again.
+    Backref(usize),
+}
+
+/// How many characters [node] always matches, when that is fixed: what a lookbehind needs.
+fn fixed_width(node: &Node) -> Option<usize> {
+    match node {
+        Node::Empty | Node::AnchorStart | Node::AnchorEnd | Node::WordBoundary(_) | Node::Look { .. } => Some(0),
+        Node::Char(_) | Node::AnyChar | Node::CharClass(_) => Some(1),
+        Node::Seq(items) => items.iter().map(fixed_width).sum(),
+        Node::Alt(branches) => {
+            let first = fixed_width(branches.first()?)?;
+            branches.iter().all(|b| fixed_width(b) == Some(first)).then_some(first)
+        }
+        Node::Group(_, inner) => fixed_width(inner),
+        Node::Repeated(body, min, max, _) if Some(*min) == *max => fixed_width(body).map(|w| w * min),
+        Node::Repeated(..) | Node::Backref(_) => None,
+    }
 }
 
 /// A compiled regular expression.
@@ -155,17 +213,37 @@ pub(crate) struct Regex {
     pub group_count: usize,
     pub names: Rc<HashMap<String, usize>>,
     flags: i64,
+    /// The flags the pattern set itself, `(?i)`.
+    inline: i64,
 }
 
 impl Regex {
     pub fn compile(pattern: &str, flags: i64) -> Res<Regex> {
+        let leading = leading_flags(pattern);
+        let verbose_text;
+        let pattern = if flags & VERBOSE != 0 || leading.contains('x') {
+            verbose_text = strip_verbose(pattern);
+            verbose_text.as_str()
+        } else {
+            pattern
+        };
         let chars = graphemes(pattern);
-        let mut p = RxParser { chars: &chars, pos: 0, group_count: 0, names: HashMap::new(), depth: 0 };
+        let ascii = flags & (ASCII | BYTES) != 0 || leading.contains('a');
+        let mut p =
+            RxParser { chars: &chars, pos: 0, group_count: 0, names: HashMap::new(), depth: 0, inline: 0, backrefs: Vec::new(), ascii };
         let root = p.parse_alternation()?;
         if p.pos < chars.len() {
             return Err(verr("unbalanced parenthesis in pattern"));
         }
-        Ok(Regex { root, group_count: p.group_count, names: Rc::new(p.names), flags })
+        if p.backrefs.iter().any(|&i| i == 0 || i > p.group_count) {
+            return Err(verr("invalid group reference in pattern"));
+        }
+        Ok(Regex { root, group_count: p.group_count, names: Rc::new(p.names), flags: flags | p.inline, inline: p.inline })
+    }
+
+    /// The flags `(?i)`, `(?m)` or `(?s)` in the pattern turned on.
+    pub fn inline_flags(&self) -> i64 {
+        self.inline
     }
 
     /// `re.escape`: backslash every character that could be syntax.
@@ -225,10 +303,10 @@ impl Regex {
         }
     }
 
-    /// Every non-overlapping match; a zero-width match advances one character.
-    pub fn all_matches(&self, subject: &Rc<Subject>, limit: usize, tick: &mut dyn FnMut() -> Res<()>) -> Res<Vec<Match>> {
+    /// Every non-overlapping match from [from]; a zero-width match advances one character.
+    pub fn all_matches(&self, subject: &Rc<Subject>, from: usize, limit: usize, tick: &mut dyn FnMut() -> Res<()>) -> Res<Vec<Match>> {
         let mut out = Vec::new();
-        let mut at = 0;
+        let mut at = from;
         while at <= subject.len() && out.len() < limit {
             let Some(m) = self.first_match(subject, at, false, false, tick)? else { break };
             let (s, e) = m.spans[0].unwrap_or((at, at));
@@ -247,9 +325,34 @@ struct RxParser<'a> {
     group_count: usize,
     names: HashMap<String, usize>,
     depth: u32,
+    /// Flags set by `(?i)` and the like.
+    inline: i64,
+    /// Every group number a backreference names, checked once the groups are counted.
+    backrefs: Vec<usize>,
+    /// `re.ASCII`: `\d`, `\w` and `\s` match ASCII only.
+    ascii: bool,
 }
 
 impl RxParser<'_> {
+    /// The class `\d`, `\D`, `\w`, `\W`, `\s` or `\S` stands for.
+    fn shorthand(&self, e: &str) -> Option<ClassItem> {
+        Some(match (e, self.ascii) {
+            ("d", false) => ClassItem::Digit(true),
+            ("D", false) => ClassItem::Digit(false),
+            ("w", false) => ClassItem::Word(true),
+            ("W", false) => ClassItem::Word(false),
+            ("s", false) => ClassItem::Space(true),
+            ("S", false) => ClassItem::Space(false),
+            ("d", true) => ClassItem::AsciiDigit(true),
+            ("D", true) => ClassItem::AsciiDigit(false),
+            ("w", true) => ClassItem::AsciiWord(true),
+            ("W", true) => ClassItem::AsciiWord(false),
+            ("s", true) => ClassItem::AsciiSpace(true),
+            ("S", true) => ClassItem::AsciiSpace(false),
+            _ => return None,
+        })
+    }
+
     fn peek(&self) -> Option<&str> {
         self.chars.get(self.pos).copied()
     }
@@ -257,7 +360,7 @@ impl RxParser<'_> {
     fn parse_alternation(&mut self) -> Res<Node> {
         self.depth += 1;
         if self.depth > 200 {
-            return Err(PyError::abort(AbortKind::Recursion, "regular expression nested too deeply to finish", None));
+            return Err(PyError::new("maximum recursion depth exceeded in a regular expression", "RecursionError"));
         }
         let mut branches = vec![self.parse_sequence()?];
         while self.peek() == Some("|") {
@@ -355,33 +458,75 @@ impl RxParser<'_> {
                 let mut index = None;
                 if self.peek() == Some("?") {
                     self.pos += 1;
-                    if self.peek() == Some(":") {
-                        self.pos += 1;
-                    } else if self.peek() == Some("P") || self.peek() == Some("<") {
-                        if self.peek() == Some("P") {
-                            self.pos += 1;
-                        }
-                        if self.peek() != Some("<") {
-                            return Err(verr("lookaround is not supported by PyMini"));
-                        }
-                        self.pos += 1;
-                        let mut name = String::new();
-                        while let Some(n) = self.peek() {
-                            if n == ">" {
-                                break;
+                    let next = self.peek().map(str::to_string);
+                    let after = self.chars.get(self.pos + 1).copied();
+                    match (next.as_deref(), after) {
+                        (Some(":"), _) => self.pos += 1,
+                        // Lookahead and lookbehind.
+                        (Some("=" | "!"), _) | (Some("<"), Some("=" | "!")) => {
+                            let behind = next.as_deref() == Some("<");
+                            if behind {
+                                self.pos += 1;
                             }
-                            name.push_str(n);
+                            let negate = self.peek() == Some("!");
                             self.pos += 1;
+                            let inner = self.parse_alternation()?;
+                            if self.peek() != Some(")") {
+                                return Err(verr("missing ')' in pattern"));
+                            }
+                            self.pos += 1;
+                            let behind = if behind {
+                                Some(fixed_width(&inner).ok_or_else(|| verr("look-behind requires fixed-width pattern"))?)
+                            } else {
+                                None
+                            };
+                            return Ok(Node::Look { behind, negate, node: Box::new(inner) });
                         }
-                        if self.peek() != Some(">") {
-                            return Err(verr("unterminated group name"));
+                        // `(?P=name)`: the named group's text again.
+                        (Some("P"), Some("=")) => {
+                            self.pos += 2;
+                            let name = self.read_until(")")?;
+                            let index = *self.names.get(&name).ok_or_else(|| verr(&format!("unknown group name '{name}'")))?;
+                            return Ok(Node::Backref(index));
                         }
-                        self.pos += 1;
-                        self.group_count += 1;
-                        index = Some(self.group_count);
-                        self.names.insert(name, self.group_count);
-                    } else {
-                        return Err(verr("this group syntax is not supported by PyMini"));
+                        (Some("P" | "<"), _) => {
+                            if self.peek() == Some("P") {
+                                self.pos += 1;
+                            }
+                            if self.peek() != Some("<") {
+                                return Err(verr("this group syntax is not supported"));
+                            }
+                            self.pos += 1;
+                            let name = self.read_until(">")?;
+                            if name.is_empty() {
+                                return Err(verr("missing group name"));
+                            }
+                            self.group_count += 1;
+                            index = Some(self.group_count);
+                            self.names.insert(name, self.group_count);
+                        }
+                        // Inline flags, `(?i)`, `(?ms)`: on for the whole pattern, as in Python.
+                        (Some("i" | "m" | "s" | "a" | "u" | "L" | "x"), _) => {
+                            while let Some(f) = self.peek() {
+                                match f {
+                                    "i" => self.inline |= IGNORE_CASE,
+                                    "m" => self.inline |= MULTILINE,
+                                    "s" => self.inline |= DOT_ALL,
+                                    // Worked out before parsing: see `leading_flags`.
+                                    "a" | "u" | "L" | "x" => {}
+                                    ")" => break,
+                                    ":" | "-" => return Err(verr("scoped inline flags like (?i:...) are not supported; put (?i) at the start")),
+                                    _ => return Err(verr(&format!("unknown flag '{f}' in pattern"))),
+                                }
+                                self.pos += 1;
+                            }
+                            if self.peek() != Some(")") {
+                                return Err(verr("missing ')' in pattern"));
+                            }
+                            self.pos += 1;
+                            return Ok(Node::Empty);
+                        }
+                        _ => return Err(verr("this group syntax is not supported")),
                     }
                 } else {
                     self.group_count += 1;
@@ -411,22 +556,27 @@ impl RxParser<'_> {
                 self.pos += 1;
                 let e = self.peek().ok_or_else(|| verr("pattern ends with a backslash"))?.to_string();
                 self.pos += 1;
-                let class = |item: ClassItem| Node::CharClass(Class { negated: false, items: vec![item] });
+                if let Some(item) = self.shorthand(&e) {
+                    return Ok(Node::CharClass(Class { negated: false, items: vec![item] }));
+                }
                 Ok(match e.as_str() {
-                    "d" => class(ClassItem::Digit(true)),
-                    "D" => class(ClassItem::Digit(false)),
-                    "w" => class(ClassItem::Word(true)),
-                    "W" => class(ClassItem::Word(false)),
-                    "s" => class(ClassItem::Space(true)),
-                    "S" => class(ClassItem::Space(false)),
                     "b" => Node::WordBoundary(true),
                     "B" => Node::WordBoundary(false),
                     "A" => Node::AnchorStart,
                     "Z" | "z" => Node::AnchorEnd,
+                    // `\101`: three octal digits are a character, not a group.
+                    "1" | "2" | "3" | "4" | "5" | "6" | "7" if self.octal_follows(2) => Node::Char(self.octal(&e)),
                     "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
-                        return Err(verr("backreferences are not supported by PyMini"))
+                        // Up to two digits, as Python reads `\12`.
+                        let mut n = e.parse::<usize>().unwrap_or(0);
+                        if let Some(d) = self.peek().filter(|d| d.len() == 1 && d.as_bytes()[0].is_ascii_digit()) {
+                            n = n * 10 + d.parse::<usize>().unwrap_or(0);
+                            self.pos += 1;
+                        }
+                        self.backrefs.push(n);
+                        Node::Backref(n)
                     }
-                    other => Node::Char(escape_char(other)),
+                    other => Node::Char(self.escaped(other)?),
                 })
             }
             other => {
@@ -435,6 +585,80 @@ impl RxParser<'_> {
                 Ok(Node::Char(other))
             }
         }
+    }
+
+    /// The text up to [end], past it.
+    fn read_until(&mut self, end: &str) -> Res<String> {
+        let mut out = String::new();
+        while let Some(c) = self.peek() {
+            if c == end {
+                self.pos += 1;
+                return Ok(out);
+            }
+            out.push_str(c);
+            self.pos += 1;
+        }
+        Err(verr("unterminated group name"))
+    }
+
+    /// The character an escape names, past its backslash and [e]: `\xhh`,
+    /// `\uhhhh`, `\Uhhhhhhhh`, `\N{NAME}`, `\0` with up to two more octal
+    /// digits, or one of the single letters.
+    fn escaped(&mut self, e: &str) -> Res<String> {
+        let digits = |me: &mut Self, n: usize, what: &str| -> Res<String> {
+            let mut code = 0u32;
+            let mut read = what.to_string();
+            for _ in 0..n {
+                let d = me.peek().filter(|d| d.len() == 1).and_then(|d| d.chars().next()?.to_digit(16));
+                let Some(d) = d else { return Err(verr(&format!("incomplete escape \\{read}"))) };
+                read.push_str(me.chars[me.pos]);
+                code = code * 16 + d;
+                me.pos += 1;
+            }
+            char::from_u32(code).map(String::from).ok_or_else(|| verr(&format!("bad escape \\{read}")))
+        };
+        match e {
+            "x" => digits(self, 2, "x"),
+            "u" => digits(self, 4, "u"),
+            "U" => digits(self, 8, "U"),
+            "N" if self.peek() == Some("{") => {
+                self.pos += 1;
+                let name = self.read_until("}").map_err(|_| verr("missing }, unterminated name"))?;
+                super::charnames::lookup(&name).map(String::from).ok_or_else(|| verr(&format!("undefined character name '{name}'")))
+            }
+            "0" => {
+                let mut code = 0u32;
+                for _ in 0..2 {
+                    match self.peek().filter(|d| d.len() == 1).and_then(|d| d.chars().next()?.to_digit(8)) {
+                        Some(d) => {
+                            code = code * 8 + d;
+                            self.pos += 1;
+                        }
+                        None => break,
+                    }
+                }
+                Ok(char::from_u32(code).map(String::from).unwrap_or_default())
+            }
+            other => Ok(escape_char(other)),
+        }
+    }
+
+    /// Whether the next [n] characters are octal digits.
+    fn octal_follows(&self, n: usize) -> bool {
+        (0..n).all(|k| self.chars.get(self.pos + k).is_some_and(|d| d.len() == 1 && matches!(d.as_bytes()[0], b'0'..=b'7')))
+    }
+
+    /// An octal escape whose first digit [first] is read: up to two more digits.
+    fn octal(&mut self, first: &str) -> String {
+        let mut code = first.chars().next().and_then(|c| c.to_digit(8)).unwrap_or(0);
+        for _ in 0..2 {
+            if !self.octal_follows(1) {
+                break;
+            }
+            code = code * 8 + self.chars[self.pos].chars().next().and_then(|c| c.to_digit(8)).unwrap_or(0);
+            self.pos += 1;
+        }
+        char::from_u32(code).map(String::from).unwrap_or_default()
     }
 
     fn parse_class(&mut self) -> Res<Class> {
@@ -457,32 +681,14 @@ impl RxParser<'_> {
             let lo = if c == "\\" {
                 let e = self.peek().ok_or_else(|| verr("pattern ends with a backslash"))?.to_string();
                 self.pos += 1;
-                match e.as_str() {
-                    "d" => {
-                        cls.items.push(ClassItem::Digit(true));
-                        continue;
-                    }
-                    "D" => {
-                        cls.items.push(ClassItem::Digit(false));
-                        continue;
-                    }
-                    "w" => {
-                        cls.items.push(ClassItem::Word(true));
-                        continue;
-                    }
-                    "W" => {
-                        cls.items.push(ClassItem::Word(false));
-                        continue;
-                    }
-                    "s" => {
-                        cls.items.push(ClassItem::Space(true));
-                        continue;
-                    }
-                    "S" => {
-                        cls.items.push(ClassItem::Space(false));
-                        continue;
-                    }
-                    other => escape_char(other),
+                if let Some(item) = self.shorthand(&e) {
+                    cls.items.push(item);
+                    continue;
+                }
+                if matches!(e.as_str(), "1" | "2" | "3" | "4" | "5" | "6" | "7") {
+                    self.octal(&e)
+                } else {
+                    self.escaped(&e)?
                 }
             } else {
                 c
@@ -493,9 +699,9 @@ impl RxParser<'_> {
                 let mut hi = self.chars[self.pos].to_string();
                 self.pos += 1;
                 if hi == "\\" {
-                    if let Some(e) = self.peek() {
-                        hi = escape_char(e);
+                    if let Some(e) = self.peek().map(str::to_string) {
                         self.pos += 1;
+                        hi = if matches!(e.as_str(), "1" | "2" | "3" | "4" | "5" | "6" | "7") { self.octal(&e) } else { self.escaped(&e)? };
                     }
                 }
                 if str_compare(&lo, &hi).is_gt() {
@@ -567,7 +773,7 @@ impl<'a> Matcher<'a> {
 
     fn matches_inner(&mut self, node: &'a Node, pos: usize, cont: Cont<'_, 'a>) -> Res<bool> {
         if self.depth >= MAX_DEPTH {
-            return Err(PyError::abort(AbortKind::Recursion, "regular expression nested too deeply to finish", None));
+            return Err(PyError::new("maximum recursion depth exceeded in a regular expression", "RecursionError"));
         }
         let n = self.subject.len();
         match node {
@@ -651,6 +857,40 @@ impl<'a> Matcher<'a> {
                 } else {
                     self.match_repeat(body, *min, *max, *greedy, 0, pos, cont)
                 }
+            }
+            Node::Look { behind, negate, node } => {
+                // Where the inner pattern must match: here, or a fixed width back.
+                let start = match behind {
+                    None => Some(pos),
+                    Some(w) => pos.checked_sub(*w),
+                };
+                let saved = self.captures.clone();
+                let found = match start {
+                    None => false,
+                    Some(start) => self.matches(node, start, &mut |_, end| Ok(behind.is_none() || end == pos))?,
+                };
+                // A negative lookaround keeps nothing it captured; a positive one keeps its groups.
+                if *negate {
+                    self.captures = saved.clone();
+                }
+                if found != *negate && cont(self, pos)? {
+                    return Ok(true);
+                }
+                self.captures = saved;
+                Ok(false)
+            }
+            Node::Backref(index) => {
+                let Some((s, e)) = self.captures.get(*index).copied().flatten() else { return Ok(false) };
+                let len = e - s;
+                if pos + len > n {
+                    return Ok(false);
+                }
+                for i in 0..len {
+                    if !self.equal(self.subject.get(pos + i), self.subject.get(s + i)) {
+                        return Ok(false);
+                    }
+                }
+                cont(self, pos + len)
             }
         }
     }
@@ -776,4 +1016,71 @@ impl<'a> Matcher<'a> {
 
 fn is_word(c: &str) -> bool {
     char_is_letter(c) || char_is_number(c) || c == "_"
+}
+
+/// The letters of a `(?aimsux)` group at the very start of [pattern], the
+/// ones that change how the rest is read.
+fn leading_flags(pattern: &str) -> &str {
+    let Some(rest) = pattern.strip_prefix("(?") else { return "" };
+    let end = rest.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(rest.len());
+    if rest[end..].starts_with(')') {
+        &rest[..end]
+    } else {
+        ""
+    }
+}
+
+/// [pattern] as `re.VERBOSE` reads it: whitespace and `#` comments dropped,
+/// except inside a character class or after a backslash.
+fn strip_verbose(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len());
+    let mut chars = pattern.chars().peekable();
+    let mut in_class = false;
+    // Inside a class, a `]` straight after `[` or `[^` is a literal.
+    let mut class_start = false;
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            out.push(c);
+            if let Some(n) = chars.next() {
+                out.push(n);
+            }
+            class_start = false;
+            continue;
+        }
+        if in_class {
+            out.push(c);
+            if c == ']' && !class_start {
+                in_class = false;
+            }
+            class_start = class_start && c == '^';
+            continue;
+        }
+        match c {
+            '[' => {
+                in_class = true;
+                class_start = true;
+                out.push(c);
+            }
+            '#' => {
+                for n in chars.by_ref() {
+                    if n == '\n' {
+                        break;
+                    }
+                }
+            }
+            c if c.is_whitespace() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Bytes as text, a character each (Latin-1), for a bytes pattern or subject.
+pub(crate) fn latin1_text(data: &[u8]) -> String {
+    data.iter().map(|&b| b as char).collect()
+}
+
+/// [latin1_text] undone. Every character came from a byte.
+pub(crate) fn latin1_bytes(s: &str) -> Vec<u8> {
+    s.chars().map(|c| c as u32 as u8).collect()
 }

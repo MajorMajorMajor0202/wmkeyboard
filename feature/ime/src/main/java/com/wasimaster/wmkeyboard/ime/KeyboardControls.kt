@@ -45,6 +45,22 @@ object KeyboardControls {
          * changed. See [com.wasimaster.wmkeyboard.ime.floating.FloatingButton].
          */
         fun syncSummonButton()
+
+        /**
+         * Save what the keyboard has learnt and holds, then end the process
+         * so the next field binds a fresh keyboard (#1579): the settings
+         * bar's Force restart. Asked of the keyboard rather than done from
+         * outside it, because only the keyboard knows what is unsaved.
+         */
+        fun restart()
+
+        /**
+         * The phone's assistant gesture went off (#1681). When the user asked
+         * for voice typing there and the keyboard is up on a field that can
+         * take it, dictation starts, or a running one ends, and this is true.
+         * False leaves the gesture to the assistant's menu.
+         */
+        fun dictateFromAssistant(): Boolean
     }
 
     /**
@@ -74,6 +90,40 @@ object KeyboardControls {
     /** Set by the keyboard as it shows, changes field and hides; see [upOverOwnApp]. */
     fun setUpOverOwnApp(value: Boolean) {
         _upOverOwnApp.value = value
+    }
+
+    private val _windowShown = MutableStateFlow(false)
+
+    /**
+     * True while the keyboard's window is on screen, whatever it is over.
+     *
+     * The settings app's keyboard test field closes with the keyboard. Its own
+     * window can't always tell: a floating or freeform window that the system
+     * moves clear of the keyboard is never given a keyboard inset, so the
+     * field stayed open with no keyboard under it. Same process, so a plain
+     * flow carries it.
+     */
+    val windowShown: StateFlow<Boolean> = _windowShown.asStateFlow()
+
+    /** Set by the keyboard as its window shows and hides; see [windowShown]. */
+    fun setWindowShown(value: Boolean) {
+        _windowShown.value = value
+    }
+
+    /**
+     * True while the keyboard is on screen with a shake action set and is
+     * listening for it (#1429). The settings app's shake-to-send-feedback
+     * stands aside while this is true, so one shake over the settings app with
+     * the keyboard up runs the keyboard's action and does not also open the
+     * feedback form. Same process, so a plain field carries it.
+     */
+    @Volatile
+    var shakeClaimed: Boolean = false
+        private set
+
+    /** Set by the keyboard's [ShakeDetector] as it starts and stops listening. */
+    fun setShakeClaimed(value: Boolean) {
+        shakeClaimed = value
     }
 
     /** Intent action: put the keyboard back on screen. */

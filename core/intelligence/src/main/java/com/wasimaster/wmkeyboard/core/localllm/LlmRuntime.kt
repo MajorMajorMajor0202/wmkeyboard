@@ -32,6 +32,7 @@ interface LlmRuntime {
         system: String,
         user: String,
         onPartial: ((String) -> Unit)?,
+        thinking: Boolean,
     ): String
 
     /**
@@ -48,6 +49,7 @@ interface LlmRuntime {
         user: String,
         images: List<ByteArray>,
         onPartial: ((String) -> Unit)?,
+        thinking: Boolean,
     ): String
 
     /** Contract of [LocalLlmEngine.chatSession]. */
@@ -57,6 +59,7 @@ interface LlmRuntime {
         backend: LocalLlmBackend,
         contextTokens: Int,
         system: String,
+        thinking: Boolean,
     ): Chat
 
     /** Contract of [LocalLlmEngine.release]. */
@@ -91,6 +94,9 @@ interface LlmRuntime {
             if (images.isEmpty()) return sendMessage(user, onPartial)
             throw VisionUnsupportedException("This chat takes no pictures")
         }
+
+        /** Contract of [LocalLlmEngine.ChatSession.aside]; null from a runtime that cannot. */
+        fun aside(question: String, maxTokens: Int): String? = null
 
         fun seed(transcript: List<ChatReplay.Turn>)
 
@@ -128,6 +134,21 @@ interface LlmModuleGate {
      * agree to. Null when a download can just start, or nothing is missing.
      */
     fun missingConsent(): String? = null
+
+    /**
+     * Play's error code from the last fetch that failed, or null when none
+     * did (or it has been retried and is on its way). Play only; a failure
+     * then says so instead of "downloading" (Telegram, 10216).
+     */
+    fun lastError(): Int? = null
+
+    /**
+     * The library's state, where it is a gate of its own: on a build that
+     * downloads its libraries (GitHub), so that a download that failed says
+     * why rather than "downloading" (#1518). Null on Play, which says it
+     * with [lastError], and wherever the runtime is built in.
+     */
+    fun state(): com.wasimaster.wmkeyboard.core.modules.ModuleState? = null
 }
 
 object LlmModule {

@@ -154,4 +154,50 @@ class VoiceCasingTest {
         val sentenceStart = VoiceCasing.startsSentence("")
         assertEquals("Hello world", VoiceCasing.apply("Hello world", sentenceStart))
     }
+
+    @Test
+    fun `every word opens with a capital for Capitalize every word (#1534)`() {
+        assertEquals("New York City", VoiceCasing.apply("new york city", sentenceStart = false, everyWord = true))
+        assertEquals(
+            "\"Hello\" (World) iPhone",
+            VoiceCasing.apply("\"hello\" (world) iPhone", sentenceStart = true, everyWord = true),
+        )
+    }
+
+    @Test
+    fun `the parts of a joined word get capitals only when asked for`() {
+        val text = "a well-known and/or file_name - done"
+        assertEquals(
+            "A Well-known And/or File_name - Done",
+            VoiceCasing.apply(text, sentenceStart = false, everyWord = true),
+        )
+        assertEquals(
+            "A Well-Known And/Or File_Name - Done",
+            VoiceCasing.apply(text, sentenceStart = false, everyWord = true, wordParts = true),
+        )
+        assertEquals(
+            "iPhone-Case",
+            VoiceCasing.apply("iPhone-case", sentenceStart = false, everyWord = true, wordParts = true),
+        )
+        // Without every word capitalized it means nothing.
+        assertEquals("well-known", VoiceCasing.apply("well-known", sentenceStart = false, wordParts = true))
+    }
+
+    @Test
+    fun `the recognizer's full stop goes when the sentence carries on after the caret (#1922)`() {
+        assertEquals("the big", VoiceCasing.withoutMidSentenceStop("the big.", "the big.", " store."))
+        assertEquals(" the big ", VoiceCasing.withoutMidSentenceStop(" the big. ", "The big.", "store"))
+        // A new sentence, or nothing, after the caret keeps it.
+        assertEquals("the big.", VoiceCasing.withoutMidSentenceStop("the big.", "the big.", " Then"))
+        assertEquals("the big.", VoiceCasing.withoutMidSentenceStop("the big.", "the big.", ""))
+        assertEquals("the big.", VoiceCasing.withoutMidSentenceStop("the big.", "the big.", null))
+        // Said as "period", it is the user's.
+        assertEquals("the big.", VoiceCasing.withoutMidSentenceStop("the big.", "the big period", " store"))
+        // Ellipses, initials and dotted abbreviations stay.
+        assertEquals("wait...", VoiceCasing.withoutMidSentenceStop("wait...", "wait...", " and"))
+        assertEquals("at 9 a.m.", VoiceCasing.withoutMidSentenceStop("at 9 a.m.", "at 9 a.m.", " tomorrow"))
+        assertEquals("plan B.", VoiceCasing.withoutMidSentenceStop("plan B.", "plan B.", " and"))
+        // Other marks are not touched.
+        assertEquals("really?", VoiceCasing.withoutMidSentenceStop("really?", "really?", " and"))
+    }
 }

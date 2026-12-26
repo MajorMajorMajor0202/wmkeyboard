@@ -61,10 +61,22 @@
 
     <!-- Per-snippet answer to the app-wide setting of the same name. -->
     <string name="rows_snippet_multi_expand_label">When this snippet has several expansions</string>
+    <string name="rows_snippet_multi_expand_info">What the keyboard does when this snippet has more than one expansion. App setting follows the choice made under Snippets for all snippets. The other choices apply to this snippet only.</string>
     <!-- %1$s is the choice the app-wide setting is on, such as "Chips only". -->
     <string name="rows_snippet_multi_expand_default_label">App setting (%1$s)</string>
     <!-- One line under the "App setting" option in a snippet's expansions picker. -->
     <string name="rows_snippet_multi_expand_default_desc">This snippet follows the setting in Snippets</string>
+
+    <!-- Offers a snippet when what is typed matches the start of its text,
+         with no trigger needed. The options say how many characters first. -->
+    <string name="rows_snippet_offer_from_label">Offer it as you type its start</string>
+    <string name="rows_snippet_offer_from_info">Shows this snippet on the suggestion bar when what you type is the start of one of its expansions, no trigger needed. Type 987 and a snippet holding 9876 543 210 is offered; type #t and one holding #todo and #tomorrow offers both. Pick how many characters you type before it shows. In a number, spaces, dashes, dots and brackets don\'t count.</string>
+    <string name="rows_snippet_offer_from_off_label">Off</string>
+    <!-- %1$d is how many characters must be typed first. -->
+    <plurals name="rows_snippet_offer_from_count">
+        <item quantity="one">After %1$d character</item>
+        <item quantity="other">After %1$d characters</item>
+    </plurals>
 
     <!-- Snippets this one points at. Typing its trigger offers them too. -->
     <string name="rows_snippet_linked_label">Linked snippets</string>
@@ -81,6 +93,7 @@
 
     <!-- Carrying the trigger's own capitals into what it expands to. -->
     <string name="rows_snippet_propagate_case_label">Match the trigger\'s capitals</string>
+    <string name="rows_snippet_propagate_case_info">The expansion follows the capitals of the trigger you typed. If you type the trigger with a capital first letter, the expansion starts with a capital. If you type it in all capitals, the expansion is in all capitals.</string>
     <string name="rows_snippet_propagate_case_body">Typing the trigger in capitals expands to capitals. Useful for snippets that fix ordinary words rather than codes.</string>
     <!-- Caption over the choice of which letters get the capitals. -->
     <string name="rows_snippet_case_style_label">Which letters to make capitals</string>
@@ -115,12 +128,15 @@
 
     <!-- Per-snippet switch: expand on its own, or wait to be tapped. -->
     <string name="rows_snippet_confirm_label">Ask before it expands</string>
+    <string name="rows_snippet_confirm_info">The snippet does not expand by itself. The keyboard offers the expansion as a chip on the strip, and it goes in only when you tap the chip. Use this for a trigger that is also a normal word.</string>
     <string name="rows_snippet_confirm_body">The keyboard shows the snippet on the suggestion bar and writes it only when you tap it. Your own words stay as you typed them if you do not.</string>
 
     <!-- Per-snippet switch: expand on the trigger's last letter, with no space after it. -->
     <string name="rows_snippet_immediate_label">Expand immediately</string>
+    <string name="rows_snippet_immediate_info">The snippet expands at the moment you type the last letter of its trigger, without a space or a punctuation mark after it. Use this for a trigger that no normal word ends with.</string>
     <string name="rows_snippet_immediate_body">The snippet replaces the trigger as soon as you type its last letter. You do not need a space. Press backspace once to get the trigger back. To keep a trigger as text, type the escape character, a backslash by default, just before it.</string>
     <string name="rows_snippet_inside_words_label">Also inside words</string>
+    <string name="rows_snippet_inside_words_info">The trigger also works in the middle of a word. With this off, the trigger must stand alone as a word of its own.</string>
     <string name="rows_snippet_inside_words_body">The trigger also works in the middle of a word. If this is off, it works only at the start of a word.</string>
 
     <string name="rows_snippet_test_label">Try it</string>
@@ -145,6 +161,8 @@
     <string name="rows_bar_tools_button_subtitle">Behind the arrow button on the suggestion strip</string>
     <!-- #1217: the row of tools picked apart from the toolbar's. -->
     <string name="rows_bar_second_toolbar_title">Second toolbar</string>
+    <string name="rows_bar_clip_write_title">Write a clip</string>
+    <string name="rows_bar_clip_write_subtitle">Only while you write a clip</string>
     <string name="rows_bar_fancy_off_subtitle">Shown while Fancy text is on</string>
     <string name="rows_bar_emoji_off_subtitle">Off. Turn it on in Emoji settings</string>
     <string name="rows_bar_emoji_button_subtitle">Behind a toolbar button</string>
@@ -169,6 +187,7 @@
     <string name="rows_symbol_row_lines_info">Each line is one symbol row height tall and shows the next entries of the set, so more of a set is on screen without a scroll. The row keeps its picker at the left edge whatever the count.</string>
     <string name="rows_symbol_row_scroll_title">Scrolling</string>
     <string name="rows_symbol_row_scroll_subtitle">How the lines move when you scroll sideways</string>
+    <string name="rows_symbol_row_scroll_info">How the lines of the symbol row move when you scroll sideways. Together moves all the lines as one grid. Each line alone scrolls only the line under your finger. The default is Together.</string>
     <string name="rows_symbol_row_scroll_together_label">Together</string>
     <string name="rows_symbol_row_scroll_separate_label">Each line alone</string>
     <string name="rows_symbol_row_scroll_together_desc">The lines move as one grid. A scroll on any line moves all of them.</string>
@@ -185,10 +204,22 @@
     <string name="rows_recent_words_placement_title">Where the recent words go</string>
     <string name="rows_recent_words_placement_row">A row of their own</string>
     <string name="rows_recent_words_placement_inline">At the start of the strip</string>
-    <string name="rows_recent_words_placement_info">A row of their own sits in the row order above, over the suggestion strip unless you move it, and keeps the strip\'s full width for the suggestions. At the start of the strip, the recent words take its left end and the suggestions follow them, so the keyboard never grows for them.</string>
+    <string name="rows_recent_words_placement_stacked">Stacked in the strip</string>
+    <string name="rows_recent_words_placement_info">A row of their own sits in the row order above, over the suggestion strip unless you move it, and keeps the strip\'s full width for the suggestions. At the start of the strip, the recent words take its left end and the suggestions follow them, so the keyboard never grows for them. Stacked in the strip works like Nintype: every word you wrote is a column in the strip with two other readings above and below it, and the word you are typing is the last column. Tap a reading to change that word. Tap the word itself to select it, and the next word you type or swipe goes in its place; an arrow at the end of the strip then takes you back to where you were typing. The strip grows taller to fit the three lines.</string>
+    <string name="rows_recent_stack_plain_first_title">Side by side until you type</string>
+    <string name="rows_recent_stack_plain_first_subtitle">While the field is empty, the suggestions sit in a row as usual, and the strip stacks from your first word</string>
+    <string name="rows_recent_stack_plain_first_info">With an empty field there are no words of yours to stack yet, so the strip shows its first suggestions side by side like the plain strip. As soon as you type, swipe or pick a word, it switches to the stacked columns, and it goes back to the plain row when the field is empty again, after you send a message for example. The strip keeps its stacked height all the time, so the keyboard doesn\'t change size.</string>
     <string name="rows_recent_words_steady_title">Keep the row\'s height</string>
     <string name="rows_recent_words_steady_subtitle">The row stays while it is empty, so the keyboard doesn\'t change height between messages</string>
     <string name="rows_recent_words_steady_info">Without this, the row is there only while it has words to show, so the keyboard grows by it after your first word and shrinks again when a chat app empties the box on send. With it on, the row keeps its place empty instead.</string>
+
+    <string name="rows_clip_write_row_title">Write a clip in its own row</string>
+    <string name="rows_clip_write_row_subtitle">Keep the suggestion bar while you write a clip</string>
+    <string name="rows_clip_write_row_info">Write a clip, on the floating button, opens a box to type a clip in. The box normally takes the place of the suggestion bar.\n\nTurn this on to give the box a row of its own. The bar stays and suggests words for the clip. A word you tap goes into the clip, not into the app. The keyboard is taller by one row until you finish. You can move the row in the row order above.\n\nWhile a tool is open, the box takes the place of the bar again.</string>
+
+    <string name="rows_app_room_title">Room for the app</string>
+    <string name="rows_app_room_subtitle">How much of the screen the app keeps above the keyboard. With less, the emoji, symbol and arrow rows step aside</string>
+    <string name="rows_app_room_info">Some apps, Google Messages among them, keep a long message box at its full height however little room the keyboard leaves, so the end of the message and the Send button go behind the keys.\n\nSet how much of the screen the app should keep above the keyboard. While it has less, the keyboard leaves out the emoji row first, then the symbol row, then the arrow keys row, until the app has that much again. They come back by themselves once there is room, for example when you turn the phone back upright. While a tool is open nothing changes, so a row never comes or goes under it.\n\nThe number row and the toolbar always stay. The keyboard can only see the whole screen, so in split screen or a pop-up window the app may have less room than this. The floating keyboard is not affected.</string>
 
     <string name="rows_row_order_title">Row order</string>
     <string name="rows_row_order_caption">The rows stack from top to bottom in this order. Rows above Keyboard sit over the keys, rows below it sit under them. A hidden row keeps its slot.</string>

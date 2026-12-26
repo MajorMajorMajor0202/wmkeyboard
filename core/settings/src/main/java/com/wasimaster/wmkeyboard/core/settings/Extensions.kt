@@ -35,6 +35,7 @@ enum class Extension(
         routes = setOf(
             "sticker_packs", "signal_stickers", "whatsapp_stickers", "telegram_stickers",
             "sticker_generator", "sticker_pack/{packId}", "sticker_pack/{packId}/add", "sticker_pack/{packId}/edit/{stickerId}", "emoji/mixes",
+            "dynamic_stickers", "dynamic_sticker_pack/{packId}", "dynamic_sticker_builder/{template}",
         ),
     ),
 
@@ -51,7 +52,7 @@ enum class Extension(
     /** The notebook in the keyboard and the quick note action. */
     NOTES(
         tools = setOf(ToolbarTool.NOTES, ToolbarTool.QUICK_NOTE),
-        routes = setOf("notes", "notes/edit/{noteId}", "notes/tags", "notes/trash"),
+        routes = setOf("notes", "notes/edit/{noteId}", "notes/edit/{noteId}/add/{kind}", "notes/tags", "notes/trash"),
     ),
 
     /** Vocabulary packs, the word of the day and the nudges. */
@@ -124,7 +125,7 @@ enum class Extension(
     /** Opening other apps and split-screen pairs from the keyboard. */
     APP_LAUNCHER(
         tools = setOf(ToolbarTool.APP_LAUNCHER),
-        routes = setOf("launchercombos"),
+        routes = setOf("launchercombos", "launcherappicons"),
     ),
 
     /** The weather and the location panels. */
@@ -164,6 +165,16 @@ enum class Extension(
     SMART_HOME(
         tools = setOf(ToolbarTool.HOME_ASSISTANT),
         routes = setOf("homeassistant/entities"),
+    ),
+
+    /** The phone as a TV remote, by infrared or over the local network (#1576). */
+    REMOTE(
+        tools = setOf(ToolbarTool.REMOTE),
+    ),
+
+    /** Web pages in the keyboard, on Android's WebView (#1783). */
+    BROWSER(
+        tools = setOf(ToolbarTool.BROWSER),
     ),
     ;
 

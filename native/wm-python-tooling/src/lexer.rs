@@ -554,10 +554,13 @@ impl Lexer {
     }
 }
 
-/// `match` and `case` are keywords only where they open a statement whose line ends with `:`.
+/// `match` and `case` are keywords only where they open a statement whose
+/// line ends with `:`, or for `case`, has a `:` outside brackets (`case 1: return "one"`).
 fn mark_soft_keywords(tokens: &mut Tokens) {
     let mut line_first: Option<usize> = None;
     let mut last_code: Option<usize> = None;
+    let mut level = 0i32;
+    let mut open_colon = false;
     let count = tokens.len();
     for i in 0..=count {
         let ends_line = i == count || (tokens.kinds[i] == TokenKind::Newline && tokens.flags[i] & CONTINUATION == 0);
@@ -566,7 +569,7 @@ fn mark_soft_keywords(tokens: &mut Tokens) {
                 if tokens.kinds[first] == TokenKind::Name
                     && (tokens.is(first, "match") || tokens.is(first, "case"))
                     && last > first
-                    && tokens.is_op(last, ":")
+                    && (tokens.is_op(last, ":") || (open_colon && tokens.is(first, "case")))
                 {
                     let next = tokens.next_code(first).unwrap_or(last);
                     let blocked = tokens.kinds[next] == TokenKind::Operator
@@ -578,11 +581,21 @@ fn mark_soft_keywords(tokens: &mut Tokens) {
             }
             line_first = None;
             last_code = None;
+            level = 0;
+            open_colon = false;
             continue;
         }
         if tokens.is_code(i) {
             if line_first.is_none() {
                 line_first = Some(i);
+            } else if tokens.kinds[i] == TokenKind::Operator {
+                if tokens.is(i, "(") || tokens.is(i, "[") || tokens.is(i, "{") {
+                    level += 1;
+                } else if tokens.is(i, ")") || tokens.is(i, "]") || tokens.is(i, "}") {
+                    level -= 1;
+                } else if level == 0 && tokens.is(i, ":") {
+                    open_colon = true;
+                }
             }
             last_code = Some(i);
         }
@@ -667,7 +680,15 @@ fn collect_fields(src: &[u16], from: usize, end: usize, out: &mut Vec<Span>, nes
                 j += 1;
             }
             let close = if spec_start.is_some() { find_field_close(src, j, end) } else { j };
-            let expr_end = expr_end.unwrap_or(close.min(end));
+            let mut expr_end = expr_end.unwrap_or(close.min(end));
+            // `{x=}` writes the expression's own text before its value: the `=` is not part of it.
+            let mut k = expr_end;
+            while k > body && (src[k - 1] == u(' ') || src[k - 1] == u('\t')) {
+                k -= 1;
+            }
+            if k > body + 1 && src[k - 1] == u('=') && ![u('='), u('!'), u('<'), u('>')].contains(&src[k - 2]) {
+                expr_end = k - 1;
+            }
             out.push(Span::new(body as u32, expr_end.max(body) as u32));
             if let (Some(spec), true) = (spec_start, nesting < 2) {
                 collect_fields(src, spec, close.min(end), out, nesting + 1);
@@ -743,13 +764,12 @@ pub fn string_value(tokens: &Tokens, index: usize) -> Option<String> {
     Some(String::from_utf16_lossy(&out))
 }
 
-/// Whether a number token's text is a number Python reads, and whether it is
-/// complex (`2j`), which PyMini does not have.
-pub fn number_shape(text: &str) -> (bool, bool) {
+/// Whether a number token's text is a number Python reads, an imaginary
+/// one (`2j`) included.
+pub fn number_shape(text: &str) -> bool {
     let bytes = text.as_bytes();
-    let complex = bytes.last().is_some_and(|b| *b == b'j' || *b == b'J');
-    let body = if complex { &text[..text.len() - 1] } else { text };
-    (valid_number(body), complex)
+    let imaginary = bytes.last().is_some_and(|b| *b == b'j' || *b == b'J');
+    valid_number(if imaginary { &text[..text.len() - 1] } else { text })
 }
 
 fn valid_number(text: &str) -> bool {

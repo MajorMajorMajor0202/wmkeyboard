@@ -18,10 +18,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.app.storage.FeatureLibraryInfo
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Check
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Extension
@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import com.wasimaster.wmkeyboard.core.modules.GoogleLibraries
 
 /**
  * One job a phone can have a library for. Usually one gate; the NPU's shared
@@ -93,7 +94,8 @@ internal object FeatureLibraryList {
     /**
      * A build with native delivery. A library the phone could never run is
      * left out: another chip's NPU files, the GPU builds this phone's GPU does
-     * not take ([gpuGates] holds the ones it does), and on the offline build the engines whose models it cannot get.
+     * not take ([gpuGates] holds the ones it does), on the offline build the engines whose models it cannot get,
+     * and Google's libraries while they are switched off ([GoogleLibraries]).
      * "Download all" would fetch them for nothing.
      */
     fun fromPins(
@@ -104,6 +106,7 @@ internal object FeatureLibraryList {
     ): List<FeatureLibraryRow> = pins
         .filter { pin ->
             when {
+                GoogleLibraries.blocks(pin.gate) -> false
                 offline && pin.gate in OFFLINE_USELESS_GATES -> false
                 pin.gate in GPU_GATES -> pin.gate in gpuGates
                 // Qualcomm's shared QNN libraries, for a Snapdragon only:
@@ -311,7 +314,8 @@ private fun FeatureLibraryRowView(row: FeatureLibraryRow, canFetch: Boolean, onD
     val states = row.gates.mapNotNull(FeatureLibraryList::gateOf).map { it.state.collectAsState().value }
     val installed = states.all { it == ModuleState.Installed }
     val installing = states.filterIsInstance<ModuleState.Installing>()
-    val failed = states.any { it is ModuleState.Missing && it.failed && it.consent == null }
+    val failedState = states.firstOrNull { it is ModuleState.Missing && it.failed && it.consent == null }
+    val failed = failedState != null
     val files = row.files.joinToString(", ")
     WmRow(
         title = stringResource(row.info.description),
@@ -321,14 +325,14 @@ private fun FeatureLibraryRowView(row: FeatureLibraryRow, canFetch: Boolean, onD
                     Text(if (row.bytes > 0L) stringResource(R.string.offline_import_native_label, files, formatBytes(row.bytes)) else files)
                 }
                 Text(
-                    stringResource(
-                        when {
-                            installed -> R.string.feature_libraries_state_here
-                            installing.isNotEmpty() -> R.string.feature_libraries_downloading
-                            failed -> R.string.feature_libraries_state_failed
-                            else -> R.string.feature_libraries_state_missing
-                        },
-                    ),
+                    when {
+                        installed -> stringResource(R.string.feature_libraries_state_here)
+                        installing.isNotEmpty() -> stringResource(R.string.feature_libraries_downloading)
+                        // Why, when it was not the connection: a bare "did not
+                        // finish" gave a report nothing to go on (#1498).
+                        failedState != null -> moduleFailedText(failedState, R.string.feature_libraries_state_failed)
+                        else -> stringResource(R.string.feature_libraries_state_missing)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (failed && !installed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )

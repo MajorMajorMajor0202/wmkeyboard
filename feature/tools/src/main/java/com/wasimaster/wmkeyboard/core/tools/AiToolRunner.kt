@@ -5,6 +5,7 @@ import com.wasimaster.wmkeyboard.core.settings.fiatRateProviders
 import com.wasimaster.wmkeyboard.core.settings.cryptoRateProviders
 import com.wasimaster.wmkeyboard.core.providers.ProviderTool
 import com.wasimaster.wmkeyboard.core.settings.resolveProviders
+import com.wasimaster.wmkeyboard.core.settings.dictionaryRow
 import android.content.Intent
 import android.os.UserManager
 import android.provider.CalendarContract
@@ -30,6 +31,7 @@ import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import com.wasimaster.wmkeyboard.core.settings.TranslateEngine
 import com.wasimaster.wmkeyboard.core.snippets.SnippetStore
 import com.wasimaster.wmkeyboard.core.util.runCancellable
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.core.vocab.VocabIndexCache
 import com.wasimaster.wmkeyboard.core.vocab.VocabLanguages
 import com.wasimaster.wmkeyboard.tools.feature.R
@@ -43,7 +45,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 
 /**
  * Runs the tools a model asked for (#470), and turns what happened — including
@@ -168,6 +172,8 @@ class AiToolRunner(
         // Only with a picture in the chat, and the reader only for a model
         // that cannot look at the picture itself.
         AiTools.READ_IMAGE_TEXT -> host.let { it != null && it.imageCount > 0 && it.canReadImageText && !it.modelSeesImages }
+        // The same, with a model that sees picked under "Describe pictures with".
+        AiTools.DESCRIBE_IMAGE -> host.let { it != null && it.imageCount > 0 && it.canDescribeImage && !it.modelSeesImages }
         AiTools.REVERSE_IMAGE_SEARCH -> (host?.imageCount ?: 0) > 0
         else -> true
     }
@@ -220,7 +226,7 @@ class AiToolRunner(
                 call.name == AiTools.RENAME_CHAT && host?.canRenameChat == true -> renameChat(call, host)
                 else -> refused(
                     call,
-                    context.getString(R.string.ftools_ai_tool_unknown, call.name),
+                    context.safeString(R.string.ftools_ai_tool_unknown, call.name),
                     context.getString(R.string.ftools_ai_tool_reason_unknown),
                 )
             }
@@ -230,7 +236,7 @@ class AiToolRunner(
             // keep a retired generation going round the loop.
             if (failure is CancellationException) throw failure
             val reason = McpClient.message(context, failure)
-            refused(call, context.getString(R.string.ftools_ai_tool_failed, reason), reason, display)
+            refused(call, context.safeString(R.string.ftools_ai_tool_failed, reason), reason, display)
         }
     }
 
@@ -287,23 +293,148 @@ class AiToolRunner(
             setMcpToolPolicy(offer.server.id, offer.tool.name, McpToolPolicy.ALLOW)
         }?.let { return it }
         val headers = settings.ai.mcpHeaders[offer.server.id].orEmpty()
-        val outcome = McpClient.call(offer.server, headers, offer.entry, offer.tool.name, call.arguments)
+        val outcome = try {
+            McpClient.call(
+                offer.server, headers, offer.entry, offer.tool.name, call.arguments,
+                auth = settings.ai.mcpAuth[offer.server.id],
+                onAuth = { fresh ->
+                    // A refreshed token is kept at once: the old refresh
+                    // token may already be spent.
+                    runCatching { runBlocking { SettingsRepository(context).setMcpAuth(offer.server.id, fresh) } }
+                },
+                input = inputHandler(call, offer),
+            )
+        } catch (deferred: McpDeferredInput) {
+            // Not a failure: the server asked something only the user can
+            // answer, and the model is told to ask it.
+            return AiToolResult(call, deferred.question, display = display)
+        }
         val content = buildString {
             append(outcome.text.ifBlank { context.getString(R.string.ftools_mcp_empty) })
             if (outcome.truncated) append("\n\n").append(context.getString(R.string.ftools_mcp_truncated))
             if (outcome.omitted.isNotEmpty()) {
-                append("\n\n").append(context.getString(R.string.ftools_mcp_omitted, outcome.omitted.joinToString(", ")))
+                append("\n\n").append(context.safeString(R.string.ftools_mcp_omitted, outcome.omitted.joinToString(", ")))
             }
         }
         if (outcome.isError) {
             return refused(
                 call,
-                context.getString(R.string.ftools_mcp_tool_error, content),
+                context.safeString(R.string.ftools_mcp_tool_error, content),
                 context.getString(R.string.ftools_mcp_reason_tool_error),
                 display,
             )
         }
         return AiToolResult(call, content, display = display)
+    }
+
+    /**
+     * What this run answers when [offer]'s server asks for something in the
+     * middle of [call] (MRTR, or an old server's request):
+     *
+     * - **Roots**: none. A phone shares no folders with a server.
+     * - **A page to open** (URL elicitation): asked about on the same card as
+     *   a call, then opened in the browser.
+     * - **A yes or no** (a question with no fields): asked about on the card.
+     * - **A form**: handed to the model, which asks the user in its answer
+     *   and calls the tool again with what they said. The second call is
+     *   asked about like any other, so the user sees what goes back.
+     * - **A completion from the user's AI** (sampling): asked about on the
+     *   card, showing what the server wrote, then run on the AI set up here.
+     */
+    private fun inputHandler(call: AiToolCall, offer: McpOffer) = McpInputHandler { request, canDefer ->
+        when (request.method) {
+            "roots/list" -> McpInputAnswer.Answer(McpProtocol.rootsResult())
+            "elicitation/create" -> elicit(call, offer, McpProtocol.elicitation(request.params), request.key, canDefer)
+            "sampling/createMessage" -> sample(offer, request.params)
+            else -> McpInputAnswer.Refuse
+        }
+    }
+
+    private fun askOnCard(offer: McpOffer, title: String, details: String): AiToolApproval =
+        approver?.approve(
+            AiToolActivity(
+                tool = title,
+                server = offer.server.label,
+                running = true,
+                awaitingApproval = true,
+                details = details,
+            ),
+        ) ?: AiToolApproval.DENY
+
+    private fun elicitAction(approval: AiToolApproval): String = when (approval) {
+        AiToolApproval.ONCE, AiToolApproval.ALWAYS -> "accept"
+        AiToolApproval.DENY -> "decline"
+        AiToolApproval.CANCELLED -> "cancel"
+    }
+
+    private fun elicit(
+        call: AiToolCall,
+        offer: McpOffer,
+        asked: McpProtocol.Elicitation,
+        key: String,
+        canDefer: Boolean,
+    ): McpInputAnswer {
+        val url = asked.url
+        if (url != null) {
+            val details = listOf(asked.message, url).filter { it.isNotBlank() }.joinToString("\n\n")
+            val action = elicitAction(askOnCard(offer, context.getString(R.string.ftools_mcp_open_page_title), details))
+            if (action == "accept") {
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+            return McpInputAnswer.Answer(McpProtocol.elicitResult(action))
+        }
+        if (asked.fields.isEmpty()) {
+            val action = elicitAction(askOnCard(offer, context.getString(R.string.ftools_mcp_confirm_title), asked.message))
+            return McpInputAnswer.Answer(McpProtocol.elicitResult(action, JsonObject(emptyMap())))
+        }
+        if (!canDefer) return McpInputAnswer.Answer(McpProtocol.elicitResult("decline"))
+        val fields = asked.fields.joinToString("\n") { field ->
+            buildString {
+                append("- ").append(field.name)
+                if (field.title.isNotBlank() && field.title != field.name) append(" (").append(field.title).append(')')
+                append(": ").append(field.type)
+                if (field.options.isNotEmpty()) append(", one of ").append(field.options.joinToString(", "))
+                if (field.required) append(", required")
+                if (field.description.isNotBlank()) append(". ").append(field.description)
+            }
+        }
+        val template = buildJsonObject {
+            put(key, buildJsonObject { asked.fields.forEach { put(it.name, "…") } })
+        }.toString()
+        val question = listOf(asked.message, fields).filter { it.isNotBlank() }.joinToString("\n")
+        return McpInputAnswer.Defer(context.safeString(R.string.ftools_mcp_input_question, call.name, question, template))
+    }
+
+    /** A completion the server asked the user's own AI for, after the user allowed it. */
+    private fun sample(offer: McpOffer, params: JsonObject): McpInputAnswer {
+        val ai = settings.ai
+        if (ai.provider == AiProvider.ON_DEVICE || !AiClient.isConfigured(ai)) return McpInputAnswer.Refuse
+        val (system, turns) = McpProtocol.samplingTurns(params)
+        if (turns.isEmpty()) return McpInputAnswer.Refuse
+        val shown = buildString {
+            if (system.isNotBlank()) append(system).append("\n\n")
+            append(turns.joinToString("\n\n") { it.second })
+        }
+        when (askOnCard(offer, context.getString(R.string.ftools_mcp_sampling_title), shown)) {
+            AiToolApproval.ONCE, AiToolApproval.ALWAYS -> Unit
+            else -> return McpInputAnswer.Refuse
+        }
+        val config = AiClient.config(ai)
+        val reply = AiClient.completeStreaming(
+            config,
+            system,
+            turns.map { (user, text) ->
+                AiClient.ChatTurn(if (user) AiClient.ChatRole.USER else AiClient.ChatRole.ASSISTANT, text)
+            },
+            McpProtocol.samplingMaxTokens(params) ?: AiClient.effectiveMaxTokens(ai),
+            onPhase = {},
+            onPartial = {},
+        )
+        return McpInputAnswer.Answer(McpProtocol.samplingResult(AiThinking.stripped(reply.text), config.model))
     }
 
     /**
@@ -319,7 +450,7 @@ class AiToolRunner(
         return when (approver?.approve(ask) ?: AiToolApproval.DENY) {
             AiToolApproval.ONCE, AiToolApproval.ALWAYS -> host.renameChat(title).fold(
                 onSuccess = { name -> AiToolResult(call, "Renamed the chat to \"$name\".") },
-                onFailure = { refused(call, context.getString(R.string.ftools_ai_tool_failed, it.message.orEmpty()), it.message.orEmpty()) },
+                onFailure = { refused(call, context.safeString(R.string.ftools_ai_tool_failed, it.message.orEmpty()), it.message.orEmpty()) },
             )
             AiToolApproval.DENY -> refused(
                 call,
@@ -360,10 +491,11 @@ class AiToolRunner(
         AiTools.HOME_ASSISTANT -> homeAssistant(call)
         AiTools.HOME_ASSISTANT_STATES -> homeAssistantStates(call)
         AiTools.READ_IMAGE_TEXT -> readImageText(call)
+        AiTools.DESCRIBE_IMAGE -> describeImage(call)
         AiTools.REVERSE_IMAGE_SEARCH -> reverseImageSearch(call)
         else -> refused(
             call,
-            context.getString(R.string.ftools_ai_tool_unknown, call.name),
+            context.safeString(R.string.ftools_ai_tool_unknown, call.name),
             context.getString(R.string.ftools_ai_tool_reason_unknown),
         )
     }
@@ -379,13 +511,18 @@ class AiToolRunner(
 
     private fun missing(call: AiToolCall, argument: String) = refused(
         call,
-        context.getString(R.string.ftools_ai_tool_missing_argument, argument),
-        context.getString(R.string.ftools_ai_tool_reason_missing, argument),
+        // With what the argument is and the shape of the call: a model on the
+        // phone is given the tools' names and little more (#1667).
+        listOfNotNull(
+            context.safeString(R.string.ftools_ai_tool_missing_argument, argument),
+            builtIns[call.name]?.let { AiToolProtocol.argumentHint(it.spec, argument) },
+        ).joinToString(" "),
+        context.safeString(R.string.ftools_ai_tool_reason_missing, argument),
     )
 
     private fun notFound(call: AiToolCall, what: String) = refused(
         call,
-        context.getString(R.string.ftools_ai_tool_not_found, what),
+        context.safeString(R.string.ftools_ai_tool_not_found, what),
         context.getString(R.string.ftools_ai_tool_reason_not_found),
     )
 
@@ -523,7 +660,7 @@ class AiToolRunner(
      */
     private fun defineWord(call: AiToolCall): AiToolResult {
         val word = call.argument("word") ?: return missing(call, "word")
-        val sources = settings.resolveProviders(ProviderTool.DICTIONARY).mapNotNull { DictionarySource.of(it.typeId) }
+        val sources = settings.resolveProviders(ProviderTool.DICTIONARY).mapNotNull { it.dictionaryRow() }
         if (sources.isEmpty()) {
             return refused(
                 call,
@@ -533,7 +670,7 @@ class AiToolRunner(
         }
         val unlocked = context.getSystemService(UserManager::class.java)?.isUserUnlocked != false
         val result = runBlocking {
-            val index = if (DictionarySource.VOCAB_PACKS in sources && unlocked) {
+            val index = if (sources.any { it.source == DictionarySource.VOCAB_PACKS } && unlocked) {
                 val codes = VocabLanguages.wantedCodes(
                     settings.vocabulary.translationLangList,
                     settings.enabledLanguages.map { it.id },
@@ -542,14 +679,14 @@ class AiToolRunner(
             } else {
                 null
             }
-            DictionaryLookup.resolve(word, sources, DictionaryLookup.fetcher({ index }))
+            DictionaryLookup.resolveRows(word, sources, DictionaryLookup.fetcher({ index }))
         }
         return when (result) {
             is DictionaryLookup.Result.Found -> AiToolResult(call, formatDefinitions(result.entries))
             DictionaryLookup.Result.NotFound -> notFound(call, word)
             DictionaryLookup.Result.Failed, DictionaryLookup.Result.NotOnDevice -> refused(
                 call,
-                context.getString(R.string.ftools_ai_tool_failed, context.getString(R.string.ftools_ai_tool_reason_dictionary_offline)),
+                context.safeString(R.string.ftools_ai_tool_failed, context.getString(R.string.ftools_ai_tool_reason_dictionary_offline)),
                 context.getString(R.string.ftools_ai_tool_reason_dictionary_offline),
             )
         }
@@ -598,8 +735,8 @@ class AiToolRunner(
 
     private fun unknownLanguage(call: AiToolCall, asked: String) = refused(
         call,
-        context.getString(R.string.ftools_ai_tool_unknown_language, asked),
-        context.getString(R.string.ftools_ai_tool_reason_unknown_language, asked),
+        context.safeString(R.string.ftools_ai_tool_unknown_language, asked),
+        context.safeString(R.string.ftools_ai_tool_reason_unknown_language, asked),
     )
 
     /** The currency tool's rate sources, with a coin fetched only when one is asked for. */
@@ -608,7 +745,14 @@ class AiToolRunner(
         val from = currencyCode(call.argument("from") ?: return missing(call, "from"))
         val to = currencyCode(call.argument("to") ?: return missing(call, "to"))
         val sources = settings.rateSources
-        val fiat = fiatRates(settings.fiatRateProviders().ifEmpty { throw NoRateProviderException() }, settings.currencyCacheHours)
+        PastedRatesStore.load(context.filesDir)
+        val pasted = PastedRatesStore.current.value
+        val fiat = runCatching {
+            fiatRates(settings.fiatRateProviders().ifEmpty { throw NoRateProviderException() }, settings.currencyCacheHours)
+        }.getOrElse { failure ->
+            // Nothing to fetch, or nothing answered: the table the user pasted (#1590).
+            pasted?.table() ?: throw failure
+        }
         val coins = setOf(from, to).filter { code ->
             code !in fiat.rates && CryptoCatalog.coins.any { it.code == code }
         }.toSet()
@@ -616,15 +760,19 @@ class AiToolRunner(
             fiat
         } else {
             // Units per US dollar, like the fiat table, so the two fold together.
-            val raw = CurrencyClient.fetchCryptoRates(settings.cryptoRateProviders().ifEmpty { throw NoRateProviderException() }, coins)
+            val raw = runCatching {
+                CurrencyClient.fetchCryptoRates(settings.cryptoRateProviders().ifEmpty { throw NoRateProviderException() }, coins)
+            }.getOrElse { failure ->
+                pasted?.coins?.filterKeys { it in coins }?.takeIf { it.isNotEmpty() } ?: throw failure
+            }
             fiat.copy(rates = fiat.rates + raw.filterKeys { it !in fiat.rates }, crypto = raw.keys)
         }
         for (code in listOf(from, to)) {
             if (code !in rates.rates) {
                 return refused(
                     call,
-                    context.getString(R.string.ftools_ai_tool_unknown_currency, code),
-                    context.getString(R.string.ftools_ai_tool_reason_unknown_currency, code),
+                    context.safeString(R.string.ftools_ai_tool_unknown_currency, code),
+                    context.safeString(R.string.ftools_ai_tool_reason_unknown_currency, code),
                 )
             }
         }
@@ -656,8 +804,8 @@ class AiToolRunner(
         if (category == null || to !in category.units) {
             return refused(
                 call,
-                context.getString(R.string.ftools_ai_tool_units_mismatch, from.symbol, to.symbol),
-                context.getString(R.string.ftools_ai_tool_reason_units_mismatch, from.symbol, to.symbol),
+                context.safeString(R.string.ftools_ai_tool_units_mismatch, from.symbol, to.symbol),
+                context.safeString(R.string.ftools_ai_tool_reason_units_mismatch, from.symbol, to.symbol),
             )
         }
         val result = UnitConvert.convert(value, from, to)
@@ -670,8 +818,8 @@ class AiToolRunner(
 
     private fun unknownUnit(call: AiToolCall, asked: String) = refused(
         call,
-        context.getString(R.string.ftools_ai_tool_unknown_unit, asked),
-        context.getString(R.string.ftools_ai_tool_reason_unknown_unit, asked),
+        context.safeString(R.string.ftools_ai_tool_unknown_unit, asked),
+        context.safeString(R.string.ftools_ai_tool_reason_unknown_unit, asked),
     )
 
     /** The calculator's own engine, with its degree and precision settings. */
@@ -687,17 +835,17 @@ class AiToolRunner(
             val reason = if (failure.detail.isEmpty()) {
                 context.getString(failure.messageRes)
             } else {
-                context.getString(failure.messageRes, failure.detail)
+                context.safeString(failure.messageRes, failure.detail)
             }
-            refused(call, context.getString(R.string.ftools_ai_tool_calc_failed, reason), reason)
+            refused(call, context.safeString(R.string.ftools_ai_tool_calc_failed, reason), reason)
         }
     }
 
     /** A refusal whose two texts are a model string and a user string, each taking [args]. */
     private fun refusedWith(call: AiToolCall, model: Int, user: Int, vararg args: Any) = refused(
         call,
-        context.getString(model, *args),
-        context.getString(user, *args),
+        context.safeString(model, *args),
+        context.safeString(user, *args),
     )
 
     private fun badDate(call: AiToolCall, text: String) =
@@ -901,7 +1049,7 @@ class AiToolRunner(
             val list = found.joinToString("\n") { "[${it.id}] ${it.text}" }
             return refused(
                 call,
-                context.getString(R.string.ftools_ai_tool_memory_many_match, found.size) + "\n" + list,
+                context.safeString(R.string.ftools_ai_tool_memory_many_match, found.size) + "\n" + list,
                 context.getString(R.string.ftools_ai_tool_reason_memory_many_match),
             )
         }
@@ -915,7 +1063,7 @@ class AiToolRunner(
             refusedWith(call, R.string.ftools_ai_tool_memory_secret, R.string.ftools_ai_tool_reason_memory_secret)
         AiMemoryOutcome.Reason.TOO_LONG -> refused(
             call,
-            context.getString(R.string.ftools_ai_tool_memory_too_long, AiMemoryText.MAX_CHARS),
+            context.safeString(R.string.ftools_ai_tool_memory_too_long, AiMemoryText.MAX_CHARS),
             context.getString(R.string.ftools_ai_tool_reason_memory_too_long),
         )
         AiMemoryOutcome.Reason.EMPTY ->
@@ -924,7 +1072,7 @@ class AiToolRunner(
             refusedWith(call, R.string.ftools_ai_tool_memory_full, R.string.ftools_ai_tool_reason_memory_full)
         AiMemoryOutcome.Reason.NOT_FOUND -> refused(
             call,
-            context.getString(R.string.ftools_ai_tool_memory_no_such, id),
+            context.safeString(R.string.ftools_ai_tool_memory_no_such, id),
             context.getString(R.string.ftools_ai_tool_reason_memory_no_such),
         )
         AiMemoryOutcome.Reason.UNREADABLE ->
@@ -1153,6 +1301,13 @@ class AiToolRunner(
         val number = pictureNumber(call) ?: return noPicture(call)
         val text = requireNotNull(host).readImageText(number).getOrThrow()
         return AiToolResult(call, if (text.isBlank()) "Picture $number has no text in it." else "The text in picture $number:\n$text")
+    }
+
+    /** One of the user's pictures as the model that sees describes it, with the question the call asked. */
+    private fun describeImage(call: AiToolCall): AiToolResult {
+        val number = pictureNumber(call) ?: return noPicture(call)
+        val description = requireNotNull(host).describeImage(number, call.argument("question").orEmpty()).getOrThrow()
+        return AiToolResult(call, description)
     }
 
     /**

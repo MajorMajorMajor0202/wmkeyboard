@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.core.voice.whisper
 
+import com.wasimaster.wmkeyboard.config.BuildConfig
 import androidx.annotation.StringRes
 import com.wasimaster.wmkeyboard.voice.R
 import java.io.IOException
@@ -87,7 +88,7 @@ data class WhisperModel(
     val modelBytes: Long,
     val vocabBytes: Long,
     /**
-     * The Whisper language codes this graph can transcribe. Empty means all 99 —
+     * The Whisper language codes this graph can transcribe. Empty means all of them —
      * the `-transcribe-translate` models detect the language themselves.
      */
     val langCodes: Set<String> = emptySet(),
@@ -141,6 +142,15 @@ data class WhisperModel(
     /** Runs on whisper.cpp rather than LiteRT. */
     val ggml: Boolean get() = format == WhisperFormat.GGML
 
+    /**
+     * Whether this model's vocabulary has large-v3's `<|yue|>` token. Named to
+     * an earlier model, whisper.cpp would read Cantonese's id as a task token,
+     * so those are told Chinese instead, which they write Cantonese speech as.
+     */
+    val knowsCantonese: Boolean
+        get() = size == WhisperSize.TURBO || vocabFile.endsWith("-v3.bin") ||
+            modelFile.contains("v3", ignoreCase = true)
+
     /** Total download/footprint — used for the space preflight and progress fallback. */
     val sizeBytes: Long get() = modelBytes + vocabBytes
 
@@ -187,7 +197,7 @@ data class WhisperModel(
 
     companion object {
         /** Every language Whisper knows. An auto-detecting graph covers them all. */
-        const val ALL_LANGUAGES = 99
+        const val ALL_LANGUAGES = 100
     }
 }
 
@@ -285,7 +295,15 @@ object WhisperCatalog {
     val models: List<WhisperModel>
         get() = WhisperCustomModels.models.let { custom -> if (custom.isEmpty()) builtIn else builtIn + custom }
 
-    private val builtIn: List<WhisperModel> = buildList {
+    /**
+     * Every built-in model whose runtime is in this build, the LiteRT ones
+     * included while Privacy › Google libraries is Off: a folder one of them
+     * downloaded is hidden then, not orphaned ([WhisperStore.orphanDirs]).
+     */
+    val builtInIds: Set<String>
+        get() = everyBuiltIn.filter { it.ggml || BuildConfig.ENABLE_WHISPER }.mapTo(HashSet()) { it.id }
+
+    private val everyBuiltIn: List<WhisperModel> = buildList {
         // ---- whisper.cpp first where it runs: every language by name, prompts,
         // beam search, and faster than the LiteRT graphs of the same size.
         if (cppAvailable) addAll(ggmlModels())
@@ -486,8 +504,11 @@ object WhisperCatalog {
                 Single("base-zh", WhisperSize.BASE, "whisper-base.zh.tflite", "zh", REPO, 78_448_496L),
             ),
         )
-    }.filter { model ->
-        // F-Droid's build has no LiteRT, so only whisper.cpp's models can run there.
+    }
+
+    private val builtIn: List<WhisperModel> = everyBuiltIn.filter { model ->
+        // F-Droid's build has no LiteRT, so only whisper.cpp's models can run
+        // there, and the same goes for a build whose Google libraries are off.
         model.ggml || WhisperEngine.AVAILABLE
     }.map { model ->
         // Beside whisper.cpp's models of the same sizes, the LiteRT graphs need

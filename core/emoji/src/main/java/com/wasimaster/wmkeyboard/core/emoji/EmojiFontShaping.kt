@@ -38,7 +38,15 @@ data class EmojiSpelling(val text: String, val systemFont: Boolean)
  * unjoined parts — 😶‍🌫️ as a face and a separate cloud — because Android keeps
  * the run in the requested font and finds no ligature to collapse it with.
  */
-class EmojiShaper internal constructor(source: (() -> EmojiFontCoverage?)?) {
+class EmojiShaper internal constructor(
+    /**
+     * Whether a spelling of more than one character lays out as a single glyph
+     * in the font, on this phone; null where nothing can be drawn (the JVM).
+     * Comes first so a trailing lambda still means the source.
+     */
+    private val joined: ((String) -> Boolean)? = null,
+    source: (() -> EmojiFontCoverage?)?,
+) {
 
     private val cache = ConcurrentHashMap<String, EmojiSpelling>()
 
@@ -59,13 +67,45 @@ class EmojiShaper internal constructor(source: (() -> EmojiFontCoverage?)?) {
     /** True when this one emoji should be drawn in the system emoji font. */
     fun drawsWithSystemFont(emoji: String): Boolean = spelling(emoji).systemFont
 
+    /**
+     * False when this phone draws none of the font's pictures, so every emoji
+     * comes from the system font. True for the system font itself and for a
+     * font whose tables could not be read.
+     */
+    val drawsPictures: Boolean get() = coverage?.drawable ?: true
+
+    /**
+     * False when this phone draws the font's skin tones, families, flags and
+     * other sequences as their parts, so those come from the system font.
+     */
+    val joinsSequences: Boolean get() = coverage?.joins ?: true
+
     /** Both answers at once, computed once per emoji and cached. */
     fun spelling(emoji: String): EmojiSpelling {
         if (identity || emoji.isEmpty()) return EmojiSpelling(emoji, systemFont = false)
         return cache.getOrPut(emoji) {
-            val tables = coverage ?: return@getOrPut EmojiSpelling(emoji, systemFont = false)
-            pick(tables, emoji)
+            val tables = coverage
+            confirmed(emoji, if (tables == null) EmojiSpelling(emoji, systemFont = false) else pick(tables, emoji))
         }
+    }
+
+    /**
+     * [picked], once a sequence it hands the font is seen to come out as one
+     * picture; else [emoji] in the system font.
+     *
+     * The tables only say what the font declares. A font that joins its
+     * sequences in rules this reader does not see (`morx`, contextual
+     * substitutions) is trusted with every sequence it maps the parts of, and
+     * one whose tables could not be read at all with everything; either way a
+     * sequence newer than the font, 🙂‍↔️ in an iOS font without it, drew as a
+     * face and a separate arrow. Laying the spelling out answers for the font
+     * and this phone's shaping together, so that one is the system font's.
+     */
+    private fun confirmed(emoji: String, picked: EmojiSpelling): EmojiSpelling {
+        val check = joined ?: return picked
+        val text = picked.text
+        if (picked.systemFont || text.codePointCount(0, text.length) < 2) return picked
+        return if (check(text)) picked else EmojiSpelling(emoji, systemFont = true)
     }
 
     private fun pick(tables: EmojiFontCoverage, emoji: String): EmojiSpelling {
@@ -97,7 +137,7 @@ object EmojiFontShaping {
     private const val VS16 = 0xFE0F
 
     /** The identity shaper: every emoji is drawn exactly as the catalog spells it. */
-    val Identity = EmojiShaper(null)
+    val Identity = EmojiShaper(source = null)
 
     /** Explicit form of "no shaping needed", for readability at call sites. */
     fun forSystemFont(): EmojiShaper = Identity
@@ -111,7 +151,24 @@ object EmojiFontShaping {
      */
     fun forFontFile(file: File?): EmojiShaper {
         if (file == null || !file.exists()) return Identity
-        return EmojiShaper { coverageFor(file) }
+        val check = joinCheckFor(file)
+        return EmojiShaper(source = { coverageFor(file) }, joined = check::joins)
+    }
+
+    /**
+     * One [EmojiJoinCheck] per font, shared by every shaper built over it: the
+     * theme's and the hidden-emoji sweep's make the same layouts, and the sweep
+     * runs off the main thread, so the panel finds most answers waiting.
+     */
+    private val joinChecks = HashMap<String, EmojiJoinCheck>()
+
+    private fun joinCheckFor(file: File): EmojiJoinCheck {
+        val key = "${file.path}:${file.lastModified()}:${file.length()}"
+        synchronized(joinChecks) {
+            joinChecks[key]?.let { return it }
+            if (joinChecks.size >= MAX_CACHED_FONTS) joinChecks.clear()
+            return EmojiJoinCheck(file).also { joinChecks[key] = it }
+        }
     }
 
     /**
@@ -144,9 +201,9 @@ object EmojiFontShaping {
         // main thread would cost rather more.
         // Then one emoji drawn from it: nothing in the tables says whether
         // this phone's renderer supports the font's colour format (#1175).
-        val read = EmojiFontCoverage.read(file)?.let { tables ->
-            if (EmojiFontProbe.draws(file, tables)) tables else tables.undrawable()
-        }
+        // And one sequence laid out from it: nothing in the tables says whether
+        // the renderer joins the font's sequences either (#1492).
+        val read = EmojiFontCoverage.read(file)?.let { tables -> EmojiFontProbe.check(file, tables) }
         synchronized(coverageCache) {
             if (coverageCache.size >= MAX_CACHED_FONTS) coverageCache.clear()
             coverageCache[key] = read
@@ -159,7 +216,7 @@ object EmojiFontShaping {
     /** A shaper over already-read [coverage]; null gives [Identity]. */
     fun forCoverage(coverage: EmojiFontCoverage?): EmojiShaper {
         if (coverage == null) return Identity
-        return EmojiShaper { coverage }
+        return EmojiShaper(source = { coverage })
     }
 
     /**
@@ -187,8 +244,10 @@ object EmojiFontShaping {
      * True when the font can draw [codePoints] as one glyph.
      *
      * A font with no ligatures at all gets the benefit of the doubt: it may be
-     * assembling sequences with contextual substitutions, which are not read,
-     * and refusing to draw its whole catalog would be the worse mistake.
+     * assembling sequences with contextual substitutions or `morx`, which are
+     * not read, and refusing to draw its whole catalog would be the worse
+     * mistake. Unless a sequence laid out from it on this phone came out in
+     * parts: then [EmojiFontCoverage.joins] is false and none of them draw.
      */
     internal fun draws(tables: EmojiFontCoverage, codePoints: IntArray): Boolean {
         if (codePoints.isEmpty()) return false
@@ -204,6 +263,9 @@ object EmojiFontShaping {
         }
         for (cp in codePoints) if (!tables.covers(cp)) return false
         if (codePoints.size == 1) return true
+        // A font this phone draws sequences of as their parts draws none of
+        // them as one picture, whatever its tables say (#1492).
+        if (!tables.joins) return false
         return !tables.hasLigatures || tables.ligates(codePoints)
     }
 

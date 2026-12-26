@@ -46,12 +46,34 @@ class ImeNavigationBars {
         private set
 
     /**
+     * The bottom of the system's mandatory gesture zone: where a swipe up goes
+     * home whatever the window under it wants. Usually no taller than the
+     * navigation bar, but on phones that hide the gesture line the navigation
+     * bar inset is zero while the zone is still there (Telegram 11891).
+     */
+    var gesturesBottom by mutableIntStateOf(0)
+        private set
+
+    /**
      * True while the system's keyboard bar (hide chevron and switch button) is
      * there to be drawn in this window but has been hidden at the keyboard's
      * request (#582, #681). The automatic bottom padding is sized to clear
      * that bar, so it drops back to the small one while this is set.
      */
     var keyboardBarHidden by mutableStateOf(false)
+        private set
+
+    /**
+     * How far up from the window's bottom edge the system's keyboard bar
+     * (hide chevron and switch button) reaches while it is drawn in this
+     * window, which Android 15 and later report as a visible caption bar, or
+     * 0 where it is not. Usually no taller than the navigation bar, but on a
+     * phone that hides the gesture line the navigation bar inset is zero
+     * while the bar is still drawn, and the bottom row sat under its buttons,
+     * which took the taps (Telegram report of 2026-12-07). The keys keep
+     * clear of it whatever the bottom padding (see [bottomPaddingDp]).
+     */
+    var keyboardBar by mutableIntStateOf(0)
         private set
 
     /**
@@ -73,8 +95,10 @@ class ImeNavigationBars {
         right = bars.right
         val captionBar = hiddenKeyboardBarHeight(insets)
         keyboardBarHidden = captionBar > 0
+        val gestures = compat.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures()).bottom
+        gesturesBottom = gestures
+        keyboardBar = compat.getInsets(WindowInsetsCompat.Type.captionBar()).bottom
         bottom = if (captionBar > 0) {
-            val gestures = compat.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures()).bottom
             maxOf(bars.bottom - captionBar, gestures).coerceAtMost(bars.bottom)
         } else {
             bars.bottom
@@ -104,5 +128,22 @@ fun navigationBarInsets(): WindowInsets {
     val top = bars.top
     val right = bars.right
     val bottom = bars.bottom
+    return remember(left, top, right, bottom) { WindowInsets(left, top, right, bottom) }
+}
+
+/**
+ * What the floating panel keeps clear of: the navigation bar, and at the
+ * bottom the home gesture zone as well. A panel dragged to the bottom edge
+ * put its handle bar in that zone on a phone with the gesture line hidden,
+ * where the navigation bar inset is zero, and a drag on the handle then went
+ * home instead of moving the panel, so it could never be moved again.
+ */
+@Composable
+fun floatingPanelInsets(): WindowInsets {
+    val bars = LocalImeNavigationBars.current ?: return WindowInsets.navigationBars
+    val left = bars.left
+    val top = bars.top
+    val right = bars.right
+    val bottom = maxOf(bars.bottom, bars.gesturesBottom)
     return remember(left, top, right, bottom) { WindowInsets(left, top, right, bottom) }
 }

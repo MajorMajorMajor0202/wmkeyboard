@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -39,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.BuildConfig
 import com.wasimaster.wmkeyboard.R
@@ -58,8 +59,12 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FileUpload
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import com.wasimaster.wmkeyboard.core.ui.ScrollRailBox
 import com.wasimaster.wmkeyboard.core.ui.rememberScrollRailState
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.core.util.requireInputStream
 import com.wasimaster.wmkeyboard.core.util.requireOutputStream
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
+import com.wasimaster.wmkeyboard.ime.ui.CustomButtonFaces
 import com.wasimaster.wmkeyboard.ime.ui.ResolvedIcon
 import com.wasimaster.wmkeyboard.ime.ui.rememberLibraryIcon
 import kotlinx.coroutines.Dispatchers
@@ -111,7 +116,7 @@ internal fun rememberLibraryImport(onAdded: (List<LibraryIcon>) -> Unit): () -> 
                     val bytes = runCatching {
                         context.contentResolver.requireInputStream(uri).use { it.readBoundedBytes(ICON_FILE_CAP + 1) }
                     }.getOrNull()
-                    when (val result = bytes?.let { library.add(it, IconLibrary.nameFrom(fileName)) }) {
+                    when (val result = bytes?.let { library.add(it, IconLibrary.nameFrom(fileName), fit = true) }) {
                         is LibraryAddResult.Added -> added += result.icon
                         LibraryAddResult.Full -> full = true
                         else -> rejected += fileName.ifBlank { "?" }
@@ -120,12 +125,12 @@ internal fun rememberLibraryImport(onAdded: (List<LibraryIcon>) -> Unit): () -> 
             }
             if (added.isNotEmpty()) onAdded(added)
             message = when {
-                full -> context.resources.getQuantityString(
+                full -> context.resources.safeQuantityString(
                     R.plurals.plugins_icons_library_full,
                     IconLibrary.MAX_ICONS,
                     IconLibrary.MAX_ICONS,
                 )
-                rejected.isNotEmpty() -> context.getString(
+                rejected.isNotEmpty() -> context.safeString(
                     R.string.plugins_icons_library_rejected,
                     rejected.joinToString(", "),
                     ICON_FILE_CAP / 1024,
@@ -240,7 +245,7 @@ internal fun LibraryIconPickerGrid(
 
 /**
  * What a long press on a picture offers: its name, how its colours are drawn,
- * and deleting it. Deleting puts every icon that wore it back on its default
+ * its size, and deleting it. Deleting puts every icon that wore it back on its default
  * and says which ones first.
  */
 @Composable
@@ -254,18 +259,26 @@ internal fun LibraryIconMenu(icon: LibraryIcon, onDismiss: () -> Unit) {
     val repository = remember(context) { SettingsRepository(context.applicationContext) }
     var name by remember(icon.id) { mutableStateOf(icon.name) }
     var keep by remember(icon.id) { mutableStateOf(icon.keepColours) }
+    var fit by remember(icon.id) { mutableStateOf(icon.fit) }
     var confirmDelete by remember { mutableStateOf(false) }
     val usedBy by remember(repository, icon.id) {
         repository.settings.map { s ->
             s.icons.overrides.filterValues { it == IconOverrides.librarySource(icon.id) }.keys.sorted()
         }
     }.collectAsState(emptyList())
+    // The custom buttons wearing it, by name.
+    val usedByButtons by remember(repository, icon.id) {
+        repository.settings.map { s ->
+            s.toolbox.customButtons.filter { it.icon == IconOverrides.librarySource(icon.id) }.map { CustomButtonFaces.name(context, it) }
+        }
+    }.collectAsState(emptyList())
     fun commit() {
         library.rename(icon.id, name)
         library.setKeepColours(icon.id, keep)
+        library.setFit(icon.id, fit)
     }
     if (confirmDelete) {
-        val labels = usedBy.mapNotNull { IconSlots.byId(it) }.map { slotLabel(context, it) }
+        val labels = usedBy.mapNotNull { IconSlots.byId(it) }.map { slotLabel(context, it) } + usedByButtons
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(stringResource(R.string.plugins_icons_library_delete_title, icon.name)) },
@@ -305,7 +318,10 @@ internal fun LibraryIconMenu(icon: LibraryIcon, onDismiss: () -> Unit) {
         icon = { ResolvedGlyph(rememberLibraryIcon(icon.id)) },
         title = { Text(icon.name) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(IconLibrary.MAX_NAME_LENGTH) },
@@ -317,19 +333,32 @@ internal fun LibraryIconMenu(icon: LibraryIcon, onDismiss: () -> Unit) {
                     stringResource(R.string.plugins_icons_library_colours_title),
                     style = MaterialTheme.typography.titleSmall,
                 )
-                ColourChoice(
+                PictureChoice(
                     label = stringResource(R.string.plugins_icons_library_colours_auto),
                     body = stringResource(R.string.plugins_icons_library_colours_auto_body),
                     selected = keep == null,
                 ) { keep = null }
-                ColourChoice(
+                PictureChoice(
                     label = stringResource(R.string.plugins_icons_library_colours_keep),
                     selected = keep == true,
                 ) { keep = true }
-                ColourChoice(
+                PictureChoice(
                     label = stringResource(R.string.plugins_icons_library_colours_tint),
                     selected = keep == false,
                 ) { keep = false }
+                Text(
+                    stringResource(R.string.plugins_icons_library_size_title),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                PictureChoice(
+                    label = stringResource(R.string.plugins_icons_library_size_fit),
+                    body = stringResource(R.string.plugins_icons_library_size_fit_body),
+                    selected = fit,
+                ) { fit = true }
+                PictureChoice(
+                    label = stringResource(R.string.plugins_icons_library_size_own),
+                    selected = !fit,
+                ) { fit = false }
             }
         },
         confirmButton = {
@@ -347,7 +376,7 @@ internal fun LibraryIconMenu(icon: LibraryIcon, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ColourChoice(label: String, selected: Boolean, body: String? = null, onClick: () -> Unit) {
+private fun PictureChoice(label: String, selected: Boolean, body: String? = null, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -407,7 +436,7 @@ internal fun IconLibraryScreen(settings: LiveSettings) {
                 }.isSuccess
             }
             message = if (ok) {
-                context.getString(R.string.plugins_icons_export_done_message, packName)
+                context.safeString(R.string.plugins_icons_export_done_message, packName)
             } else {
                 context.getString(R.string.plugins_icons_export_failed_message)
             }

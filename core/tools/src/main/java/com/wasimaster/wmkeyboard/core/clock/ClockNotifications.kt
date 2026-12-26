@@ -19,6 +19,8 @@ import com.wasimaster.wmkeyboard.core.notify.NotificationIds
 import com.wasimaster.wmkeyboard.core.notify.NotificationKind
 import com.wasimaster.wmkeyboard.core.notify.NotificationSubChannel
 import com.wasimaster.wmkeyboard.core.notify.WmNotifications
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.tools.R
 import com.wasimaster.wmkeyboard.common.R as CommonR
 
@@ -50,6 +52,8 @@ object ClockNotifications {
     private const val GROUP_TIMERS = "clock_timers"
     private const val GROUP_STOPWATCH = "clock_stopwatch"
     private const val GROUP_ALARMS = "clock_alarms"
+    private const val GROUP_MISSED = "clock_missed"
+    private const val GROUP_SNOOZED = "clock_snoozed"
 
     /** The ring screen, in `:app`, named as a string like the settings activity. */
     const val RING_ACTIVITY = "com.wasimaster.wmkeyboard.app.clock.ClockRingActivity"
@@ -66,7 +70,8 @@ object ClockNotifications {
             wanted += NotificationIds.CLOCK_STOPWATCH
             postStopwatch(context, data.stopwatch)
         }
-        postAlarmNotices(context, data, wanted)
+        val snoozedIds = mutableSetOf<Int>()
+        postAlarmNotices(context, data, wanted, snoozedIds)
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val active = runCatching { manager.activeNotifications.map { it.id } }.getOrDefault(emptyList())
         active.filter {
@@ -80,7 +85,9 @@ object ClockNotifications {
         val missed = active.any { NotificationIds.isMissedAlarm(it) }
         syncSummary(context, Summary.TIMERS, data.timers.isNotEmpty())
         syncSummary(context, Summary.STOPWATCH, !data.stopwatch.isReset)
-        syncSummary(context, Summary.ALARMS, missed || wanted.any { NotificationIds.isAlarmNotice(it) })
+        syncSummary(context, Summary.ALARMS, wanted.any { NotificationIds.isAlarmNotice(it) && it !in snoozedIds })
+        syncSummary(context, Summary.SNOOZED, snoozedIds.isNotEmpty())
+        syncSummary(context, Summary.MISSED, missed)
     }
 
     /**
@@ -104,8 +111,22 @@ object ClockNotifications {
             R.string.core_tools_clock_stopwatch, "stopwatch", NotificationSubChannel.CLOCK_STOPWATCH,
         ),
         ALARMS(
-            GROUP_ALARMS, NotificationIds.CLOCK_ALARMS_SUMMARY, R.drawable.core_tools_ic_alarm,
+            GROUP_ALARMS, NotificationIds.CLOCK_ALARMS_SUMMARY, R.drawable.core_tools_ic_alarm_on,
             R.string.core_tools_clock_alarm, "alarms", NotificationSubChannel.CLOCK_ALARMS,
+        ),
+
+        // Missed alarms apart from the ones still to come (#970): a channel,
+        // a group and a status bar icon of their own, as other clock apps do.
+        MISSED(
+            GROUP_MISSED, NotificationIds.CLOCK_MISSED_SUMMARY, R.drawable.core_tools_ic_alarm_off,
+            R.string.core_tools_clock_alarm, "history", NotificationSubChannel.CLOCK_MISSED,
+        ),
+
+        // Snoozed alarms apart from the ones still to come (#970): their own
+        // channel and group, so each can be set, and bundled, on its own.
+        SNOOZED(
+            GROUP_SNOOZED, NotificationIds.CLOCK_SNOOZED_SUMMARY, R.drawable.core_tools_ic_snooze,
+            R.string.core_tools_clock_alarm, "alarms", NotificationSubChannel.CLOCK_SNOOZED,
         ),
     }
 
@@ -130,31 +151,60 @@ object ClockNotifications {
      * An alarm's notice (#970): while it is snoozed, the time it rings again
      * and a button that ends the snooze; in the minutes before it rings, when
      * [ClockConfig.upcomingNoticeMinutes] asks, the time and a button that
-     * skips it. Not while it rings: the ring has a notification of its own.
+     * skips it. With that set to [ClockConfig.UPCOMING_ALWAYS], the alarm that
+     * rings next has its notice from the moment it is set, the way alarm apps
+     * keep one in the shade, so an alarm set and forgotten does not come as a
+     * surprise. Not while it rings: the ring has a notification of its own.
+     *
+     * A snoozed alarm's notice goes in a channel and group apart from the ones
+     * to come (#970); its id goes in [snoozedIds] as well as [wanted], so the
+     * summaries know which group has children. One alarm keeps one id either
+     * way, and a repost moves it between the two.
      */
-    private fun postAlarmNotices(context: Context, data: ClockData, wanted: MutableSet<Int>) {
+    private fun postAlarmNotices(context: Context, data: ClockData, wanted: MutableSet<Int>, snoozedIds: MutableSet<Int>) {
         val config = ClockPrefs.get(context)
         val now = System.currentTimeMillis()
         val zone = java.util.TimeZone.getDefault()
         val hour24 = android.text.format.DateFormat.is24HourFormat(context)
+        val always = config.upcomingNoticeMinutes == ClockConfig.UPCOMING_ALWAYS
         val window = config.upcomingNoticeMinutes * 60_000L
+        // Always: the one alarm that rings first, not every alarm that is on.
+        val first = if (always) {
+            AlarmMath.nextOfAll(
+                data.alarms.filterNot { a -> data.ringing.any { it.kind == RingKind.ALARM && it.ref == a.id } },
+                now,
+                zone,
+            )?.first?.id
+        } else null
         for (alarm in data.alarms) {
             if (data.ringing.any { it.kind == RingKind.ALARM && it.ref == alarm.id }) continue
             val snoozed = alarm.enabled && alarm.snoozedUntil > now
-            val next = if (snoozed || window <= 0) null else AlarmMath.nextFire(alarm, now, zone)
-            val coming = next != null && next - now <= window
+            val next = if (snoozed || (window <= 0 && !always)) null else AlarmMath.nextFire(alarm, now, zone)
+            val coming = next != null && if (always) alarm.id == first else next - now <= window
             if (!(snoozed && config.snoozedNotice) && !coming) continue
             val id = NotificationIds.forAlarmNotice(alarm.id)
             wanted += id
+            if (snoozed) snoozedIds += id
             val at = if (snoozed) alarm.snoozedUntil else next!!
             val title = alarm.label.ifEmpty { context.getString(R.string.core_tools_clock_alarm) }
-            val time = ClockFormats.time(at, zone, hour24)
-            WmNotifications.post(context, NotificationKind.CLOCK, id, NotificationSubChannel.CLOCK_ALARMS) {
-                setSmallIcon(R.drawable.core_tools_ic_alarm)
-                setGroup(GROUP_ALARMS)
+            // A day as well once it is not today: an always-on notice can be days ahead.
+            val time = if (ClockFormats.dayKey(at, zone) == ClockFormats.dayKey(now, zone)) {
+                ClockFormats.time(at, zone, hour24)
+            } else {
+                context.safeString(
+                    R.string.core_tools_clock_day_time,
+                    ClockFormats.weekday(at, zone),
+                    ClockFormats.time(at, zone, hour24),
+                )
+            }
+            val channel = if (snoozed) NotificationSubChannel.CLOCK_SNOOZED else NotificationSubChannel.CLOCK_ALARMS
+            WmNotifications.post(context, NotificationKind.CLOCK, id, channel) {
+                // An icon each in the status bar (#970): a snooze, or a ring to come.
+                setSmallIcon(if (snoozed) R.drawable.core_tools_ic_snooze else R.drawable.core_tools_ic_alarm_on)
+                setGroup(if (snoozed) GROUP_SNOOZED else GROUP_ALARMS)
                 setContentTitle(title)
                 setContentText(
-                    context.getString(
+                    context.safeString(
                         if (snoozed) R.string.core_tools_clock_snoozed_until else R.string.core_tools_clock_coming_at,
                         time,
                     ),
@@ -177,15 +227,15 @@ object ClockNotifications {
     fun postMissed(context: Context, ring: Ringing) {
         val title = ring.label.ifEmpty { context.getString(R.string.core_tools_clock_alarm) }
         val time = ClockFormats.time(ring.since, java.util.TimeZone.getDefault(), android.text.format.DateFormat.is24HourFormat(context))
-        WmNotifications.post(context, NotificationKind.CLOCK, NotificationIds.forMissedAlarm(ring.ref), NotificationSubChannel.CLOCK_ALARMS) {
-            setSmallIcon(R.drawable.core_tools_ic_alarm)
-            setGroup(GROUP_ALARMS)
-            setContentTitle(context.getString(R.string.core_tools_clock_missed_title, title))
-            setContentText(context.getString(R.string.core_tools_clock_missed_at, time))
+        WmNotifications.post(context, NotificationKind.CLOCK, NotificationIds.forMissedAlarm(ring.ref), NotificationSubChannel.CLOCK_MISSED) {
+            setSmallIcon(R.drawable.core_tools_ic_alarm_off)
+            setGroup(GROUP_MISSED)
+            setContentTitle(context.safeString(R.string.core_tools_clock_missed_title, title))
+            setContentText(context.safeString(R.string.core_tools_clock_missed_at, time))
             setAutoCancel(true)
             setContentIntent(openClock(context, "history"))
         }
-        syncSummary(context, Summary.ALARMS, children = true)
+        syncSummary(context, Summary.MISSED, children = true)
     }
 
     private fun postTimer(context: Context, t: RunningTimer, id: Int) {
@@ -202,7 +252,7 @@ object ClockNotifications {
             setSilent(true)
             setContentIntent(openClock(context, "timers"))
             if (t.paused) {
-                setContentText(context.getString(R.string.core_tools_clock_paused_left, ClockFormats.countdown(t.pausedRemainingMs)))
+                setContentText(context.safeString(R.string.core_tools_clock_paused_left, ClockFormats.countdown(t.pausedRemainingMs)))
                 setProgress(PROGRESS_MAX, (t.progressAt(now) * PROGRESS_MAX).toInt(), false)
                 addAction(0, context.getString(R.string.core_tools_clock_resume), action(context, ClockReceiver.ACTION_TIMER_RESUME, t.id))
             } else {
@@ -229,7 +279,7 @@ object ClockNotifications {
             setSilent(true)
             setContentIntent(openClock(context, "stopwatch"))
             if (s.laps.isNotEmpty()) {
-                setSubText(context.resources.getQuantityString(R.plurals.core_tools_clock_laps, s.laps.size, s.laps.size))
+                setSubText(context.resources.safeQuantityString(R.plurals.core_tools_clock_laps, s.laps.size, s.laps.size))
             }
             if (s.running) {
                 setShowWhen(true)
@@ -269,7 +319,7 @@ object ClockNotifications {
             .setSmallIcon(if (first?.kind == RingKind.TIMER) R.drawable.core_tools_ic_timer else R.drawable.core_tools_ic_alarm)
             .setContentTitle(title)
             .setContentText(
-                if (more > 0) context.resources.getQuantityString(R.plurals.core_tools_clock_ring_more, more, text, more) else text,
+                if (more > 0) context.resources.safeQuantityString(R.plurals.core_tools_clock_ring_more, more, text, more) else text,
             )
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)

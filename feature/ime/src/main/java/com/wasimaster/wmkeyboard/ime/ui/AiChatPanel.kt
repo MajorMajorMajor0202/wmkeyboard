@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,6 +43,7 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Description
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FormatQuote
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PhotoCamera
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PhotoLibrary
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Image
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PictureAsPdf
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Screenshot
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.VideoFile
@@ -81,8 +81,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,6 +105,8 @@ import com.wasimaster.wmkeyboard.core.tools.AiChatMode
 import com.wasimaster.wmkeyboard.core.tools.AiFollowUps
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Share
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Tune
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.AiChatAction
 import com.wasimaster.wmkeyboard.ime.FocusRegion
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
@@ -118,6 +118,10 @@ import com.wasimaster.wmkeyboard.ime.aichat.AiChatImages
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.wasimaster.wmkeyboard.common.R as CommonR
+import com.wasimaster.wmkeyboard.ime.ui.kit.LocalPanelHeader
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderButton
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderGap
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelTabHeight
 
 /*
  * The AI panel's chat mode (#280): a conversation with the model, on the
@@ -145,23 +149,6 @@ internal val AiChatCompactHeight = 320.dp
 /** How far the chat grows the keyboard while nothing is being typed; was 120dp before #352. */
 internal val AiChatExtraHeight = 200.dp
 
-/** The header's mode switch. [base] indices 0 and 1 of the ACTIONS region are these two. */
-@Composable
-internal fun AiModeSwitch(state: KeyboardUiState, focusedAction: Int?, onChat: (AiChatAction) -> Unit) {
-    ToolPanelChip(
-        stringResource(R.string.ime_ai_mode_actions),
-        selected = !state.aiChat.open,
-        modifier = Modifier.focusRing(focusedAction == 0),
-    ) { onChat(AiChatAction.SetMode(chat = false)) }
-    Spacer(Modifier.width(4.dp))
-    ToolPanelChip(
-        stringResource(R.string.ime_ai_mode_chat),
-        selected = state.aiChat.open,
-        modifier = Modifier.focusRing(focusedAction == 1),
-    ) { onChat(AiChatAction.SetMode(chat = true)) }
-    Spacer(Modifier.width(6.dp))
-}
-
 /** How many ACTIONS slots [AiChatHeaderActions] draws, after the mode switch. */
 internal const val AiChatHeaderActionCount = 3
 
@@ -171,7 +158,7 @@ internal const val AiChatHeaderActionCount = 3
  * the ACTIONS region; [activateAiChatHeader] is the same three for Enter.
  */
 @Composable
-internal fun RowScope.AiChatHeaderActions(
+internal fun AiChatHeaderActions(
     state: KeyboardUiState,
     focusedAction: Int?,
     base: Int,
@@ -184,48 +171,52 @@ internal fun RowScope.AiChatHeaderActions(
         AiChatController.store(context).get(state.aiChat.conversationId)?.title.orEmpty()
     }.ifBlank { stringResource(R.string.ime_ai_chat_untitled) }
     val shape = kb.chipShape()
-    Row(
-        modifier = Modifier
-            .weight(1f)
-            .padding(end = 4.dp)
-            .clip(shape)
-            .focusRing(focusedAction == base)
-            .background(if (state.aiChat.showSessions) kb.chipActive else kb.chip)
-            .chipBorder(kb, shape)
-            .clickable { onChat(AiChatAction.ToggleSessions) }
-            .padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val ink = if (state.aiChat.showSessions) kb.chipActiveText else kb.chipText
-        Text(
-            title,
-            color = ink,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(
-            Icons.Outlined.ExpandMore,
-            contentDescription = stringResource(R.string.ime_ai_chat_sessions_desc),
-            tint = ink,
-            modifier = Modifier.size(16.dp),
-        )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = LocalPanelHeader.current.crowdedGap)
+                .clip(shape)
+                .background(if (state.aiChat.showSessions) kb.chipActive else kb.chip)
+                .chipBorder(kb, shape)
+                .focusRing(focusedAction == base, shape)
+                .clickable { onChat(AiChatAction.ToggleSessions) }
+                .heightIn(min = panelTabHeight())
+                .padding(start = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val ink = if (state.aiChat.showSessions) kb.chipActiveText else kb.chipText
+            Text(
+                title,
+                color = ink,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.Outlined.ExpandMore,
+                contentDescription = stringResource(R.string.ime_ai_chat_sessions_desc),
+                tint = ink,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        PanelHeaderButton(
+            Icons.Outlined.Add,
+            stringResource(R.string.ime_ai_chat_new),
+            crowded = true,
+            focused = focusedAction == base + 1,
+        ) { onChat(AiChatAction.NewChat) }
+        PanelHeaderGap(crowded = true)
+        PanelHeaderButton(
+            Icons.AutoMirrored.Outlined.OpenInNew,
+            stringResource(R.string.ime_ai_chat_open_in_app_desc),
+            crowded = true,
+            focused = focusedAction == base + 2,
+        ) { onChat(AiChatAction.OpenInApp()) }
     }
-    ChatIconButton(
-        Icons.Outlined.Add,
-        stringResource(R.string.ime_ai_chat_new),
-        modifier = Modifier.focusRing(focusedAction == base + 1, CircleShape),
-    ) { onChat(AiChatAction.NewChat) }
-    Spacer(Modifier.width(4.dp))
-    ChatIconButton(
-        Icons.AutoMirrored.Outlined.OpenInNew,
-        stringResource(R.string.ime_ai_chat_open_in_app_desc),
-        modifier = Modifier.focusRing(focusedAction == base + 2, CircleShape),
-    ) { onChat(AiChatAction.OpenInApp()) }
-    Spacer(Modifier.width(4.dp))
 }
 
 /** Enter on slot [index] (0-based within the chat's own three) of the header. */
@@ -277,7 +268,10 @@ internal fun AiChatPanel(
                 // The picker steps aside while typing: every dp there belongs
                 // to the conversation and the composer.
                 if (!chat.composing && choices.size > 1) {
-                    ModelRow(choices, choice, enabled = run == null, onChat)
+                    val seeing = remember(choices, state.settings.ai, state.settings.providers) {
+                        choices.filter { com.wasimaster.wmkeyboard.ime.aichat.PictureDescriber.seesPictures(context, state.settings, it) }.mapTo(HashSet()) { it.key }
+                    }
+                    ModelRow(choices, choice, enabled = run == null, onChat, seeing)
                 }
                 val reasoning = remember(choice, state.settings.ai, state.settings.providers) {
                     AiChatController.reasoningSwitch(state.settings, choice)
@@ -338,6 +332,8 @@ private fun ModelRow(
     choice: ModelChoice?,
     enabled: Boolean,
     onChat: (AiChatAction) -> Unit,
+    /** The keys of the choices known to read pictures, which carry a mark. */
+    seeing: Set<String> = emptySet(),
 ) {
     val kb = LocalKbTheme.current
     LazyRow(
@@ -363,6 +359,8 @@ private fun ModelRow(
                 selected = option == choice,
                 enabled = enabled,
                 modifier = Modifier.animateItem(),
+                mark = Icons.Outlined.Image.takeIf { option.key in seeing },
+                markLabel = stringResource(R.string.ime_ai_model_reads_pictures),
             ) { onChat(AiChatAction.PickModel(option.key)) }
         }
     }
@@ -583,6 +581,7 @@ private fun MessageBubble(
                     )
                 }
                 if (message.stopped) Caption(stringResource(R.string.ime_ai_chat_stopped), colors.dim)
+                if (message.noTools) Caption(stringResource(R.string.ime_ai_chat_no_tools), colors.dim)
             }
         }
         if (actionsOut) {
@@ -1497,6 +1496,7 @@ private fun Sessions(
                     .fillMaxWidth()
                     .clip(shape)
                     .focusRing(focused == index + top.size, shape)
+                    .frostGlass(kb, shape, FrostSurface.CARDS)
                     .background(if (checked) kb.chipActive else kb.chip)
                     .chipBorder(kb, shape)
                     .combinedClickable(
@@ -1580,6 +1580,7 @@ private fun RenameRow(draft: String, onChat: (AiChatAction) -> Unit, modifier: M
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
+            .frostGlass(kb, shape, FrostSurface.CARDS)
             .background(kb.chip)
             .border(1.5.dp, kb.accent, shape)
             .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),

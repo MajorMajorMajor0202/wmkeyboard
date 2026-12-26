@@ -29,7 +29,8 @@ object ChannelFeatures {
     /**
      * The floating AI button's screen reading (#697), behind
      * ScreenContextService. Same Play rule as the pass-through service. The
-     * button itself stays: its chat opens without the screen's text.
+     * button itself stays: its chat opens without the screen's text. Look up
+     * (#765) and Translate the screen (#1592) are nothing without it, and go.
      */
     val SCREEN_CONTEXT: Boolean = !BuildConfig.ENABLE_PLAY_STORE
 
@@ -48,6 +49,13 @@ object ChannelFeatures {
      * the Play build.
      */
     val SYSTEM_BUTTONS: Boolean = !BuildConfig.ENABLE_PLAY_STORE
+
+    /**
+     * The Trackpad tool's mouse mode (#1411). Its clicks go through
+     * TouchMouseService, or through Shizuku or root, which the Play build has
+     * none of either (ShellFeatures.offered), so the mode goes as a whole.
+     */
+    val TOUCH_MOUSE: Boolean = !BuildConfig.ENABLE_PLAY_STORE
 
     /**
      * The clock tool's ring service, a foreground service of type

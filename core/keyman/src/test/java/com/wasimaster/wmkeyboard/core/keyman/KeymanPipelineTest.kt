@@ -2,6 +2,8 @@ package com.wasimaster.wmkeyboard.core.keyman
 
 import com.wasimaster.wmkeyboard.core.layout.LayoutFile
 import com.wasimaster.wmkeyboard.core.layout.LayoutSpec
+import com.wasimaster.wmkeyboard.core.script.KeymanLanguages
+import com.wasimaster.wmkeyboard.core.script.LanguageRegistry
 import com.wasimaster.wmkeyboard.core.script.ScriptId
 import com.wasimaster.wmkeyboard.core.script.ScriptRegistry
 import java.io.File
@@ -70,7 +72,7 @@ class KeymanPipelineTest {
 
                 val meta = readKps(File(source, "$id.kps"))
                 val converted = when (
-                    val r = TouchLayoutConverter.convert(doc, id, meta.name.ifBlank { id })
+                    val r = TouchLayoutConverter.convert(doc, id, NAMES[id] ?: meta.name.ifBlank { id })
                 ) {
                     is KeymanResult.Success -> r.value
                     is KeymanResult.Failure -> {
@@ -80,13 +82,14 @@ class KeymanPipelineTest {
                 }
 
                 val declared = meta.languages.firstOrNull()?.let(::canonicalTag).orEmpty()
-                val langId = resolveLanguage(declared, distinctiveScript(converted.layout))
+                val langId = LANGUAGES[id] ?: resolveLanguage(declared, distinctiveScript(converted.layout))
                 if (langId.isEmpty()) {
                     skipped += "$id: no usable language (declared '$declared')"
                     continue
                 }
                 val spec = converted.layout.copy(
                     langId = langId,
+                    ownScript = OWN_SCRIPTS[id],
                     keyman = com.wasimaster.wmkeyboard.core.layout.KeymanBinding(
                         keyboardId = id,
                         version = meta.version,
@@ -142,11 +145,31 @@ class KeymanPipelineTest {
         // not carry one and a wrong script is not cosmetic — it decides text
         // direction, whether shift does anything, and which font the keys draw
         // with.
+        //
+        // A language the app already carries by hand (hoc-Wara, written by hand
+        // for its non-BMP grid, or any other) is never emitted as a generated
+        // entry: that would shadow the hand-written one in the registry index.
+        // Its layouts go to keyman-extra-layouts.tsv instead, the rows
+        // KeymanLanguages.extraLayoutIds is written from, under the id they join.
         val byLanguage = rows.groupBy { it.langId }.filterKeys { it.isNotEmpty() }
+        val generated = KeymanLanguages.all.mapTo(HashSet()) { it.id }
+        val carried = LanguageRegistry.all.mapNotNullTo(HashSet()) { lang -> lang.id.takeIf { it !in generated } }
+        fun joins(langId: String): String? =
+            langId.takeIf { it in carried } ?: KeymanLanguages.mergedInto[langId]?.takeIf { it in carried }
+        File(out, "keyman-extra-layouts.tsv").writeText(
+            buildString {
+                appendLine(listOf("lang_id", "joins", "layout_ids").joinToString("\t"))
+                for ((langId, boards) in byLanguage.toSortedMap()) {
+                    val target = joins(langId) ?: continue
+                    appendLine(listOf(langId, target, boards.joinToString(" ") { it.layoutId }).joinToString("\t"))
+                }
+            },
+        )
         File(out, "keyman-languages.tsv").writeText(
             buildString {
                 appendLine(listOf("lang_id", "script", "layout_ids", "confidence", "names").joinToString("\t"))
                 for ((langId, boards) in byLanguage.toSortedMap()) {
+                    if (joins(langId) != null) continue
                     val best = boards.mapNotNull { it.script }.maxByOrNull { it.second }
                     val script = best?.first ?: "LATIN"
                     val confidence = best?.second ?: 0
@@ -222,7 +245,7 @@ class KeymanPipelineTest {
                 .find(info)?.groupValues?.get(1)?.trim().orEmpty()
 
         return KpsMeta(
-            name = infoTag("Name"),
+            name = plainText(infoTag("Name")),
             version = infoTag("Version"),
             copyright = infoTag("Copyright"),
             languages = LANGUAGE_ELEMENT.findAll(keyboards).map { it.groupValues[1] }.toList(),
@@ -230,6 +253,11 @@ class KeymanPipelineTest {
                 .map { it.groupValues[2].trim() }.toList(),
         )
     }
+
+    /** XML's five named entities as characters: a `.kps` writes "Awngi &amp; Xamtanga". */
+    private fun plainText(xml: String): String =
+        xml.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'")
+            .replace("&amp;", "&")
 
     private fun section(xml: String, name: String): String =
         Regex("<$name>(.*?)</$name>", RegexOption.DOT_MATCHES_ALL)
@@ -428,6 +456,94 @@ class KeymanPipelineTest {
             "Tirh" to "TIRHUTA", "Todr" to "TODHRI", "Toto" to "TOTO", "Ugar" to "UGARITIC",
             "Vaii" to "VAI", "Vith" to "VITHKUQI", "Wara" to "WARANG_CITI", "Xpeo" to "OLD_PERSIAN",
             "Yezi" to "YEZIDI", "Yiii" to "YI", "Zanb" to "ZANABAZAR_SQUARE",
+        )
+
+        /**
+         * Names by keyboard id, where the package's own is an id
+         * (`sil_senegal_wo_azerty`), all lower case, the same as another
+         * layout's of the language, or says the wrong thing in our list
+         * ("Irish Basic" is English as typed in Ireland). The wording comes
+         * from the keyboard's description and language names on keyman.com,
+         * and where those add nothing only the capitals change.
+         */
+        val NAMES = mapOf(
+            "akan" to "Akan",
+            "ausephon" to "Ausephon",
+            "basic_kbdinen" to "English (India) Basic",
+            "basic_kbdir" to "English (Ireland) Basic",
+            "basic_kbdusa" to "US English (IBM Arabic 238 L) Basic",
+            "cantonese_telex" to "Cantonese Telex",
+            "chinuk_wawa" to "Chinuk Wawa",
+            "eastern_pwo_karen" to "Eastern Pwo Karen",
+            "embera_north" to "Northern Emberá",
+            "engram_en" to "Engram English",
+            "ewe" to "Ewe",
+            "farsiman" to "Farsiman",
+            "foochow" to "Foochow",
+            "fv_dine_bizaad" to "Diné Bizaad (FirstVoices)",
+            "fv_nlakapamuxcheen" to "Nlakapamuxcheen",
+            "fv_tlingityooxatangi" to "Tlingit Yóo X’átangí",
+            "ga" to "Ga",
+            "hainam" to "Hainam",
+            "hakka" to "Hakka",
+            "indigenous_nt" to "Northwest Territories (Indigenous NT)",
+            "knyaw" to "Knyaw",
+            "modi_inscript" to "Modi Inscript",
+            "newa_romanized" to "Newa Romanized (Keyman)",
+            "newa_traditional" to "Newa Traditional (Keyman)",
+            "nguphing" to "Nguphing",
+            "northern_sierra_miwok" to "Northern Sierra Miwok",
+            "orma" to "Orma",
+            "pinyin_typer" to "Pinyin Typer",
+            "sgaw_karen" to "S’gaw Karen",
+            "sil_hupdah" to "Hupdah (SIL)",
+            "sil_senegal_bda_azerty" to "Bayot AZERTY (SIL Senegal)",
+            "sil_senegal_bqj_azerty" to "Bandial AZERTY (SIL Senegal)",
+            "sil_senegal_bsc_azerty" to "Oniyan AZERTY (SIL Senegal)",
+            "sil_senegal_cou_azerty" to "Wamey AZERTY (SIL Senegal)",
+            "sil_senegal_cou_qwerty" to "Wamey QWERTY (SIL Senegal)",
+            "sil_senegal_csk_azerty" to "Jola-Kasa AZERTY (SIL Senegal)",
+            "sil_senegal_dyo_azerty" to "Jola-Fonyi AZERTY (SIL Senegal)",
+            "sil_senegal_gsl_azerty" to "Gusilay AZERTY (SIL Senegal)",
+            "sil_senegal_knf_azerty" to "Mankanya AZERTY (SIL Senegal)",
+            "sil_senegal_krx_azerty" to "Karon AZERTY (SIL Senegal)",
+            "sil_senegal_krx_qwerty" to "Karon QWERTY (SIL Senegal)",
+            "sil_senegal_ndv_azerty" to "Ndut AZERTY (SIL Senegal)",
+            "sil_senegal_sav_azerty" to "Saafi-Saafi AZERTY (SIL Senegal)",
+            "sil_senegal_snf_azerty" to "Noon AZERTY (SIL Senegal)",
+            "sil_senegal_srr_azerty" to "Serer-Sine AZERTY (SIL Senegal)",
+            "sil_senegal_wo_azerty" to "Wolof AZERTY (SIL Senegal)",
+            "sisaali" to "Sisaali",
+            "slp1_deva" to "SLP1 Devanagari",
+            "slp1_roman" to "SLP1 Roman",
+            "sudest" to "Sudest",
+            "sxava" to "Ŝava",
+            "sxava_eo" to "Ŝava with diphthongs",
+            "sylheti_nagri" to "Syloti Nagri (SYL)",
+            "taichow" to "Taichow",
+            "teochew" to "Teochew",
+            "triqui_itunyoso" to "Triqui de Itunyoso",
+            "urdu_dvorak" to "Urdu (Dvorak)",
+            "vietnam" to "Vietnam",
+        )
+
+        /**
+         * Languages by keyboard id, where the first one the package declares is
+         * not the one its keys write: the keys are in another script, for which
+         * the app has an entry of its own (Shavian Esperanto, Latin Ojibwe), or
+         * its description names another language (Shan, declared Burmese first).
+         */
+        val LANGUAGES = mapOf(
+            "el_pan_sahelian" to "fub-Latn",
+            "fv_anishinaabemowin" to "oj-Latn",
+            "shan" to "shn",
+            "sxava_eo" to "eo-Shaw",
+        )
+
+        /** Scripts of the keys by keyboard id, where the language has no entry in that script. */
+        val OWN_SCRIPTS = mapOf(
+            "ladino" to ScriptId.HEBREW,
+            "meroitic_cursive" to ScriptId.MEROITIC_CURSIVE,
         )
 
         val LANGUAGE_ELEMENT = Regex("""<Language\s+ID="([^"]+)"\s*>(.*?)</Language>""")

@@ -44,7 +44,7 @@ import java.security.MessageDigest
 internal object ThemePreviewCache {
 
     /** Bumped when the key or the drawing changes, to orphan older files. */
-    private const val FORMAT = 1
+    private const val FORMAT = 2
     private const val DIR = "theme-previews"
 
     /**
@@ -228,7 +228,7 @@ internal object ThemePreviewCache {
         }
         // A glass theme may sample the wallpaper, or its colours where the
         // pixels cannot be read.
-        if (theme.frost != null) parts += WallpaperBackdrop.stamp(context).toString()
+        if (theme.frost?.enabled == true) parts += WallpaperBackdrop.stamp(context).toString()
         return sha256(parts.joinToString("\u0000"))
     }
 

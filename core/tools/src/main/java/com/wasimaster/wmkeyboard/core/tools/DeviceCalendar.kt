@@ -150,38 +150,6 @@ object DeviceCalendar {
     }
 
     /**
-     * The days of [year]-[month] that have at least one event, for the dots
-     * under the month grid. An event spanning days marks each of them.
-     */
-    fun busyDays(context: Context, year: Int, month: Int): Set<Int> {
-        val first = Calendar.getInstance().apply {
-            clear()
-            set(year, month - 1, 1, 0, 0, 0)
-        }
-        val from = first.timeInMillis
-        val days = first.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val until = (first.clone() as Calendar).apply { add(Calendar.MONTH, 1) }.timeInMillis
-        val out = HashSet<Int>()
-        for (e in eventsBetween(context, from, until)) {
-            val begin = if (e.allDay) localMidnightOf(e.begin) else e.begin
-            // An end is exclusive: an event to midnight does not mark the next day.
-            val end = (if (e.allDay) localMidnightOf(e.end) else e.end).coerceAtLeast(begin + 1) - 1
-            val day = Calendar.getInstance()
-            day.timeInMillis = begin.coerceAtLeast(from)
-            while (day.timeInMillis <= end && day.timeInMillis < until) {
-                out.add(day.get(Calendar.DAY_OF_MONTH))
-                if (out.size >= days) return out
-                day.add(Calendar.DAY_OF_MONTH, 1)
-                day.set(Calendar.HOUR_OF_DAY, 0)
-                day.set(Calendar.MINUTE, 0)
-                day.set(Calendar.SECOND, 0)
-                day.set(Calendar.MILLISECOND, 0)
-            }
-        }
-        return out
-    }
-
-    /**
      * Whether an event can be changed: the calendar lets the user write, and
      * the user organises the event (or nobody is named, as on a phone-only
      * calendar) or its organiser lets guests edit.
@@ -204,7 +172,14 @@ object DeviceCalendar {
      * The calendars an event can be added to: visible ones the user may write
      * in, the primary one of each account first. Empty without READ_CALENDAR.
      */
-    fun writableCalendars(context: Context): List<DeviceCalendarInfo> {
+    fun writableCalendars(context: Context): List<DeviceCalendarInfo> =
+        shownCalendars(context, CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR)
+
+    /** Every visible calendar, the ones that can only be read (birthdays, a subscription) included. */
+    fun readableCalendars(context: Context): List<DeviceCalendarInfo> =
+        shownCalendars(context, CalendarContract.Calendars.CAL_ACCESS_READ)
+
+    private fun shownCalendars(context: Context, access: Int): List<DeviceCalendarInfo> {
         val projection = arrayOf(
             CalendarContract.Calendars._ID,
             CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
@@ -215,7 +190,7 @@ object DeviceCalendar {
             CalendarContract.Calendars.ACCOUNT_TYPE,
         )
         val selection = "${CalendarContract.Calendars.VISIBLE} = 1 AND " +
-            "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ${CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR}"
+            "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= $access"
         val out = ArrayList<DeviceCalendarInfo>()
         runCatching {
             context.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, projection, selection, null, null)

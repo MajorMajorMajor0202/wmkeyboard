@@ -3,6 +3,9 @@ package com.wasimaster.wmkeyboard.ime.ui
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
@@ -283,7 +286,7 @@ internal fun skinSlotNameFor(key: Key): String = when (val action = key.action) 
     KeyAction.Space -> SkinSlotName.SPACE
     KeyAction.Enter, KeyAction.Newline, KeyAction.EditorAction -> SkinSlotName.ENTER
     KeyAction.Delete, KeyAction.ForwardDelete -> SkinSlotName.DELETE
-    KeyAction.Shift, KeyAction.CapsLock -> SkinSlotName.SHIFT
+    KeyAction.Shift, KeyAction.CapsLock, KeyAction.ShiftOff -> SkinSlotName.SHIFT
     KeyAction.Symbols, KeyAction.Letters, KeyAction.Numpad -> SkinSlotName.MODE
     is KeyAction.Mode, is KeyAction.LayerSwitch -> SkinSlotName.MODE
     KeyAction.Emoji -> SkinSlotName.EMOJI
@@ -296,6 +299,26 @@ internal val KbTheme.popupDressed: Boolean
     get() = keySkin?.slots?.containsKey(SkinSlotName.POPUP) == true || material != null
 
 /**
+ * A popup slot that names no stretch band of its own stretches through its
+ * middle. Unstretched, a slot is drawn at its own proportions, the size of a
+ * key, so a long-press popup wider than that had its entries spill out past
+ * the drawing (Telegram, 2026-12-15). A band the skin names is kept.
+ */
+internal fun SkinSlot.stretchedForPopup(): SkinSlot {
+    if (stretchX != null && stretchY != null) return this
+    val w = size.getOrNull(0)?.takeIf { it > 0f } ?: 100f
+    val h = size.getOrNull(1)?.takeIf { it > 0f } ?: 100f
+    return copy(
+        stretchX = stretchX ?: listOf(w * POPUP_STRETCH_FROM, w * POPUP_STRETCH_TO),
+        stretchY = stretchY ?: listOf(h * POPUP_STRETCH_FROM, h * POPUP_STRETCH_TO),
+    )
+}
+
+/** The middle of a popup slot that stretches when the skin names no band, as fractions of its size. */
+private const val POPUP_STRETCH_FROM = 0.3f
+private const val POPUP_STRETCH_TO = 0.7f
+
+/**
  * A popup's fill, dressed the way the keys are: the skin's own popup drawing
  * where it has one (an imported Kyng-style skin draws its callouts), else the
  * key material over the fill, so a wooden board's preview bubble is wood too.
@@ -303,7 +326,7 @@ internal val KbTheme.popupDressed: Boolean
  */
 internal fun Modifier.popupDressing(kb: KbTheme, shape: Shape, fill: Color, label: Color): Modifier {
     if (!kb.popupDressed) return background(fill, shape)
-    val slot = kb.keySkin?.slots?.get(SkinSlotName.POPUP)
+    val slot = kb.keySkin?.slots?.get(SkinSlotName.POPUP)?.stretchedForPopup()
     val material = kb.material
     return drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
@@ -330,11 +353,27 @@ internal fun Modifier.popupDressing(kb: KbTheme, shape: Shape, fill: Color, labe
  * own modifier, under its content, and [popupSurfaceColor] turns the Surface's
  * own fill off so it does not cover the dressing. A theme with nothing to
  * dress changes nothing.
+ *
+ * The popup's shadow moves out here too, under the dressing, and
+ * [popupSurfaceElevation] takes it off the Surface (#1487). The Surface's
+ * shadow belongs to a layer inside this modifier, so it was drawn after the
+ * dressing, over it, and a layer whose own fill is clear shows its whole
+ * shadow: the grey and white bars across every dressed popup. Cast by a layer
+ * the dressing is drawn in, the shadow stays under the fill, as it does for a
+ * plain popup.
  */
 @androidx.compose.runtime.Composable
-internal fun Modifier.popupDressingOnly(kb: KbTheme, shape: Shape): Modifier =
-    if (kb.popupDressed) popupDressing(kb, shape, kb.popupFill(FrostSurface.POPUPS), kb.popupText) else this
+internal fun Modifier.popupDressingOnly(kb: KbTheme, shape: Shape, elevation: Dp = 0.dp): Modifier =
+    if (kb.popupDressed) {
+        shadow(elevation, shape, clip = false)
+            .popupDressing(kb, shape, kb.popupFill(FrostSurface.POPUPS), kb.popupText)
+    } else {
+        this
+    }
+
+/** The Surface's own shadow: none when [popupDressingOnly] casts it instead. */
+internal fun KbTheme.popupSurfaceElevation(elevation: Dp): Dp = if (popupDressed) 0.dp else elevation
 
 @androidx.compose.runtime.Composable
-internal fun KbTheme.popupSurfaceColor(): Color =
-    if (popupDressed) Color.Transparent else popupFill(FrostSurface.POPUPS)
+internal fun KbTheme.popupSurfaceColor(onPane: Boolean = true): Color =
+    if (popupDressed) Color.Transparent else popupFill(FrostSurface.POPUPS, onPane)

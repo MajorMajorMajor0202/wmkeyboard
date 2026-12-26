@@ -3,8 +3,8 @@
   "version": 1,
   "layout": {
     "id": "asset_sam_ms_jawi",
-    "name": "Melayu (Samsung jawi)",
-    "langId": "ms",
+    "name": "Melayu Jawi (Samsung)",
+    "langId": "ms-Arab",
     "version": 2,
     "layers": {
       "letters": {

@@ -26,6 +26,12 @@ export interface PluginManifest {
 	actions?: { id: string; name: string; summary?: string; icon?: string; replaces?: boolean; input?: string }[];
 	/** False for a plugin made of selection actions alone. */
 	panel?: boolean;
+	/** API 5: the provider lists it answers (PluginProviderSpec). */
+	providers?: { tool: string; id?: string; name?: string; summary?: string; images?: boolean }[];
+	/** API 5: file types it shows in the file manager (PluginPreviewSpec). Needs "previews". */
+	previews?: { id: string; name?: string; extensions?: string[]; names?: string[]; mimes?: string[]; maxBytes?: number; thumbnails?: boolean }[];
+	/** API 5: grammars that colour file types (PluginSyntaxSpec): inline, or "assets/<name>.json". */
+	syntax?: { id: string; name?: string; extensions?: string[]; names?: string[]; grammar?: unknown }[];
 }
 
 export type SnapshotReason = 'manual' | 'periodic' | 'before_restore' | 'publish' | 'import';
@@ -50,7 +56,7 @@ export interface PluginDraft {
 export const MAX_DRAFTS = 20;
 export const MAX_SNAPSHOTS = 30;
 export const MAX_SNAPSHOT_CHARACTERS = 512 * 1024;
-export const MAX_SCRIPT_BYTES = 256 * 1024;
+export const MAX_SCRIPT_BYTES = 1024 * 1024;
 export const MANIFEST_FORMAT = 'wmkeyboard-plugin';
 export const API_VERSION = 4;
 export const LANGUAGE = 'python';
@@ -60,7 +66,7 @@ export const REMINDERS_PERMISSION = 'reminders';
 /** Every permission the app knows, in the order the manifest form lists them (PluginPermission.all). */
 export const PERMISSIONS = [
 	STORAGE_PERMISSION, REMINDERS_PERMISSION, 'selection', 'field.write', 'clipboard.write', 'sensors', 'scan', 'device', 'share',
-	'notifications', 'clock', 'network', 'network.local', 'ai', 'field.read', 'clipboard.read', 'location', 'files', 'calendar', 'todo',
+	'notifications', 'clock', 'previews', 'network', 'network.local', 'ai', 'field.read', 'clipboard.read', 'location', 'files', 'calendar', 'todo',
 ];
 /** The ones API 4 knows; the rest need `"apiVersion": 5`. */
 export const API4_PERMISSIONS = [STORAGE_PERMISSION, REMINDERS_PERMISSION, 'selection'];
@@ -216,6 +222,15 @@ export const workspace = {
 		return write(s);
 	},
 
+	/** Marks the draft changed now: one of its other files was written (draft-files.ts). */
+	touch(draftId: string) {
+		const s = read();
+		const d = s.drafts.find((x) => x.draftId === draftId);
+		if (!d) return;
+		d.updatedAt = Date.now();
+		write(s);
+	},
+
 	markPublished(draftId: string, version: string) {
 		const s = read();
 		const d = s.drafts.find((x) => x.draftId === draftId);
@@ -326,22 +341,21 @@ export function fileNameOf(manifest: PluginManifest): string {
 
 /** The plugin a new draft starts as (PluginIdeState.BLANK_PLUGIN_SCRIPT). */
 export const BLANK_PLUGIN_SCRIPT = `# A plugin draws a panel in the keyboard. render() says what the panel shows,
-# and on_event(e) hears what the user pressed.
+# and a button names the function that runs when it is pressed.
 
-count = 0
+from wm import plugin, ui
+
+state = plugin.state(count=0)
 
 
-def on_event(e):
-    global count
-    if e.type == "click" and e.id == "add":
-        count += 1
+def add():
+    state.count += 1
 
 
 def render():
-    return ui.column(
-        ui.label("Pressed " + str(count) + " times", style="title"),
-        ui.button("add", "Press me", style="primary"),
-    )
+    with ui.column():
+        ui.label(f"Pressed {state.count} times", style="title")
+        ui.button("Press me", on_click=add, primary=True, id="add")
 `;
 
 /** The code key row's arrangement (CodeKeyPrefs). */
@@ -364,6 +378,18 @@ export const keyPrefs = {
 	},
 	reset() {
 		removeItem(this.key);
+	},
+};
+
+/** Whether tree shaking at export also drops unused functions and classes from vendored packages. */
+export const shakePrefs = {
+	key: 'wm.ide.shake',
+	read(): boolean {
+		return getItem(this.key) === 'symbols';
+	},
+	write(symbols: boolean) {
+		if (symbols) setItem(this.key, 'symbols');
+		else removeItem(this.key);
 	},
 };
 

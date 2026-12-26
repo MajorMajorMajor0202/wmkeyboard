@@ -27,7 +27,10 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -38,6 +41,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ObserverModifierNode
@@ -52,16 +56,21 @@ import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.core.theme.BackgroundBitmapCache
 import com.wasimaster.wmkeyboard.core.theme.FrostNoise
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
+import com.wasimaster.wmkeyboard.core.theme.IMAGE_BRIGHTNESS_MIN
 import com.wasimaster.wmkeyboard.core.theme.brush
 import com.wasimaster.wmkeyboard.core.theme.KeyShapeKind
 import com.wasimaster.wmkeyboard.core.theme.WallpaperBackdrop
 import com.wasimaster.wmkeyboard.core.theme.WallpaperBand
+import com.wasimaster.wmkeyboard.core.theme.chipOutlineKind
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.toArgb
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 
 /*
  * Frosted glass on the keyboard (see `FrostSpec` for the model).
@@ -105,9 +114,58 @@ class FrostBackdrop {
      */
     var boardScale by mutableStateOf(1f)
 
+    /**
+     * The theme's picture while it plays, for a picture-on-keys theme (#1394):
+     * one animated drawable every key draws its own slice of, so the keys move
+     * with it instead of standing blank over an opaque board. Null while
+     * nothing plays, and below Android 9, which has no animated drawable a key
+     * can slice; there the first frame is baked into [bitmap] instead.
+     */
+    var animated by mutableStateOf<android.graphics.drawable.Drawable?>(null)
+
+    /**
+     * Width over height of the board the keyboard really draws, when this one
+     * is a preview of it (#1379); null on the keyboard itself. The settings
+     * app's previews stop short of the band the keyboard's window has under
+     * the keys for the system's bar, so a picture cropped to the preview's own
+     * box came out at another scale than on the keyboard. Cropped to a frame
+     * of the real board's shape, laid from the top, it lines up key for key.
+     */
+    var imageAspect by mutableStateOf<Float?>(null)
+
     /** [screen] (a point on the screen) in the board root's coordinates. */
     fun toBoardRoot(screen: Offset): Offset = screen - boardScreenOrigin + boardBounds.topLeft
+
+    /** The box the picture is centre-cropped to for [board]; see [imageAspect]. */
+    fun imageFrame(board: Rect): Rect {
+        val aspect = imageAspect?.takeIf { it > 0f } ?: return board
+        val height = max(board.height, board.width / aspect)
+        return Rect(board.left, board.top, board.right, board.top + height)
+    }
 }
+
+/** Whether a key can draw its slice of a playing picture: Android 9's AnimatedImageDrawable. */
+internal val animatedSlicesSupported: Boolean
+    get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+
+/**
+ * The picture at [path] as an animated drawable sampled to cover [targetW] x
+ * [targetH], its bounds at its own size, or null when it is not animated or
+ * cannot be read.
+ */
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.P)
+private fun decodeAnimatedPicture(path: String, targetW: Int, targetH: Int): android.graphics.drawable.Drawable? =
+    runCatching {
+        android.graphics.ImageDecoder.decodeDrawable(
+            android.graphics.ImageDecoder.createSource(java.io.File(path)),
+        ) { decoder, info, _ ->
+            decoder.setTargetSampleSize(
+                BackgroundBitmapCache.sampleSizeFor(info.size.width, info.size.height, targetW, targetH),
+            )
+        }
+    }.getOrNull()
+        ?.takeIf { it is android.graphics.drawable.AnimatedImageDrawable }
+        ?.apply { setBounds(0, 0, intrinsicWidth.coerceAtLeast(1), intrinsicHeight.coerceAtLeast(1)) }
 
 /**
  * What the board paints over its picture, which every pane lays over its
@@ -116,7 +174,12 @@ class FrostBackdrop {
  * moves under still panes.
  */
 @androidx.compose.runtime.Immutable
-data class BoardFill(val color: Color, val gradient: com.wasimaster.wmkeyboard.core.theme.GradientSpec?) {
+data class BoardFill(
+    val color: Color,
+    val gradient: com.wasimaster.wmkeyboard.core.theme.GradientSpec?,
+    /** A pane shows this alone, solid, and no slice of the picture; see [GlassPaint.ofBoard]. */
+    val alone: Boolean = false,
+) {
     companion object {
         val None = BoardFill(Color.Transparent, null)
     }
@@ -136,7 +199,10 @@ val LocalFrostBackdrop = staticCompositionLocalOf { FrostBackdrop() }
  *
  * An animated image that is playing has no single frame to bake, so the glass
  * over it is its tint alone; reduce motion stills the image, and then its
- * first frame is baked like any other.
+ * first frame is baked like any other. A picture-on-keys theme is the
+ * exception (#1394): there the keys are the picture, so they draw it playing,
+ * each its own slice of one animated drawable, and a phone too old for that
+ * gets the first frame baked as if it were still.
  */
 @Composable
 internal fun FrostBackdropLoader(
@@ -148,7 +214,48 @@ internal fun FrostBackdropLoader(
 ) {
     val backdrop = LocalFrostBackdrop.current
     val frost = kb.frost
-    val playing = kb.backgroundAnimated && !kb.reduceMotion
+    // The keys' own picture (#1675) is a still one, whatever the board's does.
+    val moving = kb.backgroundAnimated && !kb.reduceMotion && frost?.keyPicture == null
+    val cut = frost?.cutout == true && kind == BackdropKind.IMAGE
+    val slicesPlay = moving && cut && animatedSlicesSupported
+    // A cut picture is baked even while it plays: its first frame is what
+    // the keys show until the animation is decoded, and what they keep
+    // should it fail to decode as one.
+    val playing = moving && !cut
+    LaunchedEffect(backdrop, imagePath, slicesPlay, targetW, targetH) {
+        if (!slicesPlay || imagePath == null) {
+            backdrop.animated = null
+            return@LaunchedEffect
+        }
+        val drawable = withContext(Dispatchers.IO) {
+            if (animatedSlicesSupported) decodeAnimatedPicture(imagePath, targetW, targetH) else null
+        }
+        val playable = drawable as? android.graphics.drawable.Animatable
+        playable?.start()
+        backdrop.animated = drawable
+        try {
+            awaitCancellation()
+        } finally {
+            playable?.stop()
+            if (backdrop.animated === drawable) backdrop.animated = null
+        }
+    }
+    // The picture's brightness on the playing slices too (#1222), set on the
+    // one drawable they share rather than decoded again for every step of
+    // the slider.
+    val sliceDrawable = backdrop.animated
+    val sliceBrightness = kb.backgroundImageBrightness.coerceIn(IMAGE_BRIGHTNESS_MIN, 1f)
+    LaunchedEffect(sliceDrawable, sliceBrightness) {
+        val drawable = sliceDrawable ?: return@LaunchedEffect
+        drawable.colorFilter = if (sliceBrightness >= 0.995f) {
+            null
+        } else {
+            android.graphics.ColorMatrixColorFilter(
+                android.graphics.ColorMatrix().apply { setScale(sliceBrightness, sliceBrightness, sliceBrightness, 1f) },
+            )
+        }
+        drawable.invalidateSelf()
+    }
     val context = LocalContext.current
     // A wallpaper change on Android 12+ arrives as a configuration change
     // (the dynamic colours move with it), which is what re-bakes the band.
@@ -158,13 +265,16 @@ internal fun FrostBackdropLoader(
     val blur = frost?.backdropBlur ?: 0f
     val saturation = frost?.saturation ?: 1f
     val brightness = frost?.brightness ?: 0f
+    // The picture's own brightness (#1222), baked in, so glass over it and
+    // a picture on the keys darken with the board.
+    val imageBrightness = kb.backgroundImageBrightness
     val band = frost?.wallpaperBand
     val dark = kb.dark
     // The theme's own colours, for a phone that publishes no wallpaper colours.
     val fallback = listOf(kb.board, kb.accent, kb.key).map { it.toArgb().toLong() and 0xFFFFFFFFL }
     LaunchedEffect(
         backdrop, kind, imagePath, playing, blur, saturation, brightness, band, dark, targetW, targetH,
-        configuration,
+        configuration, imageBrightness,
     ) {
         backdrop.bitmap = when {
             frost == null || kind == null -> null
@@ -172,7 +282,7 @@ internal fun FrostBackdropLoader(
                 null
             } else {
                 BackgroundBitmapCache
-                    .loadFrosted(imagePath, blur, saturation, brightness, targetW, targetH)
+                    .loadFrosted(imagePath, blur, saturation, brightness, targetW, targetH, imageBrightness)
                     ?.asImageBitmap()
             }
             else -> WallpaperBackdrop
@@ -215,12 +325,14 @@ internal fun Modifier.frostLocalBoardBounds(backdrop: FrostBackdrop): Modifier =
  */
 class GlassPaint private constructor(
     private val outline: Outline,
-    private val brush: Brush,
+    private val brush: Brush?,
     private val fill: Brush?,
     /** The lens pressed, for a liquid pane; null draws [brush] either way. */
     private val pressedBrush: Brush?,
     /** True when [LiquidLens] draws this pane, rim of light included, so no [RimPaint] goes over it. */
     val lensed: Boolean,
+    /** A playing picture's slice instead of [brush]; see [FrostBackdrop.animated]. */
+    private val animated: AnimatedSlice? = null,
 ) {
 
     /**
@@ -232,8 +344,38 @@ class GlassPaint private constructor(
      * and at the toolbar.
      */
     fun draw(scope: DrawScope, pressed: Boolean = false) = with(scope) {
-        drawOutline(outline, if (pressed) pressedBrush ?: brush else brush)
+        if (animated != null) {
+            animated.draw(this)
+        } else {
+            val paint = if (pressed) pressedBrush ?: brush else brush
+            if (paint != null) drawOutline(outline, paint)
+        }
         fill?.let { drawOutline(outline, it) }
+    }
+
+    /**
+     * One pane's slice of a playing picture: the shared drawable, clipped to
+     * the pane's outline and moved so its own part of the picture lands on
+     * it. Drawn through the matrix rather than by setting the drawable's
+     * bounds, which every pane shares: the platform reads those when the frame
+     * is rendered, after the last pane set them, while a matrix is recorded
+     * with each pane's own draw. The animation runs on the render thread, so
+     * the panes move with it without being drawn again.
+     */
+    private class AnimatedSlice(
+        private val drawable: android.graphics.drawable.Drawable,
+        private val clip: androidx.compose.ui.graphics.Path,
+        private val matrix: android.graphics.Matrix,
+    ) {
+        fun draw(scope: DrawScope) = with(scope) {
+            clipPath(clip) {
+                val canvas = drawContext.canvas.nativeCanvas
+                val saved = canvas.save()
+                canvas.concat(matrix)
+                drawable.draw(canvas)
+                canvas.restoreToCount(saved)
+            }
+        }
     }
 
     companion object {
@@ -259,27 +401,33 @@ class GlassPaint private constructor(
             pxPerDp: Float = 1f,
             withPress: Boolean = false,
         ): GlassPaint? {
-            val bitmap = backdrop.bitmap ?: return null
-            // Back into the unscaled space the pane draws in (#1299).
-            val layerScale = backdrop.boardScale.takeIf { it > 0f } ?: 1f
-            val board = backdrop.boardBounds.let { measured ->
-                if (layerScale == 1f) {
-                    measured
-                } else {
-                    Rect(
-                        measured.left / layerScale,
-                        measured.top / layerScale,
-                        measured.right / layerScale,
-                        measured.bottom / layerScale,
-                    )
-                }
-            }
+            // A cut picture that plays is drawn moving, over the baked
+            // first frame that stands in until it is decoded (#1394).
+            val moving = backdrop.animated?.takeIf { frost?.cutout == true }
+            val bitmap = backdrop.bitmap
+            if (bitmap == null && moving == null) return null
+            val layerScale = backdrop.layerScale()
+            val board = backdrop.boardBounds.unscaled(layerScale)
             val origin = if (layerScale == 1f) originInRoot else originInRoot / layerScale
-            if (board.isEmpty || bitmap.width == 0 || bitmap.height == 0) return null
-            // Centre-crop, the way the board itself draws the image.
-            val scale = max(board.width / bitmap.width, board.height / bitmap.height)
-            val dx = board.left + (board.width - bitmap.width * scale) / 2f - origin.x
-            val dy = board.top + (board.height - bitmap.height * scale) / 2f - origin.y
+            val pictureW = moving?.intrinsicWidth ?: bitmap?.width ?: 0
+            val pictureH = moving?.intrinsicHeight ?: bitmap?.height ?: 0
+            if (board.isEmpty || pictureW <= 0 || pictureH <= 0) return null
+            // Centre-crop, the way the board itself draws the image, into the
+            // real board's shape where this is a preview of it (#1379).
+            val frame = backdrop.imageFrame(board)
+            val scale = max(frame.width / pictureW, frame.height / pictureH)
+            val dx = frame.left + (frame.width - pictureW * scale) / 2f - origin.x
+            val dy = frame.top + (frame.height - pictureH * scale) / 2f - origin.y
+            // The see-through keys' own colour is the gaps', not a scrim; see below.
+            if (moving != null) {
+                val matrix = android.graphics.Matrix().apply {
+                    setScale(scale, scale)
+                    postTranslate(dx, dy)
+                }
+                val clip = androidx.compose.ui.graphics.Path().apply { addOutline(outline) }
+                return GlassPaint(outline, null, null, null, false, AnimatedSlice(moving, clip, matrix))
+            }
+            if (bitmap == null) return null
             val slice = ImageShader(bitmap, TileMode.Clamp, TileMode.Clamp)
             // Bilinear, not nearest: drawn straight a Paint filters the
             // bitmap, but sampled as a runtime shader's child it is read
@@ -311,8 +459,33 @@ class GlassPaint private constructor(
                 lensed = lens !== slice,
             )
         }
+
+        /**
+         * A pane that shows the board and none of its picture: its colour at
+         * full strength, as it lies under a picture, with its gradient over
+         * that where the board has it. What popups and menus are while the
+         * picture is on the keys, where the board is all there is behind them.
+         * Solid, so what they cover never shows through, as a slice is.
+         */
+        fun ofBoard(backdrop: FrostBackdrop, outline: Outline, originInRoot: Offset, boardFill: BoardFill): GlassPaint {
+            val layerScale = backdrop.layerScale()
+            val board = backdrop.boardBounds.unscaled(layerScale)
+            val gradient = when {
+                boardFill.gradient == null -> null
+                board.isEmpty -> boardFill.gradient.brush()
+                else -> fillBrush(boardFill, board, originInRoot / layerScale)
+            }
+            return GlassPaint(outline, SolidColor(boardFill.color.copy(alpha = 1f)), gradient, null, false)
+        }
     }
 }
+
+/** [FrostBackdrop.boardScale], or 1 where it is not known yet. */
+private fun FrostBackdrop.layerScale(): Float = boardScale.takeIf { it > 0f } ?: 1f
+
+/** Measured through a layer that scales by [scale], back in the unscaled space a pane draws in (#1299). */
+private fun Rect.unscaled(scale: Float): Rect =
+    if (scale == 1f) this else Rect(left / scale, top / scale, right / scale, bottom / scale)
 
 /**
  * The board's fill as a brush in a pane's own coordinates: its flat colour,
@@ -678,18 +851,57 @@ fun Modifier.frostGlass(
     val (kind, radiusDp) = when (surface) {
         FrostSurface.KEYS, FrostSurface.MODIFIER_KEYS, FrostSurface.ENTER_KEY, FrostSurface.SPACE_BAR ->
             kb.keyShapeKind to kb.keyRadiusDp
-        FrostSurface.CHIPS -> kb.chipShapeKind to kb.chipRadiusDp
+        FrostSurface.CHIPS -> chipOutlineKind(kb.chipShapeKind) to kb.chipRadiusDp
         FrostSurface.CARDS -> kb.cardShapeKind to kb.chipRadiusDp
         FrostSurface.TOOLS -> kb.toolShapeKind to kb.toolRadiusDp
         FrostSurface.POPUPS -> kb.popupShapeKind to kb.popupRadiusDp
         FrostSurface.MENUS -> kb.menuShapeKind to kb.popupRadiusDp
         FrostSurface.BARS -> KeyShapeKind.SHARP to 0
     }
-    // A bar runs the full width with nothing beside it, so a rim drew a frame
-    // around the whole strip and a lens bent a wedge into its ends: bars keep
-    // the glass and the grain, frosted, without either.
-    val dressed = if (surface == FrostSurface.BARS) frost.copy(rim = 0f, liquid = false) else frost
-    return frostGlass(dressed, LocalFrostBackdrop.current, shape, sampleBackdrop, kind, radiusDp, kb.boardFill)
+    // With the picture on the keys only, a popup over them is not another
+    // piece of it, which would sit under its letters: it is a pane of the
+    // theme's own glass, rim and grain included, as it was before the picture,
+    // with the board alone behind it.
+    // Nor is any other pane that is not a key (#1675). A clip card made glass
+    // under Glass surfaces showed the piece of the picture that lay under it,
+    // with nothing over it, so a scrolling list was a strip of the picture
+    // sliding behind its cards. The picture is the keys'; a bar, a tool, a
+    // chip or a card stands on the board's colour, as the gaps do.
+    val overCut = frost.cutout && surface !in KEY_SURFACES
+    val dressed = when {
+        // A bar runs the full width with nothing beside it, so a rim drew a
+        // frame around the whole strip and a lens bent a wedge into its ends:
+        // bars keep the glass and the grain, frosted, without either.
+        surface == FrostSurface.BARS -> (if (overCut) frost.popupGlass ?: frost else frost).copy(rim = 0f, liquid = false)
+        overCut -> frost.popupGlass ?: frost
+        else -> frost
+    }
+    // Only popups and menus lay a solid pane of the board under their colour:
+    // they open over the keys, while the rest already sit on the board.
+    val popupPane = overCut && (surface == FrostSurface.POPUPS || surface == FrostSurface.MENUS)
+    val fill = if (popupPane && popupPaneKey(frost) != null) kb.boardFill.copy(alone = true) else kb.boardFill
+    return frostGlass(dressed, LocalFrostBackdrop.current, shape, sampleBackdrop && !overCut, kind, radiusDp, fill)
+}
+
+/** The surfaces that are keys, the only ones a picture on the keys is cut across. */
+private val KEY_SURFACES = setOf(
+    FrostSurface.KEYS,
+    FrostSurface.MODIFIER_KEYS,
+    FrostSurface.ENTER_KEY,
+    FrostSurface.SPACE_BAR,
+)
+
+/**
+ * The colour a popup or menu lays over its pane of the board while the
+ * picture is on the keys; null when it is not, or when the popups were never
+ * panes and keep the popup colour. See `FrostSpec.popupKey`.
+ */
+@Composable
+private fun popupPaneKey(frost: KbFrost): Color? {
+    val key = frost.popupKey ?: return null
+    if (!frost.popupKeyUnlessBlurred) return key
+    val blurs by LocalWindowFrost.current.blurAvailable.collectAsState()
+    return key.takeUnless { blurs }
 }
 
 private data class FrostGlassElement(
@@ -716,6 +928,8 @@ private data class GlassPaintKey(
     val size: Size,
     val origin: Offset,
     val bitmap: ImageBitmap?,
+    val animated: android.graphics.drawable.Drawable?,
+    val aspect: Float?,
     val bounds: Rect,
     val layoutDirection: LayoutDirection,
 )
@@ -728,7 +942,7 @@ private class FrostGlassNode(
     private var lensKind: KeyShapeKind,
     private var lensRadiusDp: Int,
     private var boardFill: BoardFill,
-) : Modifier.Node(), DrawModifierNode, LayoutAwareModifierNode, ObserverModifierNode {
+) : Modifier.Node(), DrawModifierNode, LayoutAwareModifierNode, GlobalPositionAwareModifierNode, ObserverModifierNode {
 
     private var origin = Offset.Zero
     private var builtFor: GlassPaintKey? = null
@@ -770,6 +984,8 @@ private class FrostGlassNode(
     private fun watchBackdrop() {
         observeReads {
             backdrop.bitmap
+            backdrop.animated
+            backdrop.imageAspect
             backdrop.boardBounds
             backdrop.boardScreenOrigin
             backdrop.boardScale
@@ -790,27 +1006,44 @@ private class FrostGlassNode(
         invalidateDraw()
     }
 
+    /**
+     * A pane moved without being placed again: a card in a scrolling list,
+     * whose list moves the item it sits in and leaves the card where it is
+     * inside it (#1675). Its layer moved with the list and its draw was not
+     * run, so the slice it had drawn moved with it, a different part of the
+     * picture in every card, until something else redrew it. Redrawn here
+     * when its place on the board really changed; a preview card scrolling
+     * with its own board keeps its place and is left alone.
+     */
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        val samples = sample && (backdrop.bitmap != null || (frost.cutout && backdrop.animated != null))
+        if (!samples && !boardFill.alone) return
+        if (backdrop.toBoardRoot(coordinates.positionOnScreen()) != origin) invalidateDraw()
+    }
+
     override fun ContentDrawScope.draw() {
         val bitmap = if (sample) backdrop.bitmap else null
-        val bounds = if (sample) backdrop.boardBounds else Rect.Zero
+        val animated = if (sample && frost.cutout) backdrop.animated else null
+        val alone = boardFill.alone
+        val bounds = if (sample || alone) backdrop.boardBounds else Rect.Zero
         // Where this pane is, in the board root's coordinates, found through
         // the screen so a pane in a window of its own (a popup, a menu) lands
         // on the board as truly as a key does. Read at draw, not at placement:
         // a popup window moves to its anchor without its content relaying out.
-        if (sample && bitmap != null && isAttached) {
+        if ((alone || bitmap != null || animated != null) && isAttached) {
             origin = backdrop.toBoardRoot(requireLayoutCoordinates().positionOnScreen())
         }
-        val key = GlassPaintKey(size, origin, bitmap, bounds, layoutDirection)
+        val key = GlassPaintKey(size, origin, bitmap, animated, backdrop.imageAspect, bounds, layoutDirection)
         if (key != builtFor) {
             val outline = shape.createOutline(size, layoutDirection, this)
-            glass = if (bitmap != null) {
-                GlassPaint.of(
+            glass = when {
+                alone -> GlassPaint.ofBoard(backdrop, outline, origin, boardFill)
+                bitmap != null || animated != null -> GlassPaint.of(
                     backdrop, outline, origin, frost, size,
                     lensRadiusPx(lensKind, lensRadiusDp, size, this), boardFill,
                     pxPerDp = density,
                 )
-            } else {
-                null
+                else -> null
             }
             rim = if (glass?.lensed == true) null else RimPaint.of(frost, shape, size, layoutDirection, this)
             grain = GrainPaint.of(frost, outline)
@@ -922,9 +1155,15 @@ val LocalPopupBackdrop = staticCompositionLocalOf { PopupBackdrop() }
 /** Blur under an open glass popup, the same 8 dp FrostKeys uses. */
 private const val POPUP_BACKDROP_BLUR_DP = 8f
 
-/** Whether a glass popup can blur the board under it: Android 12+ (`RenderEffect`), motion allowed. */
-private fun KbTheme.popupBackdropBlurs(surface: FrostSurface): Boolean =
-    frost?.has(surface) == true && !reduceMotion && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+/**
+ * Whether a glass popup blurs the board under it: Android 12+ (`RenderEffect`),
+ * motion allowed, and the theme's Blur the keys behind popups on (#1855).
+ */
+private fun KbTheme.popupBackdropBlurs(surface: FrostSurface): Boolean {
+    val glass = frost ?: return false
+    return glass.has(surface) && glass.blurBehindPopups && !reduceMotion &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+}
 
 /** Counts this popup into [LocalPopupBackdrop] while [visible] and the theme makes [surface] glass. */
 @Composable
@@ -956,15 +1195,24 @@ fun Modifier.popupBackdropBlur(backdrop: PopupBackdrop): Modifier = graphicsLaye
  *
  * Over a backdrop the popup is a pane like any key — it samples the same
  * glass ([frostGlass] finds its place through the screen) — so it takes the
- * letter-key fill and reads as one of them. With no backdrop, it is the
- * theme's popup colour over a board that softens under it
+ * letter-key fill and reads as one of them. With the picture on the keys only
+ * it is a pane of the board, and takes the fill the letter keys had before
+ * theirs went see-through ([popupPaneKey]). Otherwise it is the theme's popup
+ * colour over a board that softens under it
  * ([GlassPopupBackdrop]), or at least the fallback opacity where nothing
  * softens, so a translucent sheet never sits on sharp keys.
+ *
+ * [onPane] false is a sheet drawn without [frostGlass]: with the picture on
+ * the keys it has no pane of the board under it, and keeps the popup colour.
  */
 @Composable
-fun KbTheme.popupFill(surface: FrostSurface): Color {
+fun KbTheme.popupFill(surface: FrostSurface, onPane: Boolean = true): Color {
     val frost = frost?.takeIf { it.has(surface) } ?: return popup
-    if (LocalFrostBackdrop.current.bitmap != null) return key
+    if (frost.cutout) {
+        if (onPane) popupPaneKey(frost)?.let { return it }
+    } else if (LocalFrostBackdrop.current.bitmap != null) {
+        return key
+    }
     if (popupBackdropBlurs(surface)) return popup
     return popup.copy(alpha = max(popup.alpha, frost.fallbackOpacity))
 }

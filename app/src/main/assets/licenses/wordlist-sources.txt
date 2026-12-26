@@ -41,7 +41,8 @@ Word-frequency lists
   Chakma datasets by amlan107 and dipongkar01 (ccp), the eBible Corpus and
   Glot500 (quc), the eBible Corpus with arndri/rohingya-tweet-id and
   freococo/rohingya_asr_audio (rhg), the ETCBC Peshitta Syriac Corpus
-  (syr), and the Cantonese Wikipedia dump with OpenCC (yue). Each keeps
+  (syr), the Kaeshir Dictionary by Izan (izan-majeed/kaeshir-dictionary-data,
+  MIT, ks_latn), and the Cantonese Wikipedia dump with OpenCC (yue). Each keeps
   the licence stated in the data repository's attribution table (CC BY-SA
   4.0 / CC BY-SA 3.0, MIT, Apache-2.0, or public domain).
 
@@ -61,6 +62,24 @@ Chinese word pairs (the Pinyin "Chinese word pairs" pack)
   same subtitles as the FrequencyWords zh_cn list above — and the Leipzig
   Corpora Collection's zho-cn_web_2015 and zho_news_2020 sentences
   (CC BY 4.0), split into words with the CC-CEDICT pinyin pack.
+
+Subtitle word pairs (34 of the downloadable word-pair packs)
+------------------------------------------------------------
+
+  Word-pair and three-word counts, not text, from OpenSubtitles 2018
+  (http://www.opensubtitles.org/) as distributed by OPUS
+  (https://opus.nlpl.eu/; P. Lison and J. Tiedemann, "OpenSubtitles2016:
+  Extracting Large Parallel Corpora from Movie and TV Subtitles", LREC
+  2016), added to the Leipzig and Tatoeba counts of those packs. OPUS
+  distributes the subtitle text for research use; see the data
+  repository's data/README.md ("Subtitle pairs").
+
+Sentence openers (bundled, dictionaries/openers.tsv)
+----------------------------------------------------
+
+  Counts of the words that begin a sentence, not text: Tatoeba
+  (https://tatoeba.org/) — CC BY 2.0 FR. Built by
+  scripts/build_sentence_openers.py in the app repository.
 
 Offensive word lists (optional suggestion filters)
 --------------------------------------------------

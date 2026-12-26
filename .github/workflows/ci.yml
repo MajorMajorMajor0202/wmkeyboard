@@ -15,7 +15,7 @@ env:
   # binary is on the compile classpath and CI never needs a Play SDK.
   WMKB_ENABLE_PLAY_STORE: "false"
   WMKB_ENABLE_GMS: "false"
-  GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx6g -Dorg.gradle.daemon=false
+  GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx7g -Dorg.gradle.daemon=false
 
 jobs:
   test:
@@ -54,6 +54,21 @@ jobs:
       - name: Test the Rust engine
         run: cargo test --release --manifest-path native/wm-engine/Cargo.toml
 
+      # Robolectric fetches its android-all jars from Maven Central on first use
+      # and keeps them under ~/.m2. A 429 or a dropped download there failed
+      # whole runs, so they are cached, keyed by Robolectric's version (which
+      # pins the jars) and the SDK levels the tests ask for.
+      - name: Robolectric version
+        id: robolectric
+        run: echo "version=$(grep -m1 '^robolectric = ' gradle/libs.versions.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Robolectric's Android jars
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ steps.robolectric.outputs.version }}-${{ hashFiles('**/robolectric.properties') }}
+          restore-keys: robolectric-${{ steps.robolectric.outputs.version }}-
+
       - name: Run unit tests
         # `unitTests` and not a bare testIntlDebugUnitTest: :app carries the
         # `languages` flavour and the library modules do not, so no single
@@ -69,13 +84,14 @@ jobs:
           path: '**/build/reports/tests/'
           retention-days: 7
 
-  # Three jobs on separate runners at the same time. The English build is here
+  # Four jobs on separate runners at the same time. The English build is here
   # to prove the localeFilters path still packages, which nothing else would
   # catch before a release was already being cut. The F-Droid one compiles
   # with -Pwmkb.enableFdroid=true, which swaps in the src/nogoogle stand-ins
   # for the ML Kit code and drops Google's SDKs: the only build that compiles
   # them, so the only place a broken stand-in shows up before F-Droid's own
-  # build fails.
+  # build fails. BOOX compiles the otherwise-isolated Onyx backend in a
+  # standard non-Play channel; the release workflow exercises its R8 packaging.
   assemble:
     name: Assemble ${{ matrix.build }} ${{ matrix.language }} debug
     runs-on: ubuntu-latest
@@ -87,6 +103,7 @@ jobs:
           - { build: standard, language: intl }
           - { build: standard, language: en }
           - { build: fdroid, language: intl }
+          - { build: boox, language: en }
     steps:
       - uses: actions/checkout@v7
 
@@ -110,6 +127,7 @@ jobs:
           language='${{ matrix.language }}'
           flags=()
           [ '${{ matrix.build }}' = fdroid ] && flags+=(-Pwmkb.enableFdroid=true)
+          [ '${{ matrix.build }}' = boox ] && flags+=(-Pwmkb.enableOnyxPen=true)
           ./gradlew "assemble${language^}Debug" "${flags[@]}" --stacktrace
 
       - name: Upload APK
@@ -219,6 +237,21 @@ jobs:
       # Scoped to :app because that is where the eval suites live. An
       # unqualified task name would run the filter against every module too,
       # and a Test task whose --tests filter matches nothing fails the build.
+      # Robolectric fetches its android-all jars from Maven Central on first use
+      # and keeps them under ~/.m2. A 429 or a dropped download there failed
+      # whole runs, so they are cached, keyed by Robolectric's version (which
+      # pins the jars) and the SDK levels the tests ask for.
+      - name: Robolectric version
+        id: robolectric
+        run: echo "version=$(grep -m1 '^robolectric = ' gradle/libs.versions.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Robolectric's Android jars
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ steps.robolectric.outputs.version }}-${{ hashFiles('**/robolectric.properties') }}
+          restore-keys: robolectric-${{ steps.robolectric.outputs.version }}-
+
       - name: Run evals
         run: >
           ./gradlew :app:testIntlDebugUnitTest
@@ -237,6 +270,10 @@ jobs:
       - uses: actions/checkout@v7
 
       - run: python3 scripts/check_icu_regexes.py
+
+      # Shares the runner, being as quick: that a pull of Play's translations
+      # keeps the ones people wrote.
+      - run: python3 tools/i18n/test_pull.py
 
   docs:
     name: Docs build

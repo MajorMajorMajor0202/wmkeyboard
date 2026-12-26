@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">آپ کی شناخت</string>
+    <string name="core_content_clip_entity_custom_tag">ملاپ</string>
     <string name="core_content_clip_entity_email_label">ای میل پتہ</string>
     <string name="core_content_clip_entity_email_tag">ای میل</string>
     <string name="core_content_clip_entity_otp_label">ایک بار استعمال ہونے والا کوڈ</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">مونو</string>
     <string name="core_content_selection_macro_chat_strike">اسٹرائیک</string>
     <string name="core_content_selection_macro_colour">رنگ</string>
+    <string name="core_content_selection_macro_convert_script">اسکرپٹ تبدیل کریں</string>
     <string name="core_content_selection_macro_copy">کاپی کریں</string>
     <string name="core_content_selection_macro_deepl_write">DeepL رائٹ</string>
     <string name="core_content_selection_macro_digits_latin">ہندسے</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">شیئر کریں</string>
     <string name="core_content_selection_macro_sms">پیغام</string>
     <string name="core_content_selection_macro_snippet">اسنیپیٹ</string>
+    <string name="core_content_selection_macro_stats">شمار</string>
     <string name="core_content_selection_macro_strip_trackers">ٹریکرز ہٹائیں</string>
     <string name="core_content_selection_macro_switch_script">اسکرپٹ تبدیل کریں</string>
     <string name="core_content_selection_macro_time_zones">زونز</string>
@@ -220,7 +226,7 @@
     <string name="core_content_snippet_text_skipped_line">لائن %1$d پر موجود اسنیپ کو چھوڑ دیا گیا، جس میں ایک غلطی تھی</string>
     <string name="core_content_snippet_text_unknown_link">\@link کا نام %1$s ہے، اور یہاں کوئی اقتباس اس ٹرگر کا حامل نہیں ہے</string>
     <string name="core_content_snippet_text_unknown_picture">\@picture کا نام %1$s ہے، جسے کوئی بھی سنپٹ استعمال نہیں کرتا۔ سنپٹ کے اپنے ایڈیٹر میں تصاویر شامل کریں</string>
-    <string name="core_content_snippet_text_unknown_setting">کی بورڈ سیٹنگ %1$s کو نہیں جانتا۔ اقتباس کے متن کو @ سے شروع کرنے کے لیے، اس کے بجائے \@ لکھیں</string>
+    <string name="core_content_snippet_text_unknown_setting">کی بورڈ سیٹنگ %1$s کو نہیں جانتا۔ اقتباس کے متن کو @ سے شروع کرنے کے لیے، اس کے بجائے \\@ لکھیں</string>
     <string name="core_content_snippet_var_app_info">اس ایپ کا نام جس میں آپ ٹائپ کرتے ہیں</string>
     <string name="core_content_snippet_var_battery_info">بیٹری کا چارج، مثال کے طور پر 85%</string>
     <string name="core_content_snippet_var_clip_info">کلپ بورڈ کا تازہ ترین اندراج</string>
@@ -256,6 +262,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">ایپ نے ایک اسٹیکر گرا دیا۔ اسٹیکر کسی امیج فائل کا نام نہیں بتاتا۔</string>
     <string name="core_content_sticker_repair_none_listed">پیک فائل میں کوئی اسٹیکر درج نہیں ہے۔</string>
+    <string name="core_content_sticker_repair_not_downloaded">ایپ نے \"%1$s\" کو ہٹا دیا۔ اسے ڈاؤن لوڈ نہیں کیا جا سکا۔</string>
     <string name="core_content_sticker_repair_not_saved">ایپ نے \"%1$s\" کو گرا دیا ہے۔ ایپ اسے محفوظ نہیں کر سکتی۔</string>
     <string name="core_content_todo_reminder_done">ہو گیا</string>
     <string name="core_content_todo_reminder_title">کرنے کے کام</string>

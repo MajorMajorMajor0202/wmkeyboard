@@ -41,8 +41,18 @@ class IconPackStore(private var baseDir: File?) {
     private val packs = ArrayList<IconPack>()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    /** packId → parsed icons, dropped whenever that pack changes. */
-    private val artCache = HashMap<String, Map<String, IconArt>>()
+    /**
+     * packId → parsed icons, dropped whenever that pack changes, and the
+     * least recently used dropped past [MAX_PARSED_PACKS]. The keyboard's
+     * themes panel parses every pack it shows a card for, and with no bound
+     * a scroll through the installed packs kept each of them parsed for the
+     * life of the process. A pack dropped is parsed again on its next use,
+     * which every caller already does off the main thread.
+     */
+    private val artCache = object : LinkedHashMap<String, Map<String, IconArt>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<String, IconArt>>?): Boolean =
+            size > MAX_PARSED_PACKS
+    }
 
     private val _revision = MutableStateFlow(0)
 
@@ -92,7 +102,17 @@ class IconPackStore(private var baseDir: File?) {
         private const val FORMAT_VERSION = 1
 
         const val DIR_NAME = "iconpacks"
-        const val MAX_PACKS = 20
+
+        /**
+         * Installed packs at most. Packs are small (a few hundred icons, an
+         * archive of 24 MB at the very most) and only the ones in use are
+         * parsed, [MAX_PARSED_PACKS] of them at a time, so this is about the
+         * list staying a list. It was 20, which people collecting packs met.
+         */
+        const val MAX_PACKS = 100
+
+        /** Packs kept parsed at once; see [artCache]. */
+        private const val MAX_PARSED_PACKS = 12
 
         /**
          * The pack a single-slot SVG import lands in. Reserved so "import one
@@ -394,26 +414,49 @@ class IconPackStore(private var baseDir: File?) {
         val dir = baseDir ?: return
         val file = manifestFile() ?: return
         var readable = true
+        var dropped = false
         if (file.exists()) {
             readable = runCatching {
-                val snapshot = json.decodeFromString<Snapshot>(file.readText())
-                packs.addAll(snapshot.packs.take(MAX_PACKS))
+                val listed = json.decodeFromString<Snapshot>(file.readText()).packs
+                val plain = withoutPaths(listed)
+                dropped = plain != listed
+                packs.addAll(plain.take(MAX_PACKS))
             }.isSuccess
         }
         // A manifest that exists but won't parse means we don't know what the
         // directories hold — sweeping them would destroy the user's icons on
         // the strength of a bad read.
-        reconcile(dir, sweepUnknown = readable)
+        reconcile(dir, sweepUnknown = readable, dropped = dropped)
         _revision.value++
     }
+
+    /**
+     * [listed] without any pack or slot that could name a path.
+     *
+     * A restored backup or a sync brings a manifest this app may not have
+     * written, and its ids and slots go straight into paths. A pack called
+     * `../..` would have [reconcile] delete the app's own files, so this runs
+     * before anything else reads the list. Every pack id the app makes is free
+     * of dots and slashes; a slot has dots of its own (`key.shift`).
+     */
+    private fun withoutPaths(listed: List<IconPack>): List<IconPack> =
+        listed.filter { isPlainId(it.id) }.map { pack ->
+            val slots = pack.slots.filter { slot -> slot.isNotBlank() && slot.none { it == '/' || it == '\\' } }
+            if (slots.size == pack.slots.size) pack else pack.copy(slots = slots)
+        }
+
+    private fun isPlainId(id: String): Boolean = id.isNotBlank() && id.none { it == '.' || it == '/' || it == '\\' }
 
     /**
      * Makes the manifest and the files on disk agree: slots without a file are
      * dropped, files and directories nothing references are deleted. Staging
      * directories belong to an import in flight and are left alone.
+     *
+     * [dropped] is whether [withoutPaths] left something out, so the manifest
+     * is saved without it.
      */
-    private fun reconcile(dir: File, sweepUnknown: Boolean) {
-        var changed = false
+    private fun reconcile(dir: File, sweepUnknown: Boolean, dropped: Boolean) {
+        var changed = dropped
         for (i in packs.indices) {
             val pack = packs[i]
             val packDir = File(dir, pack.id)

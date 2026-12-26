@@ -18,6 +18,7 @@ import com.wasimaster.wmkeyboard.core.providers.ProviderTool
 import com.wasimaster.wmkeyboard.core.settings.ProviderEdits
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import com.wasimaster.wmkeyboard.core.settings.providerCredential
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.ime.homeassistant.ToolHaHttp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -103,11 +104,14 @@ object HaSignIn {
             val id = HaAuth.credentialOf(callback.state)
             val credential = repository.settings.first().providerCredential(id)
             val expected = credential?.extra?.get(HomeKeys.AUTH_STATE).orEmpty()
-            if (credential == null || expected.isEmpty() || HaAuth.nonceOf(expected) != HaAuth.nonceOf(callback.state)) {
+            if (credential == null || !HaAuth.sameState(expected, callback.state)) {
                 _status.value = Status.Failed(app.getString(com.wasimaster.wmkeyboard.R.string.ha_sign_in_state_mismatch))
                 return@launch
             }
-            val base = HaAuth.baseOf(callback.state) ?: baseOf(credential)
+            // The server the sign-in was started against, from the state saved
+            // here. A link can be opened by anything, so it never picks the
+            // address the code and the new tokens go to.
+            val base = HaAuth.baseOf(expected) ?: baseOf(credential)
             if (base == null) {
                 _status.value = Status.Failed(app.getString(com.wasimaster.wmkeyboard.R.string.ha_sign_in_no_server))
                 return@launch
@@ -122,7 +126,7 @@ object HaSignIn {
                 repository.setHaEnabled(true)
                 _status.value = Status.SignedIn(instance?.name ?: credential.name.ifBlank { "Home" })
             } catch (e: HaHttpException) {
-                _status.value = Status.Failed(app.getString(com.wasimaster.wmkeyboard.R.string.ha_sign_in_refused, e.status))
+                _status.value = Status.Failed(app.safeString(com.wasimaster.wmkeyboard.R.string.ha_sign_in_refused, e.status))
             } catch (e: IOException) {
                 _status.value = Status.Failed(e.message ?: app.getString(com.wasimaster.wmkeyboard.R.string.ha_sign_in_unreachable))
             }

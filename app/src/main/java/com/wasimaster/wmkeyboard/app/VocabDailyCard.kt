@@ -43,12 +43,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.core.ui.toolAccentColor
 import com.wasimaster.wmkeyboard.core.vocab.VocabIndexCache
 import com.wasimaster.wmkeyboard.core.vocab.VocabPacks
@@ -64,6 +64,8 @@ import kotlinx.coroutines.withContext
 private data class DailyPick(
     val word: VocabWord?,
     val packId: String?,
+    /** The pack's language, whose voice reads the word. */
+    val packLang: String? = null,
     val hasPacks: Boolean,
     val dismissed: Boolean = false,
 ) {
@@ -217,7 +219,7 @@ private fun VocabDailyBody(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { speakVocabWord(context, settings.value, speaker, word) }) {
+                IconButton(onClick = { speakVocabWord(context, settings.value, speaker, word, current.packLang) }) {
                     Icon(Icons.AutoMirrored.Outlined.VolumeUp, contentDescription = stringResource(R.string.vocab_word_speak_desc))
                 }
                 VocabDismissButton(putAway)
@@ -277,7 +279,8 @@ private suspend fun drawWordOfTheDay(filesDir: File, slot: Int, translationCodes
     if (index.isEmpty) return DailyPick(null, null, hasPacks = false)
     val lemma = progress.wordOfTheDay(slot, index.lemmas)
     progress.save()
-    return DailyPick(lemma?.let { index.lookup(it) }, lemma?.let { index.packOf(it)?.id }, hasPacks = true)
+    val pack = lemma?.let { index.packOf(it) }
+    return DailyPick(lemma?.let { index.lookup(it) }, pack?.id, pack?.langId, hasPacks = true)
 }
 
 private fun vocabCardTitle(interval: VocabWordInterval): Int =

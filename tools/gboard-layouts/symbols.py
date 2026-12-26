@@ -16,7 +16,10 @@ layers:
 - Gboard's =\\< and ?123 keys flip between the two pages;
 - its two bottom rows give way to the house symbols bottom row
   (ABC , 🌐 space . ⏎), which the keyboard rearranges by the user's settings;
-- a key's long-press data is kept, its separate long-press labels are not.
+- a key's long-press data is kept, its separate long-press labels are not;
+- the second page's comma and full stop are < and >, as Gboard has them
+  (#1598, #1560). They keep the comma's and the full stop's roles, so the
+  settings move them as they move those two on the pages before.
 
 Where several of Gboard's keyboards produce the file's variant for the same
 language with different pages, the commonest rendering wins.
@@ -181,7 +184,45 @@ def house_page(rows, second):
         if keys:
             out.append(keys)
     out.append(HOUSE_BOTTOM)
-    return {"rows": out}
+    page = {"rows": out}
+    if second:
+        angle_brackets(page)
+    return page
+
+
+ANGLE_HOLDS = {"<": ["≤", "«", "‹"], ">": ["≥", "»", "›"]}
+
+
+def angle_brackets(page):
+    """[page] with < and > in its bottom row's comma and full stop seats, where
+    Gboard keeps them (#1598).
+
+    A page with no { is a script's own (gb_bo_tibetan_alphabetical's second
+    page is all Tibetan) and is left alone. A right-to-left page draws { and types }
+    (and the like) so the field shows it the right way round; < and > follow
+    that pairing. Returns whether anything changed.
+    """
+    keys = [k for row in page["rows"] for k in row]
+    brace = next((k for k in keys if k.get("label") == "{"), None)
+    if brace is None or any((k.get("output") or k.get("label")) == "<" for k in keys):
+        return False
+    mirrored = (brace.get("output") or "{") == "}"
+    seats = {"Comma": ("<", ">"), "Period": (">", "<")}
+    bottom = []
+    for key in page["rows"][-1]:
+        seat = seats.get(key.get("role"))
+        if seat is None:
+            bottom.append(key)
+            continue
+        label, twin = seat
+        angle = {"label": label}
+        if mirrored:
+            angle["output"] = twin
+        angle["longPress"] = ANGLE_HOLDS[twin if mirrored else label]
+        angle["role"] = key["role"]
+        bottom.append(angle)
+    page["rows"][-1] = bottom
+    return True
 
 
 def render(entry):

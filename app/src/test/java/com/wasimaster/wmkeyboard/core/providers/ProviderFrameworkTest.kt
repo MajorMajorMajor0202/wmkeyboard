@@ -8,6 +8,7 @@ import com.wasimaster.wmkeyboard.core.settings.DeepLSettings
 import com.wasimaster.wmkeyboard.core.settings.GifSettings
 import com.wasimaster.wmkeyboard.core.settings.GifSourceMode
 import com.wasimaster.wmkeyboard.core.settings.KeyboardSettings
+import com.wasimaster.wmkeyboard.core.settings.OcrEngine
 import com.wasimaster.wmkeyboard.core.settings.ProviderEdits
 import com.wasimaster.wmkeyboard.core.settings.ProviderProblem
 import com.wasimaster.wmkeyboard.core.settings.ProviderSettings
@@ -24,6 +25,7 @@ import com.wasimaster.wmkeyboard.core.settings.preferringEngine
 import com.wasimaster.wmkeyboard.core.settings.withProviderChoices
 import com.wasimaster.wmkeyboard.core.settings.assistHome
 import com.wasimaster.wmkeyboard.core.settings.homes
+import com.wasimaster.wmkeyboard.core.settings.ocrEngineFromList
 import com.wasimaster.wmkeyboard.core.settings.providerChain
 import com.wasimaster.wmkeyboard.core.settings.providerChoices
 import com.wasimaster.wmkeyboard.core.settings.providerCredentials
@@ -278,7 +280,46 @@ class ProviderFrameworkTest {
             webSearch = WebSearchSettings(braveApiKey = "b", tavilyApiKey = "t"),
             selfHosted = SelfHostedSettings(searxUrl = "https://sx"),
         )
-        assertEquals(listOf("searxng", "tavily", "brave"), ids(s.providerChain(ProviderTool.SEARCH, play)))
+        assertEquals(listOf("searxng", "tavily", "brave", "metasearch"), ids(s.providerChain(ProviderTool.SEARCH, play)))
+    }
+
+    @Test
+    fun `search works with nothing set up`() {
+        // Brave may come first, on a build that carries its key.
+        assertEquals("metasearch", ids(KeyboardSettings().providerChain(ProviderTool.SEARCH, fdroid)).last())
+        assertTrue("metasearch" in KeyboardSettings().resolveProviders(ProviderTool.SEARCH, fdroid).map { it.typeId })
+    }
+
+    @Test
+    fun `a plugin row is usable only while its plugin is, and is offered by name`() {
+        var on = true
+        val key = "plugin:com.example.ddg/search/web"
+        PluginProviders.install(object : PluginProviders.Directory {
+            override fun rows() = listOf(PluginProviders.Row(key, ProviderTool.SEARCH, "DDG", "", "DDG plugin", runnable = on))
+            override fun call(key: String, request: kotlinx.serialization.json.JsonObject, isActive: () -> Boolean) =
+                kotlinx.serialization.json.JsonNull
+        })
+        val chain = ProviderChain(listOf(PluginProviders.entry(key)))
+        val s = KeyboardSettings(providers = ProviderSettings(chains = mapOf(ProviderTool.SEARCH to chain)))
+        val row = s.resolveProviders(ProviderTool.SEARCH, play, all = true).single()
+        assertEquals(null, row.problem)
+        assertEquals("DDG", row.customName)
+        on = false
+        assertEquals(ProviderProblem.PLUGIN_OFF, s.resolveProviders(ProviderTool.SEARCH, play, all = true).single().problem)
+        // Never offered as a bare kind; by name, until the list has it.
+        assertFalse(ProviderTypes.PLUGIN in ProviderCatalog.addable(ProviderTool.SEARCH, ProviderChain(), play))
+        assertEquals(listOf(key), ProviderCatalog.addablePlugins(ProviderTool.SEARCH, ProviderChain(), play).map { it.key })
+        assertTrue(ProviderCatalog.addablePlugins(ProviderTool.SEARCH, chain, play).isEmpty())
+        assertTrue(ProviderCatalog.addablePlugins(ProviderTool.TRANSLATE, ProviderChain(), play).isEmpty())
+    }
+
+    @Test
+    fun `a search list saved before the metasearch gains it, once`() {
+        val before = ProviderChain(listOf(ProviderEntry("tavily")), known = listOf("searxng", "tavily", "brave"))
+        assertEquals(listOf("tavily", "metasearch"), before.withNewTypes(ProviderTool.SEARCH).entries.map { it.typeId })
+        // Removed by the user after it came: stamped as known, so it stays away.
+        val removed = before.copy(known = before.known + "metasearch")
+        assertEquals(listOf("tavily"), removed.withNewTypes(ProviderTool.SEARCH).entries.map { it.typeId })
     }
 
     @Test
@@ -467,10 +508,15 @@ class ProviderFrameworkTest {
     }
 
     @Test
-    fun `the OCR tool's old online reader becomes its list, and a vision reader needs a model`() {
+    fun `the OCR tool's old engine and online reader become its list, and a vision reader needs a model`() {
         val s = KeyboardSettings(scanner = ScannerSettings(ocrOnlineUrl = "https://api", ocrOnlineModel = "", ocrOnlineKey = "k"))
-        assertEquals(listOf("vision_ocr"), ids(s.providerChain(ProviderTool.OCR, play)))
-        val row = s.resolveProviders(ProviderTool.OCR, play, all = true).single()
+        assertEquals(listOf("ocr_on_device", "vision_ocr"), ids(s.providerChain(ProviderTool.OCR, play)))
+        assertEquals(OcrEngine.AUTO, s.ocrEngineFromList(play, OcrEngine.AUTO))
+        val online = s.copy(scanner = s.scanner.copy(ocrEngine = OcrEngine.ONLINE))
+        val chain = online.providerChain(ProviderTool.OCR, play)
+        assertEquals(listOf("vision_ocr", "ocr_on_device"), ids(chain))
+        assertFalse(chain.entries.last().enabled)
+        val row = s.resolveProviders(ProviderTool.OCR, play, all = true).single { it.typeId == "vision_ocr" }
         assertEquals(ProviderProblem.NEEDS_MODEL, row.problem)
         assertEquals("k", row.apiKey)
         assertTrue(KeyboardSettings().providerChain(ProviderTool.PHOTO_TRANSLATE, play).entries.isEmpty())
@@ -525,7 +571,10 @@ class ProviderFrameworkTest {
         val gif = { env: ProviderEnv -> ProviderCatalog.addable(ProviderTool.GIF, ProviderChain(), env).map { it.id } }
         assertEquals(gif(play), gif(fdroid))
         assertEquals(gif(play), gif(github))
-        assertEquals(ProviderTypes.serving(ProviderTool.GIF).map { it.id }, gif(play))
+        // Every kind that serves GIFs but a plugin's, which is offered row by row under the plugin's own name.
+        val kinds = ProviderTypes.serving(ProviderTool.GIF)
+        assertTrue(ProviderTypes.PLUGIN in kinds)
+        assertEquals((kinds - ProviderTypes.PLUGIN).map { it.id }, gif(play))
     }
 
     @Test

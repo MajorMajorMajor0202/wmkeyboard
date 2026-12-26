@@ -12,7 +12,9 @@ package com.wasimaster.wmkeyboard.core.script
  *
  * englishName is the IANA language subtag registry's description of the tag,
  * qualified by its script and region subtags where it has them: "Adyghe
- * (Latin)" rather than "ady-Latn". displayName is the same string rather than
+ * (Latin)" rather than "ady-Latn". Region names take a political side in the
+ * registry ("Taiwan, Province of China" for TW); use the short CLDR name
+ * ("Taiwan") instead, as Android's own locale names do. displayName is the same string rather than
  * the endonym the hand-written entries carry, and that is an honest gap rather
  * than an oversight - there is no endonym source covering 480 minority
  * languages, and a wrong endonym is worse than an English name for someone
@@ -1176,6 +1178,7 @@ object KeymanLanguages {
             layoutIds = listOf(
                 "asset_kmn_esperanto_sava_eujao",
                 "asset_kmn_sxava",
+                "asset_kmn_sxava_eo",
             ),
         ),
         LanguageDef(
@@ -1227,10 +1230,7 @@ object KeymanLanguages {
             englishName = "Adamawa Fulfulde",
             script = ScriptId.ARABIC,
             localeTag = "fub",
-            layoutIds = listOf(
-                "asset_kmn_el_pan_sahelian",
-                "asset_kmn_fulfulde_ajami_qwerty",
-            ),
+            layoutIds = listOf("asset_kmn_fulfulde_ajami_qwerty"),
         ),
         LanguageDef(
             id = "fub-Latn",
@@ -1238,7 +1238,10 @@ object KeymanLanguages {
             englishName = "Adamawa Fulfulde (Latin)",
             script = ScriptId.LATIN,
             localeTag = "fub-Latn",
-            layoutIds = listOf("asset_kmn_fulfulde_latin_qwerty"),
+            layoutIds = listOf(
+                "asset_kmn_el_pan_sahelian",
+                "asset_kmn_fulfulde_latin_qwerty",
+            ),
         ),
         LanguageDef(
             id = "gaw",
@@ -2314,8 +2317,8 @@ object KeymanLanguages {
         ),
         LanguageDef(
             id = "nan-Latn-TW",
-            displayName = "Min Nan Chinese (Latin, Taiwan, Province of China)",
-            englishName = "Min Nan Chinese (Latin, Taiwan, Province of China)",
+            displayName = "Min Nan Chinese (Latin, Taiwan)",
+            englishName = "Min Nan Chinese (Latin, Taiwan)",
             script = ScriptId.LATIN,
             localeTag = "nan-Latn-TW",
             layoutIds = listOf(
@@ -2434,7 +2437,6 @@ object KeymanLanguages {
             script = ScriptId.CANADIAN_ABORIGINAL_SYLLABICS,
             localeTag = "oj",
             layoutIds = listOf(
-                "asset_kmn_fv_anishinaabemowin",
                 "asset_kmn_fv_ojibwa_ifinal",
                 "asset_kmn_fv_ojibwa_ifinal_rdot",
                 "asset_kmn_fv_ojibwa_rdot",
@@ -3927,7 +3929,6 @@ object KeymanLanguages {
         "eo" to listOf(
             "asset_kmn_eo_plus",
             "asset_kmn_esperuni",
-            "asset_kmn_sxava_eo",
         ),
         "es" to listOf(
             "asset_kmn_basic_kbdes",
@@ -4108,7 +4109,6 @@ object KeymanLanguages {
         ),
         "my" to listOf(
             "asset_kmn_basic_kbdmyan",
-            "asset_kmn_shan",
             "asset_kmn_sil_myanmar_my3",
             "asset_kmn_sil_myanmar_mywinext",
         ),
@@ -4135,6 +4135,7 @@ object KeymanLanguages {
             "asset_kmn_dine_bizaad",
             "asset_kmn_fv_dine_bizaad",
         ),
+        "oj-Latn" to listOf("asset_kmn_fv_anishinaabemowin"),
         "or" to listOf(
             "asset_kmn_basic_kbdinori",
             "asset_kmn_nlci_oriya_winscript",
@@ -4193,6 +4194,7 @@ object KeymanLanguages {
             "asset_kmn_basic_kbdsmsno",
         ),
         "shn" to listOf(
+            "asset_kmn_shan",
             "asset_kmn_shan_thailayout",
             "asset_kmn_sil_shan",
         ),

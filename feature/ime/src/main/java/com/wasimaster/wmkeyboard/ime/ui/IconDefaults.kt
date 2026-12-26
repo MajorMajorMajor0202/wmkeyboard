@@ -1,5 +1,8 @@
 package com.wasimaster.wmkeyboard.ime.ui
 
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Code
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.LibraryAdd
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Memory
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.wasimaster.wmkeyboard.core.icons.IconSlots
@@ -21,6 +24,7 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.TextSn
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.Undo
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.VolumeUp
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.BugReport
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Notifications
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.RecordVoiceOver
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Apps
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.AspectRatio
@@ -69,6 +73,7 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.GraphicEq
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.GridView
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.HighlightAlt
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.History
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Home
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.HomeIotDevice
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ImageSearch
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Interests
@@ -86,7 +91,11 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Language
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.LocationOn
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Mic
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.MusicNote
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.OpenInBrowser
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Palette
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SwapVert
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ToggleOn
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Tv
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Password
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Pets
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Phonelink
@@ -108,9 +117,11 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SentimentSatisfied
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Settings
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SmartButton
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Speed
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Star
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.NetworkCheck
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Spellcheck
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SportsSoccer
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Subtitles
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SwapHoriz
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.TextFormat
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Translate
@@ -118,6 +129,8 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.TravelExplore
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Tune
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.VerticalSplit
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Vibration
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ViewCarousel
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.VpnKey
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ViewHeadline
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.VisibilityOff
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
@@ -149,6 +162,11 @@ object IconDefaults {
         ToolbarTool.RECENT_COPIES -> Icons.Outlined.History
         ToolbarTool.LEAVE_FIELD -> Icons.Outlined.Close
         ToolbarTool.SCREENSHOT -> Icons.Outlined.Screenshot
+        ToolbarTool.SYSTEM_BACK -> Icons.AutoMirrored.Outlined.ArrowBack
+        ToolbarTool.SYSTEM_HOME -> Icons.Outlined.Home
+        ToolbarTool.SYSTEM_RECENTS -> Icons.Outlined.ViewCarousel
+        ToolbarTool.SYSTEM_NOTIFICATIONS -> Icons.Outlined.Notifications
+        ToolbarTool.SYSTEM_QUICK_SETTINGS -> Icons.Outlined.ToggleOn
         ToolbarTool.PRIVACY_SHADE -> Icons.Outlined.Blinds
         ToolbarTool.QUICK_NOTE -> Icons.Outlined.EditNote
         ToolbarTool.DEBUG_INFO -> Icons.Outlined.BugReport
@@ -213,10 +231,16 @@ object IconDefaults {
         // The settings app's own Statistics glyph, so the tool and the row it
         // opens look like the same thing.
         ToolbarTool.STATISTICS -> Icons.Outlined.QueryStats
+        ToolbarTool.RESOURCES -> Icons.Outlined.Memory
         ToolbarTool.FIND_REPLACE -> Icons.Outlined.FindReplace
         ToolbarTool.NOTES -> Icons.AutoMirrored.Outlined.StickyNote2
         ToolbarTool.TODO -> Icons.Outlined.Checklist
         ToolbarTool.WM_PASS -> Icons.Outlined.Key
+        ToolbarTool.WM_CHROMA -> Icons.Outlined.Palette
+        ToolbarTool.REMOTE -> Icons.Outlined.Tv
+        ToolbarTool.BROWSER -> Icons.Outlined.OpenInBrowser
+        ToolbarTool.PASSWORD_MANAGER -> Icons.Outlined.VpnKey
+        ToolbarTool.SUGGESTION_BAR -> Icons.Outlined.Subtitles
         ToolbarTool.LOCATION -> Icons.Outlined.LocationOn
         ToolbarTool.CLOCK -> Icons.Outlined.Schedule
         ToolbarTool.HOME_ASSISTANT -> Icons.Outlined.HomeIotDevice
@@ -245,6 +269,9 @@ object IconDefaults {
         ToolbarTool.CURSOR_END -> Icons.AutoMirrored.Outlined.LastPage
         ToolbarTool.HIDE_KEYBOARD -> Icons.Outlined.KeyboardHide
         ToolbarTool.LANGUAGE -> Icons.Outlined.Language
+        ToolbarTool.LANGUAGE_LAYOUT -> Icons.Outlined.Keyboard
+        // A face, as the tab's own ^_^ is one.
+        ToolbarTool.KAOMOJI -> Icons.Outlined.SentimentSatisfied
         ToolbarTool.PAGE_UP -> Icons.Outlined.KeyboardDoubleArrowUp
         ToolbarTool.PAGE_DOWN -> Icons.Outlined.KeyboardDoubleArrowDown
         ToolbarTool.SELECT_WORD -> Icons.Outlined.HighlightAlt
@@ -258,6 +285,14 @@ object IconDefaults {
         ToolbarTool.COPY -> Icons.Outlined.ContentCopy
         ToolbarTool.CUT -> Icons.Outlined.ContentCut
         ToolbarTool.PASTE -> Icons.Outlined.ContentPaste
+        ToolbarTool.TYPE_CLIPBOARD -> Icons.Outlined.ContentPaste
+        // #1907's actions: the keys going between two boxes, a note to write,
+        // the delete key, copies stacking up, code turned back into text.
+        ToolbarTool.FOCUS_SWITCH -> Icons.Outlined.SwapVert
+        ToolbarTool.WRITE_CLIP -> Icons.Outlined.EditNote
+        ToolbarTool.DELETE_WORD -> Icons.AutoMirrored.Outlined.Backspace
+        ToolbarTool.CLIP_COLLECT -> Icons.Outlined.LibraryAdd
+        ToolbarTool.DECODE_SELECTION -> Icons.Outlined.Code
         // Material's own "quick reply": a speech bubble with a flash in it,
         // which is exactly what this tool does.
         ToolbarTool.AI_REPLY -> Icons.Outlined.Quickreply
@@ -361,6 +396,8 @@ object IconDefaults {
         put(IconSlots.EMOJI_TAB_SEARCH, Icons.Outlined.Search)
         put(IconSlots.EMOJI_TAB_RECENT, Icons.Outlined.Schedule)
         put(IconSlots.EMOJI_TAB_MOST_USED, Icons.Outlined.BarChart)
+        put(IconSlots.EMOJI_TAB_SUGGESTED, Icons.Outlined.AutoAwesome)
+        put(IconSlots.EMOJI_TAB_FAVOURITES, Icons.Outlined.Star)
         for (category in IconSlots.EMOJI_CATEGORIES) {
             put(IconSlots.forEmojiCategory(category), forEmojiCategory(category))
         }

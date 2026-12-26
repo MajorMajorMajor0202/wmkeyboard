@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,11 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.media.gallery.AlbumKind
+import com.wasimaster.wmkeyboard.core.media.gallery.AlbumSort
 import com.wasimaster.wmkeyboard.core.media.gallery.GalleryAlbum
 import com.wasimaster.wmkeyboard.core.media.gallery.GallerySentHistory
 import com.wasimaster.wmkeyboard.core.media.gallery.GalleryQuality
@@ -40,6 +41,9 @@ import com.wasimaster.wmkeyboard.core.settings.GallerySettings
 import com.wasimaster.wmkeyboard.core.settings.GalleryTapAction
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.ime.gallery.immich.ImmichClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -92,6 +96,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     ),
                     selected = settings.watch { it.gallery.tapAction },
                     default = d.tapAction,
+                    info = stringResource(R.string.gallery_tap_info),
                 ) { v -> update { it.copy(tapAction = v) } }
             }
             item {
@@ -101,6 +106,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     options = (GallerySettings.MIN_COLUMNS..GallerySettings.MAX_COLUMNS).map { it to it.toString() },
                     selected = settings.watch { it.gallery.columns },
                     default = d.columns,
+                    info = stringResource(R.string.gallery_columns_info),
                 ) { v -> update { it.copy(columns = v) } }
             }
             item {
@@ -109,6 +115,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     stringResource(R.string.gallery_camera_tile_subtitle),
                     settings.watch { it.gallery.cameraTile },
                     default = d.cameraTile,
+                    info = stringResource(R.string.gallery_camera_tile_info),
                 ) { v -> update { it.copy(cameraTile = v) } }
             }
             item {
@@ -117,6 +124,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     stringResource(R.string.gallery_show_videos_subtitle),
                     settings.watch { it.gallery.showVideos },
                     default = d.showVideos,
+                    info = stringResource(R.string.gallery_show_videos_info),
                 ) { v -> update { it.copy(showVideos = v) } }
             }
             item(level = SettingLevel.ADVANCED) {
@@ -125,6 +133,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     stringResource(R.string.gallery_scrubber_subtitle),
                     settings.watch { it.gallery.dateScrubber },
                     default = d.dateScrubber,
+                    info = stringResource(R.string.gallery_scrubber_info),
                 ) { v -> update { it.copy(dateScrubber = v) } }
             }
             item(level = SettingLevel.ADVANCED) {
@@ -133,6 +142,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     stringResource(R.string.gallery_start_expanded_subtitle),
                     settings.watch { it.gallery.startExpanded },
                     default = d.startExpanded,
+                    info = stringResource(R.string.gallery_start_expanded_info),
                 ) { v -> update { it.copy(startExpanded = v) } }
             }
             item(level = SettingLevel.ADVANCED) {
@@ -141,7 +151,23 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     stringResource(R.string.gallery_remember_album_subtitle),
                     settings.watch { it.gallery.rememberAlbum },
                     default = d.rememberAlbum,
+                    info = stringResource(R.string.gallery_remember_album_info),
                 ) { v -> update { it.copy(rememberAlbum = v) } }
+            }
+            // #1638: the sort button over the panel's album list, here too.
+            item(level = SettingLevel.ADVANCED) {
+                ChoiceSetting(
+                    R.string.gallery_album_sort_title,
+                    subtitle = stringResource(R.string.gallery_album_sort_subtitle),
+                    options = listOf(
+                        AlbumSort.DEFAULT to stringResource(R.string.gallery_album_sort_default),
+                        AlbumSort.NAME to stringResource(R.string.gallery_album_sort_name),
+                        AlbumSort.DATE to stringResource(R.string.gallery_album_sort_date),
+                    ),
+                    selected = settings.watch { it.gallery.albumSort },
+                    default = d.albumSort,
+                    info = stringResource(R.string.gallery_album_sort_info),
+                ) { v -> update { it.copy(albumSort = v) } }
             }
             item(level = SettingLevel.ADVANCED) {
                 ToggleSetting(
@@ -149,6 +175,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     stringResource(R.string.gallery_haptics_subtitle),
                     settings.watch { it.gallery.haptics },
                     default = d.haptics,
+                    info = stringResource(R.string.gallery_haptics_info),
                 ) { v -> update { it.copy(haptics = v) } }
             }
             // #970: folders left out of the gallery altogether.
@@ -161,7 +188,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     value = if (hidden.isEmpty()) {
                         stringResource(R.string.gallery_folders_all)
                     } else {
-                        context.resources.getQuantityString(R.plurals.gallery_folders_hidden, hidden.size, hidden.size)
+                        context.resources.safeQuantityString(R.plurals.gallery_folders_hidden, hidden.size, hidden.size)
                     },
                 ) { picking = true }
                 if (picking) {
@@ -190,6 +217,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                 ),
                 selected = settings.watch { it.gallery.quality },
                 default = d.quality,
+                info = stringResource(R.string.gallery_quality_info),
             ) { v -> update { it.copy(quality = v) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -201,6 +229,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     GallerySettings.SELECTION_CHOICES.minByOrNull { kotlin.math.abs(it - n) } ?: d.maxSelection
                 },
                 default = d.maxSelection,
+                info = stringResource(R.string.gallery_max_selection_info),
             ) { v -> update { it.copy(maxSelection = v) } }
         }
         if (ChannelFeatures.GALLERY_BROWSER) {
@@ -215,6 +244,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     ),
                     selected = settings.watch { it.gallery.caption },
                     default = d.caption,
+                    info = stringResource(R.string.gallery_caption_info),
                 ) { v -> update { it.copy(caption = v) } }
             }
         }
@@ -229,6 +259,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                 ),
                 selected = settings.watch { it.gallery.fallback },
                 default = d.fallback,
+                info = stringResource(R.string.gallery_fallback_info),
             ) { v -> update { it.copy(fallback = v) } }
         }
         if (ChannelFeatures.GALLERY_BROWSER) {
@@ -238,6 +269,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     stringResource(R.string.gallery_close_after_send_subtitle),
                     settings.watch { it.gallery.closeAfterSend },
                     default = d.closeAfterSend,
+                    info = stringResource(R.string.gallery_close_after_send_info),
                 ) { v -> update { it.copy(closeAfterSend = v) } }
             }
             item(level = SettingLevel.STANDARD) {
@@ -246,6 +278,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     stringResource(R.string.gallery_save_edited_subtitle),
                     settings.watch { it.gallery.saveEdited },
                     default = d.saveEdited,
+                    info = stringResource(R.string.gallery_save_edited_info),
                 ) { v -> update { it.copy(saveEdited = v) } }
             }
         }
@@ -258,6 +291,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                 stringResource(R.string.gallery_strip_location_subtitle),
                 settings.watch { it.gallery.stripLocation },
                 default = d.stripLocation,
+                info = stringResource(R.string.gallery_strip_location_info),
             ) { v -> update { it.copy(stripLocation = v) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -266,6 +300,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                 stringResource(R.string.gallery_strip_all_subtitle),
                 settings.watch { it.gallery.stripAllMetadata },
                 default = d.stripAllMetadata,
+                info = stringResource(R.string.gallery_strip_all_info),
             ) { v -> update { it.copy(stripAllMetadata = v) } }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -274,6 +309,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                 stringResource(R.string.gallery_random_names_subtitle),
                 settings.watch { it.gallery.randomFileNames },
                 default = d.randomFileNames,
+                info = stringResource(R.string.gallery_random_names_info),
             ) { v -> update { it.copy(randomFileNames = v) } }
         }
         if (ChannelFeatures.GALLERY_BROWSER) {
@@ -283,6 +319,7 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
                     stringResource(R.string.gallery_history_subtitle),
                     settings.watch { it.gallery.keepHistory },
                     default = d.keepHistory,
+                    info = stringResource(R.string.gallery_history_info),
                 ) { v -> update { it.copy(keepHistory = v) } }
             }
             item(level = SettingLevel.STANDARD) {
@@ -307,12 +344,32 @@ internal fun GalleryToolSettings(repository: SettingsRepository, settings: LiveS
  */
 @Composable
 private fun ImmichSettingsGroup(settings: LiveSettings, update: ((GallerySettings) -> GallerySettings) -> Unit) {
+    // A server, which the offline build can never reach.
+    if (OfflineBuild.isThisBuild) return
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val url = settings.watch { it.gallery.immichUrl }
     val key = settings.watch { it.gallery.immichKey }
     var checking by remember { mutableStateOf(false) }
     var result by remember(url, key) { mutableStateOf<String?>(null) }
+    var warnDelete by remember { mutableStateOf(false) }
+    if (warnDelete) {
+        // Turning deletes on is the scary half of #1366: said plainly, once, here.
+        AlertDialog(
+            onDismissRequest = { warnDelete = false },
+            title = { Text(stringResource(R.string.gallery_immich_delete_warning_title)) },
+            text = { Text(stringResource(R.string.gallery_immich_delete_warning_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    warnDelete = false
+                    update { it.copy(immichAllowDelete = true) }
+                }) { Text(stringResource(R.string.gallery_immich_delete_warning_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { warnDelete = false }) { Text(stringResource(R.string.gallery_immich_delete_warning_cancel)) }
+            },
+        )
+    }
     SettingsGroup(stringResource(R.string.gallery_immich_group), info = stringResource(R.string.gallery_immich_info)) {
         item {
             TextFieldSetting(
@@ -347,13 +404,13 @@ private fun ImmichSettingsGroup(settings: LiveSettings, update: ((GallerySetting
                         } else {
                             withContext(Dispatchers.IO) {
                                 runCatching { client.me() }.fold(
-                                    onSuccess = { me -> context.getString(R.string.gallery_immich_check_ok, me.name.ifBlank { me.email }) },
+                                    onSuccess = { me -> context.safeString(R.string.gallery_immich_check_ok, me.name.ifBlank { me.email }) },
                                     onFailure = { e ->
                                         val failure = e as? ImmichClient.Failure
                                         if (failure?.refused == true) {
-                                            context.getString(R.string.gallery_immich_check_refused, failure.code)
+                                            context.safeString(R.string.gallery_immich_check_refused, failure.code)
                                         } else {
-                                            context.getString(R.string.gallery_immich_check_failed, e.message ?: e.javaClass.simpleName)
+                                            context.safeString(R.string.gallery_immich_check_failed, e.message ?: e.javaClass.simpleName)
                                         }
                                     },
                                 )
@@ -363,6 +420,26 @@ private fun ImmichSettingsGroup(settings: LiveSettings, update: ((GallerySetting
                     }
                 }
             }
+        }
+        // #1374: off Wi-Fi, only kept thumbnails, previews instead of originals, no uploads.
+        item {
+            ToggleSetting(
+                R.string.gallery_immich_save_data_title,
+                stringResource(R.string.gallery_immich_save_data_subtitle),
+                settings.watch { it.gallery.immichSaveData },
+                default = false,
+                info = stringResource(R.string.gallery_immich_save_data_info),
+            ) { v -> update { it.copy(immichSaveData = v) } }
+        }
+        // #1366: the viewer's Delete, behind a warning here and another each time.
+        item(level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.gallery_immich_allow_delete_title,
+                stringResource(R.string.gallery_immich_allow_delete_subtitle),
+                settings.watch { it.gallery.immichAllowDelete },
+                default = false,
+                info = stringResource(R.string.gallery_immich_allow_delete_info),
+            ) { v -> if (v) warnDelete = true else update { it.copy(immichAllowDelete = false) } }
         }
     }
 }

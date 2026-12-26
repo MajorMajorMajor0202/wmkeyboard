@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,7 +49,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -76,6 +76,7 @@ import com.wasimaster.wmkeyboard.core.settings.EmojiBarMode
 import com.wasimaster.wmkeyboard.core.settings.KaomojiRailButton
 import com.wasimaster.wmkeyboard.core.settings.KaomojiRailSide
 import com.wasimaster.wmkeyboard.core.settings.KaomojiSettings
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
 import com.wasimaster.wmkeyboard.ime.R
@@ -84,6 +85,9 @@ import com.wasimaster.wmkeyboard.ime.kaomoji.KaomojiCallbacks
 import com.wasimaster.wmkeyboard.ime.kaomoji.KaomojiEdit
 import com.wasimaster.wmkeyboard.ime.kaomoji.KaomojiTextField
 import com.wasimaster.wmkeyboard.ime.kaomoji.KaomojiUi
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderRow
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelMetrics
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelFieldHeight
 import kotlin.math.ceil
 
 /**
@@ -295,7 +299,7 @@ internal fun KaomojiTagStrip(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(KaomojiStripHeight),
+            .heightIn(min = KaomojiStripHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (item in leading) KaomojiIconButton(item)
@@ -323,7 +327,7 @@ private fun KaomojiChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
-            .height(28.dp)
+            .heightIn(min = 28.dp)
             .background(if (selected) colors.primary.copy(alpha = 0.16f) else Color.Transparent, RoundedCornerShape(14.dp))
             .border(
                 1.dp,
@@ -717,31 +721,39 @@ internal fun KaomojiTagManager(ui: KaomojiUi, act: (KaomojiAction) -> Unit, modi
  * search with a couple of rows of matches, the add/edit sheet, or a tag's
  * name. The key rows come back underneath, as they do for the emoji search,
  * and the panel gives up the height they take so the window keeps its size.
+ * With them put down, the search has the switch and the height bar again, as
+ * the emoji search does.
  */
 @Composable
 internal fun KaomojiTypingPanel(
     state: KeyboardUiState,
     ui: KaomojiUi,
-    callbacks: KaomojiCallbacks,
+    panel: PanelLayoutCallbacks,
     onClose: () -> Unit,
 ) {
     val entry = state.kaomojiText ?: return
-    val act = callbacks.onAction
+    val act = panel.emoji.kaomoji.onAction
     val fullBleed = state.settings.emojiFullBleed
     val barCompensation = if (state.settings.emojiBarMode == EmojiBarMode.ALWAYS) EmojiBarHeight else 0.dp
     val strip = captureStripHeight(state)
-    val wanted = if (fullBleed) {
-        KaomojiTypingPanelHeight + fullBleedHiddenRows(state, macroRowAtPanelOpen(state)) - strip
+    val hidden = if (fullBleed) {
+        fullBleedHiddenRows(state, macroRowAtPanelOpen(state))
     } else {
-        KaomojiTypingPanelHeight + topBarHeight(state.settings) + barCompensation - strip
+        topBarHeight(state.settings) + barCompensation
     }
-    val height = toolPanelHeight(state, wanted, floor = FullBleedHeaderHeight)
-    Column(modifier = Modifier.fillMaxWidth().height(height)) {
+    val wanted = KaomojiTypingPanelHeight + hidden - strip
+    // A face or a tag being edited isn't left for the GIFs, and keeps its height.
+    val searching = entry.field == KaomojiTextField.SEARCH
+    val size = if (searching) {
+        emojiSearchSize(state, wanted, hidden, panel.onMediaPanelHeight)
+    } else {
+        PanelOverKeysSize(toolPanelHeight(state, wanted, floor = FullBleedHeaderHeight), null, Modifier)
+    }
+    val switch = if (searching) searchSwitch(state) else SearchSwitch()
+    Column(modifier = size.probe.fillMaxWidth().height(size.height)) {
+        size.bar?.invoke()
         if (fullBleed) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            PanelHeaderRow {
                 ToolCircle(
                     slot = IconSlots.CHROME_PANEL_BACK,
                     description = stringResource(R.string.ime_panel_back_desc),
@@ -751,11 +763,16 @@ internal fun KaomojiTypingPanel(
             }
         }
         val edit = ui.edit
-        when {
-            entry.field == KaomojiTextField.SEARCH -> KaomojiSearchBody(state, ui, act, entry.text)
-            edit != null -> KaomojiEditorBody(ui, edit, act, entry.text)
-            else -> KaomojiRenameBody(ui, act, entry.text)
+        Box(modifier = Modifier.weight(1f)) {
+            when {
+                searching -> KaomojiSearchBody(state, ui, act, entry.text) {
+                    if (switch.pill) MediaTabsPill(state, panel.onPanelChange)
+                }
+                edit != null -> KaomojiEditorBody(ui, edit, act, entry.text)
+                else -> KaomojiRenameBody(ui, act, entry.text)
+            }
         }
+        switch.row?.let { SearchSwitchRow(state, it, panel, onClose, switch.gridWeight) }
     }
 }
 
@@ -767,17 +784,19 @@ private fun KaomojiField(
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // The outline and size of every panel's text box; the fill is the tab's own.
+    val shape = LocalKbTheme.current.cardShape()
     Box(
         modifier = modifier
-            .height(36.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+            .height(panelFieldHeight())
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), shape)
             .border(
                 if (active) 1.5.dp else 0.dp,
                 if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
-                RoundedCornerShape(18.dp),
+                shape,
             )
             .clickable(onClick = onTap)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = PanelMetrics.FieldInset),
         contentAlignment = Alignment.CenterStart,
     ) {
         SearchQueryText(
@@ -786,14 +805,24 @@ private fun KaomojiField(
             active = active,
             textColor = MaterialTheme.colorScheme.onSurface,
             placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 15.sp,
+            fontSize = PanelMetrics.FieldText,
         )
     }
 }
 
 @Composable
-private fun KaomojiSearchBody(state: KeyboardUiState, ui: KaomojiUi, act: (KaomojiAction) -> Unit, query: String) {
-    val results = remember(ui.library, query) { ui.library.search(query, null) }
+private fun KaomojiSearchBody(
+    state: KeyboardUiState,
+    ui: KaomojiUi,
+    act: (KaomojiAction) -> Unit,
+    query: String,
+    /** Drawn at the end of the search box's row. */
+    trailing: @Composable () -> Unit,
+) {
+    val language = state.language.localeTag
+    val results = remember(ui.library, query, language) {
+        ui.library.search(query, null, kaomojiStemMatcher(language, query))
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = KaomojiCellMin),
@@ -807,7 +836,9 @@ private fun KaomojiSearchBody(state: KeyboardUiState, ui: KaomojiUi, act: (Kaomo
             ) { index -> KaomojiCell(results[index], ui.copy(editMode = false, held = null), act, dragging = false) }
         }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = PanelMetrics.RowInset, vertical = PanelMetrics.RowGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             KaomojiField(
@@ -822,6 +853,7 @@ private fun KaomojiSearchBody(state: KeyboardUiState, ui: KaomojiUi, act: (Kaomo
                     act(KaomojiAction.CloseText)
                 },
             )
+            trailing()
         }
     }
 }
@@ -834,8 +866,8 @@ private fun KaomojiEditorBody(ui: KaomojiUi, edit: KaomojiEdit, act: (KaomojiAct
         // The face's own tags first, then every other tag to add with a tap.
         edit.tags + ui.library.tags.filter { t -> edit.tags.none { it.equals(t, ignoreCase = true) } }
     }
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = PanelMetrics.RowInset)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = PanelMetrics.RowGap)) {
             KaomojiField(
                 text = faceText,
                 placeholder = stringResource(R.string.ime_kaomoji_face_hint),
@@ -867,7 +899,7 @@ private fun KaomojiEditorBody(ui: KaomojiUi, edit: KaomojiEdit, act: (KaomojiAct
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(KaomojiStripHeight)
+                .heightIn(min = KaomojiStripHeight)
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -899,7 +931,7 @@ private fun KaomojiEditorBody(ui: KaomojiUi, edit: KaomojiEdit, act: (KaomojiAct
 
 @Composable
 private fun KaomojiRenameBody(ui: KaomojiUi, act: (KaomojiAction) -> Unit, typed: String) {
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 6.dp)) {
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = PanelMetrics.RowInset, vertical = 6.dp)) {
         Text(
             text = stringResource(if (ui.tagRename.isNullOrEmpty()) R.string.ime_kaomoji_new_tag else R.string.ime_kaomoji_rename),
             fontSize = 12.sp,
@@ -926,7 +958,7 @@ private fun KaomojiRenameBody(ui: KaomojiUi, act: (KaomojiAction) -> Unit, typed
 /** Width of the edit rail. */
 private val KaomojiRailWidth = 40.dp
 
-/** Height of the tag strip. */
+/** Height of the tag strip, which a large font makes taller (#1636). */
 internal val KaomojiStripHeight = 36.dp
 
 /** The grid's column; a kaomoji takes enough of them for [KaomojiWide], an emoticon for [EmoticonWide]. */
@@ -939,3 +971,12 @@ private val KaomojiChipEstimate = 72.dp
 
 /** The panel's own height while one of its boxes has the keys. */
 private val KaomojiTypingPanelHeight = 128.dp
+
+/**
+ * Faces with a tag holding another form of [query]'s words, stemmed in
+ * [languageTag]: the kaomoji search's last group.
+ */
+internal fun kaomojiStemMatcher(languageTag: String?, query: String): ((Kaomoji) -> Boolean)? =
+    com.wasimaster.wmkeyboard.core.engine.SearchStems.matcher<Kaomoji>(languageTag, query) {
+        it.tags.joinToString(" ")
+    }

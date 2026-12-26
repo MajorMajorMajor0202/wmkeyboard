@@ -128,8 +128,8 @@ fn decorators_on_functions_and_classes() {
 #[test]
 fn keyword_only_parameters_and_kwargs() {
     assert_eq!("1 2 {'c': 3}", run("def f(a, *, b, **rest):\n    return f'{a} {b} {rest}'\nf(1, b=2, c=3)"));
-    assert!(error("def f(a, *, b):\n    pass\nf(1, 2)").contains("takes 1 arguments but 2 were given"));
-    assert!(error("def f(a, *, b):\n    pass\nf(1)").contains("missing required argument 'b'"));
+    assert!(error("def f(a, *, b):\n    pass\nf(1, 2)").contains("f() takes 1 positional argument but 2 were given"));
+    assert!(error("def f(a, *, b):\n    pass\nf(1)").contains("f() missing 1 required keyword-only argument: 'b'"));
     assert_eq!("3", run("def f(a, b):\n    return a + b\nf(**{'a': 1, 'b': 2})"));
     assert_eq!("[1, 2, 3, 4]", run("a = [1, 2]\n[*a, *[3, 4]]"));
     assert_eq!("{'x': 1, 'y': 2}", run("a = {'x': 1}\n{**a, 'y': 2}"));
@@ -137,17 +137,31 @@ fn keyword_only_parameters_and_kwargs() {
 }
 
 #[test]
-fn annotations_are_read_and_ignored() {
+fn annotations_are_evaluated_as_cpython_does() {
     assert_eq!("hi", run("def greet(name: str, times: int = 1) -> str:\n    return name * times\ngreet('hi')"));
-    assert_eq!("{'x': 'int', 'y': 'list'}", run("class C:\n    x: int = 1\n    y: list[str]\nC.__annotations__"));
+    // A class's and a module's are evaluated where they stand; a function's
+    // the first time its __annotations__ is read.
+    assert_eq!("{'x': <class 'int'>, 'y': list[str]}", run("class C:\n    x: int = 1\n    y: list[str]\nC.__annotations__"));
     assert_eq!("5", run("count: int = 5\ncount"));
+    assert_eq!(
+        "{'name': <class 'str'>, 'times': <class 'int'>, 'return': 'Later'}",
+        run("def greet(name: str, times: int = 1) -> 'Later':\n    pass\ngreet.__annotations__")
+    );
+    // One that cannot be evaluated yet is kept as its text.
+    assert_eq!("{'nxt': 'Node | None'}", run("class Node:\n    nxt: Node | None\nNode.__annotations__"));
+    // `from __future__ import annotations`: every one is its text.
+    assert_eq!(
+        "{'a': 'list[int]', 'return': \"Optional['X']\"}",
+        run("from __future__ import annotations\ndef f(a: list[int]) -> Optional['X']:\n    pass\nf.__annotations__")
+    );
 }
 
 #[test]
 fn with_blocks_enter_and_exit() {
     let src = "log = []\nclass M:\n    def __init__(self, name, swallow=False):\n        self.name = name\n        self.swallow = swallow\n    def __enter__(self):\n        log.append('enter ' + self.name)\n        return self.name.upper()\n    def __exit__(self, kind, value, tb):\n        log.append(f'exit {self.name} {kind}')\n        return self.swallow\n";
     assert_eq!("['enter a', 'enter b', 'body A B', 'exit b None', 'exit a None']", run(&format!("{src}with M('a') as x, M('b') as y:\n    log.append(f'body {{x}} {{y}}')\nlog")));
-    assert_eq!("['enter a', 'exit a ValueError']", run(&format!("{src}with M('a', True):\n    raise ValueError('x')\nlog")));
+    // `__exit__` gets the exception's type, as in Python.
+    assert_eq!("['enter a', \"exit a <class 'ValueError'>\"]", run(&format!("{src}with M('a', True):\n    raise ValueError('x')\nlog")));
     assert!(error(&format!("{src}with M('a'):\n    raise ValueError('kept')")).contains("ValueError: kept"));
 }
 
@@ -195,7 +209,7 @@ fn dataclasses_write_init_repr_and_eq() {
     assert_eq!("True", run(&format!("{src}Item('a', True) == Item('a', done=True)")));
     assert_eq!("{'name': 'a', 'done': True, 'tags': ['x']}", run(&format!("{src}asdict(Item('a', True, ['x']))")));
     assert_eq!("Item(name='b', done=False, tags=[])", run(&format!("{src}replace(Item('a'), name='b')")));
-    assert!(error(&format!("{src}Item()")).contains("missing required argument 'name'"));
+    assert!(error(&format!("{src}Item()")).contains("missing 1 required positional argument: 'name'"));
     assert!(error("from dataclasses import dataclass\n@dataclass(frozen=True)\nclass P:\n    x: int\np = P(1)\np.x = 2").contains("cannot assign to field 'x'"));
     assert_eq!("[P(x=1), P(x=2)]", run("from dataclasses import dataclass\n@dataclass(order=True)\nclass P:\n    x: int\nsorted([P(2), P(1)])"));
 }
@@ -214,10 +228,10 @@ fn functools_and_itertools() {
     assert_eq!("10", run("from functools import reduce\nreduce(lambda a, b: a + b, [1, 2, 3, 4])"));
     assert_eq!("8", run("from functools import partial\npow2 = partial(pow, 2)\npow2(3)"));
     assert_eq!("55 9", run("from functools import lru_cache\ncalls = 0\n@lru_cache(maxsize=None)\ndef fib(n):\n    global calls\n    calls += 1\n    return n if n < 2 else fib(n - 1) + fib(n - 2)\nf'{fib(10)} {calls - 2}'"));
-    assert_eq!("[(1, 'a'), (1, 'b'), (2, 'a'), (2, 'b')]", run("from itertools import product\nproduct([1, 2], 'ab')"));
-    assert_eq!("[(1, 2), (1, 3), (2, 3)]", run("import itertools\nitertools.combinations([1, 2, 3], 2)"));
+    assert_eq!("[(1, 'a'), (1, 'b'), (2, 'a'), (2, 'b')]", run("from itertools import product\nlist(product([1, 2], 'ab'))"));
+    assert_eq!("[(1, 2), (1, 3), (2, 3)]", run("import itertools\nlist(itertools.combinations([1, 2, 3], 2))"));
     assert_eq!("[1, 2, 3, 4]", run("from itertools import chain\nlist(chain([1, 2], [3, 4]))"));
-    assert_eq!("[('a', ['ant', 'ape']), ('b', ['bee'])]", run("from itertools import groupby\n[(k, g) for k, g in groupby(['ant', 'ape', 'bee'], key=lambda w: w[0])]"));
+    assert_eq!("[('a', ['ant', 'ape']), ('b', ['bee'])]", run("from itertools import groupby\n[(k, list(g)) for k, g in groupby(['ant', 'ape', 'bee'], key=lambda w: w[0])]"));
 }
 
 #[test]
@@ -268,7 +282,7 @@ fn the_smaller_modules() {
     assert_eq!("2.5 2.5", run("import statistics\nf'{statistics.mean([1, 2, 3, 4])} {statistics.median([1, 2, 3, 4])}'"));
     assert_eq!("36 4", run("import uuid\nu = str(uuid.uuid4())\nf'{len(u)} {u[14]}'"));
     assert_eq!("[1, [2]] False", run("import copy\na = [1, [2]]\nb = copy.deepcopy(a)\nb[1].append(3)\nf'{a} {a[1] is b[1]}'"));
-    assert!(error("from abc import ABC, abstractmethod\nclass Shape(ABC):\n    @abstractmethod\n    def area(self):\n        pass\nShape()").contains("abstract methods area"));
+    assert!(error("from abc import ABC, abstractmethod\nclass Shape(ABC):\n    @abstractmethod\n    def area(self):\n        pass\nShape()").contains("without an implementation for abstract method 'area'"));
     assert_eq!("4", run("from abc import ABC, abstractmethod\nclass Shape(ABC):\n    @abstractmethod\n    def area(self):\n        pass\nclass Sq(Shape):\n    def area(self):\n        return 4\nSq().area()"));
     assert_eq!("None", run("from typing import Optional, List\ndef f(x: Optional[List[int]] = None) -> None:\n    return x\nf()"));
 }

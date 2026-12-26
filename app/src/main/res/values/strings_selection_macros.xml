@@ -14,11 +14,15 @@
 
     <string name="selection_macros_placement_title">Where it appears</string>
     <string name="selection_macros_placement_subtitle">The row the actions are drawn on</string>
+    <string name="selection_macros_placement_info">Where the selection actions are drawn when you select text. Own row adds a row above the keys, which makes the keyboard one row taller while text is selected. Suggestion strip draws them over the strip, which costs no height, and there are no word suggestions to show during a selection.</string>
     <string name="selection_macros_placement_row">Own row</string>
     <string name="selection_macros_placement_strip">Suggestion strip</string>
     <string name="selection_macros_placement_row_desc">A row of its own above the keys, which arrives with the selection. The keyboard is one row taller while it is there. You can move the row up or down under Rows.</string>
     <string name="selection_macros_placement_strip_desc">Over the suggestion strip, which costs no height. There are no word suggestions to show while text is selected.</string>
 
+    <string name="selection_macros_count_title">Show how much is selected</string>
+    <string name="selection_macros_count_subtitle">The number of characters, spaces included, at the start of the bar</string>
+    <string name="selection_macros_count_info">Puts the number of characters you selected, spaces included, at the start of the selection bar, so you can see how long a piece of text is without copying it somewhere to count. An emoji counts as one character. This setting is off by default.</string>
     <string name="selection_macros_every_title">Show on every selection</string>
     <string name="selection_macros_every_subtitle">Keep Select all, Copy, Cut, Paste and Delete on very long selections</string>
     <string name="selection_macros_every_info">The keyboard does not read a selection longer than 4000 characters: reading one that size costs real time, and every action that works on the text needs it read first.\n\nSo a selection that long normally takes the whole bar away, Copy and Paste included, even though those two never needed the text — the app does that work itself.\n\nOn, the bar stays up past that length with Select all, Copy, Cut, Paste and Delete, whichever of them you have switched on. Everything else still waits for a shorter selection: the case options, the rewrites, and the actions for a phone number, an address or a link.\n\nIt also covers the few apps whose text boxes will not hand a selection over at all, where the same five actions are the only ones that can work.\n\nPassword fields never show the bar, whichever way this is set.</string>
@@ -94,6 +98,7 @@
     <string name="selection_macros_desc_to_hindi">Hinglish to Hindi, when the Hindi phonetic layout is one of yours</string>
     <string name="selection_macros_desc_to_hinglish">Hindi back to Hinglish, when the Hindi phonetic layout is one of yours</string>
     <string name="selection_macros_desc_switch_script">Rewrites Serbian or Uzbek text in its other alphabet, Cyrillic or Latin, whichever it is written in now. Shows while you type that language.</string>
+    <string name="selection_macros_desc_convert_script">Rewrites Indic text in another script or in IAST, ITRANS, Harvard-Kyoto or another romanisation, picked from a row. The script it is in now is read from the text. Needs the Indic script converter, a download of about 860 KB.</string>
     <string name="selection_macros_desc_restore_yo">Puts back the ё in Russian words that can only be spelt with it, so еще becomes ещё. Shows while you type Russian, once its download is on the phone.</string>
     <string name="selection_macros_desc_persian_spacing">Corrects half-spaces, Arabic ي and ك, and spaces around punctuation in Persian text.</string>
     <string name="selection_macros_desc_add_furigana">Writes readings in brackets after the kanji in Japanese text. Shows on Japanese text once its download is on the phone.</string>
@@ -112,6 +117,7 @@
     <string name="selection_macros_desc_chat_strike">Strikethrough, in the chat app\'s own syntax</string>
     <string name="selection_macros_desc_chat_mono">Monospace, in the chat app\'s own syntax</string>
     <string name="selection_macros_desc_read_aloud">Read the selection aloud</string>
+    <string name="selection_macros_desc_stats">Words, characters, spaces, lines, paragraphs and sentences in the selection, with its longest and shortest word and line</string>
     <string name="selection_macros_desc_edit_word">Open the word card for one selected word: rank, spelling, never suggest, add and delete</string>
     <string name="selection_macros_desc_time_zones">The selected time in your other zones</string>
     <string name="selection_macros_desc_call">Dial the selected number</string>
@@ -136,8 +142,17 @@
     <string name="selection_macros_icons_info">A picked action takes less room on the bar: it shows its icon and no name, and screen readers still say the name. Actions with no icon of their own, like the case options, always show their name.</string>
     <string name="selection_macros_icon_size_title">Icon size</string>
     <string name="selection_macros_icon_size_subtitle">How big the icons drawn alone are</string>
+    <string name="selection_macros_icon_size_info">The size of the icons of the selection actions that are drawn without a name. The default is 16.</string>
     <!-- A size in density-independent pixels, as the slider's readout. -->
     <string name="selection_macros_icon_size_value"><xliff:g id="size" example="16">%1$d</xliff:g> dp</string>
+    <string name="selection_macros_ai_icons_title">AI buttons as icons</string>
+    <string name="selection_macros_ai_icons_subtitle">Each AI button shows its icon or emoji, with no word</string>
+    <string name="selection_macros_ai_icons_info">The AI buttons you picked under AI buttons show only their picture, at the icon size above. A shipped action has an icon of its own; give one of yours an icon or an emoji in its editor, under Manage AI actions.</string>
+    <string name="selection_macros_text_size_title">Text size</string>
+    <string name="selection_macros_text_size_subtitle">How big the words on the bar are, AI buttons included</string>
+    <string name="selection_macros_text_size_info">The size of the names on the selection actions bar, its AI buttons and the rows of choices some actions open, such as the case options. The default is 14.</string>
+    <!-- A text size in scale-independent pixels, as the slider's readout. -->
+    <string name="selection_macros_text_size_value"><xliff:g id="size" example="14">%1$d</xliff:g> sp</string>
     <string name="selection_macros_icons_empty">No action with an icon is on. Switch some on under Actions first.</string>
 
     <string name="selection_macros_zones_title">Time zones</string>
@@ -146,7 +161,10 @@
     <string name="selection_macros_zones_default_caption">Nothing picked yet, so the list is UTC and this device\'s zone.</string>
     <string name="selection_macros_zones_sort_title">Sort by time</string>
     <string name="selection_macros_zones_sort_subtitle">Show the zones with the earliest time first, instead of in this order</string>
+    <string name="selection_macros_zones_sort_info">Lists the time zones with the earliest time first, instead of in the order shown here. This setting is off by default.</string>
     <string name="selection_macros_zones_search_hint">Add a zone</string>
+    <string name="selection_macros_zones_search_help">Type a city, a country, a short name like IST, or an offset like +5:30</string>
+    <string name="selection_macros_zones_search_none">No other zone matches that</string>
     <string name="selection_macros_zones_add_desc">Add</string>
 
 </resources>

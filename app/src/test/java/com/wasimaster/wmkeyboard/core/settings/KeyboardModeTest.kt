@@ -477,8 +477,8 @@ class KeyboardModeTest {
     fun `sanitizeBarOrder repairs missing and duplicate rows`() {
         assertEquals(
             listOf(
-                BarRow.STICKERS, BarRow.EMOJI, BarRow.TOOLS, BarRow.MACROS, BarRow.RECENT, BarRow.TOPBAR,
-                BarRow.SECOND_TOOLBAR, BarRow.SYMBOL, BarRow.DICTIONARY, BarRow.FANCY, BarRow.KEYBOARD,
+                BarRow.STICKERS, BarRow.EMOJI, BarRow.TOOLS, BarRow.MACROS, BarRow.CLIP_WRITE, BarRow.RECENT,
+                BarRow.TOPBAR, BarRow.SECOND_TOOLBAR, BarRow.SYMBOL, BarRow.DICTIONARY, BarRow.FANCY, BarRow.KEYBOARD,
             ),
             sanitizeBarOrder(listOf(BarRow.EMOJI, BarRow.EMOJI, BarRow.TOPBAR)),
         )
@@ -490,14 +490,28 @@ class KeyboardModeTest {
         // The sticker tray, newer than all of them, goes on top.
         assertEquals(
             listOf(
-                BarRow.STICKERS, BarRow.TOOLS, BarRow.MACROS, BarRow.RECENT, BarRow.TOPBAR, BarRow.EMOJI,
-                BarRow.SECOND_TOOLBAR, BarRow.SYMBOL, BarRow.DICTIONARY, BarRow.FANCY, BarRow.KEYBOARD,
+                BarRow.STICKERS, BarRow.TOOLS, BarRow.MACROS, BarRow.CLIP_WRITE, BarRow.RECENT, BarRow.TOPBAR,
+                BarRow.EMOJI, BarRow.SECOND_TOOLBAR, BarRow.SYMBOL, BarRow.DICTIONARY, BarRow.FANCY, BarRow.KEYBOARD,
             ),
             sanitizeBarOrder(listOf(BarRow.TOPBAR, BarRow.EMOJI, BarRow.SYMBOL)),
         )
         // A stored order is never reshuffled, only filled in.
         val reversed = DefaultBarOrder.reversed()
         assertEquals(reversed, sanitizeBarOrder(reversed))
+    }
+
+    @Test
+    fun `an order stored before Write a clip's row keeps every other row where it was`() {
+        val before = DefaultBarOrder - BarRow.CLIP_WRITE
+        assertEquals(DefaultBarOrder, sanitizeBarOrder(before))
+        // Moved rows stay put, and the new one goes above the strip.
+        val moved = listOf(
+            BarRow.EMOJI, BarRow.STICKERS, BarRow.TOOLS, BarRow.MACROS, BarRow.TOPBAR, BarRow.RECENT,
+            BarRow.KEYBOARD, BarRow.SECOND_TOOLBAR, BarRow.SYMBOL, BarRow.DICTIONARY, BarRow.FANCY,
+        )
+        val filled = sanitizeBarOrder(moved)
+        assertEquals(moved, filled - BarRow.CLIP_WRITE)
+        assertEquals(filled.indexOf(BarRow.TOPBAR) - 1, filled.indexOf(BarRow.CLIP_WRITE))
     }
 
     @Test
@@ -574,6 +588,35 @@ class KeyboardModeTest {
         )
         assertFalse(applied.autoText.capitalize)
         assertFalse(applied.autoText.spaceAfterPunctuation)
+    }
+
+    @Test
+    fun `a mode can turn the space between scripts off and never on`() {
+        fun under(on: Boolean, autoSpace: Boolean?) =
+            KeyboardSettings(autoText = AutoTextSettings(spaceMixedScripts = on))
+                .applyMode(password.copy(autoSpace = autoSpace)).autoText.spaceMixedScripts
+        assertFalse(under(on = true, autoSpace = false))
+        assertTrue(under(on = true, autoSpace = true))
+        assertTrue(under(on = true, autoSpace = null))
+        assertFalse(under(on = false, autoSpace = true))
+    }
+
+    @Test
+    fun `every override of the text settings lands, and the rest stay`() {
+        val base = AutoTextSettings(
+            capitalize = true, spaceAfterPunctuation = true, spaceMixedScripts = true,
+            commitAsTyped = false, wordChars = "%", doubleSpacePeriod = false,
+        )
+        val all = password.copy(autoCapitalize = false, autoSpace = false, commitAsTyped = true, wordChars = "{{a }")
+        assertEquals(
+            base.copy(
+                capitalize = false, spaceAfterPunctuation = false, spaceMixedScripts = false,
+                commitAsTyped = true, wordChars = "{}",
+            ),
+            KeyboardSettings(autoText = base).applyMode(all).autoText,
+        )
+        val none = password.copy(autoCapitalize = null, autoSpace = null, commitAsTyped = null, wordChars = "a 1")
+        assertEquals(base, KeyboardSettings(autoText = base).applyMode(none).autoText)
     }
 
     @Test

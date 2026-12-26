@@ -40,7 +40,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Close
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
 import com.wasimaster.wmkeyboard.core.tools.TextRepeat
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.ime.FocusRegion
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
@@ -57,6 +57,8 @@ import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.TextRepeatAction
 import com.wasimaster.wmkeyboard.ime.TextRepeatField
 import com.wasimaster.wmkeyboard.ime.textRepeatSpec
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelMetrics
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelFieldBox
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -83,7 +85,7 @@ internal fun RowScope.TextRepeatHeaderTabs(state: KeyboardUiState, onAction: (Te
     val focusedTab = state.focusedIndex(FocusRegion.CHIPS)
     Spacer(Modifier.width(4.dp))
     modes.forEachIndexed { index, candidate ->
-        if (index > 0) Spacer(Modifier.width(6.dp))
+        if (index > 0) Spacer(Modifier.width(PanelMetrics.ChipGap))
         ToolPanelChip(
             stringResource(modeLabel(candidate)),
             selected = mode == candidate,
@@ -400,12 +402,13 @@ private fun RepeatPill(
     val shape = RoundedCornerShape(18.dp)
     Row(
         modifier = modifier
+            .panelFieldBox()
             .clip(shape)
             .frostGlass(kb, shape, FrostSurface.CHIPS)
             .background(kb.chip)
             .focusRing(ringed, shape)
             .clickable(onClick = onTap)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SearchQueryText(

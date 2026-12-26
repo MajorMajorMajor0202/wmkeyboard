@@ -73,6 +73,27 @@ class OctopusEngineTest {
     }
 
     @Test
+    fun `a board with several letters to a key floats its completions`() {
+        // #1572: the buffer is the anchors `h`, `d`, `j` of hel on a compact
+        // grid, which start no word, so every word counted as a correction.
+        val e = engine()
+        val keys = KeySets.of(listOf("gh", "de", "kl"))!!
+        val anchor = mapOf('p' to 'o', 'l' to 'k', 'e' to 'd', 'h' to 'g')
+        val floated = e.octopusWords(
+            composing = "gdk",
+            previousWord = null,
+            keys = keys,
+            kinds = setOf(OctopusKind.COMPLETION),
+            // The words the keys spell whole lead the strip and have no next key.
+            pool = listOf("gel", "hdk", "gek", "hel", "gel", "hek", "del", "ghl", "gdl", "hello", "help"),
+            keyOf = { code -> (anchor[code.toChar()] ?: code.toChar()).code },
+        )
+        assertEquals(setOf("hello", "help"), floated.map { it.word }.toSet())
+        assertTrue(floated.all { it.kind == OctopusKind.COMPLETION && it.typedChars == 3 })
+        assertEquals('o'.code, floated.single { it.word == "help" }.keyCodePoint)
+    }
+
+    @Test
     fun `dense reaches every key the prefix can be carried on with`() {
         // Sparse is a few good words; dense is "fill the board". After "he"
         // this dictionary can be carried on with l, a or r, and dense finds all
@@ -167,6 +188,25 @@ class OctopusEngineTest {
         val deep = words("hel", limit = 26, pool = strip(e, "hel"), engine = e)
         assertTrue(deep.size > shallow.size)
         assertTrue(deep.map { it.word }.containsAll(shallow.map { it.word }))
+    }
+
+    @Test
+    fun `a word past the ninth place still reaches its key`() {
+        // The first nine all carry on with the same letter, so one of them
+        // floats; the tenth has a key of its own and nothing else wants it.
+        val pool = listOf(
+            "hello", "hells", "helluva", "hellish", "hellion", "helling", "helled", "hellbent", "hellcat",
+            "help",
+        )
+        val floated = words("hel", limit = 6, pool = pool).associate { it.keyCodePoint.toChar() to it.word }
+        assertEquals(mapOf('l' to "hello", 'p' to "help"), floated)
+    }
+
+    @Test
+    fun `a next word past the ninth place still reaches its key`() {
+        val pool = List(9) { "the" + "abcdefghi"[it] } + "world"
+        val floated = words("", limit = 6, pool = pool).map { it.word }
+        assertEquals(listOf("thea", "world"), floated)
     }
 
     @Test

@@ -33,37 +33,61 @@ object VoiceChoices {
     const val WHISPER = "whisper"
     const val SERVER = "server"
 
+    /** Gemini 3.5 Transcribe through the user's Gemini key (`GeminiTranscribe`). */
+    const val GEMINI = "gemini"
+
     /** The order engines are offered in, everywhere they are listed. */
-    val ENGINE_ORDER: List<String> = listOf(SYSTEM, WHISTLE, WHISPER) + EtEngine.entries.map { it.id } + SERVER
+    val ENGINE_ORDER: List<String> = listOf(SYSTEM, WHISTLE, WHISPER) + EtEngine.entries.map { it.id } + SERVER + GEMINI
+
+    /** The engines that run on the phone, in the order one stands in for a server: the quickest first. */
+    val ON_DEVICE: List<String> = listOf(WHISTLE) + EtEngine.entries.map { it.id } + WHISPER
+
+    /**
+     * [ON_DEVICE] with [first] moved to the front (#1812): the order the
+     * engines are asked in when dictation cannot, or may not, go to a server.
+     * The rest stay behind it, for a language [first] does not know. A blank
+     * or unknown [first] leaves the order as it is.
+     */
+    fun standInOrder(first: String): List<String> =
+        if (first in ON_DEVICE) listOf(first) + (ON_DEVICE - first) else ON_DEVICE
 
     /**
      * The choices for [languageId] on this device. [whisperEnabled] is the
      * build's own switch for offline Whisper; [serverConfigured] is whether the
-     * transcription server has an address.
+     * transcription server has an address; [geminiConfigured] whether the
+     * voice list's Gemini row is on and has a key.
      */
     fun choices(
         filesDir: File,
         languageId: String,
         whisperEnabled: Boolean,
         serverConfigured: Boolean,
+        geminiConfigured: Boolean = false,
     ): List<VoiceChoice> = forLanguage(
         languageId = languageId,
-        whistleReady = WhistleEngine.shipped && WhistleModelStore.isDownloaded(filesDir),
+        whistleReady = WhistleEngine.shipped && WhistleModelStore.isReady(filesDir),
         whisperModels = if (whisperEnabled) WhisperStore.downloadedModels(filesDir) else emptyList(),
         etModels = EtEngine.entries.filter { it.runtimeShipped }.flatMap { EtStore.downloaded(filesDir, it) },
         serverConfigured = serverConfigured,
+        geminiConfigured = geminiConfigured,
+        whistleAnyLanguage = WhistleModelStore.hasCustom(filesDir),
     )
 
-    /** [choices] over an already-known set of downloads. */
+    /**
+     * [choices] over an already-known set of downloads. [whistleAnyLanguage]:
+     * an imported Whistle model takes every language (#1748).
+     */
     fun forLanguage(
         languageId: String,
         whistleReady: Boolean,
         whisperModels: List<WhisperModel>,
         etModels: List<EtModel>,
         serverConfigured: Boolean,
+        geminiConfigured: Boolean = false,
+        whistleAnyLanguage: Boolean = false,
     ): List<VoiceChoice> = buildList {
         add(VoiceChoice(SYSTEM))
-        if (whistleReady && WhistleLanguages.supports(languageId)) add(VoiceChoice(WHISTLE))
+        if (whistleReady && (whistleAnyLanguage || WhistleLanguages.supports(languageId))) add(VoiceChoice(WHISTLE))
         val code = WhisperLanguages.codeForLanguage(languageId)
         if (code != null) {
             whisperModels.filter { it.covers(code) }
@@ -76,5 +100,8 @@ object VoiceChoices {
                 .forEach { add(VoiceChoice(engine.id, it.id, it.label)) }
         }
         if (serverConfigured) add(VoiceChoice(SERVER))
+        // Every language: the model tells some 80 apart itself, and a request
+        // naming one it does not list is sent again naming none.
+        if (geminiConfigured) add(VoiceChoice(GEMINI))
     }
 }

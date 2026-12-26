@@ -72,6 +72,14 @@
     <string name="typing_autocorrect_confidence_subtitle">How certain the keyboard must be before it corrects a word</string>
     <string name="typing_autocorrect_confidence_info">The keyboard corrects a word only when the best candidate scores higher than the second candidate by this factor. A low value corrects more typos, but it guesses wrong more often. A high value corrects only when the word is almost certain. Below 1.5 it also accepts words two letters away from what you typed, and at 1.0 it takes the best candidate whatever the second one scores. A word already in a dictionary is still left alone. The keyboard always applies a correction that two sources agree on.</string>
 
+    <string name="typing_space_takes_top_title">Space takes the top suggestion</string>
+    <string name="typing_space_takes_top_subtitle">Put in the best word from the strip when you end a word, even when autocorrect is not sure</string>
+    <string name="typing_space_takes_top_info">Autocorrect normally changes a word only when one fix clearly wins, and leaves a close call for you to pick from the strip. With this on, space puts in the word the strip ranks first whenever autocorrect would leave the word alone, so a typo or a half-typed word becomes that word. Enter and the marks that end a word do the same while they correct. A word the keyboard already knows still goes in as you typed it. Backspace right after it puts your word back, while Undo autocorrect with backspace is on. To see which word space will put in, give it a colour with Appearance, Toolbar, Autocorrect word color. Off by default.</string>
+
+    <string name="typing_spacebar_preview_title">Show the correction on the spacebar</string>
+    <string name="typing_spacebar_preview_subtitle">The spacebar shows the word that space will put in</string>
+    <string name="typing_spacebar_preview_info">When space is going to change the word you\'re typing, the spacebar shows the new word instead of its label. Type another letter and the label comes back until the keyboard knows what space will do with the longer word. If the spacebar shows a word, space puts in exactly that word. It shows a word only when the change is certain, so space may still correct a word when nothing is shown: when you type fast, in a web or email address, or when a snippet could expand. Nothing is shown on keyboards that convert what you type, such as Pinyin, Japanese and T9. A screen reader reads the word with the key. Off by default.</string>
+
     <string name="typing_context_rerank_title">Context-aware suggestions</string>
     <string name="typing_context_rerank_subtitle">Reorder suggestions by the words around them</string>
     <string name="typing_context_rerank_info">The keyboard reorders the top suggestions with the words you typed before them: your own word pairs, common English pairs, and words from the current conversation. The reorder applies only when there is real evidence, so the usual order stays for unfamiliar contexts. This never changes which word autocorrect applies.</string>
@@ -85,8 +93,10 @@
 
     <string name="typing_chips_at_end_title">Chips on the far side</string>
     <string name="typing_chips_at_end_subtitle">A one-time code, a copied clip, a keyword or a join chip sits at the end of the strip, where a right thumb reaches it</string>
+    <string name="typing_chips_at_end_info">The special chips on the suggestion strip are a one-time code, the text you just copied, a tool keyword and a join chip. Normally they sit at the start of the strip. With this on, they sit at the end, where the thumb of your right hand reaches them more easily. The word suggestions keep their order. This setting is off by default.</string>
     <string name="typing_shortcuts_converting_title">Shortcuts while converting</string>
     <string name="typing_shortcuts_converting_subtitle">On Pinyin and other conversion layouts, a snippet trigger or tool keyword offers a chip at the end of the strip</string>
+    <string name="typing_shortcuts_converting_info">On Pinyin and the other layouts that convert a reading, the letters you type are a reading, not a word. With this on, a reading that is also a snippet trigger or a tool keyword still offers its chip, at the end of the strip after the candidates. Turn it off if those chips get in the way of the candidates. This setting is on by default.</string>
     <string name="typing_context_revision_title">Re-check the previous word</string>
     <string name="typing_context_revision_subtitle">Offer a fix for the word before, once the next word shows what you meant</string>
     <string name="typing_context_revision_info">After you type a word, the keyboard looks again at the word before it with the new word in sight. If one of the other readings it had fits the sentence much better (\"by a car\" → \"buy\"), a chip offers it. Nothing changes until you tap the chip. Needs the context model.</string>
@@ -95,20 +105,54 @@
     <string name="typing_phrase_completion_subtitle">Offer the next few words as one chip</string>
     <string name="typing_phrase_completion_info">After a space, the strip can offer two or three words at once: words you have typed after the last ones at least three times, or, with the context model downloaded, words it is sure of. Tap the chip to type them all.</string>
 
+    <string name="typing_large_next_words_title">Larger next-word model</string>
+    <string name="typing_large_next_words_subtitle">Experimental: a much larger model predicts the next word in English. Needs a model of 101 MB or more and llama.cpp.</string>
+    <string name="typing_large_next_words_info">A language model that you choose below reads your sentence after each word and adds its guesses to the next-word suggestions. A phrase that you type often still comes first. After that, its guesses take turns with your other habits. It runs on this device with llama.cpp, so nothing you type leaves the phone. The usual suggestions show right away, and a late answer is left out, so chips do not change as you reach for them. It only predicts in English, and only the next word: it does not change corrections. A word it put on the strip stays there while you type its first letters, like any other suggestion. In our test, SmolLM2 135M used about 125 MB of memory, GPT-2 about 135 MB, SmolLM2 360M about 300 MB and Gemma 3 270M about 325 MB. Every model uses more battery. If a model is too slow for this phone several times in a row, it stops until you open another text field. It also stops while power saving is on or the phone is under heavy load, and does not run on low-end phones. This setting is off by default.</string>
+    <string name="typing_large_next_words_library_missing">The model runs on llama.cpp, which is not on this phone yet.</string>
+    <string name="typing_large_next_words_library_installing">Downloading llama.cpp…</string>
+    <string name="typing_large_next_words_library_failed">llama.cpp did not download.</string>
+    <string name="typing_large_next_words_choice_title">Next-word model</string>
+    <string name="typing_large_next_words_choice_info">The first five models download from here. After them come the GGUF models that AI chat has on this phone, up to <xliff:g id="size" example="600 MB">%1$s</xliff:g> each, and any you import below. They are not copied, so a model deleted in AI chat is gone from here too. A chat model can be slower or less accurate than the first five, and some cannot predict words at all. The row below says if one cannot. A bigger model uses more memory and battery, and Android may close the keyboard if it needs too much.</string>
+    <string name="typing_large_next_words_gemma3_270m_desc">Google\'s small model. In our test, the right word was in its first three guesses more often than in SmolLM2 135M\'s, but it needs over twice the memory. Under the Gemma Terms of Use.</string>
+    <string name="typing_large_next_words_chat_desc">One of AI chat\'s models. Not tested for next words.</string>
+    <string name="typing_large_next_words_chat_checking">Checking that this model can predict words…</string>
+    <string name="typing_large_next_words_chat_ready">From AI chat. It can predict words.</string>
+    <string name="typing_large_next_words_chat_unreadable">This model cannot predict words here. Pick another one.</string>
+    <string name="typing_large_next_words_chat_missing">This model is not on this phone, or is too big. Pick another one.</string>
+    <string name="typing_large_next_words_smollm2_135m_desc">The smallest model, and the one to start with. By Hugging Face.</string>
+    <string name="typing_large_next_words_gpt2_desc">OpenAI\'s model from 2019. In our test its guesses were less accurate than SmolLM2 135M\'s.</string>
+    <string name="typing_large_next_words_smollm2_360m_desc">A bigger model that needs more memory. On a mid-range phone its words came in time with battery saver off, but many came too late to show with it on. By Hugging Face.</string>
+    <string name="typing_large_next_words_qwen3_06b_desc">The biggest model here, by Alibaba, and the one that needs the most memory. Not measured for next words yet, so try a smaller one first on a phone with little memory. Under Apache 2.0.</string>
+    <string name="typing_large_next_words_model_missing">Not downloaded, <xliff:g id="size" example="101 MB">%1$s</xliff:g></string>
+    <string name="typing_large_next_words_model_downloading">Downloading: <xliff:g id="done" example="12 MB">%1$s</xliff:g> of <xliff:g id="total" example="101 MB">%2$s</xliff:g></string>
+    <string name="typing_large_next_words_model_ready">Downloaded, <xliff:g id="size" example="101 MB">%1$s</xliff:g></string>
+    <string name="typing_large_next_words_model_failed">The model did not download.</string>
+    <string name="typing_large_next_words_delete_desc">Delete <xliff:g id="model" example="SmolLM2 135M">%1$s</xliff:g></string>
+
     <string name="typing_whole_phrases_title">Read whole phrases</string>
     <string name="typing_whole_phrases_subtitle">Fix a phrase typed with its spaces missed or on the wrong key</string>
     <string name="typing_whole_phrases_info">Autocorrect reads the taps of what you typed as a whole, not one word at a time: where each tap landed, a letter left out, doubled or swapped, a space bar tap that caught b or n instead, and how likely each word is after the ones before it. So yhebsamebperson becomes the same person, and a word with two or three keys a little wide is still found. It runs when you press space or a mark, and it leaves a word alone when nothing reads clearly better than what you typed. Once the next word lands, it reads the word before again with that word in sight, so live on London becomes live in London. The Autocorrect confidence slider moves its bar too. Off fixes one word at a time as before.</string>
+    <string name="typing_two_letter_words_title">Correct two-letter words</string>
+    <string name="typing_two_letter_words_subtitle">Fix a slip in a word of two letters, not only longer ones</string>
+    <string name="typing_two_letter_words_info">Autocorrect leaves most two-letter words alone, because two letters are as often a whole word as a slip of one. It still reads their taps and puts back a missing accent. With this on, a two-letter word that is not a word, or is far less likely than one a key away, is corrected by the same rules as a longer word. This helps in languages with many short words, such as Russian. Off by default.</string>
+    <string name="typing_typo_percent_title">Typos per word</string>
+    <string name="typing_typo_percent_subtitle">How many typos one correction may fix, by the length of the word</string>
+    <string name="typing_typo_percent_auto">Automatic</string>
+    <string name="typing_typo_percent_info">Autocorrect normally fixes one typo in a word, or two when the confidence slider is at its lowest. This sets the limit by length instead: at 25%, a word of eight letters may have two typos fixed and a word of twelve letters three. A correction always may fix at least one typo and never more than three. A higher limit catches long words typed in a hurry, but it can also change a word you meant into a different one. Automatic keeps the built-in rule.</string>
     <string name="typing_learned_gate_title">Learned correction gate</string>
     <string name="typing_learned_gate_subtitle">Judge each fix by everything the keyboard knows about it</string>
     <string name="typing_learned_gate_info">Autocorrect used to apply a fix when the best candidate beat the runner-up by a fixed factor. The learned gate weighs everything at once: how far ahead the candidate is, what kind of slip explains the typo, how long the word is, whether your own words agree with the word list, what the context model thinks, and how fast you typed. It was fitted on thousands of typed sentences and on new words typed correctly, so it holds back from rewriting names and slang more often. The Autocorrect confidence slider moves its bar the same way. Off uses the fixed factor as before.</string>
 
     <string name="typing_number_row_corrections_title">Fix number row slips</string>
     <string name="typing_number_row_corrections_subtitle">Correct a stray digit to the letter below it</string>
-    <string name="typing_number_row_corrections_info">With the number row on, a tap meant for the top letter row can land on a digit, and "as3" appears instead of "ase". With this setting on, one digit inside a word can be corrected to the letter below it when you press space. When you type fast, the keyboard fixes these more readily: a word can have two digits (\"y97\" becomes \"you\"), and a digit you typed at the start of a word can be its first letter (\"5yped\" becomes \"typed\"). The correction only ever swaps a digit for a letter. Numbers stay as they are, \"5pm\", \"4th\" and \"10am\" included, and so does a word with three or more digits. This setting has an effect only while the number row is shown.</string>
+    <string name="typing_number_row_corrections_info">With the number row on, a tap meant for the top letter row can land on a digit, and "as3" appears instead of "ase". With this setting on, one digit inside a word can be corrected to the letter below it when you press space. When you type fast, the keyboard fixes these more readily: a word can have two digits (\"y97\" becomes \"you\"), and a digit you typed at the start of a word can be its first letter (\"5yped\" becomes \"typed\"). The correction only ever swaps a digit for a letter. Numbers stay as they are, \"5pm\", \"4th\" and \"10am\" included, and so does a word with three or more digits. This works with the number row, with a row of digits in your own layout right above or below its letters, and with digits you put in an arrow row above the letters.</string>
 
     <string name="typing_autocorrect_splits_title">Add missing spaces</string>
     <string name="typing_autocorrect_splits_subtitle">Split two words typed together when you press space</string>
-    <string name="typing_autocorrect_splits_info">When the word you typed is unknown, but it divides into two words the keyboard knows, the keyboard can commit the two words with a space between them: "ofthe" becomes "of the". It does this only for a pair the keyboard has seen together, in the language\'s word pairs or twice in your own typing, and never for a word in your personal dictionary, so a name or term the word list lacks is not cut in two. A letter next to the spacebar can also stand in for the space itself, so "amibtomake" becomes "ami tomake", when that tap landed low on its key, toward the spacebar. The split applies only when no single word explains the typed text. Otherwise it stays a suggestion on the strip. Backspace right after the split puts your text back, like any other correction. With this setting off, the suggestion strip stops offering two-word splits as well.</string>
+    <string name="typing_strip_splits_title">Offer two-word splits</string>
+    <string name="typing_strip_splits_subtitle">Show words typed together as two on the suggestion strip</string>
+    <string name="typing_strip_splits_info">While you type an unknown word that divides into two known words, the strip can offer the two with a space between them: "his to" while you type "history" before it is done, or "of the" for "ofthe". Turn this off to keep splits off the strip. It is separate from Add missing spaces, which decides whether pressing space splits the word. With that on and this off, space can still split a word the strip did not show split. Until you change it, this follows what Add missing spaces was set to.</string>
+    <string name="typing_autocorrect_splits_info">When the word you typed is unknown, but it divides into two words the keyboard knows, the keyboard can commit the two words with a space between them: "ofthe" becomes "of the". It does this only for a pair the keyboard has seen together, in the language\'s word pairs or twice in your own typing, and never for a word in your personal dictionary, so a name or term the word list lacks is not cut in two. A letter next to the spacebar can also stand in for the space itself, so "amibtomake" becomes "ami tomake", when that tap landed low on its key, toward the spacebar. The split applies only when no single word explains the typed text. Otherwise it stays a suggestion on the strip. Backspace right after the split puts your text back, like any other correction. Whether the suggestion strip offers two-word splits is a separate setting, Offer two-word splits.</string>
 
     <string name="typing_language_detection_title">Detect the language you type</string>
     <string name="typing_language_detection_subtitle">Follow the language of the current message</string>
@@ -146,8 +190,8 @@
     <string name="typing_undo_chip_title">Undo a correction from the strip</string>
     <string name="typing_undo_chip_subtitle">Show a chip that puts back the word you typed</string>
     <string name="typing_undo_delete_chip_title">Undo backspace from the strip</string>
-    <string name="typing_undo_delete_chip_subtitle">After you delete, a chip puts the text back, then deletes it again</string>
-    <string name="typing_undo_delete_chip_info">With this on, whatever backspace takes away waits on a chip on the suggestion strip. Press it and the text comes back where it was, and the chip turns into Redo, which deletes it again. Holding backspace or swiping on it counts as one delete, so a whole sentence comes back with one press. Text deleted after the cursor, by a swipe down on backspace or by the forward delete key, comes back too.\n\nThe chip goes as soon as you type, move the cursor or select something. It never appears in password fields.</string>
+    <string name="typing_undo_delete_chip_subtitle">After you delete a word or more, a chip puts the text back, then deletes it again</string>
+    <string name="typing_undo_delete_chip_info">With this on, whatever backspace takes away waits on a chip on the suggestion strip. Press it and the text comes back where it was, and the chip turns into Redo, which deletes it again. Holding backspace or swiping on it counts as one delete, so a whole sentence comes back with one press. Text deleted after the cursor, by a swipe down on backspace or by the forward delete key, comes back too.\n\nThe chip waits until backspace has taken at least one whole word, so fixing a letter or two at the end of a word does not bring it up. In a language written without spaces, ten characters count as a word.\n\nThe chip goes as soon as you type, move the cursor or select something. It never appears in password fields.</string>
     <string name="typing_undo_chip_info">Backspace undoes a correction only in the moment. Type one more letter and the correction is out of reach, and this is when you usually see it. With this on, the keyboard puts a chip at the start of the suggestion strip with your own spelling on it. Press the chip and the keyboard puts that word back, and learns not to make the same correction again. The chip appears between words and stands until you end the sentence. Not every correction gets one. The setting below says which corrections do.</string>
 
     <string name="typing_undo_chip_obviousness_title">How often to offer the undo</string>
@@ -174,7 +218,7 @@
     <string name="typing_skip_all_caps_subtitle">Leave words typed in capital letters alone</string>
     <string name="typing_dictionary_capitals_title">Capitals from the word list</string>
     <string name="typing_dictionary_capitals_subtitle">Write a word with the capital letter that its word list gives it</string>
-    <string name="typing_dictionary_capitals_info">Some word lists spell words with a capital letter, such as the nouns in German and the names of places. When you type or swipe one of these words in small letters, the keyboard writes it with its capital letter. A word that the list also spells in small letters stays as you typed it. Backspace immediately after the word puts back what you typed. This uses the word list that you downloaded for the language. For the built-in English list, the keyboard carries the capitals of days, months, places, names, acronyms and the word I itself.</string>
+    <string name="typing_dictionary_capitals_info">Some word lists spell words with a capital letter, such as the nouns in German and the names of places. When the keyboard suggests one of these words, or you swipe it, it has its capital letter. If you type it in small letters, it gets its capital letter when you finish it, whether Autocorrect is on or off. A word that the list also spells in small letters stays as you typed it. Backspace immediately after the word puts back what you typed. This uses the word list that you downloaded for the language. For the built-in English list, the keyboard carries the capitals of days, months, places, names, acronyms and the word I itself.\n\nWith Suggest contact names on, a name from your contacts that you type in small letters gets its capitals too, unless a word list or a word you added spells it in small letters. Your contacts\' capitals are not used in incognito mode.</string>
     <string name="typing_autocorrect_on_enter_title">Correct the word before Enter</string>
     <string name="typing_autocorrect_mark_title">Underline corrected words</string>
     <string name="typing_autocorrect_mark_subtitle">The app underlines a word autocorrect changed, and a tap on it offers what you typed</string>
@@ -183,6 +227,9 @@
     <string name="typing_autocorrect_on_enter_info">Enter ends a word the same way space does, so autocorrect can change the word before it. In a search box or a chat, Enter also sends the text, and you cannot see the correction before it goes. Turn this off to send the last word as you typed it. Space still corrects words.</string>
     <string name="typing_autocorrect_on_punctuation_title">Correct the word before punctuation</string>
     <string name="typing_autocorrect_on_punctuation_subtitle">A full stop, comma, ! or ? corrects the last word, as space does</string>
+    <string name="typing_autocorrect_in_address_fields_title">Autocorrect in web address fields</string>
+    <string name="typing_autocorrect_in_address_fields_subtitle">Correct words typed in a browser\'s address bar too</string>
+    <string name="typing_autocorrect_in_address_fields_info">Android reports a browser\'s address bar as a web address field, and autocorrect stays out of those so an address is never changed under you. Many people search from that bar more than they type addresses into it. With this on, a word you type there is corrected the way it is in a text box. A piece of an address, like \"example.com/pathh\", still goes in as typed, and words typed there are not added to your dictionary. Keyboard modes can\'t do this on their own: a mode\'s autocorrect switch only applies where autocorrect runs.</string>
     <string name="typing_autocorrect_on_emoji_title">Correct the word before an emoji</string>
     <string name="typing_autocorrect_on_emoji_subtitle">An emoji picked from the panel or the emoji row corrects the last word, as space does</string>
     <string name="typing_autocorrect_on_emoji_info">An emoji often ends a message and goes straight after the last word, with no space before it. With this on, picking an emoji from the emoji panel or the emoji row corrects the word in front of it the same way space does: \"teh😂\" becomes \"the😂\". With this off, the word goes in exactly as typed before the emoji. An emoji the strip suggests for the word you typed replaces that word as before.</string>
@@ -196,14 +243,31 @@
     <string name="typing_auto_apostrophe_title">Fix missing apostrophes</string>
     <!-- Example data. The words are English spellings and are not translated. -->
     <string name="typing_auto_apostrophe_subtitle" translatable="false">arent → aren\'t, im → I\'m, dont → don\'t</string>
+    <string name="typing_curly_apostrophe_title">Curly apostrophes</string>
+    <string name="typing_curly_apostrophe_subtitle">I\'m becomes I’m, don\'t becomes don’t</string>
+    <string name="typing_curly_apostrophe_info">Words the keyboard types get the curly apostrophe ’ instead of the straight \' between two letters. That covers a word you glide, a suggestion you pick, an apostrophe the keyboard puts back, and a word you type with the \' key. A \' on its own, such as a quote mark, stays straight.</string>
     <string name="typing_auto_apostrophe_info">You type a contraction without its apostrophe (arent, isnt, youre, oclock…). When you press space, the keyboard puts the apostrophe back, and a lone \"i\" becomes \"I\". The keyboard leaves alone the words that are also real English words without the apostrophe (its, well, ill, shell…). This setting works even when autocorrect is off.</string>
 
     <string name="typing_auto_capitalize_title">Automatic capital letters</string>
     <string name="typing_auto_capitalize_subtitle">Put a capital letter at the start of each sentence</string>
     <string name="typing_auto_capitalize_words_title">Capitalize every word</string>
     <string name="typing_auto_capitalize_words_subtitle">Put a capital letter at the start of each word, not just each sentence</string>
-    <string name="typing_auto_capitalize_words_info">Shift turns on by itself after every space, so \"new york city\" comes out as \"New York City\". Press shift before a word to type it in lower case. This works only in the fields that ask for capitals, so email addresses, web addresses and passwords keep their lower case.</string>
-    <string name="typing_auto_capitalize_info">Shift turns on by itself at the start of a text field, and after the punctuation that ends a sentence (. ! ? ।). This happens only in the fields that ask for sentence capitals, and only in the scripts that have capital letters, which are Latin, Cyrillic, Greek and Armenian. Nothing changes in Bengali or any other script without letter case. The keyboard never changes caps lock by itself.</string>
+    <string name="typing_auto_capitalize_word_parts_title">Capitalize the parts of a word</string>
+    <string name="typing_auto_capitalize_word_parts_subtitle">Also after a mark inside a word: Well-Known, And/Or, File_Name</string>
+    <string name="typing_auto_capitalize_word_parts_info">With Capitalize every word on, Shift also turns on after a hyphen, an underscore, a slash, a backslash, an &amp; or a + that follows a letter or a digit. Voice typing does the same. A mark with no word before it, such as the dash of a list, changes nothing. Off by default.</string>
+    <string name="typing_auto_capitalize_part_marks_title">Marks that start a part</string>
+    <string name="typing_auto_capitalize_part_marks_hint">Shift turns on after each of these. Add your own, such as | or •, and they count wherever they stand. Add digits and the letter after a number gets a capital, so 4k becomes 4K. Clear the box to go back to - _ / \\ &amp; +</string>
+    <string name="typing_auto_capitalize_any_field_title">Capitals in every field</string>
+    <string name="typing_auto_capitalize_any_field_subtitle">Start sentences with a capital even where the app does not ask for one</string>
+    <string name="typing_auto_capitalize_any_field_info">An app tells the keyboard which of its fields want capitals, and many never say so, which leaves them in lower case. On, every text field gets sentence capitals unless it is an email address, a web address or a password, which keep their lower case. Search boxes get them too. A field that wants all capitals or every word capitalized still gets that.</string>
+    <string name="typing_capitals_apps_title">Capitals by app</string>
+    <string name="typing_capitals_apps_info">An app decides which of its fields want capitals, and some ask for a capital on every word. Add an app here to decide for it instead: set to sentence capitals only, Shift comes on at the start of a sentence and nowhere else; set to no capitals, Shift never comes on by itself there, and suggestions and corrections come in small letters too, names included. A capital you type yourself stays, and so does a word you chose to keep the capitals of. Tap an app to switch between the two.</string>
+    <string name="typing_capitals_apps_sentences">Sentence capitals only</string>
+    <string name="typing_capitals_apps_none">No automatic capitals</string>
+    <string name="typing_capitals_apps_add">Add an app</string>
+    <string name="typing_capitals_apps_remove_desc">Remove</string>
+    <string name="typing_auto_capitalize_words_info">Shift turns on by itself after every space, so \"new york city\" comes out as \"New York City\". Press shift before a word to type it in lower case. This works only in the fields that ask for capitals, so email addresses, web addresses and passwords keep their lower case. Voice typing does the same with every word it types, except in its plain text mode.</string>
+    <string name="typing_auto_capitalize_info">Shift turns on by itself at the start of a text field, and after the punctuation that ends a sentence (. ! ? ।). This happens only in the fields that ask for sentence capitals, and only in the scripts that have capital letters, which are Latin, Cyrillic, Greek and Armenian. Nothing changes in Bengali or any other script without letter case. The keyboard never changes caps lock by itself.\n\nThe capitals of words such as NASA, Monday and I do not come from this setting. They come from Capitals from the word list, under Automatic corrections.</string>
 
 
 
@@ -212,6 +276,9 @@
     <string name="typing_auto_space_punctuation_info">You do not need to press space at the end of a clause: \"hello,\" becomes \"hello, \" by itself. A group of marks (\"...\", \"?!\") stays together. A mark typed straight after a number gets no space, so \"5,000\", \"3.14\" and \"5:00\" stay whole. A domain ending or file extension typed after a full stop closes back up, so \"google. com\" becomes \"google.com\". If you press space yourself, the keyboard does not add a second space. Shift immediately after the space removes it. The keyboard leaves structured fields alone: passwords, email addresses, web addresses, number pads and phone pads. A space in these fields is a mistake.</string>
     <string name="typing_auto_space_punctuation_marks_title">Marks followed by a space</string>
     <string name="typing_auto_space_punctuation_marks_hint">One character for each mark, with no spaces between them</string>
+    <string name="typing_dot_endings_title">Close up web and file endings</string>
+    <string name="typing_dot_endings_subtitle">\"google. com\" becomes \"google.com\"</string>
+    <string name="typing_dot_endings_info">The space after a full stop goes in before the keyboard can tell a sentence from an address. When the word you type next is a domain ending or a file extension, such as com, org, pdf or txt, the space comes back out. Endings that are also words or chat shorthand in some language (es, de, gg, tv and the like) are never joined, and neither is a word a list of another language you type holds. One backspace right after puts the space back. Turn this off if you start sentences in lower case and the keyboard still joins a word you meant.</string>
     <string name="typing_hug_punctuation_title">Remove a space before punctuation</string>
     <string name="typing_hug_punctuation_subtitle">\"Hey .\" becomes \"Hey.\" when you type the mark</string>
     <string name="typing_hug_punctuation_info">A space typed by mistake in front of a punctuation mark is removed when the mark lands. The mark must come after a word, a number or a closing bracket, so a mark at the start of a line is left alone. One backspace right after puts the space back. Languages that put a space in front of a mark on purpose, French among them, are handled by the setting below and are never hugged, whichever marks are listed here. The keyboard leaves structured fields alone: passwords, email addresses, web addresses, number pads and phone pads.</string>
@@ -220,6 +287,9 @@
     <string name="typing_language_punctuation_spacing_title">Space before French punctuation</string>
     <string name="typing_language_punctuation_spacing_subtitle">\"Bonjour!\" becomes \"Bonjour !\" in French and its neighbours</string>
     <string name="typing_language_punctuation_spacing_info">French keeps a space in front of the exclamation mark, the question mark, the semicolon, the colon and the closing guillemet, and one behind the opening guillemet, and so do Breton, Occitan, Walloon, Picard, Norman and Franco-Provençal. The keyboard types that space for you and stops every other rule from taking it back. It is a no-break space, so the mark can never wrap to the next line on its own. The mark must follow a word, a number or a closing bracket, so one at the start of a line is left alone. One backspace right after removes the space again. Every other language types exactly as before. The keyboard leaves structured fields alone: passwords, email addresses, web addresses, number pads and phone pads.</string>
+    <string name="typing_space_mixed_scripts_title">Space between CJK and Latin letters</string>
+    <string name="typing_space_mixed_scripts_subtitle">\"我用iPhone\" becomes \"我用 iPhone\" in Chinese, Japanese and Korean</string>
+    <string name="typing_space_mixed_scripts_info">When you type a Latin letter right after a Chinese, Japanese or Korean one, a space goes between them. The same goes for Chinese or Japanese text converted right after a Latin letter, but not for Korean, whose endings join the word before them. Digits get no space on either side. The keyboard adds no space beside another space, a punctuation mark or an emoji, in a hashtag, a mention or a web address, or around text you paste. If you delete a space, it isn\'t added again in that place. The keyboard leaves structured fields alone: passwords, codes, email addresses, web addresses, number pads, phone pads and terminals.</string>
 
     <string name="typing_space_after_suggestion_title">Space after a suggestion</string>
     <string name="typing_space_after_suggestion_subtitle">Add a space when you select a word from the suggestion strip</string>
@@ -227,12 +297,29 @@
          %1$s is their names, joined with commas. -->
     <string name="typing_space_after_suggestion_except_subtitle">Add a space when you select a word from the suggestion strip. Not in <xliff:g id="languages" example="Bangla">%1$s</xliff:g>, which has its own switch in Languages &amp; layouts</string>
     <string name="typing_space_after_suggestion_info">This setting is on by default. When you press a suggestion, the keyboard types the word and a space after it, so the next word starts clean. Turn it off to type the word without the space. This helps in the languages or fields where a space after a word is usually wrong. If you go back to a word and continue it, the keyboard never adds a second space. To turn it off for one language only, open that language in Languages &amp; layouts.</string>
+    <!-- "Space after a suggestion" is the name of the setting above. -->
+    <string name="typing_address_bar_space_title">Wait for the next key in address bars</string>
+    <string name="typing_address_bar_space_subtitle">In a browser\'s address bar, add the space after a suggestion only when another word follows</string>
+    <string name="typing_address_bar_space_info">A browser\'s address bar is a search box and a web address box at once, and a space right after a word helps a search but breaks an address. With this on, a word you pick from the suggestion strip there goes in without a space. If you then type a letter or a digit, or pick another word, the space goes in first, so chrome and web give \"chrome web\". If you type a full stop or any other mark, there is no space, so chrome then .com gives \"chrome.com\". A space or Enter typed next, a backspace, or moving the cursor also drops it. This setting is off by default, and then the space goes in at once, as in other fields. Only used while Space after a suggestion is on.</string>
+    <string name="typing_address_bar_dot_joins_title">Join words before a full stop in address bars</string>
+    <string name="typing_address_bar_dot_joins_subtitle">In a browser\'s address bar, a full stop after a few words takes out the spaces between them</string>
+    <string name="typing_address_bar_dot_joins_info">A browser\'s address bar is a search box and a web address box at once. With this on, a full stop typed at the end of the bar, when the bar holds nothing but words with single spaces between them, takes those spaces out first, so chrome, web and store then a full stop give \"chromewebstore.\" and you can go on to type the address. Words with any other mark among them, text after the cursor, and a full stop typed anywhere but the end are left alone. This setting is off by default, because a search can end in a full stop too.</string>
+    <string name="typing_next_key_space_title">Wait for the next key before a space</string>
+    <string name="typing_next_key_space_subtitle">Add the space after a suggestion, a glided word or a punctuation mark only when more text follows</string>
+    <string name="typing_space_before_paste_title">Space before a paste</string>
+    <string name="typing_space_before_paste_subtitle">Put a space between a word and text pasted right after it</string>
+    <string name="typing_space_before_paste_info">With this on, text you paste straight after a word gets a space in front of it, so pasting \"Paste\" after \"Text\" gives \"Text Paste\" rather than \"TextPaste\". It only happens when the cursor is right after a letter or a digit and the pasted text starts with one, so a paste after a space, a bracket or an @ goes in as it is. It covers the Paste key and tool, the paste chip, and clips from the clipboard panel. Password boxes, address bars and email fields never get it. This setting is off by default.</string>
+    <string name="typing_next_key_space_info">With this on, a word you pick from the suggestion strip or glide goes in without a space after it, and so does a punctuation mark when Automatic space after punctuation is on. The space goes in when you type a letter or a digit, or pick or glide another word, so nothing is left at the end of what you typed, which helps with file names and apps that keep a trailing space. A full stop, comma or any other mark typed next goes straight against the word. A space typed next is the space itself, and Enter, a backspace or moving the cursor drops it. This setting is off by default, and then the space goes in at once. Only used while Space after a suggestion, Space after a glided word or Automatic space after punctuation is on.</string>
 
     <string name="typing_wrap_selection_title">Wrap the selection with brackets</string>
     <string name="typing_wrap_selection_subtitle">Press either half of ( ) [ ] { } &lt; &gt; \" \' or ` to put the pair around the selected text</string>
     <string name="typing_wrap_selection_info">When you select text and press a bracket, a brace or a quote key, the keyboard puts the pair around the selection. It does not replace the selection. Either half of the pair works. Example: select \"foo\", press ( or ) and you get \"(foo)\". The wrapped text stays selected, so you can wrap it again. Turn this off to make these keys always replace the selection, like any other character.</string>
 
     <string name="typing_continue_lists_title">Continue lists</string>
+    <string name="typing_continue_lists_apps_title">Apps that continue lists themselves</string>
+    <string name="typing_continue_lists_apps_info">Some apps carry a list on by themselves when you press Enter, and the keyboard\'s marker would be a second one, such as - - on every line. Continue lists stays out of the apps here, and their own lists work as usual. Google Keep is on the list to begin with. The keyboard also checks after every Enter: if the app has already started the new line with a marker, it does not type another.</string>
+    <string name="typing_continue_lists_apps_add">Add an app</string>
+    <string name="typing_continue_lists_apps_remove_desc">Remove</string>
     <string name="typing_continue_lists_subtitle">Enter after \"1. milk\" types \"2. \" on the next line, in any app</string>
     <string name="typing_smart_punctuation_title">Smart punctuation key</string>
     <string name="typing_smart_punctuation_subtitle">The period key shows the mark your sentence is heading for: ? after \"how are you\"</string>
@@ -247,14 +334,19 @@
     <string name="typing_smart_punctuation_comma_title">Also offer the comma</string>
     <string name="typing_smart_punctuation_comma_subtitle">The key shows , when the sentence looks unfinished</string>
     <string name="typing_smart_punctuation_comma_info">With this on, the smart punctuation key may also show a comma when the model reads the sentence so far as a clause you are going on from, as after \"if you want\". Off, the key only ever shows one of the three sentence-ending marks, and a comma stays where the layout put it.</string>
-    <string name="typing_continue_lists_info">This setting is off by default. With it on, pressing Enter on a line that starts with a list marker starts the next line with the next one: - * + and • carry on as they are, 1. and 1) count up, and a task box such as - [x] or ☐ carries on as an empty box. The indentation in front of the marker is kept. Pressing Enter on an item with nothing after its marker ends the list: the marker is taken off and no new line is typed. A number has to be three digits or fewer, so a line that opens with a year is left alone. Only fields where Enter makes a new line take part; a chat box that sends on Enter sends as usual, and Shift+Enter there makes the list line. Passwords, email fields, web addresses and number pads are left alone.</string>
+    <string name="typing_smart_punctuation_question_words_title">Your question words</string>
+    <string name="typing_smart_punctuation_question_words_hint">A sentence with one of these words in it shows ? on the key, in any language. Separate them with spaces, such as kya kyun kahan</string>
+    <string name="typing_continue_lists_info">This setting is off by default. With it on, pressing Enter on a line that starts with a list marker starts the next line with the next one: - * + and • carry on as they are, 1. and 1) count up in the digits they are written in, so ১. is followed by ২., and a task box such as - [x] or ☐ carries on as an empty box. The indentation in front of the marker is kept. Pressing Enter on an item with nothing after its marker ends the list: the marker is taken off and no new line is typed. A number has to be three digits or fewer, so a line that opens with a year is left alone. Only fields where Enter makes a new line take part; a chat box that sends on Enter sends as usual, and Shift+Enter there makes the list line. Passwords, email fields, web addresses and number pads are left alone.</string>
     <string name="typing_hide_composing_underline_title">Hide the underline under the word being typed</string>
     <string name="typing_hide_composing_underline_subtitle">The word you are typing shows as plain text, the way Gboard shows it</string>
     <string name="typing_hide_composing_underline_info">This setting is off by default. While you type a word, the app you are typing in underlines the part the keyboard can still change: an Avro word before it becomes Bengali, or a word a suggestion may still replace. With this on, the keyboard asks the app to show that word without the underline. Typing, suggestions and corrections work the same; you just no longer see where the open word starts. Chrome, web pages inside other apps and some code editors draw their own underline whatever this says. A Japanese conversion keeps its underline, because it marks the segments the arrow keys move between.</string>
     <string name="typing_auto_close_quotes_title">Close quotes for me</string>
     <string name="typing_auto_close_quotes_subtitle">Press \" or \' and the keyboard types the closing one too, unless it comes right after a letter or number</string>
+    <string name="typing_auto_close_quotes_info">When you press a quotation mark, the keyboard types the closing mark too and puts the cursor between the two. It does not do this right after a letter or a number, where the mark is an apostrophe or the end of a quote. This setting is off by default.</string>
     <string name="typing_auto_close_brackets_title">Close brackets for me</string>
     <string name="typing_auto_close_brackets_subtitle">Press ( [ { and the keyboard types the closing half, with the cursor between them</string>
+    <string name="typing_auto_close_custom_pairs_title">Your own pairs</string>
+    <string name="typing_auto_close_custom_pairs_hint">Two characters for each pair, opener first, with a space between pairs: &lt;&gt; «» ¿? 「」</string>
     <string name="typing_auto_close_brackets_info">This setting is off by default. With it on, pressing an opening bracket types the closing one behind the cursor and leaves the cursor between the two, so you type straight inside the pair: press ( and you get (), ready for what goes in it. Pressing the closing bracket when it is already the next character steps over it instead of typing a second one, and one backspace on an empty pair takes both halves out. The CJK brackets are included, and so are the fullwidth ones. Quotes are not: the apostrophe in \"don\'t\" shares that key, and closing it would be wrong more often than right. Nor is &lt;, which outside code is a less-than sign. Passwords, email fields and number pads are left alone; a browser\'s address bar is not.</string>
 
     <string name="typing_shift_recase_title">Shift changes the case of the selection</string>
@@ -265,6 +357,15 @@
     <string name="typing_shift_recase_caret_info">Put the cursor right after a word and press shift. The word steps through lowercase, Title Case and UPPERCASE, and the cursor stays where it is. The shift key follows the word: Title Case puts shift on, and UPPERCASE is caps lock. This works as on SwiftKey.\n\nA word that only starts at the cursor does not change. While you type a word, shift is still for the next letter. When the cursor touches no word, shift works as usual.</string>
     <string name="typing_shift_recase_inside_title">Shift changes the case of the word around the cursor</string>
     <string name="typing_shift_recase_inside_subtitle">With nothing selected, shift changes the word the cursor is inside</string>
+    <string name="typing_shift_recase_space_title">Shift changes the case of the word just typed</string>
+    <string name="typing_shift_recase_space_subtitle">Right after the space that ends a word, shift changes that word</string>
+    <string name="typing_shift_recase_space_info">Type a word and a space, then press shift. The word before the space steps through lowercase, Title Case and UPPERCASE, and the space and the cursor stay where they are, as on SwiftKey. Each press takes the next step.\n\nThis only works straight after the space the keyboard typed. Once you type on or move the cursor, shift is for the next word\'s capital again. Turn this off to keep shift for the next word\'s capital right after a space too.</string>
+    <string name="typing_caps_lock_after_send_title">Keep Caps Lock after sending</string>
+    <string name="typing_caps_lock_after_send_subtitle">Start the next message in capitals too</string>
+    <string name="typing_caps_lock_after_send_info">Caps Lock stays on for the whole message, whether you tap or glide. When the message is sent, with Enter or with the app\'s own send button, Caps Lock turns off and the next message starts in the usual case. Turn this on to keep Caps Lock on in the same box until you turn it off yourself.</string>
+    <string name="typing_shift_recase_title_first_title">Title Case first</string>
+    <string name="typing_shift_recase_title_first_subtitle">The first shift press on a selection gives Title Case</string>
+    <string name="typing_shift_recase_title_first_info">With this on, the first press of shift on a selection turns it into Title Case, whatever case it was in. The presses after that go on to UPPERCASE and lowercase as usual. With it off, text in a mix of cases goes to lowercase first and reaches Title Case on the next press.\n\nTitle Case leaves names written in a mix of cases (iPhone, YouTube) and words in capitals (SMS) as they were, and does not raise the letter after a digit (2nd) or after an apostrophe inside a word (don\'t).</string>
     <string name="typing_shift_recase_inside_info">Put the cursor inside a word, as in \"cur|sor\", and press shift. The whole word steps through lowercase, Title Case and UPPERCASE, the same as for the word before the cursor.\n\nTurn this off to keep shift for a capital letter in the middle of a word.</string>
 
     <!-- ==== Typing settings: suggestions ==== -->
@@ -301,6 +402,8 @@
 
     <string name="typing_suggestions_first_title">Suggestion strip always visible</string>
     <string name="typing_suggestions_first_subtitle">Keep the suggestion strip visible before you type</string>
+    <string name="typing_suggestions_first_already">Makes no difference here. With your choice for Where the tools go, the strip is already visible before you type</string>
+    <string name="typing_suggestions_first_strip_off">Needs Suggestion strip, on the Toolbar screen</string>
     <string name="typing_suggestions_first_info">Usually the top bar shows the toolbar, and it changes to suggestions only while candidates exist. With this setting on, the top bar shows the suggestion strip at rest, so next word predictions are always visible. The arrow on its left opens the toolbar when you need a tool. With it off, an empty field shows only the toolbar, and its first word predictions are skipped.</string>
 
     <string name="typing_primary_center_title">Best suggestion in the middle</string>
@@ -318,22 +421,28 @@
     <string name="typing_contact_names_info">The words in your contact names complete in the same way as the words in the word list. Example: \"was\" gives Wasi. The names also chain: after Wasi, the keyboard offers the family name. The keyboard reads the names into memory only. It stores nothing and sends nothing, and autocorrect never changes a name that it knows. This setting needs the Contacts permission.</string>
 
     <string name="typing_contact_emails_title">Suggest contact emails</string>
-    <string name="typing_contact_emails_subtitle">Complete the email address of a contact as you type it</string>
-    <string name="typing_contact_emails_info">Type the start of the email address of a contact, for example \"john\". The keyboard offers the full address (john.doe@gmail.com) in the suggestion strip. The keyboard reads the addresses into memory only. It stores nothing and sends nothing, and autocorrect never changes them. This setting needs the Contacts permission.</string>
+    <string name="typing_contact_emails_subtitle">In ordinary text, offer a contact\'s address after the words</string>
+    <string name="typing_contact_emails_info">In ordinary text, type at least three letters of a contact\'s email address, for example \"john\". The keyboard offers the full address (john.doe@gmail.com) on the suggestion strip, after the two best words, so a name or a word you are typing always comes first and the space bar never writes an address. Email fields have their own switch below. The keyboard reads the addresses into memory only. It stores nothing and sends nothing, and autocorrect never changes them. This setting needs the Contacts permission.</string>
 
-    <string name="typing_contact_emails_in_email_fields_title">Contact emails in email fields too</string>
-    <string name="typing_contact_emails_in_email_fields_subtitle">Show them even where the app hides the suggestions</string>
+    <string name="typing_contact_emails_in_email_fields_title">Contact emails in email fields</string>
+    <string name="typing_contact_emails_in_email_fields_subtitle">Complete a contact\'s address in fields that ask for one</string>
     <string name="typing_typed_emails_title">Remember email addresses you type</string>
     <string name="typing_typed_emails_subtitle">Offer them in the next email field</string>
     <string name="typing_typed_numbers_title">Remember numbers you type</string>
     <string name="typing_typed_numbers_subtitle">Type the first digits of one again and the strip offers the rest</string>
     <string name="typing_typed_numbers_info">When you type a number of three digits or more on its own and then press space or enter, or leave the field, the keyboard keeps it. The next time you type its first digits, the numbers you typed most that start with them show on the suggestion strip, and one tap types the rest. Digits stuck to letters, like win10, and the parts of a number split by a comma, a colon or a dash, like 1,234 or 12:30, are left alone. Nothing is kept from password fields, in incognito, or while Learn from typing is off. Number and phone fields have no suggestion strip, so this works in ordinary text fields. The numbers stay on this phone. To delete them, use Storage in the settings.</string>
     <string name="typing_typed_emails_info">When you type an email address into a field that asks for an email address, the keyboard keeps it. The next time an email field opens, the addresses you used most show on the suggestion strip before you type, and typing the start of one narrows the list. It learns only from email fields, never from ordinary text. The addresses stay on this phone. To delete them, use Storage in the settings.</string>
-    <string name="typing_contact_emails_in_email_fields_info">Email fields usually tell the keyboard to hide the suggestion strip. This would hide these completions where they help most. With this setting on, contact email completions still show in email fields. Other suggestions stay hidden there. Turn it off to follow the field, and complete email addresses only in ordinary text.</string>
+    <string name="typing_contact_emails_in_email_fields_info">In a field that asks for an email address, type two letters of a contact\'s address and the strip offers the whole address. Email fields usually tell the keyboard to hide the suggestion strip; these completions show anyway, and other suggestions stay hidden there. This works whether or not Suggest contact emails is on, so you can have contact addresses in email fields only. This setting needs the Contacts permission.</string>
 
     <string name="typing_app_names_title">Suggest app names</string>
     <string name="typing_app_names_subtitle">Complete the names of installed apps as you type</string>
     <string name="typing_app_names_info">The words in the names of your installed apps complete in the same way as the words in the word list. Example: \"sign\" gives Signal. Autocorrect never changes one. They rank below contact names, because ordinary words such as Files and Clock are also app names. The keyboard reads the names into memory only. It stores nothing and sends nothing, and it needs no permission.</string>
+    <string name="typing_clipboard_words_title">Suggest words from the clipboard</string>
+    <string name="typing_clipboard_words_subtitle">Complete the words of what you copied, and the words that follow them</string>
+    <string name="typing_clipboard_words_info">The words of your recent clipboard items complete like the words in the word list, so a name or a code you copied is offered after its first two letters. Once you type two words of a copied passage, the word that came next in it shows on the strip. Autocorrect never changes one of these words. Items marked as sensitive are left out, and nothing is read in incognito mode or while the phone is locked. The keyboard keeps the words in memory only.</string>
+    <string name="typing_notes_words_title">Suggest words from your notes</string>
+    <string name="typing_notes_words_subtitle">Complete the words you wrote in notes, and the words that follow them</string>
+    <string name="typing_notes_words_info">The words of your notes complete like the words in the word list, and once you type two words of a note, the word that came next in it shows on the strip. Locked notes and notes in the trash are left out, and nothing is read in incognito mode. The keyboard keeps the words in memory only.</string>
 
     <string name="typing_inline_emoji_search_title">Inline emoji search</string>
     <string name="typing_inline_emoji_search_subtitle">Type \":\" and a word to find emoji, such as :smi for 😄</string>
@@ -358,16 +467,24 @@
 
     <string name="typing_typed_word_first_title">Word as typed first</string>
     <string name="typing_typed_word_first_subtitle">Show what you typed in the first slot, wherever it ranks. A space still writes the bold word</string>
+    <string name="typing_typed_word_first_info">The first slot of the strip always shows the word exactly as you typed it, wherever it ranks. A space still writes the word in bold, which can be a correction. This setting is off by default.</string>
     <string name="typing_rank_marks_title">Mark words you ranked</string>
     <string name="typing_rank_marks_subtitle">A word you moved up or down shows its rank in a small circle at the corner of its slot</string>
+    <string name="typing_rank_marks_info">A word that you moved up or down in the suggestions shows its rank in a small circle at the corner of its slot, so you can see which words you ranked yourself. This setting is off by default.</string>
     <string name="typing_skip_typed_word_title">Only offer new words</string>
     <string name="typing_skip_typed_word_subtitle">Leave out the word you have already typed</string>
+    <string name="typing_compound_parts_title">Hyphenated words one part at a time</string>
+    <string name="typing_compound_parts_subtitle">In auto-pause, show pause and its fixes rather than the whole word each time</string>
+    <string name="typing_compound_parts_info">While you type a word with a hyphen in it, the strip normally shows the whole word in every slot. Turn this on and a slot shows only the part you are typing: pause and its fixes while you type auto-pause. Tapping one changes only that part, and the parts before it stay exactly as you typed them. A word known as a whole, from a word list, your personal dictionary, your contacts or your apps, is still shown whole. With the cursor in an earlier part, the suggestions are for that part, and picking one adds no space before the hyphen. Holding a slot opens the menu for the whole word. A swipe on the strip for more words still shows whole words. Off by default.</string>
+    <string name="typing_in_addresses_title">Suggestions inside web addresses</string>
+    <string name="typing_in_addresses_subtitle">Words for the part of a link you are typing, such as sear in example.com/sear</string>
+    <string name="typing_in_addresses_info">While the cursor is in a web or email address, the strip normally clears, because most of an address is no word. Turn this on and it offers words for the letters you are typing there, in any field and in a browser\'s address bar. The part you type is still never corrected or learned.</string>
     <string name="typing_number_prediction_title">Numbers from the letter keys</string>
     <string name="typing_number_prediction_subtitle">Type qwe with the number row off and the strip also offers 123</string>
     <string name="typing_number_prediction_info">With the number row off, the top row of letters shows a small digit in each corner. When every letter of the word you are typing sits on one of those keys, the strip offers the number those digits spell in its last slot, beside the words, and one press types it. The word itself is never replaced without a press. Two or more letters are needed, so a single I or a single A stays a word. A number of five digits or more is grouped with separators when Group long numbers is on, using its grouping style. Nothing is offered while the number row is shown, since the digits are then on their own keys. This setting is off by default.</string>
     <string name="typing_recent_word_bar_title">Recent words</string>
     <string name="typing_recent_word_bar_subtitle">Your last three words in a row above the strip, each with what else it could be, so you can fix one after you have typed past it</string>
-    <string name="typing_recent_word_bar_info">The three words you wrote last sit in a row above the suggestion strip, the newest on the right, each followed by what else it could have been: what the strip offered as you wrote it, the other readings of its swipe, and the spelling it had before you changed it from here. Tap one and only that word changes, where it stands; the word you are typing and the cursor stay put. Only words you wrote in the field join the row. It is left out of password fields and incognito, starts empty in every new field, and shows in web address bars. Under Rows &amp; bars you can move the row, put the words at the start of the strip instead, and keep the row\'s height while it is empty.</string>
+    <string name="typing_recent_word_bar_info">The three words you wrote last sit in a row above the suggestion strip, the newest on the right, each followed by what else it could have been: what the strip offered as you wrote it, the other readings of its swipe, and the spelling it had before you changed it from here. Tap one and only that word changes, where it stands; the word you are typing and the cursor stay put. Only words you wrote in the field join the row. It is left out of password fields and incognito, starts empty in every new field, and shows in web address bars. Under Rows &amp; bars you can move the row, put the words at the start of the strip instead or stack them in the strip itself, Nintype style, and keep the row\'s height while it is empty.</string>
     <!-- One-of-three choice (#1189): where the Retype button sits. -->
     <string name="typing_retype_button_title">Retype button</string>
     <string name="typing_retype_button_subtitle">Clear the word at the cursor to type it again, without Backspace or the word menu</string>
@@ -377,7 +494,7 @@
     <string name="typing_retype_button_recent">Previous-words bar</string>
     <string name="typing_retype_button_needs_strip">The suggestion strip is hidden, so the button is not shown.</string>
     <string name="typing_retype_button_needs_recent">Turn on Recent words to show the button there.</string>
-    <string name="typing_retype_button_needs_own_row">Recent words are at the start of the strip: choose A row of their own under Rows and bars to show the button there.</string>
+    <string name="typing_retype_button_needs_own_row">Recent words are in the strip: choose A row of their own under Rows and bars to show the button there.</string>
     <string name="typing_skip_typed_word_info">The suggestion strip normally keeps one slot for the word exactly as you typed it, which is how you keep a spelling the dictionary does not know. Turn this on and that slot is given to another suggestion instead, so all three offer something new. The cost is that a word the keyboard does not recognise has one fewer way to survive a correction, and the strip no longer shows you which candidate is the literal thing you wrote.</string>
 
     <string name="typing_group_octopus_title">Words on the keys</string>
@@ -475,13 +592,20 @@
 
     <string name="typing_smart_calc_title">Calculate as you type</string>
     <string name="typing_smart_calc_subtitle">\"12*4\" offers 48</string>
+    <string name="typing_smart_calc_info">When you type a sum such as 12*4, the strip offers the answer, 48, as a chip. A tap types it. This setting is on by default.</string>
+
+    <string name="typing_smart_two_for_sums_title">Two chips for a sum</string>
+    <string name="typing_smart_two_for_sums_subtitle">After \"2+4\", =6 adds the answer and →6 replaces the sum</string>
+    <string name="typing_smart_two_for_sums_info">Type a sum such as 2+4 and the strip shows two chips. =6 adds the answer after the sum and changes nothing else. If you already typed the =, this chip reads 6 and adds only that. →6 puts the answer in place of the sum. The arrow points left when the suggestions start from the right. Units you add up, such as 5 ft + 30 cm, work the same way. If the sum has changed, or if text is selected, a tap types nothing and the chips go away. =6 also types nothing when the text after the cursor starts with = or carries on the sum. One chip still shows, with the text it answers, for sums in a number field, sums written in words, and sums that are only the end of a longer one. This setting is off by default, and one chip then shows the sum with both answers.</string>
 
     <string name="typing_smart_currency_title">Convert currencies</string>
+    <string name="typing_smart_currency_info">When you type an amount of money, such as 150 usd, 150$ or 150 dollars, the strip offers the amount in your own currency as a chip.</string>
     <!-- %1$s is the currency code to convert into, for example EUR -->
     <string name="typing_smart_currency_subtitle">\"150 usd\", \"150$\" or \"150 dollars\" offers the amount in <xliff:g id="currency_code" example="EUR">%1$s</xliff:g></string>
 
     <string name="typing_smart_units_title">Convert units</string>
     <string name="typing_smart_units_subtitle">\"1 ft\" offers the same length in metres</string>
+    <string name="typing_smart_units_info">When you type a measure such as 1 ft, the strip offers the same measure in the other system as a chip. This setting is on by default.</string>
 
     <string name="typing_smart_tool_keywords_title">Tool keywords</string>
     <string name="typing_smart_tool_keywords_subtitle">Type \"wiki\" and the strip offers to open Wikipedia</string>
@@ -489,26 +613,56 @@
 
     <string name="typing_smart_dates_title">Resolve dates</string>
     <string name="typing_smart_dates_subtitle">\"next friday\" offers the date it lands on, and the calendar opened there</string>
+    <string name="typing_smart_dates_info">When you type a date in words, such as next friday, the strip offers the date it falls on. The chip can also open the calendar on that day.</string>
 
     <string name="typing_smart_weather_title">Answer weather questions</string>
     <string name="typing_smart_weather_subtitle">\"will it rain\" shows the forecast on the strip. Needs a weather location</string>
+    <string name="typing_smart_weather_info">When you type a question about the weather, such as will it rain, the strip shows the forecast. This needs a weather location set in the Weather tool.</string>
 
     <string name="typing_smart_lookups_title">Offer lookups</string>
     <string name="typing_smart_lookups_subtitle">\"define serendipity\" offers the dictionary, \"who is Tesla\" offers Wikipedia</string>
+    <string name="typing_smart_lookups_info">When you type define and a word, the strip offers the Dictionary tool. When you type who is and a name, it offers Wikipedia.</string>
 
     <string name="typing_smart_intents_title">Translate hints</string>
     <string name="typing_smart_intents_subtitle">\"how do you say\" or \"in spanish\" offers the translator</string>
+    <string name="typing_smart_intents_info">When you type how do you say, or end a phrase with in spanish, the strip offers the Translate tool for that phrase.</string>
 
     <string name="typing_smart_gifs_title">GIFs for celebrations</string>
     <string name="typing_smart_gifs_subtitle">\"happy birthday\" offers a matching GIF search</string>
+    <string name="typing_smart_gifs_info">When you type a greeting for an occasion, such as happy birthday, the strip offers a GIF search for it.</string>
 
     <string name="typing_smart_keep_text_title">Keep the text when a chip opens its tool</string>
     <string name="typing_smart_keep_text_subtitle">The settings button on a chip leaves what you typed, such as 150 usd or calculator, in the text</string>
-    <string name="typing_smart_keep_text_info">The button at the end of a chip opens the tool with your numbers filled in. When this is off, the button also removes the text that the chip answered, because the tool types its own result in its place. When this is on, your text stays. Either way, if the tool typed nothing, the first backspace after you close the tool puts the removed text back.</string>
+    <string name="typing_smart_keep_text_info">The button at the end of a chip opens the tool with your numbers filled in. When this is off, the button also removes the text that the chip answered, because the tool types its own result in its place. When this is on, your text stays. Either way, if the tool typed nothing, the first backspace after you close the tool puts the removed text back. A chip that opens an app works the same way with the app name you typed.</string>
     <string name="typing_smart_contact_message_title">Message with</string>
     <string name="typing_smart_contact_message_subtitle">Which app the contact chip\'s message button opens</string>
+    <string name="typing_smart_contact_message_info">The app that opens when you press the message button on a contact chip. Messages (SMS) opens the phone\'s SMS app. Ask every time lets you pick. The default is Messages (SMS).</string>
     <string name="typing_smart_contact_message_sms">Messages (SMS)</string>
     <string name="typing_smart_contact_message_ask">Ask every time</string>
+    <string name="typing_smart_apps_title">Open an app by name</string>
+    <string name="typing_smart_apps_subtitle">Type the name of an installed app and the strip offers to open it</string>
+    <string name="typing_smart_note_lines_title">Lines from your notes</string>
+    <string name="typing_smart_note_lines_subtitle">Type a few words of a line in a note and the strip offers the line, then the line after it</string>
+    <string name="typing_smart_note_lines_info">Type a few words of a line from one of your notes and the strip offers the whole line. The words can be the first ones of the line or come from further in, but they have to start a line in the field. Tap it and the line goes in, and the strip offers the next line of the note, so a quote, a poem or a set of steps goes in one line at a time. Typing a whole line yourself, or pressing Enter after it, offers the next line too. You can start from any line, not only the first one. It takes at least ten characters and two words, case and spacing aside, so a short word typed in a chat never pulls a line out of a note. More line options lets less do, and adds your clips. Locked notes, archived notes and the trash are never read. Off by default.</string>
+    <string name="typing_smart_note_line_join_title">Next line goes in</string>
+    <string name="typing_smart_note_line_join_subtitle">Where a tap on the chip puts the line after the one in the field</string>
+    <string name="typing_smart_note_line_join_own">On its own line</string>
+    <string name="typing_smart_note_line_join_same">On the same line</string>
+    <string name="typing_smart_note_line_join_note">As in the note</string>
+    <string name="typing_smart_note_line_join_info">On its own line starts a new line first. On the same line puts a space between the two. As in the note puts a space between two parts of one line of the note, cut by your own marks, and starts a new line everywhere else. The mark that ended the first part goes in before the next one. On the same line, a line of a note counts even when other text comes before it in the field.</string>
+    <string name="typing_smart_note_line_marks_title">Also end a line at</string>
+    <string name="typing_smart_note_line_marks_hint">Type the marks one after another, like .;! for three of them. Each character is a mark by itself, and spaces between them don\'t count. A mark ends a line only before a space or the end of a line, so wmkeyboard.pages and tl;dr stay whole. Each list item is always a line.</string>
+    <string name="typing_smart_note_line_extras_title">More line options</string>
+    <string name="typing_smart_note_line_extras_subtitle">Read your clips too, pick the line from a list, or type less to get one</string>
+    <string name="typing_smart_note_line_extras_clips">Read clips too</string>
+    <string name="typing_smart_note_line_extras_pick">Pick the line</string>
+    <string name="typing_smart_note_line_extras_word">One word is enough</string>
+    <string name="typing_smart_note_line_extras_short">8 characters are enough</string>
+    <string name="typing_smart_note_line_extras_info">Press each one that you want. Read clips too offers the lines of your text clips after the ones of your notes, and the history button on the chip shows the clip in the clipboard. It reads your pinned clips and the ones in your own clipboards first, then the newest. It never reads a clip marked as sensitive, and it reads no clips while your phone is locked, or in incognito mode unless you turn on Also in incognito. Pick the line puts a button on the chip that lists every line of the note or clip. Press a line to type it there, such as the first one when you only remember a later one, and the chip goes on from that line. One word is enough also offers a line after one word, such as right_chevron, that is at least ten characters long. 8 characters are enough does so after eight characters instead of ten. The space between two words counts, so wmk bugs is eight. Sums, dates and the other answers come before a line that you get this way. All of them are off by default.</string>
+    <string name="typing_smart_note_line_clips_incognito_title">Also in incognito</string>
+    <string name="typing_smart_note_line_clips_incognito_subtitle">Read clips too reads your clips in incognito mode as well</string>
+    <string name="typing_smart_note_line_clips_incognito_info">Read clips too offers lines from your clips in incognito mode as well, and in fields that ask for it, such as a private tab in a browser. Nothing is typed until you tap the chip, but the chip shows a line from a clip on the screen. Clips marked as sensitive and clips past their time are still never read, and no clips are read in password fields, before you first unlock your phone after it starts, or while it\'s locked. Off by default.</string>
+    <string name="typing_smart_apps_info">Type the full name of an app on your phone, such as WhatsApp or Google Maps, in any case. The strip then shows a chip that opens the app. The name that you typed stays in the text. Names shorter than three letters, and names that two apps share, never raise a chip. Each name is offered one time in each text field. Off by default, because many app names are everyday words.</string>
     <string name="typing_smart_contacts_title">Call or text a contact</string>
     <string name="typing_smart_contacts_subtitle">Type the name of a contact and the strip offers to call or text that person</string>
     <string name="typing_smart_contacts_info">Type the full name of a contact, in any case, or only the first name with a capital letter when no other contact has that first name. The strip then shows a chip with the name. Tap the name to open your phone app with the number filled in. Tap the message button to open your messages app. The keyboard never makes the call itself, and the name that you typed stays in the text. Each name is offered one time in each text field. This setting needs access to your contacts and is off by default.</string>
@@ -517,11 +671,16 @@
     <string name="typing_smart_repeats_info">Type a word, a phrase or a line and then type it again, with a space, a comma or a new line between, or with nothing between, such as \"hahaha\". Once it is there the set number of times, a chip shows the text with a count that goes up as you keep typing it. Tap the chip and the Text repeat tool opens on that text, with the same separator and a larger count ready. The text you typed stays until you press Insert there, and the tool\'s own setting says whether Insert replaces those copies or adds to them. Each text is offered one time in each text field. A single stretched letter or a doubled emoji does not count, and the chip does not show in password fields.</string>
     <string name="typing_smart_repeat_after_title">Chip after this many repeats</string>
     <string name="typing_smart_repeat_after_subtitle">How many copies in a row before the chip shows</string>
+    <string name="typing_smart_repeat_after_info">How many times in a row you type the same thing before the strip offers the Text repeat tool as a chip.</string>
     <string name="typing_smart_numbers_title">Group long numbers</string>
     <string name="typing_smart_numbers_subtitle">Type 1234567 and the strip offers it grouped. One press types the grouped number</string>
+    <string name="typing_smart_colours_title">Convert colour codes</string>
+    <string name="typing_smart_colours_subtitle">Type #3b82f6 and the strip offers it in another format, named. Needs WM Chroma</string>
+    <string name="typing_smart_colours_info">A hex code with a #, or a CSS colour such as rgb() or oklch(), typed at the end of what you wrote, is sent to WM Chroma, which names it and writes it in the formats you chose there. A tap types the first one in place of the code, and a press and hold shows the next. Hex made only of letters, like #bad or #cafe, is read as a hashtag. Nothing happens without WM Chroma installed and its Work with WM Keyboard switch on.</string>
     <string name="typing_smart_numbers_info">A number of five digits or more, typed on its own, is offered back with separators. Numbers that start with a zero are left alone, and so is anything joined to a letter, a dash or a slash, because those are phone numbers, dates and codes rather than amounts.</string>
     <string name="typing_smart_number_grouping_title">Grouping style</string>
     <string name="typing_smart_number_grouping_subtitle">Where the separators fall</string>
+    <string name="typing_smart_number_grouping_info">Where the separators go when the keyboard groups a long number, for example 1,000,000 or the 10,00,000 used in South Asia. Automatic follows your language. The default is Automatic.</string>
     <string name="typing_smart_number_grouping_auto">Automatic</string>
     <string name="typing_smart_number_grouping_auto_desc">Follow the language being typed: South Asian for Bangla, Hindi and the languages beside them, thousands everywhere else</string>
     <string name="typing_smart_number_grouping_western">Thousands</string>
@@ -552,6 +711,7 @@
     <string name="typing_otp_code_fields_info">A code box usually asks for a number keypad, or names itself \"OTP\", \"PIN\" or \"verification code\". With this on, the chip shows there and nowhere else. Some apps give their code box neither, and the chip cannot find it — leave this off and a code is offered in any field while it is still valid.</string>
     <string name="typing_otp_expiry_title">Offer a code for</string>
     <string name="typing_otp_expiry_subtitle">A code older than this stops being offered</string>
+    <string name="typing_otp_expiry_info">How long a one-time code from a message is offered on the strip. An older code is no longer offered, because most codes stop working after a few minutes. The default is 3 minutes.</string>
     <string name="typing_otp_dismiss_title">Clear the notification</string>
     <string name="typing_otp_dismiss_subtitle">Dismiss the code\'s notification after the chip types it</string>
     <string name="typing_otp_dismiss_info">A used code has no reason to stay in the shade. After the chip types the code, the keyboard dismisses the notification it came from. This uses the same notification access. Some apps post their code again after a dismissal; turn this off if that bothers you.</string>
@@ -581,13 +741,14 @@
     <string name="typing_space_glide_multiword_subtitle">Swipe over the spacebar to continue with the next word</string>
     <string name="typing_two_thumb_title">Two-thumb typing</string>
     <string name="typing_two_thumb_subtitle">Tap and swipe with both thumbs at once to build one word</string>
-    <string name="typing_two_thumb_info">Use both thumbs together. Each thumb can tap or swipe, at the same time as the other, and every tap and swipe adds to the same word. For example, tap S with the left thumb, swipe O to M with the right, tap E with the left, then swipe T H I N G with the right, and you get "something". A tap that lands while the other thumb is still swiping goes into the word at that point, so a swipe over H E L O and a tap on L give "hello". Backspace removes the last tap or swipe from the word. Features that read one swipe as a whole word are off while this is on: the picker for a toss-up and its Hold to ask, gliding across the spacebar, and gliding over Shift for a capital.</string>
+    <string name="typing_two_thumb_info">Use both thumbs together. Each thumb can tap or swipe, at the same time as the other, and every tap and swipe adds to the same word. For example, tap S with the left thumb, swipe O to M with the right, tap E with the left, then swipe T H I N G with the right, and you get "something". A tap that lands while the other thumb is still swiping goes into the word at that point, so a swipe over H E L O and a tap on L give "hello". Backspace removes the last tap or swipe from the word. Features that read one swipe as a whole word are off while this is on: the picker for a toss-up and its Hold to ask, pausing to pick a letter, gliding across the spacebar, and gliding over Shift for a capital.</string>
     <string name="typing_off_with_two_thumb">Off while two-thumb typing is on</string>
     <string name="typing_two_thumb_word_end_title">Finish a two-thumb word</string>
     <string name="typing_two_thumb_word_end_subtitle">What types the word you are building</string>
-    <string name="typing_two_thumb_word_end_info">With space, the word stays open while you tap and swipe, and the keyboard reads it again after each one. Tap space or punctuation to type it. With all thumbs up, the word is typed with a space once no thumb has touched the keyboard for a short pause, set below. A thumb that lands before the pause is over carries on the same word, so your thumbs can take turns. Tapped words end this way too.</string>
+    <string name="typing_two_thumb_word_end_info">With space, the word stays open while you tap and swipe, and the keyboard reads it again after each one. Tap space or punctuation to type it. With all thumbs up, the word is typed with a space once no thumb has touched the keyboard for a short pause, set below. A thumb that lands before the pause is over carries on the same word, so your thumbs can take turns. Tapped words end this way too. With last thumb lifts, as in FUTO Keyboard, only taps and swipes that overlap make one word. A word with a swipe in it is typed with a space as soon as no thumb is on the keys. Letters that you tapped before that touch stay a word of their own, and a word that you only tap waits for a space. To add a letter, tap its key or hold it while the other thumb swipes.</string>
     <string name="typing_two_thumb_word_end_space_label">Space</string>
     <string name="typing_two_thumb_word_end_all_up_label">All thumbs up</string>
+    <string name="typing_two_thumb_word_end_lift_label">Last thumb lifts</string>
     <string name="typing_two_thumb_pause_title">Pause after a swiped word</string>
     <string name="typing_two_thumb_pause_subtitle">How long both thumbs stay up before a word with a swipe in it is typed</string>
     <string name="typing_two_thumb_pause_info">With all thumbs up, a word is typed with its space only once no thumb has touched the keyboard for this long. A thumb that lands sooner adds to the same word, so your thumbs can take turns on one word without overlapping. This pause is for words with a swipe in them; words you only tap have their own below. Raise it if words end before you have finished them. Lower it if you wait too long for the space. The default is 350 ms.</string>
@@ -604,10 +765,20 @@
     <string name="typing_two_thumb_pause_band_title">Show the pause on the strip</string>
     <string name="typing_two_thumb_pause_band_subtitle">A line under the suggestions shrinks until the word is typed</string>
     <string name="typing_two_thumb_pause_band_info">While your thumbs are up, a thin line along the bottom of the suggestion strip shrinks over the pause. When it is gone the word is typed with its space, and a thumb that lands before then takes the line away and carries on the word. With reduced motion on, the line stays whole until the pause is over.</string>
+    <!-- Pinyin, Double Pinyin and 14-key Pinyin are names of Chinese layouts and schemes; "All thumbs up" and "Last thumb lifts" are options of the setting above. -->
+    <string name="typing_two_thumb_pinyin_pause_title">End Pinyin words at the pause</string>
+    <string name="typing_two_thumb_pinyin_pause_subtitle">Let the pause type a Pinyin reading with its space</string>
+    <string name="typing_two_thumb_pinyin_pause_info">With All thumbs up or Last thumb lifts, the pause after your thumbs leave the keys types the word with its space. A Pinyin reading often goes on past a pause, so on Pinyin, Double Pinyin and 14-key Pinyin the pause leaves it open by default, and the reading waits for a candidate or a space. Turn this on to let the pause end it there too, as it does on other layouts. It can then type a reading you had not finished. Off by default.</string>
+    <string name="typing_two_thumb_words_only_title">Only known words</string>
+    <string name="typing_two_thumb_words_only_subtitle">An unfinished word goes in as the word it leads to</string>
+    <string name="typing_two_thumb_words_only_info">A two-thumb word can end before your taps and swipes spell anything, and then the letters so far are typed, such as som on the way to something. Turn this on and the word they most likely lead to is typed instead: the best completion on the suggestion strip, or the nearest word when nothing starts that way. It comes from the dictionary, the words the keyboard has learned, your contacts or your apps. The letters go in only when no word is close. Words you only tap are not changed, and neither are layouts that turn your letters into another script. Off by default.</string>
     <string name="typing_swipe_continues_typed_title">Swipe finishes typed letters</string>
     <string name="typing_swipe_continues_typed_subtitle">Typed letters and the swipe after them make one word</string>
     <string name="typing_swipe_continues_typed_info">Type the start of a word, then swipe the rest without a space. For example, type T O and swipe G E T H E R to get "together". When this setting is off, the typed letters are a word of their own and the swipe types the next word. Two-thumb typing always works this way.</string>
     <string name="typing_space_glide_multiword_info">Keep your finger down. Glide a word, swipe across the spacebar, then glide the next word. Each crossing types the word and a space, so one stroke gives a full phrase. When this setting is off, a swipe across the spacebar makes one word.</string>
+    <string name="typing_glide_edit_targets_title">Glide onto ⌫ or a suggestion</string>
+    <string name="typing_glide_edit_targets_subtitle">Run a glide into ⌫ to drop a word, or lift on a suggestion to take it</string>
+    <string name="typing_glide_edit_targets_info">On by default. While you glide, run the stroke on into the middle of the ⌫ key and the word you are drawing is dropped, so you can go on drawing the right one without lifting. If you had just crossed the spacebar and drawn nothing yet, the last word of the phrase goes instead. Each time you enter the key takes one more word.\n\nYou can also take the stroke up off the keys and lift it on one of the suggestions: that word is typed in place of the one you were drawing. Lifting anywhere else above the keys still cancels the stroke, as before.</string>
     <string name="typing_shift_glide_capitals_title">Glide over Shift to capitalize</string>
     <string name="typing_shift_glide_capitals_subtitle">Draw through the Shift key mid-swipe for a capital letter</string>
     <string name="typing_shift_glide_capitals_info">Gliding a name meant stopping to tap Shift first, which breaks the stroke. With this on, draw through the Shift key on your way and the word comes out capitalized; cross it twice and the whole word is in capitals. The key has to actually be crossed, and the walk out to it and back is cut from the path before the word is read, so the detour never adds a letter.</string>
@@ -619,7 +790,7 @@
 
     <string name="typing_glide_picker_title">Ask when a glide is unclear</string>
     <string name="typing_glide_picker_subtitle">Hold your finger still to choose between the closest words</string>
-    <string name="typing_glide_picker_info">Some swipes have no single right answer. On a fixed Bengali layout the letters ক and খ share a key, so a word and its aspirated twin are drawn exactly the same way, and on any layout a hurried swipe can fit two words equally well. When that happens, keep your finger down and hold it still for a moment: the closest words appear just above your fingertip. Slide onto one and lift to type it. Lift without choosing and the keyboard types its best guess, as it always did, and the same words stay on the suggestion bar either way. Once the words appear the swipe is finished, so sliding to a word does not change it. Slide down away from the words and lift to type nothing at all. The settings below decide how sure the keyboard has to be, how long to hold, and how many words to offer.</string>
+    <string name="typing_glide_picker_info">Some swipes have no single right answer. On a fixed Bengali layout the letters ক and খ share a key, so a word and its aspirated twin are drawn exactly the same way, and on any layout a hurried swipe can fit two words equally well. When that happens, keep your finger down and hold it still for a moment: the closest words appear just above your fingertip. Slide onto one and lift to type it. Lift without choosing and the keyboard types its best guess, as it always did, and the same words stay on the suggestion bar either way. Once the words appear, sliding to a word does not change the swipe. Slide down away from the words and lift to type nothing at all. To keep gliding the same word instead, slide sideways more than a key without touching a word: the words go away, and they come back if you stop again. A word and the same word with a doubled letter, like to and too, always count as unclear. The settings below decide how sure the keyboard has to be, how long to hold, and how many words to offer.</string>
 
     <!-- Rows under "Ask when a glide is unclear"; shown only while it is on. -->
     <!-- One-of-four choice: how close a call a swipe must be before holding
@@ -635,8 +806,8 @@
     <string name="typing_glide_picker_every_pause_desc">Every time you hold still, whatever the keyboard thinks</string>
 
     <string name="typing_glide_picker_dwell_title">Time to hold still</string>
-    <string name="typing_glide_picker_dwell_subtitle">How long to keep your finger still before the words appear</string>
-    <string name="typing_glide_picker_dwell_info">Hold your finger still for this long at the end of a swipe and the words appear. A short time answers faster but can open the words when you only paused to think in the middle of a word. A long time never opens them by accident but makes you wait. Small movements do not count: your finger can rest on the glass and drift a little.</string>
+    <string name="typing_glide_picker_dwell_subtitle">How long to keep your finger still before the words or letters appear</string>
+    <string name="typing_glide_picker_dwell_info">Hold your finger still for this long at the end of a swipe and the words appear. A short time answers faster but can open the words when you only paused to think in the middle of a word. A long time never opens them by accident but makes you wait. Small movements do not count: your finger can rest on the glass and drift a little. Pause to pick a letter uses the same time to bring up a key\'s letters.</string>
 
     <string name="typing_glide_picker_hold_title">Hold longer to always ask</string>
     <string name="typing_glide_picker_hold_subtitle">A confident swipe still asks when you hold twice as long</string>
@@ -645,6 +816,20 @@
     <string name="typing_glide_picker_choices_title">Words to choose from</string>
     <string name="typing_glide_picker_choices_subtitle">How many words appear above your finger</string>
     <string name="typing_glide_picker_choices_info">Two to five words. Up to three fit in one row above your finger. Four or five use a second row above the first. More words give more choice, but each one is a smaller target to land on.</string>
+
+    <string name="typing_glide_picker_carry_title">Pick a word and keep gliding</string>
+    <string name="typing_glide_picker_carry_subtitle">Slide onto a word and back down to swipe the next one without lifting</string>
+    <string name="typing_glide_picker_carry_info">Normally you pick a word by lifting your finger on it. With this on, you can also slide onto the word and back down to the keys. The word is typed with its usual space, you feel a tick if vibration is on, and your finger can swipe the next word.\n\nTo start that word, go to its first letter and stop for half of Time to hold still. A second tick and a new trail show that it has started. Keys you pass on the way there are ignored. The stop where you come back down doesn\'t count, so if the next word starts right there, move your finger a little and stop again. If you lift before the next word starts, only the picked word is typed.\n\nOnly the word you turn back on is picked, not the ones you pass over. To change your mind, slide up past all the words to let go of the one you were on. To cancel the swipe, come down without a word and lift more than a key below where you stopped. A word that has been picked stays typed, and Backspace can remove it.\n\nThe word after a pick needs at least two letters. This doesn\'t work for a swipe that finishes letters you typed, or with Two-thumb typing.</string>
+
+    <string name="typing_glide_pause_letters_title">Pause to pick a letter</string>
+    <string name="typing_glide_pause_letters_subtitle">Hold still on a key mid-swipe to put one of its extra letters in the word</string>
+    <string name="typing_glide_pause_letters_info">A swipe can only spell the letters the keys type when tapped, so a letter you put on a key as a flick, such as ü on the u or ß on the s, could not be swiped at all. With this on, stop on that key in the middle of a swipe and hold still for the time set under Time to hold still: the key\'s extra letters appear around your finger, each where its flick points. Slide onto one and carry on to the next letter without lifting. The swipe is read as a word that has that letter, or if no word you have does, as the letters you swiped with it put in. Moving off past the letters without landing on one, or lifting, picks nothing. Only letters are offered, never symbols or digits. A key with letters to offer uses the pause for them, so the words for an unclear swipe do not appear there; every other key asks for words as before. Not available with Two-thumb typing.</string>
+    <string name="typing_glide_pause_letter_source_title">Letters to offer</string>
+    <string name="typing_glide_pause_letter_source_subtitle">Which of a key\'s letters appear when you pause on it</string>
+    <string name="typing_glide_pause_letter_source_info">Flick letters are the letters a swipe off the key types, shown where each flick points. Long-press letters are the letters in the key\'s long-press popup, shown above your finger first. Symbols, digits and anything longer than one letter are left out either way.</string>
+    <string name="typing_glide_hold_first_letter_title">Hold to pick the first letter</string>
+    <string name="typing_glide_hold_first_letter_subtitle">Hold the first key to start a word with one of its extra letters</string>
+    <string name="typing_glide_hold_first_letter_info">Pause to pick a letter works once a swipe has started. With this on, you can also pick the letter the word starts with. Hold the first key for the press and hold delay, and the letters set under Letters to offer appear around your finger. Slide onto one, then carry on to the next key without lifting. The swipe is read as a word that starts with that letter. If no word you have does, the letters you swiped are typed after it.\n\nThe first letter you touch is the one picked, and the others go away. To type only that letter, lift your finger while you\'re still on it. If you lift before picking one, the key\'s own letter is typed. To go on with the key\'s own letter, leave past the letters without touching one. To type nothing, slide up well above the keys and lift, or touch the keyboard with another finger before you go on to the next key.\n\nOn every key with letters to offer, this takes the place of press and hold, so you can\'t open its popup there, including any symbols or shortcuts such as copy and paste. Keys with no letters to offer, and keys whose hold repeats them, work as before. So do keys without flicks whose hold runs an action. Taps and quick flicks don\'t change.\n\nA swipe that starts with a picked letter always starts a new word, even with Swipe finishes typed letters on. This doesn\'t work with Two-thumb typing, while a screen reader such as TalkBack is on, or on layouts that turn what you type into something else, such as Pinyin, kana and Avro. It does work on Telex and VNI.</string>
     <string name="typing_glide_swipe_style_title">Learn my swipe style</string>
     <string name="typing_glide_swipe_style_subtitle">Where your finger lands, how you draw each word, and which readings you correct</string>
     <string name="typing_glide_swipe_style_info">Nobody swipes through the exact middle of every key. A thumb cuts the far keys short and lands low on the near ones, and the keyboard used to charge every swipe for that. With this on, each swipe you keep records where your finger really passed each letter, and later swipes are read against keys moved to match. It keeps a few of your own shapes for each word you swipe and leave alone, so a word you have drawn before is read against the way you draw it as well as the textbook path. And it remembers when you take a different word off the strip, or backspace a swiped word straight away, so the same stroke reads your word first next time; only scrambled fingerprints of those words are kept, never the words. Backspacing a swiped word takes its lessons back. Turn this off to freeze what has been learned, or use Forget below to start over.</string>
@@ -838,8 +1023,20 @@
     <string name="typing_two_thumb_backspace_join_first_subtitle">The first press puts back a space that Take the space back removed</string>
     <string name="typing_two_thumb_backspace_join_first_needs_retract">Needs Finish a two-thumb word set to All thumbs up, and Take the space back above Off</string>
     <string name="typing_two_thumb_backspace_join_first_info">Take the space back can join a letter to the word before it: car, the space, then p gives carp. With this on, the first Backspace puts the space back and keeps the letters you typed after it as a word of their own, so carp becomes car p. The space is not taken back again until you type a new word. The next press uses the Two-thumb Backspace action on that word. It works only for the latest join while you are still typing the word, and never for No space or a space you typed.</string>
+    <string name="typing_retype_target_title">Word to retype</string>
+    <string name="typing_retype_target_subtitle">Which word Retype takes while you\'re typing the next one</string>
+    <string name="typing_retype_target_info">This matters only while a later word is still being typed. With no word open, Retype takes the word right before the cursor either way. Last finished word needs exactly one space between the two words and the cursor where the keyboard left it; when the app doesn\'t show that, the press says so and changes nothing, rather than taking the word you\'re typing.</string>
+    <string name="typing_retype_target_caret_label">Word at the cursor</string>
+    <string name="typing_retype_target_caret_desc">The word you\'re typing, or the one right before the cursor when none is open.</string>
+    <string name="typing_retype_target_finished_label">Last finished word</string>
+    <string name="typing_retype_target_finished_desc">The word you finished before the one you\'re typing. That later word stays as you typed it, without a correction, and the cursor moves back to where the finished word was.</string>
+    <string name="typing_group_two_thumb_backspace_title">Two-thumb Backspace</string>
+    <string name="typing_group_two_thumb_backspace_summary">What Backspace and Retype do to a word typed with both thumbs</string>
     <string name="typing_space_after_glide_title">Space after a glided word</string>
     <string name="typing_space_after_glide_subtitle">Add a space when you lift your finger at the end of a glide</string>
+    <string name="typing_space_before_glide_title">Space before a glided word</string>
+    <string name="typing_space_before_glide_subtitle">Add a space between a glided word and the text in front of it</string>
+    <string name="typing_space_before_glide_info">This setting is on by default. The keyboard types a space in front of a glided word, so it does not join the word before it. It already leaves that space out at the start of a line, after a space, and after an opening bracket, an opening quote or a mark that opens bold or italics, such as * or **. Turn this off and a glided word always goes straight against the text in front of the cursor, which helps when a snippet leaves the cursor between two marks. Two words glided one after the other then join, unless Space after a glided word is on. A keyboard mode\'s Automatic spaces switch sets this one too.</string>
     <string name="typing_space_after_glide_info">This setting is on by default. The keyboard types a space after a glided word, so the next word does not join it. You can glide the next word, or type it on the keys. Type . , ? ! ; : or a closing bracket next, and the keyboard removes the space first. A press on the spacebar counts as the space that is already there. Backspace takes back the glided word and its space together. The keyboard adds no space in a password, an email address, a web address, a number pad or a phone pad.</string>
 
     <!-- One-of-five choice: which key a glide reads as an apostrophe. -->
@@ -899,6 +1096,10 @@
     <string name="typing_glide_pause_strength_subtitle">How much a stop on a key counts against the words without that letter</string>
     <string name="typing_glide_pause_strength_info">The row above sets how long a stop has to be. This one sets what a stop is worth. \"For\" and \"four\" are the same glide, and so are \"the\" and \"three\", so the keyboard types the more common one unless you stop on the letter that only the other has. At the value it ships with, one stop settles a pair like that. Raise it if you stop on purpose and still get the common word: near the top of the range a stop wins against anything the sentence suggests. Lower it if you slow down while you look for the next key and words come out wrong.</string>
 
+    <string name="typing_glide_sentence_weight_title">Sentence weight</string>
+    <string name="typing_glide_sentence_weight_subtitle">How much the words before the cursor count against how you drew the word</string>
+    <string name="typing_glide_sentence_weight_info">After a glide is read from its shape, the words before the cursor get a say: a word that often follows them moves up. That settles close calls, such as \"is\" and \"its\", whose glides are almost the same line. At 0 the shape alone decides, so the word you drew is never swapped for one that fits the sentence better, and a stop or a loop is the only way to pick the other word of a pair. At 1, the value it ships with, a clear glide keeps its word and a close call goes to the word that fits. Above 1 the sentence wins more often.</string>
+
     <string name="typing_glide_loop_title">Loop to double a letter</string>
     <string name="typing_glide_loop_subtitle">Draw a small circle on a key to write the letter twice</string>
     <string name="typing_glide_loop_info">This is the mark Swype taught, and it is the only mark that writes a letter twice. Glide to the letter, go around on it one time, and carry on. The circle costs the word nothing, because the keyboard takes the loop out of the distance your finger travelled. The circle belongs to the one key nearest its middle, so the keys that its edge goes over stay out of the word. Turn this off if your glides curl on the way and you get letters written twice that you did not ask for.</string>
@@ -951,6 +1152,9 @@
 
     <!-- One choice over the three trail sliders below it. Each preset writes
          the width, the length and the opacity together; Off is opacity zero. -->
+    <!-- Only there while power saving keeps the trail off; opens the power saving settings. -->
+    <string name="typing_trail_power_saving_title">Power saving hides the trail</string>
+    <string name="typing_trail_power_saving_subtitle">Power saving is on, so the keyboard does not draw the line behind your finger. You can change what it turns off.</string>
     <string name="typing_trail_style_title">Trail style</string>
     <string name="typing_trail_style_subtitle">The line a glide draws behind your finger</string>
     <string name="typing_trail_style_info">A glide draws a line behind your finger so you can see the stroke. Thin, Normal and Bold set its width, how long it lingers and how solid it is together. Off draws no line at all, and the glide still types. The three sliders under More settings set each of those on its own.</string>
@@ -958,11 +1162,19 @@
     <string name="typing_trail_style_normal_label">Normal</string>
     <string name="typing_trail_style_bold_label">Bold</string>
 
+    <string name="typing_trail_color_title">Trail color</string>
+    <string name="typing_trail_color_subtitle">The color of the line behind your finger</string>
+    <string name="typing_trail_color_info">By default the trail takes its color from the keyboard theme. Rainbow draws it from red at the tail to purple at your finger, over any theme. The straight lines of key flicks and key drags change too. Trail width, length and opacity still apply, and so do the glow and sparkles of a theme that has them. A high-contrast keyboard keeps the trail in one color. You can set other colors in the theme editor.</string>
+    <string name="typing_trail_color_theme_label">From the theme</string>
+    <string name="typing_trail_color_rainbow_label">Rainbow</string>
+
     <string name="typing_trail_width_title">Trail width</string>
     <string name="typing_trail_width_subtitle">Thickness of the glide trail</string>
+    <string name="typing_trail_width_info">How thick the line is that follows your finger while you glide. The default is 10 dp.</string>
 
     <string name="typing_trail_length_title">Trail length</string>
     <string name="typing_trail_length_subtitle">How long the trail stays behind your finger</string>
+    <string name="typing_trail_length_info">How long each part of the trail stays visible behind your finger. A longer time shows more of the path you drew. The default is 350 ms.</string>
 
     <!-- Typing settings screen, Gestures group. These shape the pill that floats
          above your finger with the word a glide has decoded so far. -->
@@ -994,7 +1206,12 @@
     <string name="typing_glide_strip_preview_subtitle">While you glide, show only the current word</string>
     <string name="typing_glide_strip_preview_info">While you glide, the suggestion strip shows every word that fits your stroke, and the words change as you move. Turn this on and the strip shows only the word that the keyboard reads now.\n\nThe other words come back on the strip when you lift your finger. If the ambiguity picker is on, it still offers them during the stroke. This does not change what a glide types.</string>
 
+    <string name="typing_glide_next_words_title">Next words after a glide</string>
+    <string name="typing_glide_next_words_subtitle">Show the words likely to follow, not other readings</string>
+    <string name="typing_glide_next_words_info">When a glided word lands, the suggestion strip shows the other words your stroke could have been, and a tap on one swaps it in. Turn this on and the strip shows the words likely to come next instead, the same ones you get after a word typed on the keys and a space. A tap types one after the glided word. If you finished the word early, its plural, possessive and other close forms come first, and a tap on one of those replaces the word.\n\nBackspace still takes the glided word back in one press. Put the cursor back on the word and its other readings are offered again.</string>
+
     <string name="typing_trail_opacity_title">Trail opacity</string>
+    <string name="typing_trail_opacity_info">How solid the glide trail is. A lower value lets the keys show through the trail. The default is a little over half.</string>
 
     <string name="typing_space_short_swipe_title">Quick swipe on the spacebar</string>
     <string name="typing_space_short_swipe_subtitle">A swipe that starts to move immediately</string>
@@ -1024,21 +1241,28 @@
     <string name="typing_edge_swipe_back_title">Swipe in from the edge to go back</string>
     <string name="typing_edge_swipe_back_subtitle">A swipe in from the left or right edge of the keyboard closes a panel or the keyboard</string>
     <string name="typing_edge_swipe_back_info">Some phones do not let the back gesture of the system start over the keyboard, so you must start it above the keyboard. With this setting on, a swipe that starts at the left or right edge of the keyboard and moves in does the same thing. It closes the panel that is open, for example the voice panel, which also stops the recording. When no panel is open, it closes the keyboard. This setting is off by default, because a glide that starts at the very edge and moves in looks the same. Start glides a little in from the edge.</string>
+    <string name="typing_back_hides_first_title">Back closes the keyboard first</string>
+    <string name="typing_back_hides_first_subtitle">For apps where Back leaves the page and the keyboard stays open</string>
+    <string name="typing_back_hides_first_info">On Android 13 and later, an app can start listening for Back while the keyboard is open. Android then gives Back to the app instead of closing the keyboard, so the app goes back a page and the keyboard can stay open.\n\nWith this setting on, the first Back closes the keyboard, or the tool that is open in it. The next Back goes to the app. Android can no longer show the keyboard closing as you swipe back. This setting does nothing on Android 12 and earlier, where the keyboard already gets Back first. This setting is off by default.</string>
     <string name="typing_space_swipe_down_hide_title">Swipe down to hide the keyboard</string>
     <string name="typing_space_swipe_down_hide_subtitle">A swipe down on the spacebar closes the keyboard</string>
     <string name="typing_space_swipe_down_hide_info">Swipe straight down on the spacebar to close the keyboard. This setting is off by default, so an accidental swipe down never closes the keyboard. When the 2-D cursor touchpad is on, a swipe down moves the cursor instead. The touchpad has priority.</string>
 
     <string name="typing_hint_flick_title">Swipe down to type the hint</string>
     <string name="typing_hint_flick_subtitle">A quick swipe down on a key types its small corner character</string>
-    <string name="typing_hint_flick_info">Each key shows its first press-and-hold character in the corner, such as 1 on q. A short, quick swipe straight down on the key types that character with no hold. This works on any key that has press-and-hold characters, on every layer. The spacebar, backspace and the shift and modifier keys keep their own swipes. The swipe must be short, straight down and fast. A longer or slower drag is a glide, as before. A swipe that ends on another letter, such as \"ok\" from o to k, is a glided word, not a flick. This setting is off by default.</string>
+    <string name="typing_hint_flick_info">Each key shows its first press-and-hold character in the corner, such as 1 on q. A short, quick swipe straight down on the key types that character with no hold. This works on any key that has press-and-hold characters, on every layer. The spacebar, backspace and the shift and modifier keys keep their own swipes. Flick distance sets how short the swipe can be. With glide typing on, the swipe must be short, straight down and fast. A longer or slower drag is a glide, as before. A swipe that ends on another letter, such as \"ok\" from o to k, is a glided word, not a flick. With glide typing off, the swipe can also be long, lean up to 45° to either side and end on another key. It must end before the press and hold starts. If One-finger swipes is on and Swipe down isn\'t set to Nothing, a quick swipe down of 64 dp or more runs that action. If you raise Flick distance or One-finger swipe distance, it may have to go further. This setting is off by default.</string>
 
     <string name="typing_capital_flick_title">Swipe up for a capital</string>
     <string name="typing_capital_flick_subtitle">A quick swipe up on a letter types it as a capital</string>
-    <string name="typing_capital_flick_info">A short, quick swipe straight up on a letter types its capital, with no need to press shift first. On a key that has its own shifted character, such as a number key with a symbol above it, the swipe types that character. The swipe must be short, straight up and fast, like the swipe down for the hint. A longer or slower drag is a glide, as before. If Words on the keys shows a word on the key, a swipe up still takes that word. With glide typing on, a swipe that ends on another letter, such as \"de\" from d to e, is a glided word, not a flick. This setting is off by default.</string>
+    <string name="typing_capital_flick_info">A short, quick swipe straight up on a letter types its capital, with no need to press shift first. On a key that has its own shifted character, such as a number key with a symbol above it, the swipe types that character. Flick distance sets how short the swipe can be. If Words on the keys shows a word on the key, a swipe up still takes that word. With glide typing on, the swipe must be short, straight up and fast, like the swipe down for the hint. A longer or slower drag is a glide, as before. A swipe that ends on another letter, such as \"de\" from d to e, is a glided word, not a flick. With glide typing off, the swipe can also be long, lean up to 45° to either side and end on another key. It must end before the press and hold starts. If One-finger swipes is on and Swipe up isn\'t set to Nothing, a quick swipe up of 64 dp or more runs that action. If you raise Flick distance or One-finger swipe distance, it may have to go further. This setting is off by default.</string>
 
     <string name="typing_flick_hints_title">Show flick arms on keys</string>
     <string name="typing_flick_hints_subtitle">A key with flick characters shows them small at its edges and corners</string>
     <string name="typing_flick_hints_info">Some keys type a different character when you swipe from them in one of eight directions: the Japanese flick pad, the English flick (3×3) layout, and any key you give flick directions in the layout editor. With this on, each key draws its flick characters small, at the edge or corner you swipe towards, so you can see what a swipe types before you make it. The centre character stays large. Turn it off to show only the centre character, as the kana pad did before. On by default.</string>
+
+    <string name="typing_divided_flick_title">Divided keys on honeycomb layouts</string>
+    <string name="typing_divided_flick_subtitle">Draw a key with a flick up in two halves, what the flick types above the key\'s own character</string>
+    <string name="typing_divided_flick_info">On a honeycomb layout, such as Hex large, a key you gave a flick up is drawn in two halves: the flick\'s character in the top half, and the key\'s own character in the bottom half, which is shaded. Typewise draws its punctuation keys this way. The other flick directions and the corner hint stay small. Keys without a flick up, and layouts with plain rows, do not change. It needs Show flick arms on keys. Off by default.</string>
 
     <string name="typing_flick_popup_title">Flick popup</string>
     <string name="typing_flick_popup_subtitle">Holding a flick key shows its characters in a cross, with the one under your finger lit</string>
@@ -1048,14 +1272,14 @@
     <string name="typing_swipe_only_tap_subtitle">A key with flick characters and no centre shows them for a moment when tapped</string>
     <string name="typing_swipe_only_tap_info">A key can have flick characters and nothing in the middle: leave its label empty in the layout editor, or import an Unexpected Keyboard layout with keys like that. Only the swipes type anything. Off, the default, a tap on such a key does nothing. On, the tap brings up the key\'s flick popup for a moment so you can see what each swipe types, even if Flick popup is turned off.</string>
     <string name="typing_flick_distance_title">Flick distance</string>
-    <string name="typing_flick_distance_subtitle">How far your finger moves before a press on a flick key becomes a flick</string>
+    <string name="typing_flick_distance_subtitle">How far your finger moves before a press on a key becomes a flick</string>
     <string name="typing_flick_reach_title">Flick reach</string>
     <string name="typing_flick_reach_subtitle">How far a swipe from a flick key can go and still be a flick, before glide typing takes it</string>
     <string name="typing_flick_reach_info" formatted="false">With glide typing on, a swipe that starts on a letter with flick characters stays a flick until it travels this far from where your finger landed, measured against the key\'s diagonal. Past that, the swipe is a glided word. A swipe that turns, or that reaches another letter in a direction no flick character points, becomes a word sooner. Lower the reach if long glides from those keys start late; raise it if a long flick turns into a word. The default is 141%.</string>
     <string name="typing_flick_onto_letter_title">A flick onto a letter glides a word</string>
     <string name="typing_flick_onto_letter_subtitle">A short swipe that ends on the next letter types a word, even where a flick character points that way</string>
     <string name="typing_flick_onto_letter_info">With glide typing on, a short straight swipe from one letter onto its neighbour can mean two things when the first key has a flick character pointing that way: the flick character, or a two-letter word. Off, the default, the flick character wins, so a flick that overshoots still types what it points at. On, lifting inside another letter types the word instead, and a flick has to stop short of the next key. A swipe in a direction with no flick character is a word either way.</string>
-    <string name="typing_flick_distance_info">A press on a flick key is a tap until your finger has moved this far. Lower the distance for a quick, short flick on a small key. Raise it if a tap that drifts a little flicks when you did not mean it to. The default is 22 dp, which the Japanese flick pad has always used. A swipe out to a flick character and more than halfway back again types that character\'s capital.</string>
+    <string name="typing_flick_distance_info">A press on a flick key is a tap until your finger has moved this far. Lower the distance for a quick, short flick on a small key. Raise it if a tap that drifts a little flicks when you did not mean it to. The default is 22 dp, which the Japanese flick pad has always used. A swipe out to a flick character and more than halfway back again types that character\'s capital.\n\nThe distance also sets how short Swipe down to type the hint and Swipe up for a capital can be. At 22 dp they need a swipe half a key tall, at 44 dp a whole key and at 11 dp a quarter of one. They always need a little more than Android\'s own limit for a tap, about 12 dp in all, so a tap that drifts less than that still types its letter. While glide typing is on they need about 17 dp, or more if you\'ve raised Swipe start distance or have only just typed a letter.</string>
 
     <string name="typing_space_hold_keys_label">Spacebar long press keys</string>
     <string name="typing_space_hold_keys_hint">Type the characters you want on the spacebar long press, with a space between each one. Example: 🙂 ❤️ 👍. The keyboard then shows them in a popup when you press and hold the spacebar. Leave this blank to keep the normal long press, which opens the language picker or repeats spaces.</string>
@@ -1073,7 +1297,10 @@
     <string name="typing_spacebar_display_none_label">Nothing</string>
     <string name="typing_language_echo_title">Keep the new language on screen</string>
     <string name="typing_language_echo_subtitle">How long a spacebar swipe shows the language it switched to</string>
-    <string name="typing_language_echo_info">A quick flick on the spacebar is over before its preview can draw, so the keyboard keeps the language it landed on up for a moment after you lift, to show where you went. This is how long it stays, counting the time the preview was already up. Slide to Off to have it go the instant you lift. A slow swipe that rested on its language for a quarter of a second has already shown it, so it goes at once whatever this is set to.</string>
+    <string name="typing_language_echo_info">A quick flick on the spacebar is over before its preview can draw, so the keyboard keeps the language it landed on up for a moment after you lift, to show where you went. This is how long it stays, counting the time the preview was already up. Slide to Off to switch with no popup at all: the row of languages stays hidden during the swipe too, and the spacebar shows where you landed. A slow swipe that rested on its language for a quarter of a second has already shown it, so it goes at once whatever this is set to. Holding the spacebar still shows the row, since there it is the chooser.</string>
+    <string name="typing_language_swipe_loops_title">Swipes loop round the languages</string>
+    <string name="typing_language_swipe_loops_subtitle">Past the last language, a swipe goes on to the first</string>
+    <string name="typing_language_swipe_loops_info">With this on, a quick swipe on the spacebar never stops at the end of your languages: from the last one, a swipe the same way goes to the first, and from the first a swipe back goes to the last, with no extra pull. Keep swiping one way and you go round all of them. Off, the ends hold: a flick stops at the last language, and only a longer drag goes round. With two languages, each swipe switches to the other either way.</string>
     <string name="typing_language_picker_style_title">Language picker shape</string>
     <string name="typing_language_picker_style_subtitle">A list to drag through, or a carousel that keeps the swipe sideways</string>
     <string name="typing_language_picker_style_info">This is the chooser that opens when you hold the spacebar with more than four layouts on, or press and hold the 🌐 key. List shows your layouts top to bottom, and a hold on the spacebar walks it up and down. Carousel shows them side by side, centred on the one you are typing in, and the same hold walks it left and right, the way the spacebar swipe already moves. Both let you tap a layout, and both keep Other keyboards… at the end.</string>
@@ -1106,6 +1333,9 @@
 
     <string name="typing_backspace_preview_title">Show what you will delete</string>
     <string name="typing_backspace_preview_subtitle">Select the text as you swipe, and delete it when you lift your finger</string>
+    <string name="typing_backspace_selects_title">Swipe selects instead of deleting</string>
+    <string name="typing_backspace_selects_subtitle">The swipe highlights text, and Backspace then deletes it</string>
+    <string name="typing_backspace_selects_info">With this on, swiping left on Backspace selects text back from the cursor, a word or a character at a time, and lifting your finger leaves it selected instead of deleting it. Swipe back to the right to select less. Then press Backspace to delete the selection, type to replace it, or use the selection tools on it. The swipe on the forward delete key selects ahead of the cursor the same way. In a field that can\'t show a selection the swipe does nothing. Off by default.</string>
     <string name="typing_backspace_preview_info">The swipe highlights the text it is about to delete instead of deleting as it goes, so you can see how far you have got. Swipe back to the right to give text back, and lift your finger to delete what is left highlighted. Turn this off to delete each word or character the moment you swipe past it.</string>
 
     <string name="typing_backspace_up_clears_title">Swipe up to clear all</string>
@@ -1113,9 +1343,11 @@
     <string name="typing_backspace_lines_subtitle">Up deletes lines before the cursor, down the lines after it</string>
     <string name="typing_backspace_lines_up_title">Swipe up deletes lines</string>
     <string name="typing_backspace_lines_up_subtitle">Back to the start of the line, then the line above</string>
+    <string name="typing_backspace_lines_up_info">A swipe up from the backspace key deletes text one line at a time, upward. While Swipe up to clear all is on, that setting has the swipe up, and this one does nothing. This setting is on by default.</string>
     <string name="typing_backspace_lines_up_cleared_subtitle">Swipe up to clear all has the swipe up while it is on</string>
     <string name="typing_backspace_lines_down_title">Swipe down deletes lines</string>
     <string name="typing_backspace_lines_down_subtitle">To the end of the line, then the line below</string>
+    <string name="typing_backspace_lines_down_info">A swipe down from the backspace key deletes forward: first to the end of the line, then the line below, one line at a time. This setting is on by default.</string>
     <string name="typing_backspace_lines_info">A swipe up on the delete key deletes back to the start of the line. With the cursor already at the start of a line, it deletes the whole line above. A swipe down deletes to the end of the line, then the line below. Keep your finger out after the swipe and it goes on, a line at a time. Either swipe can be turned off on its own in the two rows under this one. With Swipe up to clear all on too, the swipe up clears everything and only the swipe down deletes lines. A delete key your layout already gave a swipe up or down keeps it. Off by default.</string>
     <string name="typing_backspace_up_clears_subtitle">Swipe up on backspace to delete everything in the text box</string>
     <string name="typing_backspace_up_clears_info">Press backspace and swipe straight up. Once your finger is far enough up, the keyboard selects all the text in the box and deletes it when you lift. Bring your finger back down before you lift and nothing is deleted.\n\nThe swipe goes as far up as the first word of a backspace swipe goes sideways, the Word delete distance. In a box that shows only part of its text to the keyboard, the swipe does nothing, so it never leaves half a message behind.\n\nA backspace key with its own flick up, set in the layout editor, keeps that flick instead.</string>
@@ -1123,14 +1355,23 @@
     <string name="typing_forward_delete_swipe_title">Swipe on forward delete</string>
     <string name="typing_modifier_drag_title">Drag from Shift and Ctrl</string>
     <string name="typing_modifier_drag_subtitle">Drag from Shift onto a letter for its capital, or from Ctrl onto a key for the shortcut</string>
+    <string name="typing_layer_drag_title">Drag from ?123 and ABC</string>
+    <string name="typing_layer_drag_subtitle">Drag off ?123 to type one symbol, or off ABC for one letter</string>
+    <string name="typing_layer_drag_info">Drag off ?123 and the symbols show under your finger. Lift on one and it types, and the letters come back. ABC does the same the other way. Turn this off if the drag starts when you meant to tap: a drag from those keys then does nothing. A tap still switches layer, and holding ?123 for its chords or the number pad keeps working.</string>
     <string name="typing_modifier_drag_info">Drag from Shift onto a letter and lift, and it types the capital. From Ctrl, Alt or Meta onto a key, it sends that shortcut, such as Ctrl+C. Turn this off if those drags get in the way of your own gestures. Tapping Shift, double-tapping it for caps lock, and holding it to type capitals with another finger all keep working.</string>
     <string name="typing_forward_delete_swipe_subtitle">Swipe right on the forward delete key to clear the text ahead</string>
     <string name="typing_web_backspace_key_title">Backspace as a key press on web pages</string>
     <string name="typing_web_backspace_key_subtitle">Lets code editors and other page editors see backspace</string>
     <string name="typing_web_backspace_key_info">In a text box on a web page, or in an app that shows one, backspace is sent the way a physical keyboard sends it. Some page editors, like the code editor in Violentmonkey, only delete when they see that key press. Other keyboards delete the text directly, and these editors put it back. The browser then decides how much one press deletes. If you set your language to delete a whole conjunct at once, backspace keeps deleting directly. Turn this off if backspace does something unexpected on a website.</string>
     <string name="typing_forward_delete_swipe_info">Press the forward delete key and swipe right. Each step of the swipe deletes one more word, or one more character, ahead of the cursor. It is the backspace swipe pointed the other way, and it follows the same three settings above: what one step takes off, whether you see it first, and how far you drag for one step.\n\nThe forward delete key is not on the standard keyboard. Add it to a row, or to a key you press and hold, in the layout editor.</string>
+    <string name="typing_shift_backspace_forward_title">Shift + Backspace deletes forward</string>
+    <string name="typing_shift_backspace_forward_subtitle">Tap or hold Shift, then press Backspace, to delete the character after the cursor</string>
+    <string name="typing_shift_backspace_forward_info">With this on, a Backspace pressed after you tap Shift deletes the character after the cursor instead of the one before it. Hold Backspace and it keeps deleting forward until you lift. The Shift is used up by that press, so the next Backspace goes back as usual. Or keep Shift held down with another finger: every Backspace under it goes forward, tapped or held, until you let go of Shift.\n\nOnly a Shift you pressed yourself counts. Caps lock, and the capital the keyboard turns on at the start of a sentence, leave Backspace as it is. Off by default.</string>
 
     <!-- ==== Typing settings: enter key ==== -->
+    <string name="typing_enter_hold_newline_title">Hold Enter for a new line</string>
+    <string name="typing_enter_hold_newline_subtitle">Holding Enter offers a line break where Enter sends or searches</string>
+    <string name="typing_enter_hold_newline_info">Chat and search fields turn the Enter key into Send, Go or Search. With this setting on, holding Enter in those fields offers a line break, so you can start a new line without sending. Turn it off if you never want a line break there and keep choosing it by accident. Shift and Enter still type a new line while that setting is on, and a keyboard mode that makes Enter type a new line keeps the hold for the app\'s action. This setting is on by default.</string>
     <string name="typing_shift_enter_title">Shift and Enter type a new line</string>
     <string name="typing_shift_enter_subtitle">Add a line break in a chat app instead of sending the message</string>
     <string name="typing_shift_enter_info">Chat and search fields tell the keyboard that Enter means Send, Go or Search. Usually you cannot put a line break in a message without sending it. With this setting on, press shift first, or hold shift on a physical keyboard, and Enter types a real new line. The Enter key shows the new line symbol while shift is armed, so you can see the result before you press it.\n\nShift stays armed for as long as you leave it up, so a message can run to as many lines as you like. It comes back down when you type a letter or press shift again.\n\nYou can also hold shift down while you tap Enter.\n\nIn a document app such as Google Docs or Word, which has no Send of its own, shift and Enter reach the app as a real Shift+Enter. Those apps start a new line inside the paragraph for it and a new paragraph for Enter alone.\n\nOnly a shift that you press yourself counts. The keyboard ignores the shift that automatic capital letters arms at the start of a message, so the first line of a message still sends. The keyboard also ignores caps lock.\n\nTurn it off to follow the Enter action of the app whatever shift is doing.</string>
@@ -1178,11 +1419,17 @@
     <string name="typing_hw_lang_ctrl_shift_title">Ctrl+Shift changes the language</string>
     <string name="typing_hw_lang_alt_space_title">Alt+Space changes the language</string>
     <string name="typing_hw_lang_alt_space_subtitle">Alt and Space together switch to the next language</string>
+    <string name="typing_hw_lang_alt_space_info">On a hardware keyboard, Alt and Space together change to the next language. This setting is off by default.</string>
     <string name="typing_hw_lang_shift_space_title">Shift+Space changes the language</string>
     <string name="typing_hw_lang_shift_space_subtitle">Shift and Space together switch to the next language instead of typing a space</string>
+    <string name="typing_hw_lang_shift_space_info">On a hardware keyboard, Shift and Space together change to the next language, and do not type a space. This setting is off by default.</string>
+    <string name="typing_hw_physical_layout_title">Physical keyboard layout</string>
+    <string name="typing_hw_physical_layout_subtitle">What is printed on the keys, if the phone gets it wrong</string>
+    <string name="typing_hw_physical_layout_phone">Set on the phone</string>
+    <string name="typing_hw_physical_layout_info">Android normally decides what each key of a connected keyboard types, from the layout you choose for it in the phone\'s own settings. If your layout is not in that list, choose it here and the keyboard reads the keys itself, with AltGr and the accent keys.\n\nPortuguese (Portugal) is the layout Windows uses and the one printed on keyboards sold there: AltGr+2 is @, AltGr+E is €, AltGr+7, 8, 9 and 0 are { [ ] }.\n\nWith \"Letter keys follow the on-screen layout\" also on, the on-screen layout takes over in languages that do not use Latin letters.</string>
     <string name="typing_hw_follow_layout_title">Letter keys follow the on-screen layout</string>
     <string name="typing_hw_follow_layout_subtitle">The physical keys type the letters of the language you switch to</string>
-    <string name="typing_hw_follow_layout_info">Each letter key on the physical keyboard types the letter in the same place on the keyboard\'s current layout: Q types the first letter of the top row, A the first of the middle row, and so on. Switch language with Ctrl+Space or Ctrl+Shift and the keys switch with it. For tablets whose keyboard only types the phone\'s system language, such as Huawei MatePad keyboards. Digits, symbols and shortcuts with Ctrl or Alt keep the phone\'s own layout. Off by default.</string>
+    <string name="typing_hw_follow_layout_info">Each letter key on the physical keyboard types the letter in the same place on the keyboard\'s current layout: Q types the first letter of the top row, A the first of the middle row, and so on. Switch language with Ctrl+Space or Ctrl+Shift and the keys switch with it. For tablets whose keyboard only types the phone\'s system language, such as Huawei MatePad keyboards. The punctuation keys beside the letters follow the layout too, and the digit keys if the layout has a number row of its own. A digit or symbol key with no key in its place types what it prints on a US keyboard.\n\nShortcuts with Ctrl or Alt keep the phone\'s own layout, and so does AltGr. On a layout you made or imported, AltGr with a key the phone\'s layout has nothing for types the first character in that key\'s press and hold popup, and Shift+AltGr its capital or the second one. Off by default.</string>
     <string name="typing_hw_lang_ctrl_shift_subtitle">Press Ctrl and Shift together and let go, as on Windows</string>
     <string name="typing_hw_lang_ctrl_shift_info">Press Ctrl and Shift together, with no other key, and let go: the keyboard goes to the next language and flashes the list so you can see where you landed. A shortcut like Ctrl+Shift+Z is left alone, because another key came between. For keyboards and phones where Ctrl+Space never reaches the keyboard, such as Huawei tablets, which keep it for their own keyboard. Off by default.</string>
     <string name="typing_hw_lang_chord_subtitle">Hold Ctrl to browse the language list, release to switch</string>
@@ -1233,14 +1480,17 @@
     <string name="typing_suggestion_pages_title">Swipe down for more suggestions</string>
     <string name="typing_suggestion_pages_emoji_title">Emoji in the grid</string>
     <string name="typing_suggestion_pages_emoji_subtitle">After the words, the emoji that match the word you are typing</string>
+    <string name="typing_suggestion_pages_emoji_info">The grid of extra suggestions also lists the emoji that match the word you are typing, after the words. This setting is on by default.</string>
     <string name="typing_suggestion_pages_fancy_title">Fancy text in the grid</string>
     <string name="typing_suggestion_pages_fancy_subtitle">Last, the word in every fancy text style, to pick by how it looks</string>
+    <string name="typing_suggestion_pages_fancy_info">The grid of extra suggestions ends with the word in every fancy text style, so you can pick a style by its look. This setting is off by default.</string>
     <string name="typing_suggestion_pages_subtitle">Swipe down on the suggestions to see every word the keyboard ranked</string>
     <string name="typing_suggestion_swipe_up_title">Swipe up for more suggestions</string>
     <string name="typing_suggestion_swipe_up_subtitle">Swipe up on the suggestions, then slide onto a word and lift to use it</string>
     <string name="typing_suggestion_swipe_up_info">With this on, swipe up on the strip while it has words and up to 12 more suggestions open just above it. Keep your finger down and slide it onto the word you want: lift there to use it, or lift anywhere outside the words to close them without picking. This setting is off by default.</string>
     <string name="typing_suggestion_expanded_grid_title">More suggestions in a grid</string>
     <string name="typing_suggestion_expanded_grid_subtitle">Line the extra suggestions up in columns, one for each suggestion slot</string>
+    <string name="typing_suggestion_expanded_grid_info">The extra suggestions are lined up in columns, one column for each slot of the strip. With this off, they flow in rows of different widths. This setting is off by default.</string>
     <string name="typing_suggestion_pages_info">The strip shows only a few words. With this on, swipe down on it while it has words and a grid of up to 24 suggestions covers the keys, best first. Tap one to use it, or swipe the strip again or tap Back to the keys to close the grid. When this is on, a downward swipe over suggestions opens the grid instead of hiding the keyboard; over an empty strip it still hides it if that setting is on. This setting is off by default.</string>
     <string name="typing_suggestion_slots_title">Number of suggestions</string>
     <string name="typing_suggestion_slots_subtitle">How many words the suggestion strip shows at once</string>
@@ -1253,6 +1503,7 @@
     <string name="typing_suggestion_emoji_slot_subtitle">Count a suggested emoji as one of the suggestions</string>
     <string name="typing_rtl_words_from_right_title">Right-to-left words start on the right</string>
     <string name="typing_rtl_words_from_right_subtitle">Off keeps the strip, its best word and its buttons where they are in every other language</string>
+    <string name="typing_rtl_words_from_right_info">For a right-to-left language such as Arabic or Hebrew, the suggestion strip starts on the right: the best word and the buttons change sides. With this off, the strip is laid out the same in every language. This setting is on by default.</string>
     <string name="typing_rest_words_title">Words before you type</string>
     <string name="typing_rest_words_hint">Separated by commas. They replace the usual openers at the start of a sentence, and fill empty slots after a word</string>
     <string name="typing_suggestion_fixed_slots_title">Keep suggestions in place</string>
@@ -1275,16 +1526,18 @@
 
     <string name="typing_double_space_title">Double space</string>
     <string name="typing_double_space_subtitle">What two quick presses of space type</string>
-    <string name="typing_double_space_info">Press space two times quickly at the end of a word. Full stop replaces the first space with a full stop, so you can end a sentence with no change to the symbols layout. Tab replaces it with a tab character, which helps with indents and forms. Two spaces leaves both spaces as they are.</string>
+    <string name="typing_double_space_info">Press space two times quickly at the end of a word. Full stop replaces the first space with a full stop, so you can end a sentence with no change to the symbols layout. Tab replaces it with a tab character, which helps with indents and forms. Undo types no second space and undoes your last change instead, as the Undo tool does; it works in apps that support undo. Two spaces leaves both spaces as they are.</string>
     <string name="typing_double_space_none_label">Two spaces</string>
     <string name="typing_double_space_period_label">Full stop</string>
     <string name="typing_double_space_tab_label">Tab</string>
     <string name="typing_double_space_none_desc">Two presses type two spaces</string>
     <string name="typing_double_space_period_desc">The first space becomes a full stop</string>
     <string name="typing_double_space_tab_desc">The first space becomes a tab character</string>
+    <string name="typing_double_space_undo_label">Undo</string>
+    <string name="typing_double_space_undo_desc">The second space undoes your last change</string>
     <string name="typing_double_space_window_title">Double space speed</string>
     <string name="typing_double_space_window_subtitle">How quickly the two spaces have to follow each other</string>
-    <string name="typing_double_space_window_info">Two spaces closer together than this count as a double space and become a full stop or a tab. Raise it if you type slowly and never get the full stop. Lower it if you get full stops you did not mean. This setting is 400 ms by default.</string>
+    <string name="typing_double_space_window_info">Two spaces closer together than this count as a double space and become a full stop, a tab or an undo. Raise it if you type slowly and never get the double space action. Lower it if you get it when you meant two spaces. This setting is 400 ms by default.</string>
 
     <string name="typing_smart_date_formats_title">Date chip formats</string>
     <!-- Supporting text under the field; the patterns are Java date patterns and stay as they are. -->
@@ -1312,6 +1565,9 @@
     <string name="typing_space_cursor_whole_keyboard_title">Whole keyboard as touchpad</string>
     <string name="typing_space_cursor_whole_keyboard_subtitle">A cursor swipe can use the whole keyboard, and the other keys pause</string>
     <string name="typing_space_cursor_whole_keyboard_info">Once a spacebar swipe starts moving the cursor, the whole keyboard becomes its touchpad. The keys dim, and touching them with another finger types nothing until you lift. With Keep moving while held on, the cursor keeps going when your finger reaches either side of the keyboard rather than the end of the spacebar. Your finger can always leave the spacebar during a swipe; this setting stops the other keys from reacting while it does. This setting is off by default.</string>
+    <string name="typing_space_cursor_shift_selects_title">Shift selects as you swipe</string>
+    <string name="typing_space_cursor_shift_selects_subtitle">With shift on, a spacebar swipe selects the text it moves over</string>
+    <string name="typing_space_cursor_shift_selects_info">With shift on, a spacebar swipe or a caret move with the volume keys selects the text it passes over, like Shift and an arrow key on a computer. Turn this off if you swipe with shift still on and want the cursor to move instead. Selection mode still selects either way. This setting is on by default.</string>
     <string name="typing_space_cursor_direct_title">Move the cursor directly</string>
     <string name="typing_space_cursor_direct_subtitle">Place the cursor instead of pressing arrow keys</string>
     <string name="typing_space_cursor_direct_info">A spacebar swipe normally moves the cursor by pressing the left and right arrow keys, the way a hardware keyboard would. Some search boxes read an arrow key as a step through their suggestions, and some file managers put the cursor back at the start of the name after one. With this setting on, the swipe places the cursor directly instead, and no app sees a key press. The app has to tell the keyboard where its cursor is for this to work; when it does not, the arrow keys are used as before. With the 2-D cursor touchpad on, up and down in a one-line field, such as a search box, put the cursor at the start or the end of the text instead of pressing the up and down arrows. In a field with several lines they stay arrow keys, so the cursor follows the app\'s own line wrapping. Selection mode and a held shift stretch the selection the same way, by setting it rather than pressing Shift and an arrow. This setting is off by default.</string>
@@ -1325,6 +1581,7 @@
     <string name="typing_space_cursor_magnifier_title">Cursor magnifier</string>
     <string name="typing_magnifier_follows_title">Follow the text</string>
     <string name="typing_magnifier_follows_subtitle">Keep the magnifier over the cursor. Off, it stays above the keyboard</string>
+    <string name="typing_magnifier_follows_info">The magnifier sits over the cursor and moves with it through the text. With this off, the magnifier stays in one place above the keyboard. This setting is on by default.</string>
     <string name="typing_space_cursor_magnifier_subtitle">Show the text at the cursor, larger, while a spacebar swipe moves the cursor</string>
     <string name="typing_space_cursor_magnifier_info">The magnifier shows the line of text around the cursor. It goes above the cursor when the app tells the keyboard where the cursor is. If the app does not, it goes above the keyboard. The trackpad tool has a separate setting for this.</string>
     <string name="typing_space_cursor_step_info">A smaller distance moves the cursor faster, so a short spacebar can still cross a long line. A larger one is steadier if your slides tend to overshoot. This setting is 16 dp by default.</string>
@@ -1501,15 +1758,30 @@
     <string name="typing_pinch_merge_value">Merge the keyboard</string>
     <string name="typing_pinch_reset_title">Reset pinch actions</string>
     <string name="typing_pinch_reset_subtitle">Put pinch and stretch back to splitting and merging</string>
+    <string name="typing_group_shake_title">Shake the phone</string>
+    <string name="typing_shake_action_title">Shake the phone</string>
+    <string name="typing_shake_action_subtitle">Runs an action while the keyboard is on screen</string>
     <string name="typing_group_one_finger_title">One-finger swipes</string>
     <string name="typing_one_finger_swipes_title">One-finger swipes</string>
     <string name="typing_one_finger_swipes_subtitle">Swipe one finger across the letters to run an action</string>
     <string name="typing_one_finger_glide_subtitle">Works only while glide typing is off</string>
-    <string name="typing_one_finger_swipes_info">With glide typing off, swipe one finger up, down, left or right across the letters. Instead of typing, the swipe runs the action you chose for that direction. Out of the box, up is Shift, down hides the keyboard, left deletes a word and right moves to your next language.\n\nThe swipe has to start on a letter, leave its key soon after you touch it and go well past it in a straight line. A tap that rolls onto the next key still types, and so does a press and hold. A key with swipes of its own keeps them.\n\nWhile glide typing is on, a finger moving across the letters writes a word, so these swipes do nothing. Use the multi-finger swipes above instead.</string>
+    <string name="typing_one_finger_swipes_info">With glide typing off, swipe one finger up, down, left or right across the letters. Instead of typing, the swipe runs the action you chose for that direction. Out of the box, up is Shift, down hides the keyboard, left deletes a word and right moves to your next language.\n\nThe swipe has to start on a letter and quickly go as far as One-finger swipe distance in a straight line. A direction set to Nothing is left to the keys and their flicks. At the default distance, a tap that rolls onto the next key still types. A press and hold still works too. A key with swipes of its own keeps them.\n\nWhile glide typing is on, a finger moving across the letters writes a word, so these swipes do nothing. Use the multi-finger swipes above instead.</string>
+    <string name="typing_one_finger_distance_title">One-finger swipe distance</string>
+    <string name="typing_one_finger_distance_subtitle">How far your finger goes before a touch becomes a swipe</string>
+    <string name="typing_one_finger_distance_info">How far one finger goes across the letters, in a third of a second or so, before the touch is a swipe. The default is 64 dp. Lower it for shorter swipes, or raise it if taps that slide turn into swipes. You can go as low as 24 dp, which is less than the width of a key. Below about 40 dp, a tap that slides can become a swipe, even inside its key. If letters go missing while you type, raise it.\n\nWhile Swipe up for a capital is on, a swipe up always needs at least 64 dp, so a shorter one types the capital. While Swipe down to type the hint is on, the same goes for a swipe down. If you raise Flick distance, that 64 dp goes up too. Left and right follow this slider, except on a row with more pages. There they need at least 64 dp, because a shorter swipe turns the page.</string>
+    <string name="typing_one_finger_delete_title">Swipe left to delete as you go</string>
+    <string name="typing_one_finger_delete_subtitle">Swipe back to the right to put the text back</string>
+    <string name="typing_one_finger_delete_info">Swipe one finger left across the letters, keep it down, and text is deleted for as long as the finger keeps going, a character or a word at a time. Go back to the right, without lifting or with a new swipe, and it comes back piece by piece. Once you type something else or move the cursor, what was deleted can no longer be put back this way.\n\nEach step is as long as a step of the Backspace swipe: see Key press › Delete keys for the two distances. Swipe left and Swipe right keep their actions: a quick swipe that lifts runs the action, and deleting starts once your finger stays down for a moment after the swipe. Set a direction to Nothing and a swipe that way deletes or puts back at once. The swipe still has to start quickly, as every one-finger swipe does; a slow drag is a press and hold.</string>
     <string name="typing_one_finger_up_title">Swipe up</string>
     <string name="typing_one_finger_down_title">Swipe down</string>
     <string name="typing_one_finger_left_title">Swipe left</string>
     <string name="typing_one_finger_right_title">Swipe right</string>
+    <string name="typing_one_finger_glide_off_title">Turn off glide typing?</string>
+    <string name="typing_one_finger_glide_off_body">One-finger swipes work only while glide typing is off. With it on, a finger moving across the letters writes a word. Turn glide typing off and one-finger swipes on?</string>
+    <string name="typing_one_finger_glide_off_action">Turn off glide typing</string>
+    <string name="typing_glide_over_swipes_title">Turn on glide typing?</string>
+    <string name="typing_glide_over_swipes_body">One-finger swipes are on, and they stop while glide typing is on: a finger moving across the letters then writes a word. They keep their actions and work again when you turn glide typing off.</string>
+    <string name="typing_glide_over_swipes_action">Turn on glide typing</string>
     <string name="typing_one_finger_reset_title">Reset one-finger swipes</string>
     <string name="typing_one_finger_reset_subtitle">Put every one-finger swipe back to its default</string>
     <string name="typing_group_symbol_chords_title">Chords with ?123</string>
@@ -1532,6 +1804,8 @@
     <string name="typing_key_swipe_add_subtitle">Pick a key, then what each swipe off it does</string>
     <string name="typing_key_swipe_key_title">Key to swipe from</string>
     <string name="typing_key_swipe_pad_hint">Tap a direction to choose what a short swipe that way does.</string>
+    <!-- Takes the swipes off the one key whose directions are open. -->
+    <string name="typing_key_swipe_clear_action">Remove this key\'s swipes</string>
     <string name="typing_key_swipe_preset_title">Add a preset</string>
     <string name="typing_key_swipe_preset_subtitle">Numbers, symbols, editing shortcuts or quick punctuation in one go</string>
     <string name="typing_key_swipe_preset_numbers">Numbers</string>

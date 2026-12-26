@@ -33,7 +33,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -64,7 +66,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
@@ -77,6 +78,7 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.CurrencyBitcoin
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.CurrencyExchange
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Dns
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Extension
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.DragIndicator
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ErrorOutline
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Key
@@ -95,9 +97,12 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Translate
 import com.wasimaster.wmkeyboard.app.homeassistant.HomeProviderExtras
 import com.wasimaster.wmkeyboard.app.homeassistant.homeReady
 import com.wasimaster.wmkeyboard.core.homeassistant.backend.HomeKind
+import com.wasimaster.wmkeyboard.core.providers.AiPreset
+import com.wasimaster.wmkeyboard.core.providers.AiPresets
 import com.wasimaster.wmkeyboard.core.providers.ChainMode
 import com.wasimaster.wmkeyboard.core.providers.CredentialSpec
 import com.wasimaster.wmkeyboard.core.providers.Need
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import com.wasimaster.wmkeyboard.core.providers.ProviderCatalog
 import com.wasimaster.wmkeyboard.core.providers.ProviderChain
 import com.wasimaster.wmkeyboard.core.providers.ProviderCredential
@@ -107,7 +112,9 @@ import com.wasimaster.wmkeyboard.core.providers.ProviderEnvironment
 import com.wasimaster.wmkeyboard.core.providers.ProviderLogos
 import com.wasimaster.wmkeyboard.core.providers.ProviderTool
 import com.wasimaster.wmkeyboard.core.providers.ProviderType
+import com.wasimaster.wmkeyboard.core.providers.PluginProviders
 import com.wasimaster.wmkeyboard.core.providers.ProviderTypes
+import com.wasimaster.wmkeyboard.core.plugins.PluginProviderRef
 import com.wasimaster.wmkeyboard.core.providers.SameKind
 import com.wasimaster.wmkeyboard.core.settings.AiProvider
 import com.wasimaster.wmkeyboard.core.settings.AiProviders
@@ -165,10 +172,20 @@ internal fun ProvidersGroup(
     /** After every saved change: for a cache that answered for the old setup. */
     onChanged: () -> Unit = {},
 ) {
+    // A list of online services only has nothing the offline build could run.
+    if (OfflineBuild.isThisBuild && !ProviderCatalog.anyOffline(tool)) return
     val scope = rememberCoroutineScope()
     val navigate = LocalSettingsNavigate.current
     val env = rememberProviderEnv(tool)
-    val rows = settings.watch { it.resolveProviders(tool, env, all = true) }
+    // The offline build shows only what runs on the phone: an online
+    // service's row is a switch that could never do anything there. The rows
+    // stay in the stored list, so a move to the standard build finds them.
+    val offlineBuild = OfflineBuild.isThisBuild
+    val rows = settings.watch { s ->
+        s.resolveProviders(tool, env, all = true).let { all ->
+            if (offlineBuild) all.filterNot { ProviderCatalog.hiddenOffline(it.type) } else all
+        }
+    }
     val mode = settings.watch { it.providerMode(tool, env) }
     val stored = settings.watch { tool in it.providers.chains }
     // Only a list that folds two of a kind, with some kind on it twice, has anything to decide here.
@@ -187,8 +204,14 @@ internal fun ProvidersGroup(
     }
     fun chain(): ProviderChain = settings.value.providerChain(tool, env)
     fun openRow(row: ResolvedProvider) {
-        // A kind a newer build added: nothing to open, only to remove.
-        if (row.type == null) removing = row else navigate(providerRoute(tool, row.key))
+        // A kind a newer build added: nothing to open, only to remove. A
+        // plugin's row is set up on its plugin's page.
+        val plugin = if (row.type === ProviderTypes.PLUGIN) PluginProviderRef.parse(row.key)?.first else null
+        when {
+            row.type == null -> removing = row
+            plugin != null -> if (PluginProviders.row(row.key) != null) navigate(pluginRoute(plugin)) else removing = row
+            else -> navigate(providerRoute(tool, row.key))
+        }
     }
     fun toggle(row: ResolvedProvider, on: Boolean) = save(ProviderEdits.setChain(tool, chain().toggled(row.key, on)))
 
@@ -285,7 +308,7 @@ internal fun ProvidersGroup(
                 }
             }
         }
-        item(visible = sameKind != null) {
+        item(visible = sameKind != null, waitsOnSetting = false) {
             val shown = sameKind ?: SameKind.FALLBACK
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 ChoiceControl(
@@ -302,7 +325,7 @@ internal fun ProvidersGroup(
                 )
             }
         }
-        item(visible = stored) {
+        item(visible = stored, waitsOnSetting = false) {
             WmRow(
                 title = stringResource(R.string.providers_reset),
                 subtitle = stringResource(R.string.providers_reset_subtitle),
@@ -331,6 +354,14 @@ internal fun ProvidersGroup(
                     is ProviderPick.Add -> save(ProviderEdits.addEntry(settings.value, tool, pick.entry, env))
                     is ProviderPick.Edit -> editing = pick.target
                 }
+            },
+            onPreset = { preset ->
+                adding = false
+                editing = ProviderEditTarget(ProviderTypes.OPENAI_COMPATIBLE, AiPresets.credential(preset), isNew = true)
+            },
+            onPlugin = { plugin ->
+                adding = false
+                save(ProviderEdits.addEntry(settings.value, tool, PluginProviders.entry(plugin.key), env))
             },
             onDismiss = { adding = false },
         )
@@ -890,6 +921,7 @@ private const val LIGHT_MAX_LUMINANCE = 0.45f
 /** The glyph a kind of provider is drawn with: by what it is first, then by what it does. */
 internal fun providerIcon(type: ProviderType?): ImageVector = when {
     type == null -> Icons.Outlined.Public
+    type === ProviderTypes.PLUGIN -> Icons.Outlined.Extension
     HomeKind.of(type.id) != null -> Icons.Outlined.HomeIotDevice
     ProviderTool.VOICE in type.serves && !type.selfHosted -> Icons.Outlined.Mic
     type.onDevice -> Icons.Outlined.PhoneAndroid
@@ -924,6 +956,12 @@ internal fun providerAccent(type: ProviderType?): Color = when (type?.id) {
     ProviderTypes.TAVILY.id -> Color(0xFF3B5BDB)
     ProviderTypes.SEARXNG.id -> Color(0xFF3050FF)
     ProviderTypes.MWMBL.id -> Color(0xFF8A2BE2)
+    ProviderTypes.WIBY.id -> Color(0xFF2E7D32)
+    ProviderTypes.MARGINALIA.id -> Color(0xFF6D4C41)
+    ProviderTypes.WIKIPEDIA_SEARCH.id -> Color(0xFF3A3A3A)
+    ProviderTypes.PLUGIN.id -> Color(0xFF00897B)
+    ProviderTypes.METASEARCH.id -> Color(0xFF5E35B1)
+    ProviderTypes.BROWSER.id -> Color(0xFF00838F)
     ProviderTypes.UNSPLASH.id -> Color(0xFF111111)
     ProviderTypes.PEXELS.id -> Color(0xFF05A081)
     ProviderTypes.HOME_ASSISTANT.id -> Color(0xFF18BCF2)
@@ -942,6 +980,7 @@ internal fun providerAccent(type: ProviderType?): Color = when (type?.id) {
     ProviderTypes.PRIVATEMODE.id -> Color(0xFF2F6F5E)
     ProviderTypes.OPENAI_IMAGE.id -> Color(0xFF10A37F)
     ProviderTypes.GEMINI_IMAGE.id -> Color(0xFF4285F4)
+    ProviderTypes.GEMINI_TRANSCRIBE.id -> Color(0xFF4285F4)
     ProviderTypes.XAI_IMAGE.id -> Color(0xFF111111)
     ProviderTypes.POLLINATIONS.id -> Color(0xFF1B1B1B)
     ProviderTypes.AI_HORDE.id -> Color(0xFF7E57C2)
@@ -996,7 +1035,9 @@ private val ClearOfStatusBar = Modifier.statusBarsPadding()
 /**
  * "Add a provider" as a sheet of kinds, the build's suggestions first. A
  * server kind also lists the servers set up for another tool, so a
- * LibreTranslate server added once can be used again.
+ * LibreTranslate server added once can be used again. Under the
+ * OpenAI-compatible kind come the services it reaches by name
+ * ([AiPresets]), each opening its editor with the address filled in.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1006,9 +1047,12 @@ internal fun ProviderTypeSheet(
     chain: ProviderChain,
     credentials: List<ProviderCredential>,
     onPick: (ProviderType, ProviderCredential?) -> Unit,
+    onPreset: (AiPreset) -> Unit,
+    onPlugin: (PluginProviders.Row) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val types = remember(tool, env, chain) { ProviderCatalog.addable(tool, chain, env) }
+    val plugins = remember(tool, env, chain) { ProviderCatalog.addablePlugins(tool, chain, env) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = ClearOfStatusBar,
@@ -1027,6 +1071,16 @@ internal fun ProviderTypeSheet(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
             )
             Spacer(Modifier.height(8.dp))
+            // Each provider a plugin offers for this list, by its own name.
+            for (plugin in plugins) {
+                val about = plugin.summary.ifBlank { stringResource(R.string.providers_type_plugin_by, plugin.pluginName) }
+                WmRow(
+                    title = plugin.name,
+                    subtitle = if (plugin.runnable) about else about + "\n" + stringResource(R.string.providers_status_plugin_off),
+                    leading = { ProviderTile(ProviderTypes.PLUGIN, active = plugin.runnable) },
+                    onClick = { onPlugin(plugin) },
+                )
+            }
             for (type in types) {
                 val tags = providerTags(type)
                 val desc = stringResource(type.descriptionRes(tool))
@@ -1050,6 +1104,20 @@ internal fun ProviderTypeSheet(
                             title = stringResource(R.string.providers_type_use_existing, credentialLabel(type, credential)),
                             icon = if (credential.url.isNotBlank()) Icons.Outlined.Dns else Icons.Outlined.Key,
                             onClick = { onPick(type, credential) },
+                        )
+                    }
+                }
+                if (type === ProviderTypes.OPENAI_COMPATIBLE) {
+                    for (preset in AiPresets.all) {
+                        WmRow(
+                            title = preset.label,
+                            subtitle = if (preset.selfHosted) {
+                                stringResource(R.string.providers_preset_server)
+                            } else {
+                                stringResource(R.string.providers_preset_online, hostOf(preset.url))
+                            },
+                            icon = if (preset.selfHosted) Icons.Outlined.Dns else Icons.Outlined.Public,
+                            onClick = { onPreset(preset) },
                         )
                     }
                 }
@@ -1105,6 +1173,9 @@ internal fun ProviderEditorSheet(
         draft = next
         testResult = null
     }
+    // An AI row's own temperature and top_p (Telegram 13475); Brave answers
+    // with its own research and takes neither.
+    val sampling = AiProviders.of(type.id).let { it != null && it != AiProvider.BRAVE }
     // What WM Pass calls this key: the kind, and the nickname when there are two of it.
     val label = stringResource(type.labelRes)
     val keyTitle = draft.name.trim().let { name ->
@@ -1173,7 +1244,9 @@ internal fun ProviderEditorSheet(
                 StoredTextField(
                     label = stringResource(R.string.providers_field_path),
                     value = draft.extra[CredentialSpec.PATH].orEmpty(),
-                    supporting = stringResource(R.string.providers_field_path_hint),
+                    supporting = stringResource(
+                        if (ProviderTool.AI in type.serves) R.string.providers_field_path_ai_hint else R.string.providers_field_path_hint,
+                    ),
                     keyboardType = KeyboardType.Uri,
                 ) { path ->
                     edit(draft.copy(extra = if (path.isBlank()) draft.extra - CredentialSpec.PATH else draft.extra + (CredentialSpec.PATH to path)))
@@ -1226,6 +1299,7 @@ internal fun ProviderEditorSheet(
                         when {
                             type === ProviderTypes.LANGUAGETOOL -> R.string.providers_field_key_languagetool_hint
                             type === ProviderTypes.AUTOMATIC1111 -> R.string.providers_field_key_automatic1111_hint
+                            type === ProviderTypes.SEARXNG -> R.string.providers_field_key_searxng_hint
                             type.keyFrom != null && !another -> R.string.providers_field_key_borrowed_hint
                             another -> R.string.providers_field_key_another_hint
                             type.hasBuiltInKey -> R.string.providers_field_key_builtin_hint
@@ -1264,6 +1338,30 @@ internal fun ProviderEditorSheet(
                 AiProviders.of(type.id)?.let { provider ->
                     ModelListButton(provider, draft) { model -> edit(draft.copy(model = model)) }
                 }
+            }
+            if (sampling) {
+                SamplingField(
+                    label = stringResource(R.string.providers_field_temperature),
+                    hint = stringResource(R.string.providers_field_temperature_hint),
+                    key = CredentialSpec.TEMPERATURE,
+                    max = CredentialSpec.MAX_TEMPERATURE,
+                    draft = draft,
+                    onDraft = ::edit,
+                )
+                SamplingField(
+                    label = stringResource(R.string.providers_field_top_p),
+                    hint = stringResource(R.string.providers_field_top_p_hint),
+                    key = CredentialSpec.TOP_P,
+                    max = 1.0,
+                    draft = draft,
+                    onDraft = ::edit,
+                )
+                Text(
+                    stringResource(R.string.providers_field_sampling_skipped),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                )
             }
             if (type === ProviderTypes.LANGUAGETOOL) LanguageToolExtras(draft, ::edit)
             if (home) {
@@ -1309,7 +1407,7 @@ internal fun ProviderEditorSheet(
                                 testResult = if (failure == null) {
                                     true to context.getString(R.string.providers_test_ok)
                                 } else {
-                                    false to context.getString(
+                                    false to context.safeString(
                                         R.string.providers_test_failed,
                                         ToolHttp.friendlyMessage(context, failure),
                                     )
@@ -1359,7 +1457,7 @@ internal fun ProviderEditorSheet(
                 }
                 Spacer(Modifier.weight(1f))
                 // A kind with nothing to set up only has its description and Remove here.
-                if (spec.none) {
+                if (spec.none && !sampling) {
                     TextButton(onClick = onDismiss) { Text(stringResource(CommonR.string.common_close)) }
                 } else {
                     TextButton(onClick = onDismiss) { Text(stringResource(CommonR.string.common_cancel)) }
@@ -1370,6 +1468,33 @@ internal fun ProviderEditorSheet(
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+/**
+ * One of an AI row's sampling values, kept in [ProviderCredential.extra]
+ * under [key] as typed; blank takes it out, so the provider's default goes.
+ * A value out of 0..[max] says so under the field and is not sent.
+ */
+@Composable
+private fun SamplingField(
+    label: String,
+    hint: String,
+    key: String,
+    max: Double,
+    draft: ProviderCredential,
+    onDraft: (ProviderCredential) -> Unit,
+) {
+    val value = draft.extra[key].orEmpty()
+    val bad = value.isNotBlank() && CredentialSpec.samplingValue(draft.extra, key, max) == null
+    StoredTextField(
+        label = label,
+        value = value,
+        supporting = if (bad) stringResource(R.string.providers_field_sampling_bad) else hint,
+        keyboardType = KeyboardType.Decimal,
+        isError = bad,
+    ) { typed ->
+        onDraft(draft.copy(extra = if (typed.isBlank()) draft.extra - key else draft.extra + (key to typed.trim())))
     }
 }
 

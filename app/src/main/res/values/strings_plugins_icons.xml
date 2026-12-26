@@ -42,6 +42,7 @@
     <string name="plugins_tile_none">Panel only</string>
     <string name="plugins_tile_toolbar">Toolbar</string>
     <string name="plugins_tile_toolbox">Toolbox</string>
+    <string name="plugins_tile_second_row">Second toolbar</string>
     <string name="plugins_fact_never_code">Download new code and run it, or reach the rest of your phone beyond the things listed above</string>
     <!-- Insert is the button inside a plugin panel that sends a result to the text field. -->
     <string name="plugins_facts_info_v5">A plugin lists what it can do before you install it. Some things, like the internet or reading the text you write, stay off until you turn them on for that plugin, on its page. Nothing turns on by itself.</string>
@@ -88,7 +89,7 @@
 
     <string name="plugins_add_title">Add</string>
     <string name="plugins_install_file_title">Install from a file</string>
-    <string name="plugins_install_file_subtitle">Select a .wmplugin file</string>
+    <string name="plugins_install_file_subtitle">Select a .wmplugin file, or a zip of several</string>
     <string name="plugins_install_repo_info">You can also install plugins from an add-on repository. Look under Add-ons.</string>
 
     <!-- ================================================================== -->
@@ -101,6 +102,7 @@
 
     <string name="plugins_detail_enabled_title">Turned on</string>
     <string name="plugins_detail_enabled_subtitle">Show this plugin in the Plugins panel</string>
+    <string name="plugins_detail_enabled_info">Turns this plugin on, so its code can run and its tools show on the keyboard. No plugin runs while Allow plugins is off under Tools › Plugins, whatever this switch says.</string>
     <!-- Subtitle of the same row while the "Allow plugins" master switch is off, which stops every plugin from running. -->
     <string name="plugins_detail_subsystem_off_subtitle">No plugin runs while “Allow plugins” is off, under Tools then Plugins</string>
     <!-- Subtitle of the same row when the app turned the plugin off by itself. -->
@@ -130,6 +132,19 @@
     <!-- A header over permissions the plugin cannot use until the user turns them on. -->
     <string name="plugins_install_risky_intro">If you turn them on later, it can also:</string>
     <!-- Heading over the buttons a plugin adds to the bar over selected text. -->
+    <string name="plugins_file_types_title">Files</string>
+    <string name="plugins_file_types_info">File types this plugin shows in the keyboard\'s file manager, and file types it colours. Open a file of one of these types in the Files tool and tap its name under View with.</string>
+    <string name="plugins_file_types_preview">Shows %1$s</string>
+    <string name="plugins_file_types_preview_thumbnails">Shows %1$s, with pictures in the grid</string>
+    <string name="plugins_file_types_syntax">Colours %1$s</string>
+    <!-- A file converter (#1663): the file types it takes, then the extension it makes. -->
+    <string name="plugins_file_types_convert">Converts %1$s to .%2$s in the Files tool</string>
+    <string name="plugins_providers_title">Providers</string>
+    <string name="plugins_providers_info">Lists this plugin can answer for, such as web search or translate. A provider is only asked once you add it to its list, and then only when the providers above it do not answer. What the list asks, like a search or a word, goes to the plugin, and on to the websites it lists.</string>
+    <!-- %1$s is a provider list's name, such as Web search. -->
+    <string name="plugins_providers_listed">In the %1$s list</string>
+    <!-- %1$s is a provider list's name, such as Web search. -->
+    <string name="plugins_providers_add">Press to add to the %1$s list</string>
     <string name="plugins_actions_title">Selection actions</string>
     <string name="plugins_actions_info">Buttons this plugin adds to the bar over text you select. Tapping one hands the plugin that text, and it puts back what it made of it. Undo on the bar takes the change back.</string>
     <string name="plugins_actions_settings_link">Choose which ones the bar shows</string>
@@ -159,11 +174,22 @@
     <!-- %1$s is the name of the plugin. -->
     <string name="plugins_uninstall_confirm_title">Uninstall %1$s?</string>
     <string name="plugins_uninstall_confirm_body">The app deletes its script and all the data it saved from your device.</string>
+    <plurals name="plugins_uninstall_many_title">
+        <item quantity="one">Uninstall %1$d plugin?</item>
+        <item quantity="other">Uninstall %1$d plugins?</item>
+    </plurals>
+    <plurals name="plugins_exported_count">
+        <item quantity="one">%1$d plugin saved to the file. Install it from that file on any phone.</item>
+        <item quantity="other">%1$d plugins saved to one zip. Install from that zip on any phone: each plugin asks before it goes in.</item>
+    </plurals>
+    <string name="plugins_export_failed">Some plugins could not be saved: %1$s</string>
 
     <!-- ================================================================== -->
     <!-- The install dialog: what the file claims to be.                    -->
     <!-- ================================================================== -->
 
+    <!-- While the app checks a plugin: the title of the install dialog before it offers to install, and a short notice in the plugin editor. -->
+    <string name="plugins_install_checking_title">Checking the plugin…</string>
     <!-- %1$s is the name the plugin states. The quotation marks are part of the title. -->
     <string name="plugins_install_confirm_title">Install “%1$s”?</string>
     <string name="plugins_install_unreadable_title">The app cannot read that plugin</string>
@@ -328,9 +354,13 @@
     <string name="plugins_icons_library_name_label">Name</string>
     <string name="plugins_icons_library_colours_title">Colours</string>
     <string name="plugins_icons_library_colours_auto">Automatic</string>
-    <string name="plugins_icons_library_colours_auto_body">A picture in one colour follows the theme. A picture in more colours keeps them.</string>
+    <string name="plugins_icons_library_colours_auto_body">A picture in one colour follows the theme, unless it is an SVG in a colour other than black, white or grey. A picture in more colours keeps them.</string>
     <string name="plugins_icons_library_colours_keep">Keep its own colours</string>
     <string name="plugins_icons_library_colours_tint">Follow the theme</string>
+    <string name="plugins_icons_library_size_title">Size</string>
+    <string name="plugins_icons_library_size_fit">Match the built-in icons</string>
+    <string name="plugins_icons_library_size_fit_body">Trims the empty space around the picture, so every picture comes out the same size.</string>
+    <string name="plugins_icons_library_size_own">As the file is</string>
     <string name="plugins_icons_library_delete">Delete</string>
     <!-- %1$s is the picture name. -->
     <string name="plugins_icons_library_delete_title">Delete %1$s?</string>

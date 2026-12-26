@@ -1,8 +1,8 @@
 //! Port of PyFormat.kt: format specs for f-string placeholders,
 //! `"{:...}".format(...)` and `format(value, spec)`, all one implementation.
 //!
-//! Grammar (Python's, minus locale-aware `n` and the `#` alternate form):
-//!     [[fill]align][sign][0][width][grouping][.precision][type]
+//! Grammar (Python's, minus locale-aware `n`):
+//!     [[fill]align][sign][#][0][width][grouping][.precision][type]
 
 use super::builtins::{is_scalar, to_radix};
 use super::error::PyError;
@@ -13,6 +13,8 @@ struct Spec {
     fill: String,
     align: Option<&'static str>,
     sign: &'static str,
+    /// `#`: `0x`/`0o`/`0b` before an integer, and a decimal point kept on a float.
+    alternate: bool,
     width: Option<usize>,
     grouping: Option<String>,
     precision: Option<usize>,
@@ -31,7 +33,7 @@ fn align_of(s: &str) -> Option<&'static str> {
 
 fn parse_spec(spec: &str) -> Result<Spec, PyError> {
     let chars = graphemes(spec);
-    let mut s = Spec { fill: " ".into(), align: None, sign: "-", width: None, grouping: None, precision: None, ty: None };
+    let mut s = Spec { fill: " ".into(), align: None, sign: "-", alternate: false, width: None, grouping: None, precision: None, ty: None };
     let mut i = 0;
     // fill+align, or a bare align.
     if chars.len() >= 2 && align_of(chars[1]).is_some() {
@@ -56,7 +58,8 @@ fn parse_spec(spec: &str) -> Result<Spec, PyError> {
         }
     }
     if i < chars.len() && chars[i] == "#" {
-        return Err(PyError::new("the '#' format option is not supported", "ValueError"));
+        s.alternate = true;
+        i += 1;
     }
     if i < chars.len() && chars[i] == "0" {
         if s.align.is_none() {
@@ -105,6 +108,9 @@ pub(crate) fn py_format(value: &Value, spec: &str) -> Result<String, PyError> {
     if spec.is_empty() {
         return Ok(py_str(value));
     }
+    if let Value::Complex(re, im) = value {
+        return complex_formatted(*re, *im, spec);
+    }
     let mut s = parse_spec(spec)?;
     match s.ty.as_deref() {
         Some("s") => Ok(padded(&py_str(value), &s, false, 0)),
@@ -112,7 +118,7 @@ pub(crate) fn py_format(value: &Value, spec: &str) -> Result<String, PyError> {
         Some("f" | "F" | "e" | "E" | "g" | "G" | "%") => float_formatted(value, &s),
         None => match value {
             // No type: numbers format as numbers, everything else (bool too) as text.
-            Value::Int(_) => {
+            Value::Int(_) | Value::Big(_) => {
                 s.ty = Some("d".into());
                 integer_formatted(value, &s)
             }
@@ -126,8 +132,110 @@ pub(crate) fn py_format(value: &Value, spec: &str) -> Result<String, PyError> {
     }
 }
 
+/// `format(z, spec)`, as complex's `__format__`: both parts in the spec's
+/// type, the imaginary one always signed. With no type it reads as str(z)
+/// does, parentheses and all, unless a precision asks for `g`.
+fn complex_formatted(re: f64, im: f64, spec: &str) -> Result<String, PyError> {
+    let s = parse_spec(spec)?;
+    if s.align == Some("=") {
+        let message = if s.fill == "0" && !spec.contains('=') {
+            "Zero padding is not allowed in complex format specifier"
+        } else {
+            "'=' alignment flag is not allowed in complex format specifier"
+        };
+        return Err(PyError::new(message, "ValueError"));
+    }
+    let (mut ty, mut skip_re, mut parens) = (s.ty.clone(), false, false);
+    if ty.is_none() {
+        if re == 0.0 && re.is_sign_positive() {
+            skip_re = true;
+        } else {
+            parens = true;
+        }
+        if s.precision.is_some() {
+            ty = Some("g".into());
+        }
+    }
+    let ty = match ty.as_deref() {
+        Some("n") => Some("g".to_string()),
+        Some(t @ ("e" | "E" | "f" | "F" | "g" | "G")) => Some(t.to_string()),
+        None => None,
+        Some(t) => return Err(PyError::new(format!("Unknown format code '{t}' for object of type 'complex'"), "ValueError")),
+    };
+    let one = |x: f64, sign: &'static str| -> Result<String, PyError> {
+        match &ty {
+            // No type and no precision: repr's digits, as str(z) writes them.
+            None => {
+                let body = super::complex::part(x);
+                Ok(match sign {
+                    "+" if !body.starts_with('-') => format!("+{body}"),
+                    " " if !body.starts_with('-') => format!(" {body}"),
+                    _ => body,
+                })
+            }
+            Some(t) => {
+                let part_spec = Spec {
+                    fill: " ".into(),
+                    align: None,
+                    sign,
+                    alternate: s.alternate,
+                    width: None,
+                    grouping: s.grouping.clone(),
+                    precision: s.precision,
+                    ty: Some(t.clone()),
+                };
+                float_formatted(&Value::Float(x), &part_spec)
+            }
+        }
+    };
+    let mut out = String::new();
+    if parens {
+        out.push('(');
+    }
+    if !skip_re {
+        out.push_str(&one(re, s.sign)?);
+    }
+    let im_text = if skip_re { one(im, s.sign)? } else { one(im, "+")? };
+    // A NaN carries no sign of its own; the imaginary part still shows one.
+    if !skip_re && !im_text.starts_with(['+', '-']) {
+        out.push('+');
+    }
+    out.push_str(&im_text);
+    out.push('j');
+    if parens {
+        out.push(')');
+    }
+    let mut width_only = s;
+    width_only.ty = None;
+    Ok(padded(&out, &width_only, true, 0))
+}
+
 fn integer_formatted(value: &Value, spec: &Spec) -> Result<String, PyError> {
     let ty = spec.ty.as_deref().unwrap_or("d");
+    if let Value::Big(b) = value {
+        if ty == "c" {
+            return Err(PyError::new("%c arg not in range(0x110000)", "OverflowError"));
+        }
+        let mut digits = match ty {
+            "b" => super::bigint::magnitude_radix(b, 2),
+            "o" => super::bigint::magnitude_radix(b, 8),
+            "x" => super::bigint::magnitude_radix(b, 16),
+            "X" => super::bigint::magnitude_radix(b, 16).to_uppercase(),
+            _ => super::bigint::to_decimal(b).map_err(|(m, k)| PyError::new(m, k))?.trim_start_matches('-').to_string(),
+        };
+        if let Some(g) = &spec.grouping {
+            digits = grouped(&digits, g);
+        }
+        let radix_prefix = match (spec.alternate, ty) {
+            (true, "b") => "0b",
+            (true, "o") => "0o",
+            (true, "x") => "0x",
+            (true, "X") => "0X",
+            _ => "",
+        };
+        let prefix = format!("{}{radix_prefix}", sign_prefix(num_traits::Signed::is_negative(b.as_ref()), spec));
+        return Ok(padded(&format!("{prefix}{digits}"), spec, true, prefix.len()));
+    }
     let Some(i) = value.as_int() else {
         if value.as_float().is_some() {
             return Err(PyError::new(format!("cannot format a float with '{ty}'"), "ValueError"));
@@ -151,7 +259,14 @@ fn integer_formatted(value: &Value, spec: &Spec) -> Result<String, PyError> {
     if let Some(g) = &spec.grouping {
         digits = grouped(&digits, g);
     }
-    let prefix = sign_prefix(i < 0, spec);
+    let radix_prefix = match (spec.alternate, ty) {
+        (true, "b") => "0b",
+        (true, "o") => "0o",
+        (true, "x") => "0x",
+        (true, "X") => "0X",
+        _ => "",
+    };
+    let prefix = format!("{}{radix_prefix}", sign_prefix(i < 0, spec));
     Ok(padded(&format!("{prefix}{digits}"), spec, true, prefix.len()))
 }
 
@@ -189,6 +304,13 @@ fn float_formatted(value: &Value, spec: &Spec) -> Result<String, PyError> {
             }
             _ => c_fixed(magnitude, spec.precision.unwrap_or(6)),
         };
+        // `#` keeps the decimal point even with no digits after it: `f"{3:#.0f}"` is "3.".
+        if spec.alternate && !b.contains('.') && matches!(ty, "f" | "F" | "%" | "e" | "E") {
+            match b.find(['e', 'E']) {
+                Some(at) => b.insert(at, '.'),
+                None => b.push('.'),
+            }
+        }
         if let Some(g) = &spec.grouping {
             b = match b.find('.') {
                 None => grouped(&b, g),

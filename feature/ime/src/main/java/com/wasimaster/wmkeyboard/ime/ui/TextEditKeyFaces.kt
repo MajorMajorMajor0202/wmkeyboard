@@ -20,13 +20,14 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.KeyboardDoubleArrow
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.KeyboardDoubleArrowRight
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.KeyboardDoubleArrowUp
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SelectAll
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SwapHoriz
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.DeleteSweep
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.EditNote
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.VerticalAlignBottom
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.VerticalAlignTop
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.settings.TextEditAction
 import com.wasimaster.wmkeyboard.ime.R
@@ -66,15 +67,20 @@ fun textEditIcon(op: TextEditAction): ImageVector? = when (op) {
     TextEditAction.DOC_START -> Icons.Outlined.VerticalAlignTop
     TextEditAction.DOC_END -> Icons.Outlined.VerticalAlignBottom
     TextEditAction.CUT -> Icons.Outlined.ContentCut
+    TextEditAction.SWAP_SELECTION_END -> Icons.Outlined.SwapHoriz
     TextEditAction.RETYPE_WORD -> Icons.Outlined.EditNote
-    // Drawn as its tie glyph: no icon says "join these" better.
-    TextEditAction.NO_SPACE, TextEditAction.NO_SPACE_NEXT -> null
+    // A tie, joining what is on either side of it. Left without an icon the
+    // board drew the spoken name, cut off at the key's edge (issue #863).
+    TextEditAction.NO_SPACE -> KeyboardIcons.NoSpace
+    TextEditAction.NO_SPACE_NEXT -> KeyboardIcons.NoSpaceNext
     // Read as words: a backspace glyph would pass for the plain delete key.
     TextEditAction.DELETE_WORD, TextEditAction.DELETE_WORD_FORWARD -> null
     TextEditAction.DELETE_LINE, TextEditAction.DELETE_LINE_FORWARD -> null
     TextEditAction.DELETE_TO_START, TextEditAction.DELETE_TO_END -> null
     TextEditAction.CLEAR_FIELD -> Icons.Outlined.DeleteSweep
     TextEditAction.TYPE_CLIPBOARD -> Icons.Outlined.KeyboardAlt
+    // Read as words: no icon says "one case up".
+    TextEditAction.CASE_UP, TextEditAction.CASE_DOWN -> null
     // Select is a toggle rather than a move: it reads as a word, and being lit
     // is what says it is on.
     TextEditAction.SELECT -> null
@@ -115,6 +121,7 @@ internal fun textEditDescription(op: TextEditAction): Int = when (op) {
     TextEditAction.DOC_START -> R.string.ime_textedit_doc_start_desc
     TextEditAction.DOC_END -> R.string.ime_textedit_doc_end_desc
     TextEditAction.CUT -> CommonR.string.common_cut
+    TextEditAction.SWAP_SELECTION_END -> R.string.ime_textedit_swap_selection_end_desc
     TextEditAction.RETYPE_WORD -> R.string.ime_textedit_retype_word_desc
     TextEditAction.NO_SPACE -> R.string.ime_textedit_no_space_desc
     TextEditAction.NO_SPACE_NEXT -> R.string.ime_textedit_no_space_next_desc
@@ -126,4 +133,6 @@ internal fun textEditDescription(op: TextEditAction): Int = when (op) {
     TextEditAction.DELETE_TO_START -> R.string.ime_textedit_delete_to_start_desc
     TextEditAction.DELETE_TO_END -> R.string.ime_textedit_delete_to_end_desc
     TextEditAction.TYPE_CLIPBOARD -> R.string.ime_textedit_type_clipboard_desc
+    TextEditAction.CASE_UP -> R.string.ime_textedit_case_up_desc
+    TextEditAction.CASE_DOWN -> R.string.ime_textedit_case_down_desc
 }

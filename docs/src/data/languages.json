@@ -1358,6 +1358,13 @@
   "keyman": false
  },
  {
+  "id": "signwriting",
+  "name": "SignWriting",
+  "english": "SignWriting (sign languages)",
+  "script": "Signwriting",
+  "keyman": false
+ },
+ {
   "id": "morse",
   "name": "· − · Morse code",
   "english": "Morse code",
@@ -5496,8 +5503,8 @@
  },
  {
   "id": "nan-Latn-TW",
-  "name": "Min Nan Chinese (Latin, Taiwan, Province of China)",
-  "english": "Min Nan Chinese (Latin, Taiwan, Province of China)",
+  "name": "Min Nan Chinese (Latin, Taiwan)",
+  "english": "Min Nan Chinese (Latin, Taiwan)",
   "script": "Latin",
   "keyman": true
  },
@@ -8190,13 +8197,6 @@
   "keyman": false
  },
  {
-  "id": "osa-Latn",
-  "name": "Osage (Latin)",
-  "english": "Osage (Latin)",
-  "script": "Latin",
-  "keyman": false
- },
- {
   "id": "pa-Arab",
   "name": "Punjabi (Arabic)",
   "english": "Punjabi (Arabic)",
@@ -9339,7 +9339,7 @@
  },
  {
   "id": "dik",
-  "name": "Rek &amp; Twic · Southwestern Dinka",
+  "name": "Rek & Twic · Southwestern Dinka",
   "english": "Southwestern Dinka",
   "script": "Latin",
   "keyman": false

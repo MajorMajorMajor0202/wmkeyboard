@@ -1,12 +1,12 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.settings.AnkiMode
 import com.wasimaster.wmkeyboard.core.settings.LookupCardStyle
@@ -14,6 +14,7 @@ import com.wasimaster.wmkeyboard.core.settings.LookupSettings
 import com.wasimaster.wmkeyboard.core.settings.LookupWebSites
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import kotlinx.coroutines.launch
 
 /**
@@ -38,6 +39,7 @@ internal fun LookupSettingsGroup(repository: SettingsRepository, settings: LiveS
                 stringResource(R.string.lookup_settings_selection_subtitle),
                 settings.watch { it.lookup.selectionMenu },
                 default = SettingsDefaults.lookup.selectionMenu,
+                info = stringResource(R.string.lookup_settings_selection_info),
             ) { on ->
                 LookupSelectionMenu.apply(context, on)
                 scope.launch { repository.updateLookup { it.copy(selectionMenu = on) } }
@@ -61,6 +63,7 @@ internal fun LookupSettingsGroup(repository: SettingsRepository, settings: LiveS
                     ),
                     selected = settings.watch { it.lookup.cardStyle },
                     default = SettingsDefaults.lookup.cardStyle,
+                    info = stringResource(R.string.lookup_settings_style_info),
                 ) { style -> scope.launch { repository.updateLookup { it.copy(cardStyle = style) } } }
             }
         }
@@ -88,7 +91,8 @@ internal fun LookupSettingsGroup(repository: SettingsRepository, settings: LiveS
             ) { url -> repository.updateLookup { it.copy(customSite = url) } }
         }
         // People saying the word (#1146): Wiktionary needs no key, Forvo the user's own.
-        item {
+        // Fetched, so not on the offline build.
+        item(visible = !OfflineBuild.isThisBuild, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.lookup_settings_recordings_title,
                 stringResource(R.string.lookup_settings_recordings_subtitle),
@@ -97,16 +101,17 @@ internal fun LookupSettingsGroup(repository: SettingsRepository, settings: LiveS
                 default = SettingsDefaults.lookup.recordings,
             ) { on -> scope.launch { repository.updateLookup { it.copy(recordings = on) } } }
         }
-        if (recordingsOn) {
+        if (recordingsOn && !OfflineBuild.isThisBuild) {
             item(level = SettingLevel.ADVANCED) {
                 ToggleSetting(
                     R.string.lookup_settings_keep_recordings_title,
                     stringResource(R.string.lookup_settings_keep_recordings_subtitle),
                     settings.watch { it.lookup.keepRecordings },
                     default = SettingsDefaults.lookup.keepRecordings,
+                    info = stringResource(R.string.lookup_settings_keep_recordings_info),
                 ) { on -> scope.launch { repository.updateLookup { it.copy(keepRecordings = on) } } }
             }
-            item(level = SettingLevel.ADVANCED) {
+            item(visible = !OfflineBuild.isThisBuild, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
                 ApiKeyField(
                     label = stringResource(R.string.lookup_settings_forvo_title),
                     value = settings.watch { it.lookup.forvoKey },
@@ -138,6 +143,7 @@ internal fun LookupSettingsGroup(repository: SettingsRepository, settings: LiveS
                         ),
                     )
                 },
+                info = stringResource(R.string.lookup_settings_anki_info),
             ) { mode -> scope.launch { repository.updateLookup { it.copy(ankiMode = mode) } } }
         }
         item(level = SettingLevel.ADVANCED) {

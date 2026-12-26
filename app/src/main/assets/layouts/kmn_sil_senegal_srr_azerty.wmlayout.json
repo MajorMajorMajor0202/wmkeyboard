@@ -3,7 +3,7 @@
   "version": 1,
   "layout": {
     "id": "asset_kmn_sil_senegal_srr_azerty",
-    "name": "sil_senegal_srr_azerty",
+    "name": "Serer-Sine AZERTY (SIL Senegal)",
     "langId": "srr",
     "layers": {
       "letters": {
@@ -367,7 +367,28 @@
               "action": {
                 "type": "space"
               },
-              "width": 5.1
+              "width": 5.1,
+              "actionAlternates": [
+                {
+                  "action": {
+                    "type": "keyman_key",
+                    "vkey": 0,
+                    "nextLayer": "letters",
+                    "id": "T_NBSP",
+                    "text": " "
+                  },
+                  "label": "⍽"
+                },
+                {
+                  "action": {
+                    "type": "keyman_key",
+                    "vkey": 0,
+                    "nextLayer": "letters",
+                    "id": "T_NNBSP"
+                  },
+                  "label": "NNBSP"
+                }
+              ]
             },
             {
               "label": "cv",
@@ -1100,7 +1121,26 @@
               "action": {
                 "type": "space"
               },
-              "width": 5.1
+              "width": 5.1,
+              "actionAlternates": [
+                {
+                  "action": {
+                    "type": "keyman_key",
+                    "vkey": 0,
+                    "id": "T_NBSP",
+                    "text": " "
+                  },
+                  "label": "⍽"
+                },
+                {
+                  "action": {
+                    "type": "keyman_key",
+                    "vkey": 0,
+                    "id": "T_NNBSP"
+                  },
+                  "label": "NNBSP"
+                }
+              ]
             },
             {
               "label": "cv",

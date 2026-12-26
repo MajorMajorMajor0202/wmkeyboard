@@ -1,5 +1,7 @@
 package com.wasimaster.wmkeyboard.core.voice.whisper
 
+import android.os.SystemClock
+import com.wasimaster.wmkeyboard.core.debug.DebugLog
 import com.wasimaster.wmkeyboard.core.modules.FeatureModules
 import com.wasimaster.wmkeyboard.core.modules.GatedLibrary
 import com.wasimaster.wmkeyboard.core.modules.ModuleState
@@ -14,7 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * Where the LiteRT graphs have the whole generation loop traced inside them,
  * whisper.cpp runs it here, so everything Whisper itself can do is reachable:
- * any of its 99 languages can be named rather than guessed, detection can be
+ * any of its languages can be named rather than guessed, detection can be
  * kept to the languages being dictated in, a prompt can carry the user's own
  * words, beam search can be asked for, text can be read while it decodes, a
  * transcription can be stopped part way, and a clip can run past 30 seconds.
@@ -75,7 +77,10 @@ object WhisperCpp {
      * core's flags, not the first: big.LITTLE parts mix generations.
      */
     private fun load(): Boolean {
-        if (hasArmV82Features() && runCatching { FeatureModules.loadLibrary("wmwhispercpp_v82") }.isSuccess) return true
+        if (hasArmV82Features() && runCatching { FeatureModules.loadLibrary("wmwhispercpp_v82") }.isSuccess) {
+            fastCpu = true
+            return true
+        }
         return runCatching { FeatureModules.loadLibrary("wmwhispercpp") }.isSuccess
     }
 
@@ -85,6 +90,9 @@ object WhisperCpp {
             .map { it.substringAfter(':').trim().split(' ').toSet() }
         features.isNotEmpty() && features.all { "asimddp" in it && "asimdhp" in it && "fphp" in it }
     }.getOrDefault(false)
+
+    /** The ARMv8.2 build is the one loaded, for the timing line in [transcribe]. */
+    @Volatile private var fastCpu = false
 
     /** Threads for one transcription: a phone's big cores, not its little ones too. */
     private val threads: Int get() = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
@@ -109,12 +117,14 @@ object WhisperCpp {
      * [pcm] (16 kHz mono, in [-1, 1], any length) as text, or null when [abort]
      * stopped it.
      *
-     * @param languages Whisper codes. None lets the model detect among all 99;
+     * @param languages Whisper codes. None lets the model detect among all of them;
      *   one is forced; several are detected among those alone.
      * @param translate English out, whatever language comes in.
      * @param prompt words to steer spelling and vocabulary towards, or null.
      * @param beamSize 1 decodes greedily; more keeps that many hypotheses.
      * @param gpu run it on the GPU where the phone can ([WhisperCppPlan.wantsGpu]).
+     * @param suppressSymbols keep the decoder off symbol tokens
+     *   ([WhisperSymbolTokens]), for "Suppress symbols".
      * Blocking; call off the main thread. Throws [WhisperException].
      */
     fun transcribe(
@@ -125,32 +135,80 @@ object WhisperCpp {
         prompt: String?,
         beamSize: Int,
         gpu: Boolean = false,
+        suppressSymbols: Boolean = false,
     ): Result? {
+        val asked = SystemClock.elapsedRealtime()
         lock.lock()
         try {
+            val locked = SystemClock.elapsedRealtime()
             val codes = languages.toTypedArray()
             var h = openLocked(modelFile, gpu)
+            suppress(h, suppressSymbols)
+            val opened = SystemClock.elapsedRealtime()
+            // Where a slow phrase went (a mail of 2026-12-17: about a minute on
+            // "Transcribing"): waiting for the warm-up, loading, or decoding,
+            // and on which build. Times and sizes only, never the words.
+            fun timing(how: String) = DebugLog.i(
+                "voice",
+                "whisper.cpp ${modelFile.name}: ${pcm.size / WhisperMel.SAMPLE_RATE} s of audio on $how, " +
+                    "beam $beamSize, $threads threads; waited ${locked - asked} ms, " +
+                    "opened in ${opened - locked} ms, decoded in ${SystemClock.elapsedRealtime() - opened} ms",
+            )
             if (openGpu) {
                 try {
                     val bytes = WhisperCppGpu.attempt(WhisperCppGpu.modelKey(modelFile)) {
                         WhisperCppGpu.transcribe(h, pcm, codes, translate, prompt, beamSize, threads)
                     }
+                    timing("the GPU")
                     return bytes?.let(::result)
                 } catch (_: IllegalStateException) {
                     // The GPU failed on this clip and is not asked again for
                     // this model: the CPU builds take it, and the next ones.
                     h = openLocked(modelFile, gpu)
+                    suppress(h, suppressSymbols)
                 }
             }
             val bytes = try {
                 nativeTranscribe(h, pcm, codes, translate, prompt, beamSize, threads)
             } catch (e: IllegalStateException) {
                 throw WhisperException(R.string.core_voice_whisper_transcribe_error, cause = e)
-            } ?: return null
-            return result(bytes)
+            }
+            timing(if (fastCpu) "the CPU (ARMv8.2)" else "the CPU")
+            return bytes?.let(::result)
         } finally {
             lock.unlock()
         }
+    }
+
+    /** The handle the suppressed tokens were last set on, and whether any were. */
+    private var suppressedHandle = 0L
+    private var suppressedOn = false
+
+    /** The symbol tokens of the model open now, by its path; worked out once per model. */
+    private var symbolTokens: Pair<String, IntArray>? = null
+
+    /**
+     * Sets the tokens the decoder may not pick on [h]: the model's symbol
+     * tokens with [on], none without. A library from before the masking had
+     * no such call, and then only the filter on the finished text acts.
+     * Under [lock].
+     */
+    private fun suppress(h: Long, on: Boolean) {
+        if (h == suppressedHandle && on == suppressedOn) return
+        val gpu = openGpu
+        runCatching {
+            val ids = if (on) {
+                val path = openPath.orEmpty()
+                symbolTokens?.takeIf { it.first == path }?.second
+                    ?: WhisperSymbolTokens.ids(if (gpu) WhisperCppGpu.vocab(h) else nativeVocab(h))
+                        .also { symbolTokens = path to it }
+            } else {
+                IntArray(0)
+            }
+            if (gpu) WhisperCppGpu.setSuppressed(h, ids) else nativeSetSuppressed(h, ids)
+        }
+        suppressedHandle = h
+        suppressedOn = on
     }
 
     private fun result(bytes: ByteArray): Result {
@@ -233,6 +291,8 @@ object WhisperCpp {
     private fun closeLocked() = synchronized(handleLock) {
         val h = handle
         handle = 0L
+        // A model opened next may land at the same address.
+        suppressedHandle = 0L
         openPath = null
         if (h != 0L) {
             if (openGpu) WhisperCppGpu.close(h) else nativeClose(h)
@@ -255,6 +315,10 @@ object WhisperCpp {
     ): ByteArray?
 
     @JvmStatic private external fun nativePartial(handle: Long): ByteArray
+
+    @JvmStatic private external fun nativeVocab(handle: Long): ByteArray
+
+    @JvmStatic private external fun nativeSetSuppressed(handle: Long, ids: IntArray)
 
     @JvmStatic private external fun nativeAbort(handle: Long)
 }

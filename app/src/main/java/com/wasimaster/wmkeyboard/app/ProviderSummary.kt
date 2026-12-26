@@ -34,11 +34,13 @@ import com.wasimaster.wmkeyboard.core.translate.BergamotTranslator
 import com.wasimaster.wmkeyboard.core.translate.NllbTranslator
 import com.wasimaster.wmkeyboard.core.translate.OfflineModelState
 import com.wasimaster.wmkeyboard.core.translate.OnDeviceTranslator
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.core.vocab.VocabPacks
 import com.wasimaster.wmkeyboard.core.voice.executorch.EtCatalog
 import com.wasimaster.wmkeyboard.core.voice.executorch.EtDownloadManager
 import com.wasimaster.wmkeyboard.core.voice.executorch.EtEngine
-import com.wasimaster.wmkeyboard.core.voice.executorch.EtModel
+import com.wasimaster.wmkeyboard.core.voice.executorch.EtStore
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperCatalog
 import com.wasimaster.wmkeyboard.core.voice.whisper.WhisperDownloadManager
 import com.wasimaster.wmkeyboard.core.voice.whistle.WhistleModelDownloadManager
@@ -79,8 +81,8 @@ internal data class ProviderSummary(val parts: List<SummaryPart>, val problem: B
     /** The line in words. */
     fun resolve(context: Context): String = parts.joinToString(context.getString(R.string.providers_tag_separator)) { part ->
         when (part) {
-            is SummaryPart.Phrase -> context.getString(part.res, *part.args.toTypedArray())
-            is SummaryPart.Counted -> context.resources.getQuantityString(part.res, part.count, part.count)
+            is SummaryPart.Phrase -> context.safeString(part.res, *part.args.toTypedArray())
+            is SummaryPart.Counted -> context.resources.safeQuantityString(part.res, part.count, part.count)
             is SummaryPart.Literal -> part.text
             is SummaryPart.Size -> Formatter.formatShortFileSize(context, part.bytes)
         }
@@ -102,6 +104,9 @@ internal sealed interface ModelState {
     data class Downloading(val percent: Int?) : ModelState
     data object Paused : ModelState
     data object Missing : ModelState
+
+    /** On the phone, and an older build than the one published (#1085). */
+    data object Outdated : ModelState
 }
 
 /**
@@ -176,6 +181,7 @@ private fun problemSummary(row: ResolvedProvider): ProviderSummary? {
         ProviderProblem.NEEDS_PACKS -> R.string.providers_status_needs_packs
         ProviderProblem.UNAVAILABLE -> R.string.providers_status_unavailable
         ProviderProblem.UNKNOWN -> R.string.providers_status_unknown
+        ProviderProblem.PLUGIN_OFF -> R.string.providers_status_plugin_off
     }
     return ProviderSummary(listOf(SummaryPart.Phrase(res)), problem = true)
 }
@@ -196,7 +202,8 @@ private fun kindSummary(row: ResolvedProvider, type: ProviderType, settings: Key
             ),
         )
         ProviderTypes.WHISPER.id, ProviderTypes.WHISTLE.id, ProviderTypes.ASR4ALL.id, ProviderTypes.PARAKEET.id,
-        ProviderTypes.MOONSHINE.id, ProviderTypes.SHERPA.id, ProviderTypes.OMNILINGUAL.id, ProviderTypes.VOSK.id,
+        ProviderTypes.MOONSHINE.id, ProviderTypes.SHERPA.id, ProviderTypes.OMNILINGUAL.id, ProviderTypes.QWEN3.id,
+        ProviderTypes.VOSK.id,
         ProviderTypes.NLLB.id,
         ProviderTypes.ON_DEVICE_AI.id, ProviderTypes.OFFLINE_WIKTIONARY.id, ProviderTypes.OFFLINE_WORDNET.id,
         ProviderTypes.OFFLINE_BENGALI.id, ProviderTypes.OFFLINE_LANGUAGES.id,
@@ -224,6 +231,17 @@ private fun kindSummary(row: ResolvedProvider, type: ProviderType, settings: Key
                 ),
             ) + setupParts(row, type),
         )
+        // The server picked from the public list, and who runs it: a row's
+        // setup alone said only its address.
+        ProviderTypes.LIBRESPEED.id -> {
+            val name = row.customName.ifBlank { row.url }
+            val sponsor = row.credential?.extra?.get("sponsor")?.takeIf { it.isNotBlank() }
+            when {
+                name.isBlank() -> ProviderSummary(listOf(SummaryPart.Phrase(R.string.providers_summary_librespeed_pick)), problem = true)
+                sponsor != null -> ProviderSummary(listOf(SummaryPart.Phrase(R.string.providers_summary_librespeed_sponsored, name, sponsor)))
+                else -> ProviderSummary(listOf(SummaryPart.Phrase(R.string.providers_summary_librespeed_server, name)))
+            }
+        }
         // Harper is English only, so the kind of English is its choice.
         ProviderTypes.HARPER.id -> ProviderSummary(listOf(SummaryPart.Phrase(settings.grammarDialect.labelRes)))
         else -> null
@@ -246,10 +264,12 @@ internal fun factsSummary(facts: ProviderFacts): ProviderSummary = when (facts) 
                 ?: SummaryPart.Phrase(R.string.providers_summary_downloading_wait)
             ModelState.Paused -> SummaryPart.Phrase(R.string.providers_summary_paused)
             ModelState.Missing -> SummaryPart.Phrase(R.string.providers_summary_not_downloaded)
+            ModelState.Outdated -> SummaryPart.Phrase(R.string.providers_summary_outdated)
         }
         val more = facts.others.takeIf { it > 0 && facts.state == ModelState.Ready }
             ?.let { SummaryPart.Counted(R.plurals.providers_summary_more_models, it) }
-        val ready = SummaryPart.Phrase(R.string.providers_summary_model_ready).takeIf { facts.state == ModelState.Ready }
+        val ready = SummaryPart.Phrase(R.string.providers_summary_model_ready)
+            .takeIf { facts.state == ModelState.Ready || facts.state == ModelState.Outdated }
         val parts = listOfNotNull(name ?: ready, state, more)
         ProviderSummary(parts, problem = facts.state == ModelState.Missing)
     }
@@ -331,7 +351,7 @@ internal fun whisperFacts(modelId: String, states: Map<String, WhisperDownloadMa
 internal fun etFacts(engine: EtEngine, states: Map<String, EtDownloadManager.Status>): ProviderFacts {
     val models = EtCatalog.forEngine(engine).filterNot { it.punctuation }
     val onPhone = models.filter { states[it.id] == EtDownloadManager.Status.Downloaded }
-    onPhone.maxWithOrNull(EtModel.ORDER)?.let { best ->
+    EtStore.pick(onPhone, emptyList())?.let { best ->
         return ProviderFacts.Model(best.label, best.bytes, ModelState.Ready, others = onPhone.size - 1)
     }
     models.firstNotNullOfOrNull { model ->
@@ -378,7 +398,10 @@ internal fun localLlmFacts(modelId: String, states: Map<String, LocalLlmDownload
 
 /** An offline dictionary: one file, downloaded or not. */
 internal fun offlineDictionaryFacts(status: OfflineDictionaryDownloads.Status?): ProviderFacts = when (status) {
-    is OfflineDictionaryDownloads.Status.Downloaded -> ProviderFacts.Model(null, status.sizeBytes, ModelState.Ready)
+    // An older build says so here as well as on its page (#1085), where the
+    // download that replaces it is: the sources list is what people look at.
+    is OfflineDictionaryDownloads.Status.Downloaded ->
+        ProviderFacts.Model(null, status.sizeBytes, if (status.outdated) ModelState.Outdated else ModelState.Ready)
     is OfflineDictionaryDownloads.Status.Downloading ->
         ProviderFacts.Model(null, 0, ModelState.Downloading(percentOf(status.bytes, status.totalBytes)))
     OfflineDictionaryDownloads.Status.Queued -> ProviderFacts.Model(null, 0, ModelState.Downloading(null))
@@ -426,7 +449,13 @@ internal fun rememberProviderFacts(kinds: Set<String>, settings: LiveSettings): 
     if (ProviderTypes.WHISTLE.id in kinds) {
         val status by WhistleModelDownloadManager.status.collectAsState()
         LaunchedEffect(Unit) { withContext(Dispatchers.IO) { WhistleModelDownloadManager.refresh(filesDir) } }
-        facts[ProviderTypes.WHISTLE.id] = whistleFacts(status, WhistleModelStore.MODEL_BYTES)
+        // A model of the user's own (#1748) is the one dictation uses, named by its file.
+        val custom = remember(status) {
+            WhistleModelStore.customFile(filesDir).takeIf { it.isFile }
+                ?.let { (WhistleModelStore.customName(filesDir) ?: it.name) to it.length() }
+        }
+        facts[ProviderTypes.WHISTLE.id] = custom?.let { (name, bytes) -> ProviderFacts.Model(name, bytes, ModelState.Ready) }
+            ?: whistleFacts(status, WhistleModelStore.MODEL_BYTES)
     }
     val etKinds = kinds.mapNotNull(EtEngine::byId)
     if (etKinds.isNotEmpty()) {

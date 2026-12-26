@@ -19,7 +19,9 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.PixelCopy
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +55,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.view.drawToBitmap
@@ -64,6 +65,7 @@ import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.settings.TelegramFeedbackRoute
 import com.wasimaster.wmkeyboard.core.support.Support
+import com.wasimaster.wmkeyboard.ime.KeyboardControls
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.net.URLEncoder
@@ -133,6 +135,9 @@ internal fun FeedbackFormHost(settings: LiveSettings) {
             var lastShake = 0L
             val listener = object : SensorEventListener {
                 override fun onSensorChanged(event: SensorEvent) {
+                    // The keyboard is up over this app with a shake action of
+                    // its own (#1429): that action takes the shake.
+                    if (KeyboardControls.shakeClaimed) return
                     val (x, y, z) = Triple(event.values[0], event.values[1], event.values[2])
                     val g = sqrt(x * x + y * y + z * z) / SensorManager.GRAVITY_EARTH
                     if (g < SHAKE_G) return
@@ -470,7 +475,7 @@ private fun sendByEmail(context: Context, kind: FeedbackKind, text: String, scre
     if (!opened) {
         Toast.makeText(
             context,
-            context.getString(R.string.about_no_email_app_error, Support.EMAIL),
+            context.safeString(R.string.about_no_email_app_error, Support.EMAIL),
             Toast.LENGTH_LONG,
         ).show()
     }

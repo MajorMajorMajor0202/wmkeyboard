@@ -19,13 +19,19 @@ Kaomoji are Japanese-style faces built from CJK and box-drawing characters, like
 
 <SettingsPath path="Emoji / Emoji panel / Kaomoji tab" />
 
-The tab is off by default. Turn it on and a tab labelled `^_^` appears at the end of the emoji panel's tab strip, after Recent (or Most used) and every Unicode emoji category, so every tab you already know keeps its place.
+The tab is off by default. Turn it on and a tab labelled `^_^` appears at the end of the emoji panel's tab strip, after Recent (or Most used) and every Unicode emoji category, so every tab you already know keeps its place. To have it somewhere else, first for example, drag it in <SettingsPath path="Emoji / Emoji panel / Emoji categories" />.
 
 Kaomoji and emoticons share that one tab. If you would rather keep them apart, turn on <SettingsPath path="Emoji / Emoji panel / Kaomoji / Separate Emoticons tab" /> and a second tab, labelled `:)`, holds the ASCII faces. Each face knows which family it belongs to. A face you add is filed by its characters: printable ASCII alone makes an emoticon, anything else a kaomoji. You can change that in its editor.
 
 All the tab's own settings are on one page:
 
 <SettingsPath path="Emoji / Emoji panel / Kaomoji" />
+
+## A button for kaomoji
+
+<SettingsPath path="Tools / Kaomoji" />
+
+The **Kaomoji** tool, new after 0.6.9, opens the emoji panel straight on the Kaomoji tab, the way the emoji tool opens the panel on emoji. Turn it on under Tools, then drag it from the toolbox onto the toolbar, or put it on a key, a flick or a toolbar button's press and hold like any other tool. Pressed again while that panel is up, it closes the panel. It shows the Kaomoji tab even with the tab's own switch off, for as long as the panel it opened stays open, so you can keep the emoji panel free of faces and still reach them in one tap.
 
 ## Tag tabs
 
@@ -39,7 +45,7 @@ If you prefer the tab as it used to be, turn off <SettingsPath path="Emoji / Emo
 
 ## Edit buttons
 
-A narrow column of four buttons sits beside the grid. Search opens the search box. Add opens the editor for a new face, which starts under the tag you have selected. Edit puts the grid in edit mode: tap a face to change it, or hold a face and drag it to a new place, then tap the tick to finish. Tags opens the tag list in place of the grid.
+A narrow column of four buttons sits beside the grid. Search opens the search box, with the [height bar](/tools/overview/#making-a-panel-over-the-keys-taller) of a panel over the keys. [Putting its keys down](/emoji/picker/#searching-with-the-keys-down) brings back the switch to GIFs and stickers, and the bar sets the panel height, as in the emoji search. Add opens the editor for a new face, which starts under the tag you have selected. Edit puts the grid in edit mode: tap a face to change it, or hold a face and drag it to a new place, then tap the tick to finish. Tags opens the tag list in place of the grid.
 
 <SettingsPath path="Emoji / Emoji panel / Kaomoji / Edit buttons" /> puts the column on the left (the default) or the right, or turns it off. Under it, one switch for each button keeps only the ones you want. With the column off, the search button sits at the start of the tag row and the other three at its end, so you can still change your faces from the keyboard.
 
@@ -61,7 +67,7 @@ The Tags button replaces the grid with a list of your tags, each with the number
 
 ## Search
 
-The search button opens a box with the matches above it, and the keys come back underneath. It searches tags and the faces themselves. A tag that matches exactly comes first, then tags that start with what you typed, then tags that contain it, then faces whose characters contain it. Press a match to type it, or press Enter to type the first one.
+The search button opens a box with the matches above it, and the keys come back underneath. It searches tags and the faces themselves. A tag that matches exactly comes first, then tags that start with what you typed, then tags that contain it, then faces whose characters contain it, and last the faces with a tag in [another form of the word](/tools/overview/#other-forms-of-a-word): *laughing* finds the faces tagged *laugh*. Press a match to type it, or press Enter to type the first one.
 
 The emoji panel's own search lists matching faces too, under a Kaomoji heading after the emoji. Turn that off with <SettingsPath path="Emoji / Emoji panel / Kaomoji / Kaomoji in emoji search" />.
 

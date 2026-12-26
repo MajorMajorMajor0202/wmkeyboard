@@ -11,8 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -56,6 +57,8 @@ object BackgroundBitmapCache {
         val frost: Boolean = false,
         val saturationStep: Int = 0,
         val brightnessStep: Int = 0,
+        /** The theme's image brightness, in hundredths; see [ThemeSpec.backgroundImageBrightness]. */
+        val imageBrightnessStep: Int = 100,
     )
 
     private const val BUCKET_PX = 128
@@ -109,7 +112,8 @@ object BackgroundBitmapCache {
     /**
      * The backdrop the glass surfaces sample: the image at [path], sampled to
      * cover [targetW] x [targetH] like [load], then put through [FrostBake]
-     * with [blur], [saturation] and [brightness]. Baked on every API level —
+     * with [blur], [saturation] and [brightness], darkened to the theme's
+     * [imageBrightness]. Baked on every API level —
      * the surfaces need the blurred pixels, not a draw-time effect — and
      * cached under its own key, so the sharp board and its glass backdrop are
      * two entries that never evict each other by accident.
@@ -121,9 +125,11 @@ object BackgroundBitmapCache {
         brightness: Float,
         targetW: Int,
         targetH: Int,
+        imageBrightness: Float = 1f,
     ): Bitmap? {
         val stamp = File(path).lastModified().takeIf { it != 0L } ?: return null
         val key = frostedKey(path, stamp, blur, saturation, brightness, targetW, targetH)
+            .copy(imageBrightnessStep = (imageBrightness.coerceIn(IMAGE_BRIGHTNESS_MIN, 1f) * 100).roundToInt())
         return loadBaked(key) {
             decodeSharp(path, key)?.let { sharp ->
                 FrostBake.bake(
@@ -131,6 +137,7 @@ object BackgroundBitmapCache {
                     blur = key.blurStep.toFloat(),
                     saturation = key.saturationStep / SATURATION_STEPS,
                     brightness = key.brightnessStep / BRIGHTNESS_STEPS,
+                    scale = key.imageBrightnessStep / 100f,
                 )
             }
         }
@@ -185,19 +192,31 @@ object BackgroundBitmapCache {
     fun evictAll() = cache.evictAll()
 
     private fun decode(path: String, key: Key): Bitmap? {
-        val bitmap = decodeSharp(path, key) ?: return null
         // Below API 31 the blur is baked in, so it belongs to the cache key.
         // From 31 the draw applies it on the GPU and the sharp bitmap is cached
-        // once for every radius.
+        // once for every radius — and, since nothing reads its pixels on the
+        // CPU after that, decoded where the GPU draws it from.
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            bitmap
+            decodeSharp(path, key, hardware = true)
         } else {
-            bitmap.blurredBy(key.blurStep.toFloat())
+            decodeSharp(path, key)?.blurredBy(key.blurStep.toFloat())
         }
     }
 
-    /** The image at [path], sampled to the key's target and nothing else done to it. */
-    private fun decodeSharp(path: String, key: Key): Bitmap? {
+    /**
+     * The image at [path], sampled to the key's target and nothing else done to it.
+     *
+     * [hardware] lets the decoder put the pixels straight into graphics memory
+     * (`ALLOCATOR_DEFAULT`, a HARDWARE bitmap wherever the format allows it),
+     * for a bitmap that is only ever drawn. A software bitmap is held twice
+     * while the keyboard shows it: once in the heap, where this cache keeps it,
+     * and once as the texture the renderer uploads it to. A board photo is
+     * commonly 2016x1512 after sampling, 12.2 MB a copy. Nothing that takes
+     * [hardware] may read the pixels back or draw them on a software canvas:
+     * [FrostBake] and [blurredBy] do both, so the glass bake and the pre-31
+     * blur keep software decodes.
+     */
+    private fun decodeSharp(path: String, key: Key, hardware: Boolean = false): Bitmap? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             // ImageDecoder samples in one pass and applies the EXIF rotation,
             // which BitmapFactory.decodeFile does not — so a portrait photo
@@ -208,7 +227,7 @@ object BackgroundBitmapCache {
                     max(1, info.size.width / sample),
                     max(1, info.size.height / sample),
                 )
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.allocator = if (hardware) ImageDecoder.ALLOCATOR_DEFAULT else ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.isMutableRequired = false
             }
         } else {
@@ -254,6 +273,7 @@ fun BoxScope.ThemeBackgroundImage(
     opacity: Float,
     targetW: Int,
     targetH: Int,
+    brightness: Float = 1f,
 ) {
     val resolved = path?.takeIf { it.isNotBlank() } ?: return
     val blurStep = blur.roundToInt()
@@ -272,9 +292,14 @@ fun BoxScope.ThemeBackgroundImage(
     Image(
         bitmap = image,
         contentDescription = null,
+        // The opacity is the paint's, not a layer's: a graphics layer below
+        // full alpha is promoted by the renderer to an offscreen texture of
+        // its own size, kept for as long as it is drawn. Here that was the
+        // whole board, 1080x900 or more, 3.9 MB of GPU memory under every
+        // picture set below full opacity (and one per theme card in the
+        // gallery). One picture drawn once looks the same either way.
         modifier = Modifier
             .matchParentSize()
-            .alpha(opacity)
             .then(
                 // From API 31 the blur is a draw-time GPU effect, so the cache
                 // holds one sharp bitmap however many radii are in play and the
@@ -287,7 +312,24 @@ fun BoxScope.ThemeBackgroundImage(
                 }
             ),
         contentScale = ContentScale.Crop,
+        alpha = opacity,
+        colorFilter = imageBrightnessFilter(brightness),
     )
+}
+
+/** The darkest a theme's background image may be drawn; see [ThemeSpec.backgroundImageBrightness]. */
+const val IMAGE_BRIGHTNESS_MIN = 0.2f
+
+/**
+ * The filter that draws a picture at [brightness] (#1222): every colour
+ * channel scaled, alpha left alone, so the picture darkens without anything
+ * behind it showing through. Null at full brightness, which draws nothing
+ * extra.
+ */
+fun imageBrightnessFilter(brightness: Float): ColorFilter? {
+    val b = brightness.coerceIn(IMAGE_BRIGHTNESS_MIN, 1f)
+    if (b >= 0.995f) return null
+    return ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(b, b, b, 1f) })
 }
 
 /**

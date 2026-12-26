@@ -76,6 +76,36 @@ export class PySession {
         return this;
     }
     /**
+     * A file preview from the plugin's `@plugin.preview(id)`: [request] is
+     * `{"id", "name", "extension", "mime", "size", "modified", "truncated"}`.
+     * @param {string} request
+     * @param {Uint8Array | number[]} data
+     * @returns {string}
+     */
+    preview(request, data) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            let ptr0, len0, ptr1, len1;
+            try {
+                ptr0 = passStringToWasm0(request, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
+                len1 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            const ret = wasm.pysession_preview(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            deferred3_0 = ret[0];
+            deferred3_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
      * Render the panel again.
      * @returns {string}
      */
@@ -148,6 +178,35 @@ export class PySession {
             return getStringFromWasm0(ret[0], ret[1]);
         } finally {
             wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * A grid thumbnail: `value` is the picture in base64, or null.
+     * @param {string} request
+     * @param {Uint8Array | number[]} data
+     * @returns {string}
+     */
+    thumbnail(request, data) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            let ptr0, len0, ptr1, len1;
+            try {
+                ptr0 = passStringToWasm0(request, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
+                len1 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            const ret = wasm.pysession_thumbnail(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            deferred3_0 = ret[0];
+            deferred3_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
         }
     }
     /**
@@ -371,6 +430,38 @@ export function format(source) {
 }
 
 /**
+ * What the name at an offset is; see `api_json::hover`.
+ * @param {string} source
+ * @param {number} offset
+ * @param {string} host
+ * @returns {string}
+ */
+export function hover(source, offset, host) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const val3 = +offset;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(host, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.hover(ptr0, len0, val3, ptr1, len1);
+        deferred4_0 = ret[0];
+        deferred4_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
  * @param {string} source
  * @param {number} offset
  * @returns {boolean}
@@ -392,6 +483,221 @@ export function opensBlock(line) {
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.opensBlock(ptr0, len0);
     return ret !== 0;
+}
+
+/**
+ * Whether a package can run in a plugin. [files_json] is `{"path": "source"}`
+ * for the package's files (non-`.py` files may map to ""), [options_json]
+ * `{"package": name, "available": [top-level names beside it], "compiled": [compiled modules left out]}`. Answers
+ * `{"verdict": "ok"|"warnings"|"incompatible", "problems": [{"severity",
+ * "file", "line", "col", "code", "message", "endCol"?, "help"?}], "imports":
+ * {"stdlib", "internal", "missing", "wm", "available"}, "roots", "files"}`,
+ * or `{"error"}` for arguments it cannot read.
+ * @param {string} files_json
+ * @param {string} options_json
+ * @returns {string}
+ */
+export function pip_analyse(files_json, options_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(files_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(options_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.pip_analyse(ptr0, len0, ptr1, len1);
+        deferred3_0 = ret[0];
+        deferred3_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * The modules that carry a package's data files into a plugin, as `wmpy
+ * pip install` writes them ([wm_python_pip::data]). [data_json] is
+ * `{"path": base64}` for the files beside the package's modules,
+ * [packages_json] the top-level packages (folders of its modules). Answers
+ * `{"modules": {path: source}, "kept": n, "notes": [str]}`, or `{"error"}`.
+ * @param {string} data_json
+ * @param {string} packages_json
+ * @returns {string}
+ */
+export function pip_data_modules(data_json, packages_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(data_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(packages_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.pip_data_modules(ptr0, len0, ptr1, len1);
+        deferred3_0 = ret[0];
+        deferred3_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Applies the keyboard's patch for [project] (its PEP 503 name), if it has
+ * one, to [files_json] (`{"path": "source"}`, the package's files), as
+ * `wmpy pip install` does. Answers `{"files": {path: source}, "notes":
+ * [what was patched or left out]}`, or `{"error"}`.
+ * @param {string} project
+ * @param {string} files_json
+ * @returns {string}
+ */
+export function pip_patch(project, files_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(project, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(files_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.pip_patch(ptr0, len0, ptr1, len1);
+        deferred3_0 = ret[0];
+        deferred3_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Tree-shakes the vendored packages ([roots_json], their top-level names)
+ * among [files_json] (every `.py` file of the plugin), reached from [entry]
+ * and the plugin's own modules; [symbols] also drops unused top-level
+ * definitions. Answers `{"files", "removedFiles", "removedSymbols": [[file,
+ * name]], "bytesBefore", "bytesAfter", "notes"}`, or `{"error"}`.
+ * @param {string} files_json
+ * @param {string} entry
+ * @param {string} roots_json
+ * @param {boolean} symbols
+ * @returns {string}
+ */
+export function pip_shake(files_json, entry, roots_json, symbols) {
+    let deferred5_0;
+    let deferred5_1;
+    try {
+        const val4 = +symbols;
+        let ptr0, len0, ptr1, len1, ptr2, len2;
+        try {
+            ptr0 = passStringToWasm0(files_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(entry, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passStringToWasm0(roots_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len2 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.pip_shake(ptr0, len0, ptr1, len1, ptr2, len2, val4);
+        deferred5_0 = ret[0];
+        deferred5_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
+    }
+}
+
+/**
+ * The keyboard's pure-Python stand-in for [project] (a PEP 503 name) at
+ * release [version], which `wmpy pip install` puts in when that release has
+ * no pure-Python wheel. Answers `{"files": {path: source}, "license": text,
+ * "roots": [str], "source": url, "note": str}`, or `{}` when it has none.
+ * @param {string} project
+ * @param {string} name
+ * @param {string} version
+ * @returns {string}
+ */
+export function pip_stand_in(project, name, version) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        let ptr0, len0, ptr1, len1, ptr2, len2;
+        try {
+            ptr0 = passStringToWasm0(project, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passStringToWasm0(version, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len2 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.pip_stand_in(ptr0, len0, ptr1, len1, ptr2, len2);
+        deferred4_0 = ret[0];
+        deferred4_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * The provider lists a plugin can answer, with a sample request each.
+ * @returns {string}
+ */
+export function providerTools() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+        const ret = wasm.providerTools();
+        deferred1_0 = ret[0];
+        deferred1_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
+}
+
+/**
+ * The Python version the interpreter gives as `sys.version_info`, such as
+ * `"3.12.0"`: the web editor reads PyPI markers and `Requires-Python` against it.
+ * @returns {string}
+ */
+export function python_version() {
+    let deferred1_0;
+    let deferred1_1;
+    try {
+        const ret = wasm.python_version();
+        deferred1_0 = ret[0];
+        deferred1_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+    }
 }
 
 /**
@@ -438,6 +744,38 @@ export function rename(source, caret, new_name) {
             throw e;
         }
         const ret = wasm.rename(ptr0, len0, val3, ptr1, len1);
+        deferred4_0 = ret[0];
+        deferred4_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * Signature help at the caret; see `api_json::signature`.
+ * @param {string} source
+ * @param {number} caret
+ * @param {string} host
+ * @returns {string}
+ */
+export function signature(source, caret, host) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const val3 = +caret;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(source, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(host, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.signature(ptr0, len0, val3, ptr1, len1);
         deferred4_0 = ret[0];
         deferred4_1 = ret[1];
         return getStringFromWasm0(ret[0], ret[1]);
@@ -577,6 +915,13 @@ function handleError(f, args) {
 
 function isLikeNone(x) {
     return x === undefined || x === null;
+}
+
+function passArray8ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 1, 1) >>> 0;
+    getUint8ArrayMemory0().set(arg, ptr / 1);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {

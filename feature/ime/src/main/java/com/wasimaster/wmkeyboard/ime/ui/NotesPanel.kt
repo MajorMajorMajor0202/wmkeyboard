@@ -53,9 +53,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,10 +70,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -83,13 +87,18 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wasimaster.wmkeyboard.common.R as CommonR
-import com.wasimaster.wmkeyboard.core.clipboard.clipPreviewText
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.Subject
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Alarm
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Add
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.AttachFile
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Check
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ContentCopy
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Edit
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Folder
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FormatQuote
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
+import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.Input
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Info
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Inventory2
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Label
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Lock
@@ -129,8 +138,14 @@ import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.aichat.AskAiContext
 import com.wasimaster.wmkeyboard.ime.ui.kit.ActionBar
 import com.wasimaster.wmkeyboard.ime.ui.kit.KitAction
+import com.wasimaster.wmkeyboard.ime.ui.kit.LocalPanelHeader
 import com.wasimaster.wmkeyboard.ime.ui.kit.MiniRing
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelField
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelMetrics
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelTabs
 import com.wasimaster.wmkeyboard.ime.ui.kit.kitSpringGentle
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelHeaderField
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelTabHeight
 import com.wasimaster.wmkeyboard.ime.ui.kit.popIn
 import com.wasimaster.wmkeyboard.ime.ui.kit.pressScale
 import java.util.Calendar
@@ -158,8 +173,18 @@ data class NotesCallbacks(
     val onEditDone: () -> Unit = {},
     val onEditCancel: () -> Unit = {},
     val onMarkdown: (NoteMarkdownAction) -> Unit = {},
+    /** A block style picked from the slash list (#1586): the typed `/name` goes first. */
+    val onSlash: (NoteMarkdownAction) -> Unit = {},
     /** The editor's Paste chip: the clipboard's text into the body at the caret. */
     val onPaste: () -> Unit = {},
+    /** A chip of the rich-text bar (#1586): a format, a style, an insert, a table edit or a move. */
+    val onRich: (com.wasimaster.wmkeyboard.ime.NoteRichAction) -> Unit = {},
+    /** The rich-text bar's Undo (false) or Redo (true). */
+    val onRichUndo: (Boolean) -> Unit = {},
+    /** This note in the other editor for this visit: Markdown or rich text. */
+    val onEditorFlip: () -> Unit = {},
+    /** The note saved and opened in the app to add a photo, a camera shot, a drawing or a scan (`ADD_*`). */
+    val onAddInApp: (String) -> Unit = {},
     /** A tag on or off a note; the palette index is what a suggested tag is born with. */
     val onTagToggle: (Long, String, Int) -> Unit = { _, _, _ -> },
     val onTagPickerToggle: () -> Unit = {},
@@ -189,6 +214,8 @@ data class NotesCallbacks(
     val onUndoDismiss: () -> Unit = {},
     /** A chip on the Quick note row (#864): a note to add to, or null for a new one. */
     val onQuickPick: (Long?) -> Unit = {},
+    /** The jot pill's attach button: a new note holding the field's text (its selection, else all of it). */
+    val onNewFromField: () -> Unit = {},
     /** The assistant's suggested heading becomes the note's title (#1293). */
     val onAssistHeading: (Long) -> Unit = {},
     /** The suggested heading waved away. */
@@ -203,11 +230,22 @@ data class NotesCallbacks(
     val onAssistRelated: (RelatedHit) -> Unit = {},
     /** Make a study deck out of the note. */
     val onAssistDeck: (Long) -> Unit = {},
+    /** Organise: the model rewrites the note under headings and lists, to be looked at first (#1453). */
+    val onAssistOrganise: (Long) -> Unit = {},
+    /** The rewrite kept: over the note (false), or as a new note beside it (true). */
+    val onAssistOrganiseKeep: (Long, Boolean) -> Unit = { _, _ -> },
+    /** The rewrite waved away. */
+    val onAssistOrganiseDrop: (Long) -> Unit = {},
+    /** The note's text from before its rewrite, back. */
+    val onAssistPutBack: (Long) -> Unit = {},
 )
 
 /** Settings routes the panel links to; `SettingsRoutesTest` scans these constants. */
 internal const val NOTES_ROUTE = "notes"
 internal const val NOTES_TAGS_ROUTE = "notes/tags"
+
+/** What the editor's count splits words on. */
+private val NoteWordBreak by lazy { Regex("""\s+""") }
 
 /** Where the read view stops drawing a long note until Show more is tapped. */
 private const val READ_INITIAL_CHARS = 6_000
@@ -273,7 +311,7 @@ internal fun NotesPanelHost(
             when {
                 editing != null -> NotesEditHeader(state, editing.titleDraft, editing.focused == NoteEditField.TITLE, callbacks)
                 open != null -> NotesReadHeader(state, open, moreShown, onMore = { moreShown = !moreShown }, callbacks = callbacks)
-                else -> NotesListHeader(state, callbacks, onOpenRoute)
+                else -> NotesListHeader(state, callbacks, onOpenRoute) { onPanelChange(PanelMode.NOTES_VAULT) }
             }
         },
     ) {
@@ -337,7 +375,12 @@ private fun NotesFaceSwitch(face: NotesFace, animate: Boolean, content: @Composa
  * the body so a filter stays a tap away.
  */
 @Composable
-private fun RowScope.NotesListHeader(state: KeyboardUiState, callbacks: NotesCallbacks, onOpenRoute: (String) -> Unit) {
+private fun RowScope.NotesListHeader(
+    state: KeyboardUiState,
+    callbacks: NotesCallbacks,
+    onOpenRoute: (String) -> Unit,
+    onVault: () -> Unit,
+) {
     val notes = state.notes
     PanelFocusTarget(panel = PanelMode.NOTES, region = FocusRegion.SEARCH, count = 1, columns = 1) {
         callbacks.onSearchToggle()
@@ -356,9 +399,15 @@ private fun RowScope.NotesListHeader(state: KeyboardUiState, callbacks: NotesCal
         return
     }
     if (notes.available) {
-        NotesChipRow(state, callbacks, onOpenRoute, Modifier.weight(1f).padding(start = 4.dp, end = 2.dp))
+        NotesChipRow(state, callbacks, onOpenRoute, Modifier.weight(1f).padding(start = LocalPanelHeader.current.lead))
     } else {
         Spacer(Modifier.weight(1f))
+    }
+    // An Obsidian or Zettel Notes vault beside the keyboard's own notes (#1211).
+    // Not before the first unlock: where the vault is lives in storage that
+    // opens only then, the same reason the notes themselves wait.
+    if (notes.available) {
+        NotesHeaderButton(Icons.Outlined.Folder, stringResource(R.string.ime_vault_open_desc), onClick = onVault)
     }
     NotesHeaderButton(
         Icons.Outlined.Search,
@@ -409,27 +458,29 @@ private fun RowScope.NotesEditHeader(state: KeyboardUiState, title: String, titl
     NotesHeaderButton(Icons.Outlined.Check, stringResource(R.string.ime_notes_done_desc), active = true, ringed = ringed == 0) {
         callbacks.onEditDone()
     }
-    Row(
-        modifier = Modifier
-            .weight(1f)
-            .padding(horizontal = 4.dp)
-            .clip(shape)
-            .frostGlass(kb, shape, FrostSurface.CHIPS)
-            .background(kb.chip)
-            .chipBorder(kb, shape)
-            .clickable { callbacks.onEditFocus(NoteEditField.TITLE, null) }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SearchQueryText(
-            query = title,
-            placeholder = stringResource(R.string.ime_notes_title_hint),
-            active = titleFocused,
-            textColor = kb.suggestionText,
-            placeholderColor = kb.secondaryText,
-            fontSize = 13.sp,
-            modifier = Modifier.weight(1f),
-        )
+    PanelField(
+        query = title,
+        placeholder = stringResource(R.string.ime_notes_title_hint),
+        active = titleFocused,
+        textColor = kb.suggestionText,
+        placeholderColor = kb.secondaryText,
+        modifier = panelHeaderField(),
+        onClick = { callbacks.onEditFocus(NoteEditField.TITLE, null) },
+    )
+    // The note's words and characters, on a tap (#1588): kept off the
+    // formatting bar, where the count took the room of two chips.
+    val context = LocalContext.current
+    val editing = state.notes.editing
+    NotesHeaderButton(Icons.Outlined.Info, stringResource(R.string.ime_notes_count_desc)) {
+        val edit = editing ?: return@NotesHeaderButton
+        val rich = com.wasimaster.wmkeyboard.ime.NoteRichInput.rich(edit, state.settings.notes.editor == com.wasimaster.wmkeyboard.core.settings.NoteEditorKind.RICH)
+        val text = if (rich) com.wasimaster.wmkeyboard.core.notes.rich.NoteMarkup.strip(edit.bodyDraft) else edit.bodyDraft
+        val words = text.split(NoteWordBreak).count { it.isNotEmpty() }
+        com.wasimaster.wmkeyboard.core.util.AppToast.makeText(
+            context,
+            context.getString(R.string.ime_notes_word_count, words, text.length),
+            com.wasimaster.wmkeyboard.core.util.AppToast.LENGTH_SHORT,
+        ).show()
     }
     Text(
         stringResource(CommonR.string.common_cancel),
@@ -444,7 +495,7 @@ private fun RowScope.NotesEditHeader(state: KeyboardUiState, title: String, titl
     )
 }
 
-/** A round icon button in the header, the size of the tool circles beside it. */
+/** A round icon button in the header, the size of the tool circles beside it, with the gap before it. */
 @Composable
 internal fun NotesHeaderButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -459,8 +510,8 @@ internal fun NotesHeaderButton(
     IconHint(description) {
         Box(
             modifier = Modifier
-                .padding(horizontal = 1.dp)
-                .size(38.dp)
+                .padding(start = LocalPanelHeader.current.gap)
+                .size(PanelMetrics.HeaderControl)
                 .pressScale(source, kb.motion.any)
                 .focusRing(ringed, CircleShape)
                 .clip(CircleShape)
@@ -490,6 +541,7 @@ private fun filterChips(notes: NotesPanelUi): List<NotesFilterChip> {
     return buildList {
         add(NotesFilterChip(NotesFilter.All, stringResource(R.string.ime_notes_filter_all), null))
         add(NotesFilterChip(NotesFilter.Pinned, counted(R.string.ime_notes_filter_pinned, notes.counts.pinned), null))
+        if (notes.comingUpOffered) add(NotesFilterChip(NotesFilter.ComingUp, stringResource(R.string.ime_notes_filter_coming_up), null))
         for (tag in notes.tags) add(NotesFilterChip(NotesFilter.Tag(tag.name), tag.name, tag.colour))
         add(NotesFilterChip(NotesFilter.Archived, counted(R.string.ime_notes_filter_archived, notes.counts.archived), null))
         add(NotesFilterChip(NotesFilter.Trash, counted(R.string.ime_notes_filter_trash, notes.counts.trash), null))
@@ -505,7 +557,7 @@ private fun NotesChipRow(state: KeyboardUiState, callbacks: NotesCallbacks, onOp
     val focusedChip = state.focusedIndex(FocusRegion.CHIPS)
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(PanelMetrics.ChipGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         chips.forEachIndexed { index, chip ->
@@ -518,11 +570,13 @@ private fun NotesChipRow(state: KeyboardUiState, callbacks: NotesCallbacks, onOp
                 onLongClick = if (chip.filter is NotesFilter.Tag) ({ onOpenRoute(NOTES_TAGS_ROUTE) }) else null,
             )
         }
-        ToolPanelChip(
-            stringResource(R.string.ime_notes_manage_tags_desc),
-            icon = Icons.Outlined.Label,
-            modifier = Modifier.focusRing(focusedChip == chips.size, kb.chipShape()),
-        ) { onOpenRoute(NOTES_TAGS_ROUTE) }
+        PanelTabs {
+            ToolPanelChip(
+                stringResource(R.string.ime_notes_manage_tags_desc),
+                icon = Icons.Outlined.Label,
+                modifier = Modifier.focusRing(focusedChip == chips.size, kb.chipShape()),
+            ) { onOpenRoute(NOTES_TAGS_ROUTE) }
+        }
     }
 }
 
@@ -541,24 +595,33 @@ private fun NotesList(state: KeyboardUiState, callbacks: NotesCallbacks, onOpenR
         if (index < chips.size) callbacks.onFilter(chips[index].filter) else onOpenRoute(NOTES_TAGS_ROUTE)
     }
     val timeline = state.settings.notes.panelLayout == NotesPanelLayout.TIMELINE
+    // Coming up (#1540) lists the notes in the order the service gave, soonest first.
+    val comingUp = notes.filter == NotesFilter.ComingUp
     // The shelf keeps pinned notes on their own row while the list is one
     // that mixes them with the rest; under Pinned every note is pinned, and
     // the archive and the trash keep their pins as a memory, so there the
     // grid takes them all.
-    val shelfPinned = !timeline && (notes.filter == NotesFilter.All || notes.filter is NotesFilter.Tag)
+    val shelfPinned = !timeline && !comingUp && (notes.filter == NotesFilter.All || notes.filter is NotesFilter.Tag)
     val sort = state.settings.notes.sort
     val carousel = remember(notes.items, shelfPinned) { if (shelfPinned) notes.items.filter { it.pinned } else emptyList() }
-    val rest = remember(notes.items, carousel, timeline, sort) {
+    val rest = remember(notes.items, carousel, timeline, sort, comingUp) {
         when {
+            comingUp -> notes.items
             timeline -> timelineOrder(notes.items, sort)
             carousel.isEmpty() -> notes.items
             else -> notes.items.filterNot { it.pinned }
         }
     }
-    // What the hardware ring walks, in the order it is drawn.
+    // What the hardware ring walks, in the order it is drawn: a search's
+    // passages first (Enter types one, as a tap does), then the notes.
     val ordered = remember(carousel, rest) { carousel + rest }
-    PanelFocusTarget(panel = PanelMode.NOTES, region = FocusRegion.RESULTS, count = ordered.size, columns = 1) { index ->
-        ordered.getOrNull(index)?.let { callbacks.onOpen(it.id) }
+    val passageCount = notes.passages.size
+    PanelFocusTarget(panel = PanelMode.NOTES, region = FocusRegion.RESULTS, count = passageCount + ordered.size, columns = 1) { index ->
+        if (index < passageCount) {
+            notes.passages.getOrNull(index)?.let(callbacks.onPassageInsert)
+        } else {
+            ordered.getOrNull(index - passageCount)?.let { callbacks.onOpen(it.id) }
+        }
     }
     PanelFocusTarget(panel = PanelMode.NOTES, region = FocusRegion.ACTIONS, count = 0, columns = 1) {}
     val focusedRow = state.focusedIndex()
@@ -576,7 +639,9 @@ private fun NotesList(state: KeyboardUiState, callbacks: NotesCallbacks, onOpenR
         val now = System.currentTimeMillis()
         val tagColours = remember(notes.tags) { notes.tags.associate { it.name.lowercase() to it.colour } }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (timeline) {
+            if (comingUp) {
+                ComingUpBody(state, notes.passages, rest, focusedRow, now, tagColours, callbacks, onOpenRoute)
+            } else if (timeline) {
                 TimelineBody(state, notes.passages, rest, focusedRow, now, tagColours, callbacks, onOpenRoute)
             } else {
                 ShelfBody(state, notes.passages, carousel, rest, focusedRow, now, tagColours, callbacks, onOpenRoute)
@@ -680,6 +745,9 @@ private fun NotesEmpty(state: KeyboardUiState, callbacks: NotesCallbacks) {
             callbacks.onNew(null)
         }
         NotesFilter.Pinned -> NotesMessage(stringResource(R.string.ime_notes_empty_pinned))
+        NotesFilter.ComingUp -> NotesMessage(
+            stringResource(if (notes.comingUpPending) R.string.ime_notes_coming_up_reading else R.string.ime_notes_empty_coming_up),
+        )
         is NotesFilter.Tag -> NotesMessage(
             stringResource(R.string.ime_notes_empty_tag, filter.name),
             stringResource(R.string.ime_notes_new_tagged_action, filter.name),
@@ -729,8 +797,16 @@ private fun ShelfBody(
     // The passages, then the label and the shelf, sit ahead of the grid's own cards.
     val lead = passageItemCount(passages)
     val head = lead + if (carousel.isNotEmpty()) 2 else 0
+    // The ring counts the passages first, then the shelf, then the grid.
+    val p = passages.size
     ScrollFocusIntoView(focusedRow) { index ->
-        gridState.animateScrollToItem(if (index < carousel.size) lead else head + (index - carousel.size))
+        gridState.animateScrollToItem(
+            when {
+                index < p -> 1 + index
+                index - p < carousel.size -> lead
+                else -> head + (index - p - carousel.size)
+            },
+        )
     }
     LazyVerticalStaggeredGrid(
         state = gridState,
@@ -751,7 +827,7 @@ private fun ShelfBody(
                 ShelfLabel(Icons.Outlined.FormatQuote, stringResource(R.string.ime_notes_passages_section))
             }
             items(count = passages.size, key = { passageKey(passages, it) }, span = { StaggeredGridItemSpan.FullLine }) { index ->
-                PassageRow(passages[index], index, callbacks)
+                PassageRow(passages[index], index, callbacks, focused = focusedRow == index)
             }
         }
         if (carousel.isNotEmpty()) {
@@ -768,7 +844,7 @@ private fun ShelfBody(
                             now = now,
                             tagColours = tagColours,
                             index = index,
-                            focused = focusedRow == index,
+                            focused = focusedRow == p + index,
                             held = notes.held == note.id,
                             callbacks = callbacks,
                             onOpenRoute = onOpenRoute,
@@ -785,7 +861,7 @@ private fun ShelfBody(
                 now = now,
                 tagColours = tagColours,
                 index = carousel.size + index,
-                focused = focusedRow == carousel.size + index,
+                focused = focusedRow == p + carousel.size + index,
                 held = notes.held == note.id,
                 callbacks = callbacks,
                 onOpenRoute = onOpenRoute,
@@ -824,13 +900,15 @@ private fun passageKey(passages: List<NotePassageHit>, index: Int): String = "pa
  * as the note has it; a hold opens the note in the editor at the match.
  */
 @Composable
-private fun PassageRow(hit: NotePassageHit, index: Int, callbacks: NotesCallbacks, modifier: Modifier = Modifier) {
-    NotePassageCard(hit, index, onInsert = callbacks.onPassageInsert, onOpen = callbacks.onPassageOpen, modifier = modifier)
+private fun PassageRow(hit: NotePassageHit, index: Int, callbacks: NotesCallbacks, modifier: Modifier = Modifier, focused: Boolean = false) {
+    NotePassageCard(hit, index, onInsert = callbacks.onPassageInsert, onOpen = callbacks.onPassageOpen, modifier = modifier, focused = focused)
 }
 
 /**
  * [PassageRow]'s card, which the clipboard's search lists too (#1104): a tap
- * hands [onInsert] the passage, a hold hands it to [onOpen].
+ * hands [onInsert] the passage, a hold hands it to [onOpen]. [trailing] sits
+ * at the end of the line with the note's title: the clipboard puts the
+ * passage's links there, as a clip's card has them (#612).
  */
 @Composable
 internal fun NotePassageCard(
@@ -840,6 +918,7 @@ internal fun NotePassageCard(
     onOpen: (NotePassageHit) -> Unit,
     modifier: Modifier = Modifier,
     focused: Boolean = false,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val kb = LocalKbTheme.current
     val feedback = LocalKeyPressFeedback.current
@@ -873,7 +952,21 @@ internal fun NotePassageCard(
     ) {
         Text(shown, color = kb.modifierKeyText, fontSize = 12.sp, lineHeight = 16.sp, maxLines = PASSAGE_LINES, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(3.dp))
-        Text(title, color = kb.secondaryText, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (trailing == null) {
+            Text(title, color = kb.secondaryText, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    color = kb.secondaryText,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                trailing()
+            }
+        }
     }
 }
 
@@ -944,11 +1037,12 @@ private fun ShelfCard(
         }
         Spacer(Modifier.weight(1f))
         if (held) {
-            NoteActionChips(state, note, callbacks, onOpenRoute, modifier = Modifier.padding(top = 4.dp))
+            NoteActionChips(state, note, callbacks, onOpenRoute, modifier = Modifier.padding(top = 4.dp), icons = true)
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                 NoteGlyph(note, look, size = 14.dp)
                 if (look.progress != null || note.locked) Spacer(Modifier.width(5.dp))
+                NoteReminderMark(state, note, size = 13.dp)
                 Text(look.footer, color = kb.secondaryText, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -1009,12 +1103,13 @@ private fun GridCard(
             )
         }
         if (held) {
-            NoteActionChips(state, note, callbacks, onOpenRoute, modifier = Modifier.padding(top = 4.dp))
+            NoteActionChips(state, note, callbacks, onOpenRoute, modifier = Modifier.padding(top = 4.dp), icons = true)
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 5.dp)) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     NoteGlyph(note, look, size = 14.dp)
                     if (look.progress != null || note.locked) Spacer(Modifier.width(5.dp))
+                    NoteReminderMark(state, note, size = 13.dp)
                     Text(look.footer, color = kb.secondaryText, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (note.archived && state.notes.filter != NotesFilter.Archived) {
                         Spacer(Modifier.width(5.dp))
@@ -1085,7 +1180,17 @@ private fun NoteCard(
                 .combinedClickable(
                     interactionSource = source,
                     indication = null,
-                    onClick = { if (held) callbacks.onHold(null) else callbacks.onOpen(note.id) },
+                    onClick = {
+                        // With "Tap a note to insert it" (#1333) a tap types
+                        // the note in; a held note opens instead.
+                        val inserts = state.settings.notes.tapInserts
+                        when {
+                            held && inserts -> callbacks.onOpen(note.id)
+                            held -> callbacks.onHold(null)
+                            inserts -> callbacks.onInsert(note.id)
+                            else -> callbacks.onOpen(note.id)
+                        }
+                    },
                     onLongClick = {
                         feedback()
                         callbacks.onHold(if (held) null else note.id)
@@ -1105,6 +1210,48 @@ private fun Modifier.noteTint(colour: Color): Modifier =
         val x = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - w
         drawRect(colour, Offset(x, 0f), Size(w, size.height))
     }
+
+/**
+ * An alarm on the card of a note with a deadline or a birthday still ahead
+ * (#1293), the ones the assistant's Remind me chips offer, so the shelf
+ * shows which notes have one without opening them. Only with the notes
+ * assistant and its reminders on, and never on a locked note, whose text is
+ * not read. Worked out once per edit of the note.
+ */
+@Composable
+private fun NoteReminderMark(state: KeyboardUiState, note: Note, size: Dp) {
+    val assist = state.settings.notes.assist
+    if (!assist.enabled || !assist.reminders || note.locked) return
+    // Off the main thread, and kept past the card (#1466): the scan reads
+    // up to 20,000 characters of the body for dates, and every card ran it
+    // while it was drawn, again each time the shelf came back from a note.
+    val key = note.id to note.updatedAt
+    val due by produceState(initialValue = reminderMarks.get(key) ?: false, key) {
+        if (reminderMarks.get(key) != null) return@produceState
+        val body = note.body
+        val found = withContext(Dispatchers.Default) {
+            com.wasimaster.wmkeyboard.core.notes.assist.NoteReminders.upcoming(
+                com.wasimaster.wmkeyboard.core.notes.assist.NoteHighlights.find(body, key.second),
+                System.currentTimeMillis(),
+                limit = 1,
+            ).isNotEmpty()
+        }
+        reminderMarks.put(key, found)
+        value = found
+    }
+    if (!due) return
+    Icon(
+        Icons.Outlined.Alarm,
+        contentDescription = stringResource(R.string.ime_notes_has_reminder),
+        tint = LocalKbTheme.current.accent,
+        modifier = Modifier.padding(end = 4.dp).size(size),
+    )
+}
+
+/** Whether a note, by id and the time it was last edited, has a reminder ahead; see [NoteReminderMark]. */
+private val reminderMarks = android.util.LruCache<Pair<Long, Long>, Boolean>(REMINDER_MARKS_KEPT)
+
+private const val REMINDER_MARKS_KEPT = 512
 
 /** The checklist ring, or the lock, that leads a card's footer; nothing for a plain note. */
 @Composable
@@ -1138,7 +1285,9 @@ private fun TimelineBody(
     val listState = rememberLazyListState()
     // The passages' label, rows and the gap under them.
     val lead = passageItemCount(passages).let { if (it > 0) it + 1 else 0 }
-    ScrollFocusIntoView(focusedRow) { listState.animateScrollToItem(lead + it) }
+    // The ring counts the passages first, then the rows.
+    val p = passages.size
+    ScrollFocusIntoView(focusedRow) { listState.animateScrollToItem(if (it < p) 1 + it else lead + it - p) }
     val today = remember(now) { dayStart(now) }
     val days = remember(rows) { rows.map { dayStart(timelineStamp(it)) } }
     LazyColumn(
@@ -1156,7 +1305,7 @@ private fun TimelineBody(
                 ShelfLabel(Icons.Outlined.FormatQuote, stringResource(R.string.ime_notes_passages_section))
             }
             items(count = passages.size, key = { passageKey(passages, it) }) { index ->
-                PassageRow(passages[index], index, callbacks, Modifier.padding(top = 6.dp))
+                PassageRow(passages[index], index, callbacks, Modifier.padding(top = 6.dp), focused = focusedRow == index)
             }
             item(key = "passages-gap") { Spacer(Modifier.height(10.dp)) }
         }
@@ -1180,7 +1329,7 @@ private fun TimelineBody(
                     today = today,
                     tagColours = tagColours,
                     index = index,
-                    focused = focusedRow == index,
+                    focused = focusedRow == p + index,
                     held = notes.held == note.id,
                     callbacks = callbacks,
                     onOpenRoute = onOpenRoute,
@@ -1189,6 +1338,93 @@ private fun TimelineBody(
             }
         }
     }
+}
+
+/**
+ * The Coming up list (#1540): the timeline's rail and rows, with each note
+ * under the day of its soonest reminder rather than the day it was edited,
+ * soonest first, and the time and line of the reminder in the row.
+ */
+@Composable
+private fun ComingUpBody(
+    state: KeyboardUiState,
+    passages: List<NotePassageHit>,
+    rows: List<Note>,
+    focusedRow: Int?,
+    now: Long,
+    tagColours: Map<String, Int>,
+    callbacks: NotesCallbacks,
+    onOpenRoute: (String) -> Unit,
+) {
+    val notes = state.notes
+    val context = LocalContext.current
+    val listState = rememberLazyListState()
+    val lead = passageItemCount(passages).let { if (it > 0) it + 1 else 0 }
+    val p = passages.size
+    ScrollFocusIntoView(focusedRow) { listState.animateScrollToItem(if (it < p) 1 + it else lead + it - p) }
+    val today = remember(now) { dayStart(now) }
+    val days = remember(rows, notes.comingUp) { rows.map { note -> notes.comingUp[note.id]?.let { dayStart(it.startMillis) } ?: today } }
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 12.dp,
+            top = 4.dp,
+            end = 12.dp,
+            bottom = if (notes.undo != null) UndoBarClearance else FabClearance,
+        ),
+    ) {
+        if (passages.isNotEmpty()) {
+            item(key = "passages-label") {
+                ShelfLabel(Icons.Outlined.FormatQuote, stringResource(R.string.ime_notes_passages_section))
+            }
+            items(count = passages.size, key = { passageKey(passages, it) }) { index ->
+                PassageRow(passages[index], index, callbacks, Modifier.padding(top = 6.dp), focused = focusedRow == index)
+            }
+            item(key = "passages-gap") { Spacer(Modifier.height(10.dp)) }
+        }
+        items(count = rows.size, key = { rows[it].id }) { index ->
+            val note = rows[index]
+            val day = days[index]
+            val reminder = notes.comingUp[note.id]
+            val label = if (index == 0 || days[index - 1] != day) comingUpDayLabel(day, today) else null
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                TimelineRail(
+                    label = label,
+                    today = day == today,
+                    first = index == 0,
+                    last = index == rows.lastIndex,
+                    modifier = Modifier.width(RailWidth).fillMaxHeight(),
+                )
+                Spacer(Modifier.width(8.dp))
+                TimelineRow(
+                    state = state,
+                    note = note,
+                    now = now,
+                    today = today,
+                    tagColours = tagColours,
+                    index = index,
+                    focused = focusedRow == p + index,
+                    held = notes.held == note.id,
+                    callbacks = callbacks,
+                    onOpenRoute = onOpenRoute,
+                    modifier = Modifier.weight(1f).padding(bottom = 6.dp),
+                    whenOverride = reminder?.takeIf { !it.allDay }?.let {
+                        DateUtils.formatDateTime(context, it.startMillis, DateUtils.FORMAT_SHOW_TIME)
+                    }.orEmpty(),
+                    previewOverride = reminder?.title,
+                )
+            }
+        }
+    }
+}
+
+/** Today and Tomorrow by name, then the date without its year. */
+@Composable
+private fun comingUpDayLabel(day: Long, today: Long): String = when (day) {
+    today -> stringResource(R.string.ime_notes_day_today)
+    dayStart(today + DateUtils.DAY_IN_MILLIS * 3 / 2) -> stringResource(R.string.ime_notes_day_tomorrow)
+    else -> DateUtils.formatDateTime(LocalContext.current, day, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_NO_YEAR)
 }
 
 /** The thin line down the rail, broken by a day's label where a day starts. */
@@ -1242,12 +1478,16 @@ private fun TimelineRow(
     callbacks: NotesCallbacks,
     onOpenRoute: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** In place of when the note was edited: the Coming up list's time (#1540). */
+    whenOverride: String? = null,
+    /** In place of the note's first line: the line its reminder was found on. */
+    previewOverride: String? = null,
 ) {
     val kb = LocalKbTheme.current
     val look = rememberNoteLook(state, note, now, tagColours, previewLines = 1)
     val stamp = timelineStamp(note)
-    val whenText = timelineWhen(LocalContext.current, stamp, now, today)
-    val preview = buildString {
+    val whenText = whenOverride ?: timelineWhen(LocalContext.current, stamp, now, today)
+    val preview = previewOverride ?: buildString {
         look.progress?.let { append(stringResource(R.string.ime_notes_tasks_done_of, it.done, it.total)) }
         if (look.preview.isNotEmpty()) {
             if (isNotEmpty()) append(" · ")
@@ -1298,7 +1538,7 @@ private fun TimelineRow(
             Text(whenText, color = kb.secondaryText, fontSize = 10.sp, maxLines = 1)
         }
         if (held) {
-            NoteActionChips(state, note, callbacks, onOpenRoute, modifier = Modifier.padding(top = 6.dp))
+            NoteActionChips(state, note, callbacks, onOpenRoute, modifier = Modifier.padding(top = 6.dp), icons = true)
         }
     }
 }
@@ -1421,7 +1661,25 @@ private fun JotPill(state: KeyboardUiState, callbacks: NotesCallbacks, modifier:
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(8.dp))
+        // The field's text as a new note: what is being written, kept before
+        // it is sent. Not offered in a password field.
+        if (!state.secureField) {
+            val attach = stringResource(R.string.ime_notes_attach_field_desc)
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        feedback()
+                        callbacks.onNewFromField()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.AttachFile, contentDescription = attach, tint = kb.toolbarIcon, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(4.dp))
+        }
+        Spacer(Modifier.width(4.dp))
         Box(
             Modifier
                 .size(32.dp)
@@ -1485,7 +1743,7 @@ private fun rememberNoteLook(state: KeyboardUiState, note: Note, now: Long, tagC
     val preview = when {
         note.locked -> lockedLabel
         previewLines <= 0 -> ""
-        else -> remember(note.body, note.title, previewLines) { clipPreviewText(note.previewBody(), previewLines) }
+        else -> remember(note.body, note.title, previewLines) { note.preview(previewLines) }
     }
     val relative = if (note.inTrash) {
         stringResource(R.string.ime_notes_deleted_ago, DateUtils.getRelativeTimeSpanString(note.deletedAt ?: now, now, DateUtils.MINUTE_IN_MILLIS))
@@ -1535,10 +1793,22 @@ private fun noteSwipeActions(note: Note, callbacks: NotesCallbacks): Pair<List<S
     return listOf(pin, archive, trash) to trash
 }
 
+/** One of a note's actions: its words for a chip, its glyph for a held card's icon row. */
+private class NoteAct(
+    val label: String,
+    val icon: ImageVector,
+    /** Drawn in the error colour, as a clip's Delete is. */
+    val danger: Boolean = false,
+    /** Drawn in the accent: Insert, and Pin on a pinned note. */
+    val lead: Boolean = false,
+    val action: () -> Unit,
+)
+
 /**
- * What can be done with a note, as chips: inside a held card, and under a
- * locked or trashed note's read view. The trash offers Restore and Delete
- * forever; a locked note offers only what does not show its text.
+ * What can be done with a note: as icons inside a held card, the way a held
+ * clip's are (#1588), and as chips under a locked or trashed note's read
+ * view. The trash offers Restore and Delete forever; a locked note offers
+ * only what does not show its text.
  */
 @Composable
 internal fun NoteActionChips(
@@ -1550,59 +1820,76 @@ internal fun NoteActionChips(
     /** Register the chips as the panel's ACTIONS focus region; the read view does, a held row does not. */
     focusRegion: Boolean = false,
     includeEdit: Boolean = true,
+    /** Glyphs rather than words, for a held card: a row that fits without scrolling. */
+    icons: Boolean = false,
 ) {
     val kb = LocalKbTheme.current
     val confirm = state.notes.confirm
     val tooLong = note.body.length > NoteEdit.EDITOR_MAX_LENGTH
-    val actions: List<Pair<String, () -> Unit>> = buildList {
+    val actions: List<NoteAct> = buildList {
         if (note.inTrash) {
-            add(stringResource(R.string.ime_notes_restore_action) to { callbacks.onRestore(note.id) })
+            add(NoteAct(stringResource(R.string.ime_notes_restore_action), Icons.Outlined.Restore) { callbacks.onRestore(note.id) })
             return@buildList
         }
         if (!note.locked) {
-            add(stringResource(R.string.ime_notes_insert_action) to { callbacks.onInsert(note.id) })
-            add(stringResource(CommonR.string.common_copy) to { callbacks.onCopy(note.id) })
+            add(NoteAct(stringResource(R.string.ime_notes_insert_action), Icons.AutoMirrored.Outlined.Input, lead = true) { callbacks.onInsert(note.id) })
+            add(NoteAct(stringResource(CommonR.string.common_copy), Icons.Outlined.ContentCopy) { callbacks.onCopy(note.id) })
             if (includeEdit) {
                 if (tooLong) {
-                    add(stringResource(R.string.ime_notes_edit_in_settings_action) to { onOpenRoute(NOTES_ROUTE) })
+                    add(NoteAct(stringResource(R.string.ime_notes_edit_in_settings_action), Icons.Outlined.OpenInNew) { onOpenRoute(NOTES_ROUTE) })
                 } else {
-                    add(stringResource(R.string.ime_notes_edit_action) to { callbacks.onEditStart(note.id, null) })
+                    add(NoteAct(stringResource(R.string.ime_notes_edit_action), Icons.Outlined.Edit) { callbacks.onEditStart(note.id, null) })
                 }
             }
-            add(stringResource(CommonR.string.common_share) to { callbacks.onShare(note.id) })
+            add(NoteAct(stringResource(CommonR.string.common_share), Icons.Outlined.Share) { callbacks.onShare(note.id) })
         }
         add(
-            stringResource(if (note.pinned) R.string.ime_notes_unpin_action else R.string.ime_notes_pin_action) to
-                { callbacks.onPin(note.id, !note.pinned) },
+            NoteAct(
+                stringResource(if (note.pinned) R.string.ime_notes_unpin_action else R.string.ime_notes_pin_action),
+                Icons.Outlined.PushPin,
+                lead = note.pinned,
+            ) { callbacks.onPin(note.id, !note.pinned) },
         )
         add(
-            stringResource(if (note.archived) R.string.ime_notes_unarchive_action else R.string.ime_notes_archive_action) to
-                { callbacks.onArchive(note.id, !note.archived) },
+            NoteAct(
+                stringResource(if (note.archived) R.string.ime_notes_unarchive_action else R.string.ime_notes_archive_action),
+                Icons.Outlined.Inventory2,
+            ) { callbacks.onArchive(note.id, !note.archived) },
         )
-        if (!note.locked) add(stringResource(R.string.ime_notes_lock_action) to { callbacks.onLock(note.id) })
-        add(stringResource(CommonR.string.common_delete) to { callbacks.onTrash(note.id) })
+        if (!note.locked) add(NoteAct(stringResource(R.string.ime_notes_lock_action), Icons.Outlined.Lock) { callbacks.onLock(note.id) })
+        add(NoteAct(stringResource(CommonR.string.common_delete), Icons.Outlined.Delete, danger = true) { callbacks.onTrash(note.id) })
     }
     val total = actions.size + if (note.inTrash) 1 else 0
     if (focusRegion) {
         PanelFocusTarget(panel = PanelMode.NOTES, region = FocusRegion.ACTIONS, count = total, columns = total) { index ->
-            if (index < actions.size) actions[index].second() else callbacks.onDeleteForever(note.id)
+            if (index < actions.size) actions[index].action() else callbacks.onDeleteForever(note.id)
         }
     }
     val focusedIndex = if (focusRegion) state.focusedIndex(FocusRegion.ACTIONS) else null
     Row(
         modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (icons) 0.dp else 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        actions.forEachIndexed { index, (label, action) ->
-            ToolPanelChip(
-                label,
-                selected = index == 0 && !note.inTrash,
-                modifier = Modifier.focusRing(focusedIndex == index, kb.chipShape()),
-                onClick = action,
-            )
+        actions.forEachIndexed { index, act ->
+            if (icons) {
+                val tint = when {
+                    act.danger -> androidx.compose.material3.MaterialTheme.colorScheme.error
+                    act.lead -> kb.accent
+                    else -> kb.toolbarIcon
+                }
+                ClipTextActionIcon(act.icon, act.label, tint, act.action)
+            } else {
+                ToolPanelChip(
+                    act.label,
+                    selected = index == 0 && !note.inTrash,
+                    modifier = Modifier.focusRing(focusedIndex == index, kb.chipShape()),
+                    onClick = act.action,
+                )
+            }
         }
         if (note.inTrash) {
+            if (icons) Spacer(Modifier.width(5.dp))
             ConfirmChip(
                 label = stringResource(R.string.ime_notes_delete_forever_action),
                 armed = (confirm as? NotesConfirm.DeleteForever)?.id == note.id,
@@ -1642,6 +1929,8 @@ private fun NotesReadView(
     var showAll by rememberSaveable(note.id) { mutableStateOf(false) }
     val focusedChip = state.focusedIndex(FocusRegion.CHIPS)
     val cardShape = RoundedCornerShape(topStart = ReadCardCorner, topEnd = ReadCardCorner)
+    val scroll = rememberScrollState()
+    val inPage = remember { NoteInPage() }
     Column(Modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -1653,7 +1942,8 @@ private fun NotesReadView(
                 .background(kb.chip.copy(alpha = kb.chip.alpha * 0.55f))
                 .noteTint(look.colour)
                 .chipBorder(kb, cardShape)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
+                .onPlaced { inPage.page = it }
                 .padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -1722,22 +2012,55 @@ private fun NotesReadView(
                     modifier = Modifier.fillMaxWidth().clickable { if (!note.inTrash) callbacks.onEditStart(note.id, null) },
                 )
                 else -> {
-                    val body = remember(note.body, showAll) { if (showAll) note.body else readPrefix(note.body) }
+                    // Opened at a passage (#1099): the body from a few lines
+                    // above it, with a way back to the top.
+                    val from = state.notes.readFrom?.takeIf { state.notes.open == note.id }
+                        ?.coerceIn(0, note.body.length) ?: 0
+                    var fromTop by rememberSaveable(note.id, from) { mutableStateOf(from == 0) }
+                    val start = if (fromTop) 0 else from
+                    val lineShift = remember(note.body, start) { note.body.subSequence(0, start).count { it == '\n' } }
+                    if (start > 0) {
+                        ToolPanelChip(stringResource(R.string.ime_notes_show_from_start_action)) { fromTop = true }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    val body = remember(note.body, showAll, start) {
+                        val rest = if (start > 0) note.body.substring(start) else note.body
+                        if (showAll) rest else readPrefix(rest)
+                    }
                     val editable = !note.inTrash && note.body.length <= NoteEdit.EDITOR_MAX_LENGTH
+                    val noteFiles = androidx.compose.ui.platform.LocalContext.current.filesDir
                     // A long press selects, with Copy, Insert and Ask AI on its bar, as in Wikipedia.
                     val title = note.displayTitle()
                     val askLabel = stringResource(R.string.ime_ask_ai_label_note, title.ifEmpty { stringResource(R.string.ime_notes_untitled) })
                     val ask = remember(title, askLabel) { AskAiSource(AskAiContext.noteSource(title), askLabel) }
                     if (state.settings.notes.renderMarkdown) {
-                        ChatMarkdown(
-                            body,
-                            ChatMarkdownColors(text = kb.modifierKeyText, dim = kb.secondaryText, codeBackground = kb.chip, link = kb.accent),
-                            fontSize = 13.sp,
-                            onTaskToggle = if (note.inTrash) null else ({ task -> callbacks.onTaskToggle(note.id, task.line) }),
-                            onBlockTap = if (editable) ({ block -> callbacks.onEditStart(note.id, block.line) }) else null,
-                            selectable = true,
-                            ask = ask,
-                        )
+                        NoteReadSections(
+                            state = rememberNoteFolds(note.id),
+                            source = note.body,
+                            shown = body,
+                            lineShift = lineShift,
+                            foldOn = state.settings.notes.foldHeadings,
+                            sticky = state.settings.notes.stickyHeadings,
+                            scroll = scroll,
+                            scrolled = { scroll.value - inPage.top() },
+                            inPage = inPage,
+                            // Solid, whatever the theme's glass: the note scrolls under it.
+                            barBackground = kb.popup.copy(alpha = 1f),
+                            barInk = kb.popupText,
+                        ) { folds ->
+                            ChatMarkdown(
+                                body,
+                                ChatMarkdownColors(text = kb.modifierKeyText, dim = kb.secondaryText, codeBackground = kb.chip, link = kb.accent),
+                                fontSize = 13.sp,
+                                onTaskToggle = if (note.inTrash) null else ({ task -> callbacks.onTaskToggle(note.id, task.line + lineShift) }),
+                                onBlockTap = if (editable) ({ block -> callbacks.onEditStart(note.id, block.line + lineShift) }) else null,
+                                selectable = true,
+                                ask = ask,
+                                // The note's own pictures and drawings (#1586), from the phone.
+                                localImage = { url -> com.wasimaster.wmkeyboard.core.notes.NoteAttachments.file(noteFiles, url)?.takeIf { it.isFile } },
+                                folds = folds,
+                            )
+                        }
                     } else {
                         SelectableText(
                             body,
@@ -1747,9 +2070,11 @@ private fun NotesReadView(
                             modifier = Modifier.fillMaxWidth(),
                             ask = ask,
                             onTap = if (editable) ({ callbacks.onEditStart(note.id, null) }) else null,
+                            // Select all is all of the note, not the part shown so far (#1588).
+                            onShowWhole = if (body.length < note.body.length) ({ fromTop = true; showAll = true }) else null,
                         )
                     }
-                    if (!showAll && body.length < note.body.length) {
+                    if (!showAll && body.length < note.body.length - start) {
                         Spacer(Modifier.height(6.dp))
                         ToolPanelChip(stringResource(R.string.ime_notes_show_more_action)) { showAll = true }
                     }
@@ -1879,7 +2204,8 @@ internal fun NoteTagChip(
                 onClick = onClick,
                 onLongClick = onLongClick?.let { { feedback(); it() } },
             )
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .heightIn(min = panelTabHeight())
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (colour != null) {

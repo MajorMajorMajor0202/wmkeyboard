@@ -1,7 +1,8 @@
 package com.wasimaster.wmkeyboard.ime.ui
 
 import android.util.Size
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.annotation.StringRes
 import androidx.camera.core.Camera
 import androidx.camera.core.ImageAnalysis
@@ -34,6 +35,7 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ContentCopy
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Share
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FlashlightOff
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FlashlightOn
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.History
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PhotoLibrary
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,7 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -93,6 +94,14 @@ import com.wasimaster.wmkeyboard.ime.scan.labelRes
 /** A decoded barcode frozen on screen, awaiting insert/copy/rescan. */
 private class ScannedCode(val value: String, @StringRes val formatLabelRes: Int)
 
+/** The codes read before (#1820): what the scanner tells the service, and its button to them. */
+data class ScanHistoryCallbacks(
+    /** A code was read; the service keeps it in the clipboard history when that is on. */
+    val onRead: (String) -> Unit = {},
+    /** Open the clipboard on the codes kept. */
+    val onOpen: () -> Unit = {},
+)
+
 /**
  * Barcode & QR scanner: a live viewfinder that decodes continuously, on
  * the device, with ML Kit or zxing-cpp ([barcodeReader]); the first hit
@@ -107,6 +116,7 @@ internal fun QrScanPanel(
     onInsert: (String) -> Unit,
     onShare: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
+    scans: ScanHistoryCallbacks,
     onRequestPermission: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -137,6 +147,7 @@ internal fun QrScanPanel(
                 onInsert = onInsert,
                 onShare = onShare,
                 onOpenUrl = onOpenUrl,
+                scans = scans,
                 haptics = state.settings.scanner.qrScanHaptics,
                 // A plugin's scan.qr: the user opened the scanner for the
                 // plugin, so the first code read goes straight back to it.
@@ -170,6 +181,7 @@ private fun QrScanContent(
     onInsert: (String) -> Unit,
     onShare: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
+    scans: ScanHistoryCallbacks,
     haptics: Boolean,
     autoInsert: Boolean,
     linkPreviews: Boolean,
@@ -220,8 +232,10 @@ private fun QrScanContent(
         if (pair != null) {
             KdeConnectHub.attach(context)
             if (KdeConnectHub.pairByCode(raw)) pairingWith = pair.name
-        } else if (autoInsert) {
-            onInsert(raw)
+        } else {
+            // A code a plugin asked for is the plugin's, not the history's.
+            if (!com.wasimaster.wmkeyboard.ime.PluginScanWait.active) scans.onRead(raw)
+            if (autoInsert) onInsert(raw)
         }
     }
 
@@ -303,6 +317,7 @@ private fun QrScanContent(
     Box(modifier = Modifier.fillMaxSize()) {
         val code = result
         if (code != null) {
+            HideCameraRail()
             // A scanned code that is a bare URL gets an Open button and,
             // when link previews are on, its page title/description below.
             val url = remember(code) { ClipLinks.asUrl(code.value) }
@@ -483,66 +498,73 @@ private fun QrScanContent(
                 },
         )
 
-        if (zoomRatio > 1.05f) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 10.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
+        // What to do, along the top as on the other scanners, and the zoom under it.
+        Column(
+            modifier = Modifier.align(Alignment.TopCenter),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            HintPill(stringResource(R.string.ime_scanner_qr_hint), Modifier)
+            if (zoomRatio > 1.05f) {
                 Text(
                     stringResource(R.string.ime_scanner_qr_zoom_label, zoomRatio),
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
         }
 
-        Text(
-            stringResource(R.string.ime_scanner_qr_hint),
-            color = Color.White,
-            fontSize = 12.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                // Clear of the picture button in the corner.
-                .padding(start = 60.dp, end = 60.dp, bottom = 10.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.Black.copy(alpha = 0.35f))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-        )
-        Box(modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)) {
-            CameraChipButton(
-                icon = Icons.Outlined.PhotoLibrary,
-                description = stringResource(R.string.ime_scanner_qr_picture_desc),
-                active = false,
-            ) {
-                feedback()
-                runCatching { FilePicks.open(context, FilePickRequest.QrPicture) }
-            }
+        // The button to past scans (#1820), once there is one to go to.
+        val scanTag = stringResource(R.string.ime_clip_tag_scan)
+        val keeping = state.settings.scanner.qrScanKeep && state.settings.clipboard.history
+        val hasScans = keeping && remember(state.clipboardItems, scanTag) {
+            state.clipboardItems.any { clip -> clip.tags.any { it.equals(scanTag, ignoreCase = true) } }
         }
+        ScannerControlRow(
+            start = {
+                if (camera?.cameraInfo?.hasFlashUnit() == true) {
+                    CameraChipButton(
+                        icon = if (torchOn) Icons.Outlined.FlashlightOn else Icons.Outlined.FlashlightOff,
+                        description = stringResource(R.string.ime_scanner_torch_desc),
+                        active = torchOn,
+                    ) {
+                        feedback()
+                        torchOn = !torchOn
+                        camera?.cameraControl?.enableTorch(torchOn)
+                    }
+                }
+            },
+            end = {
+                CameraChipButton(
+                    icon = Icons.Outlined.PhotoLibrary,
+                    description = stringResource(R.string.ime_scanner_qr_picture_desc),
+                    active = false,
+                ) {
+                    feedback()
+                    runCatching { FilePicks.open(context, FilePickRequest.QrPicture) }
+                }
+                if (hasScans) {
+                    CameraChipButton(
+                        icon = Icons.Outlined.History,
+                        description = stringResource(R.string.ime_scanner_qr_history_desc),
+                        active = false,
+                    ) {
+                        feedback()
+                        scans.onOpen()
+                    }
+                }
+            },
+        )
         if (readingPicture) {
             Box(
                 modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)),
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(color = Color.White)
-            }
-        }
-        if (camera?.cameraInfo?.hasFlashUnit() == true) {
-            Box(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
-                CameraChipButton(
-                    icon = if (torchOn) Icons.Outlined.FlashlightOn else Icons.Outlined.FlashlightOff,
-                    description = stringResource(R.string.ime_scanner_torch_desc),
-                    active = torchOn,
-                ) {
-                    feedback()
-                    torchOn = !torchOn
-                    camera?.cameraControl?.enableTorch(torchOn)
-                }
             }
         }
     }

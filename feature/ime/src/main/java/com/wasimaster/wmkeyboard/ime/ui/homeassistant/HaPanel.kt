@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +56,7 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.StarBorder
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.VisibilityOff
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.FocusRegion
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
@@ -71,7 +72,6 @@ import com.wasimaster.wmkeyboard.ime.ui.FullBleedTool
 import com.wasimaster.wmkeyboard.ime.ui.LocalKbTheme
 import com.wasimaster.wmkeyboard.ime.ui.PanelFocusTarget
 import com.wasimaster.wmkeyboard.ime.ui.PanelUndoBar
-import com.wasimaster.wmkeyboard.ime.ui.SearchQueryText
 import com.wasimaster.wmkeyboard.ime.ui.ToolCircle
 import com.wasimaster.wmkeyboard.ime.ui.ToolPanelChip
 import com.wasimaster.wmkeyboard.ime.ui.cardShape
@@ -82,6 +82,11 @@ import com.wasimaster.wmkeyboard.ime.ui.clock.EmptyState
 import com.wasimaster.wmkeyboard.ime.ui.clock.PillButton
 import com.wasimaster.wmkeyboard.ime.ui.focusRing
 import com.wasimaster.wmkeyboard.ime.ui.frostGlass
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelField
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderChips
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderGap
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelHeaderField
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelTabHeight
 import com.wasimaster.wmkeyboard.ime.ui.swipeTabs
 
 /**
@@ -168,14 +173,7 @@ private fun undoText(undo: HaUndo): String = when (undo) {
 private fun RowScope.TabsHeader(state: KeyboardUiState, ui: HaUi, animate: Boolean, act: (HaAction) -> Unit) {
     val kb = LocalKbTheme.current
     val focused = state.focusedIndex(FocusRegion.CHIPS)
-    Row(
-        modifier = Modifier
-            .weight(1f)
-            .horizontalScroll(rememberScrollState()),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Spacer(Modifier.width(2.dp))
+    PanelHeaderChips {
         if (ui.enabled && ui.hasToken) {
             ui.tabs.forEachIndexed { i, tab ->
                 TabChip(
@@ -188,7 +186,6 @@ private fun RowScope.TabsHeader(state: KeyboardUiState, ui: HaUi, animate: Boole
                 )
             }
         }
-        Spacer(Modifier.width(2.dp))
     }
     if (ui.enabled && ui.hasToken) {
         ToolCircle(
@@ -197,6 +194,7 @@ private fun RowScope.TabsHeader(state: KeyboardUiState, ui: HaUi, animate: Boole
             active = ui.searchOpen,
             tint = kb.toolbarIcon,
         ) { act(HaAction.SearchOpen) }
+        PanelHeaderGap()
     }
     ToolCircle(
         slot = IconSlots.forTool(ToolbarTool.SETTINGS),
@@ -250,7 +248,8 @@ private fun TabChip(label: String, selected: Boolean, count: Int, star: Boolean,
             .chipBorder(kb, shape)
             .focusRing(focused, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .heightIn(min = panelTabHeight())
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val fg = if (selected) kb.chipActiveText else kb.chipText
@@ -270,7 +269,6 @@ private fun TabChip(label: String, selected: Boolean, count: Int, star: Boolean,
 @Composable
 private fun RowScope.TypingHeader(entry: HaTextEntry, act: (HaAction) -> Unit) {
     val kb = LocalKbTheme.current
-    val shape = kb.cardShape()
     val placeholder = stringResource(
         when (entry.field) {
             HaTextField.SEARCH -> R.string.ime_ha_search_hint
@@ -279,27 +277,14 @@ private fun RowScope.TypingHeader(entry: HaTextEntry, act: (HaAction) -> Unit) {
             HaTextField.VALUE -> R.string.ime_ha_value_hint
         },
     )
-    Row(
-        modifier = Modifier
-            .weight(1f)
-            .padding(start = 6.dp, end = 4.dp)
-            .clip(shape)
-            .frostGlass(kb, shape, FrostSurface.CHIPS)
-            .background(kb.chip)
-            .chipBorder(kb, shape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SearchQueryText(
-            query = entry.text,
-            placeholder = placeholder,
-            active = true,
-            textColor = kb.suggestionText,
-            placeholderColor = kb.secondaryText,
-            fontSize = 13.sp,
-            modifier = Modifier.weight(1f),
-        )
-    }
+    PanelField(
+        query = entry.text,
+        placeholder = placeholder,
+        active = true,
+        textColor = kb.suggestionText,
+        placeholderColor = kb.secondaryText,
+        modifier = panelHeaderField(),
+    )
     val label = when (entry.field) {
         HaTextField.SEARCH -> stringResource(R.string.ime_ha_done)
         HaTextField.ASSIST -> stringResource(R.string.ime_ha_assist_send_desc)
@@ -308,7 +293,7 @@ private fun RowScope.TypingHeader(entry: HaTextEntry, act: (HaAction) -> Unit) {
     ToolPanelChip(label, selected = true) {
         act(if (entry.field == HaTextField.SEARCH) HaAction.SearchClose else HaAction.TextDone)
     }
-    Spacer(Modifier.width(4.dp))
+    PanelHeaderGap()
 }
 
 // ---- Body -------------------------------------------------------------------------
@@ -374,6 +359,7 @@ private fun SkeletonGrid(animate: Boolean) {
                             .weight(1f)
                             .height(64.dp)
                             .clip(kb.cardShape())
+                            .frostGlass(kb, kb.cardShape(), FrostSurface.CARDS)
                             .background(kb.chip.copy(alpha = kb.chip.alpha * (0.35f + 0.2f * alpha))),
                     )
                 }

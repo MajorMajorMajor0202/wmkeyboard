@@ -36,7 +36,11 @@ enum class ProviderTool(val id: String, val modes: List<ChainMode>, @StringRes v
 
     /** The smart home panel: every home on the list is connected at once, in list order. */
     SMART_HOME("smart_home", listOf(ChainMode.MIX), R.string.core_tools_provider_tool_smart_home),
-    /** The OCR tool's online readers, asked when its engine is Online. The on-device engines stay a setting. */
+    /**
+     * The OCR tool's readers: the engines on the phone and the online ones,
+     * in one list. The first that is on reads; the online ones also stand in
+     * for each other in order, or are picked in the panel.
+     */
     OCR("ocr", listOf(ChainMode.FALLBACK, ChainMode.PICK), R.string.core_tools_provider_tool_ocr),
 
     /** The camera tool's Translate button (#727): the photo comes back with its text translated. */
@@ -213,6 +217,25 @@ data class CredentialSpec(
 
         /** The [ProviderCredential.extra] key a [secret] is kept under. */
         const val SECRET = "secret"
+
+        /**
+         * The [ProviderCredential.extra] keys an AI row's own sampling is kept
+         * under (Telegram 13475), as typed; absent for the service's default.
+         * See [samplingValue].
+         */
+        const val TEMPERATURE = "temperature"
+        const val TOP_P = "top_p"
+
+        /** The highest temperature a row may ask for: what OpenAI and Gemini take. */
+        const val MAX_TEMPERATURE = 2.0
+
+        /**
+         * [extra]'s [key] as a sampling value: a number from 0 to [max], or
+         * null for the service's own default. A comma counts as the decimal
+         * point, as many keyboards type it.
+         */
+        fun samplingValue(extra: Map<String, String>, key: String, max: Double): Double? =
+            extra[key]?.trim()?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 && it <= max }
     }
 }
 
@@ -407,6 +430,17 @@ object ProviderTypes {
         R.string.core_tools_provider_lingva, R.string.core_tools_provider_lingva_desc,
         CredentialSpec(url = Need.REQUIRED), multiInstance = true, freeSoftware = true,
     )
+    /**
+     * WM Translate, the family's translation app, when it is installed: the
+     * text goes to it and its own providers answer, with its glossaries and
+     * its guard on personal details ([SiblingTranslate]). An online kind on
+     * purpose, so it never joins a saved list by itself; without the app
+     * installed it does not answer and the next row is asked.
+     */
+    val WM_TRANSLATE = ProviderType(
+        "wmtranslate", setOf(ProviderTool.TRANSLATE),
+        R.string.core_tools_provider_wmtranslate, R.string.core_tools_provider_wmtranslate_desc,
+    )
     val TRANSLITE = ProviderType(
         "translite", setOf(ProviderTool.TRANSLATE),
         R.string.core_tools_provider_translite, R.string.core_tools_provider_translite_desc,
@@ -423,6 +457,30 @@ object ProviderTypes {
         CredentialSpec(url = Need.REQUIRED), multiInstance = true, freeSoftware = true,
         toolDescRes = mapOf(ProviderTool.PHOTO_TRANSLATE to R.string.core_tools_provider_rens_translate_desc),
     )
+
+    /**
+     * The OCR tool's engines on the phone as rows of its list: the automatic
+     * one (ML Kit where it has the script, else Tesseract or PaddleOCR, as
+     * the build carries them), and ML Kit and Tesseract by name.
+     */
+    val OCR_ON_DEVICE = ProviderType(
+        "ocr_on_device", setOf(ProviderTool.OCR),
+        R.string.core_tools_provider_ocr_on_device, R.string.core_tools_provider_ocr_on_device_desc,
+        onDevice = true,
+    )
+    val OCR_ML_KIT = ProviderType(
+        "ocr_mlkit", setOf(ProviderTool.OCR),
+        R.string.core_tools_provider_ocr_mlkit, R.string.core_tools_provider_ocr_mlkit_desc,
+        onDevice = true,
+    )
+    val OCR_TESSERACT = ProviderType(
+        "ocr_tesseract", setOf(ProviderTool.OCR),
+        R.string.core_tools_provider_ocr_tesseract, R.string.core_tools_provider_ocr_tesseract_desc,
+        onDevice = true, freeSoftware = true,
+    )
+
+    /** The OCR rows that read on the phone. */
+    val OCR_ENGINES: Set<String> by lazy { setOf(OCR_ON_DEVICE.id, OCR_ML_KIT.id, OCR_TESSERACT.id) }
 
     /** A model that reads images through an OpenAI-compatible API (#469), the OCR tool's first online reader. */
     val VISION_OCR = ProviderType(
@@ -512,7 +570,8 @@ object ProviderTypes {
     val SEARXNG = ProviderType(
         "searxng", setOf(ProviderTool.SEARCH),
         R.string.core_tools_provider_searxng, R.string.core_tools_provider_searxng_desc,
-        CredentialSpec(url = Need.REQUIRED), multiInstance = true, freeSoftware = true, selfHosted = true,
+        // The key is for an instance behind a login: user:password, or a proxy's token.
+        CredentialSpec(url = Need.REQUIRED, key = Need.OPTIONAL), multiInstance = true, freeSoftware = true, selfHosted = true,
     )
     val TAVILY = ProviderType(
         "tavily", setOf(ProviderTool.SEARCH),
@@ -528,6 +587,72 @@ object ProviderTypes {
         R.string.core_tools_provider_mwmbl, R.string.core_tools_provider_mwmbl_desc,
         freeSoftware = true,
     )
+    /** Wiby: the small, old-style web, keyless; its About page invites apps to use its JSON output. */
+    val WIBY = ProviderType(
+        "wiby", setOf(ProviderTool.SEARCH),
+        R.string.core_tools_provider_wiby, R.string.core_tools_provider_wiby_desc,
+        freeSoftware = true,
+    )
+
+    /**
+     * Marginalia Search: independent, non-commercial sites first. A key is
+     * optional: without one the shared `public` key is used, which is often
+     * rate-limited, and a free non-commercial key comes by e-mail.
+     */
+    val MARGINALIA = ProviderType(
+        "marginalia", setOf(ProviderTool.SEARCH),
+        R.string.core_tools_provider_marginalia, R.string.core_tools_provider_marginalia_desc,
+        CredentialSpec(key = Need.OPTIONAL), freeSoftware = true,
+    )
+
+    /** Wikipedia's own article search, keyless, in the Wikipedia tool's language. */
+    val WIKIPEDIA_SEARCH = ProviderType(
+        "wikipedia_search", setOf(ProviderTool.SEARCH),
+        R.string.core_tools_provider_wikipedia_search, R.string.core_tools_provider_wikipedia_search_desc,
+        freeSoftware = true,
+    )
+
+    /**
+     * A provider a plugin offers ([PluginProviders]): one row per provider,
+     * keyed by its `plugin:<id>/<tool>/<provider>` credential id, named by
+     * the plugin. Never added on its own: the add sheet offers each plugin's
+     * rows by name, since a row sends the request to the plugin's hosts.
+     */
+    val PLUGIN = ProviderType(
+        "plugin",
+        setOf(
+            ProviderTool.SEARCH, ProviderTool.TRANSLATE, ProviderTool.DICTIONARY, ProviderTool.SYNONYMS,
+            ProviderTool.VOCAB_AUTOFILL, ProviderTool.CURRENCY_FIAT, ProviderTool.CURRENCY_CRYPTO, ProviderTool.GRAMMAR,
+            ProviderTool.GIF, ProviderTool.STICKER,
+            ProviderTool.OCR, ProviderTool.MUSIC, ProviderTool.VOICE,
+        ),
+        R.string.core_tools_provider_plugin, R.string.core_tools_provider_plugin_desc,
+        multiInstance = true,
+    )
+
+    /**
+     * The keyboard's own metasearch: Mwmbl, Marginalia, Wikipedia and Wiby
+     * asked at once and merged on the phone, Commons for pictures. Nothing
+     * to set up, so it is the search list's last row from the start, and
+     * the row a list saved before it existed gains.
+     */
+    val METASEARCH = ProviderType(
+        "metasearch", setOf(ProviderTool.SEARCH),
+        R.string.core_tools_provider_metasearch, R.string.core_tools_provider_metasearch_desc,
+        freeSoftware = true,
+    )
+
+    /**
+     * The phone's browser (#1383): the query is handed to the default
+     * browser's own search and the keyboard does nothing more. Never asked
+     * by the AI's search tools, which need results back.
+     */
+    val BROWSER = ProviderType(
+        "browser", setOf(ProviderTool.SEARCH),
+        R.string.core_tools_provider_browser, R.string.core_tools_provider_browser_desc,
+        onDevice = true,
+    )
+
     val BRAVE = ProviderType(
         "brave", setOf(ProviderTool.SEARCH),
         R.string.core_tools_provider_brave, R.string.core_tools_provider_brave_desc,
@@ -672,7 +797,8 @@ object ProviderTypes {
     /** Any other service with OpenAI's chat shape: OpenRouter, Groq, Mistral, a gateway at home. */
     val OPENAI_COMPATIBLE = ProviderType(
         "openai_compatible", AI, R.string.core_tools_provider_openai_compatible, R.string.core_tools_provider_openai_compatible_desc,
-        CredentialSpec(key = Need.OPTIONAL, url = Need.REQUIRED, model = true, modelRequired = true), multiInstance = true,
+        CredentialSpec(key = Need.OPTIONAL, url = Need.REQUIRED, model = true, modelRequired = true, path = true),
+        multiInstance = true,
     )
 
     /**
@@ -727,6 +853,12 @@ object ProviderTypes {
         onDevice = true, freeSoftware = true,
     )
 
+    /** Alibaba's Qwen3-ASR (#1437): 30 languages and 22 Chinese dialects in one model, punctuated. */
+    val QWEN3 = ProviderType(
+        "qwen3", VOICE, R.string.core_tools_provider_qwen3, R.string.core_tools_provider_qwen3_desc,
+        onDevice = true, freeSoftware = true,
+    )
+
     /** Alpha Cephei's Vosk (#1165): small Kaldi models, one per language. */
     val VOSK = ProviderType(
         "vosk", VOICE, R.string.core_tools_provider_vosk, R.string.core_tools_provider_vosk_desc,
@@ -737,6 +869,18 @@ object ProviderTypes {
     val TRANSCRIPTION_SERVER = ProviderType(
         "transcription_server", VOICE, R.string.core_tools_provider_transcription_server, R.string.core_tools_provider_transcription_server_desc,
         CredentialSpec(key = Need.OPTIONAL, url = Need.REQUIRED, model = true, path = true), multiInstance = true, selfHosted = true,
+    )
+
+    /**
+     * Google's Gemini 3.5 Transcribe (`GeminiTranscribe`): smart transcription
+     * that takes out filler words and spoken corrections, and edits what was
+     * just dictated when told to. The model field picks a whole clip at a
+     * time (blank, `gemini-3.5-transcribe`) or the words as they are said
+     * (`gemini-3.5-transcribe-live`). Borrows the AI tool's Gemini key.
+     */
+    val GEMINI_TRANSCRIBE = ProviderType(
+        "gemini_transcribe", VOICE, R.string.core_tools_provider_gemini_transcribe, R.string.core_tools_provider_gemini_transcribe_desc,
+        CredentialSpec(key = Need.OPTIONAL, model = true), keyFrom = "gemini",
     )
 
     // ---- Grammar.
@@ -937,13 +1081,22 @@ object ProviderTypes {
             MOONSHINE.id to "moonshine",
             SHERPA.id to "sherpa",
             OMNILINGUAL.id to "omnilingual",
+            QWEN3.id to "qwen3",
             VOSK.id to "vosk",
             TRANSCRIPTION_SERVER.id to ENGINE_SERVER,
+            GEMINI_TRANSCRIBE.id to ENGINE_GEMINI,
+            // A plugin's voice row is asked the way a server is: the clip,
+            // whole, after the user stops ([TranscriptionClient]). After the
+            // server, so the server is what "server" means to voiceType.
+            PLUGIN.id to ENGINE_SERVER,
         )
     }
 
     const val ENGINE_SYSTEM = "system"
     const val ENGINE_SERVER = "server"
+
+    /** Gemini 3.5 Transcribe, the voice list's [GEMINI_TRANSCRIBE] row. */
+    const val ENGINE_GEMINI = "gemini"
 
     /** The voice type that runs [engine], or null for an engine id this build does not know. */
     fun voiceType(engine: String): ProviderType? =
@@ -951,22 +1104,24 @@ object ProviderTypes {
 
     val all: List<ProviderType> = listOf(
         KLIPY, GIPHY, COMMONS, GIFCITIES, OFFLINE_GIFS, STICKER_PACKS,
-        ML_KIT, BERGAMOT, NLLB, TRANSLATE_SERVER, DEEPL, LIBRETRANSLATE, MOZHI, SIMPLYTRANSLATE, LINGVA, TRANSLITE, GOOGLE_TRANSLATE,
+        ML_KIT, BERGAMOT, NLLB, TRANSLATE_SERVER, DEEPL, LIBRETRANSLATE, MOZHI, SIMPLYTRANSLATE, LINGVA, TRANSLITE, GOOGLE_TRANSLATE, WM_TRANSLATE,
         VOCAB_PACKS, WIKTIONARY, WIKTIONARY_REST, DICTIONARY_API, OFFLINE_WIKTIONARY, OFFLINE_WORDNET, OFFLINE_BENGALI, OFFLINE_LANGUAGES,
         IMPORTED_DICTIONARIES, URBAN_DICTIONARY,
         DATAMUSE, SIMILAR_WORDS,
-        SEARXNG, TAVILY, BRAVE, MWMBL,
+        SEARXNG, TAVILY, BRAVE, MWMBL, WIBY, MARGINALIA, WIKIPEDIA_SEARCH, METASEARCH, BROWSER,
         UNSPLASH, PEXELS,
         ER_API, FRANKFURTER, ALLRATESTODAY, COINBASE, CURRENCY_API, COINGECKO,
         HOME_ASSISTANT, GOOGLE_HOME, SMARTTHINGS, HUE, OPENHAB, TUYA, SWITCHBOT,
-        VISION_OCR, RENS,
+        OCR_ON_DEVICE, OCR_ML_KIT, OCR_TESSERACT, VISION_OCR, RENS,
         ANTHROPIC, OPENAI, GEMINI, XAI, DEEPSEEK, BRAVE_ANSWERS, PRIVATEMODE, OLLAMA, LM_STUDIO, OPENAI_COMPATIBLE, ON_DEVICE_AI,
-        SYSTEM_RECOGNIZER, WHISTLE, WHISPER, ASR4ALL, PARAKEET, MOONSHINE, SHERPA, OMNILINGUAL, VOSK, TRANSCRIPTION_SERVER,
+        SYSTEM_RECOGNIZER, WHISTLE, WHISPER, ASR4ALL, PARAKEET, MOONSHINE, SHERPA, OMNILINGUAL, QWEN3, VOSK,
+        TRANSCRIPTION_SERVER, GEMINI_TRANSCRIBE,
         HARPER, LANGUAGETOOL,
         ON_DEVICE_IMAGE, POLLINATIONS, AI_HORDE, OPENAI_IMAGE, GEMINI_IMAGE, XAI_IMAGE, STABILITY, BFL, RECRAFT,
         REPLICATE, FAL, TOGETHER, HUGGING_FACE, CLOUDFLARE_AI, AUTOMATIC1111, COMFYUI, OPENAI_COMPATIBLE_IMAGE,
         AUDD, ACRCLOUD, AUDIOTAG, RAPID_SHAZAM, MUSIC_SERVER,
         CLOUDFLARE_SPEED, LIBRESPEED,
+        PLUGIN,
     )
 
     private val byId: Map<String, ProviderType> = all.associateBy { it.id }
@@ -1092,6 +1247,7 @@ data class ProviderChain(
     fun withNewTypes(tool: ProviderTool): ProviderChain {
         if (known.isEmpty()) return this
         if (tool == ProviderTool.TRANSLATE) return withNewDeviceEngines()
+        if (tool == ProviderTool.SEARCH) return withNewMetasearch()
         if (tool !in APPENDING) return this
         val added = ProviderTypes.serving(tool)
             .filter { it.id !in known && it.credential.none && !it.multiInstance }
@@ -1106,6 +1262,19 @@ data class ProviderChain(
      * at the end of the list Automatic would never reach it. Text sent to
      * the phone goes nowhere, so this cannot break a "my server only" list.
      */
+    /**
+     * A search list saved before the keyboard had its own metasearch gains
+     * it at the end, on: a backup behind whatever the user set up, so a key
+     * that runs out or a server that is down no longer leaves search with
+     * nothing. Only that row; the single engines it asks stay for the user
+     * to add.
+     */
+    private fun withNewMetasearch(): ProviderChain {
+        val type = ProviderTypes.METASEARCH
+        if (type.id in known || entries.any { it.typeId == type.id }) return this
+        return copy(entries = entries + ProviderEntry(type.id))
+    }
+
     private fun withNewDeviceEngines(): ProviderChain {
         val added = ProviderTypes.serving(ProviderTool.TRANSLATE)
             .filter { it.onDevice && it.id !in known }

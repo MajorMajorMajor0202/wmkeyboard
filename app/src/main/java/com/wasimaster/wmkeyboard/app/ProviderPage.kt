@@ -4,6 +4,7 @@ import com.wasimaster.wmkeyboard.core.settings.TavilyDepth
 import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.Composable
 import com.wasimaster.wmkeyboard.core.tools.SearxClient
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.produceState
@@ -14,7 +15,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.endpoints.ServiceEndpoint
 import com.wasimaster.wmkeyboard.core.homeassistant.backend.HomeKind
@@ -130,6 +130,13 @@ internal val ProviderEndpoints: Map<String, List<ServiceEndpoint>> = mapOf(
     ProviderTypes.BRAVE.id to listOf(ServiceEndpoint.BRAVE_SEARCH),
     ProviderTypes.TAVILY.id to listOf(ServiceEndpoint.TAVILY),
     ProviderTypes.MWMBL.id to listOf(ServiceEndpoint.MWMBL),
+    ProviderTypes.WIBY.id to listOf(ServiceEndpoint.WIBY),
+    ProviderTypes.MARGINALIA.id to listOf(ServiceEndpoint.MARGINALIA),
+    ProviderTypes.WIKIPEDIA_SEARCH.id to listOf(ServiceEndpoint.WIKIPEDIA),
+    ProviderTypes.METASEARCH.id to listOf(
+        ServiceEndpoint.MWMBL, ServiceEndpoint.MARGINALIA, ServiceEndpoint.WIKIPEDIA, ServiceEndpoint.WIBY,
+        ServiceEndpoint.OPENVERSE,
+    ),
     ProviderTypes.UNSPLASH.id to listOf(ServiceEndpoint.UNSPLASH),
     ProviderTypes.PEXELS.id to listOf(ServiceEndpoint.PEXELS),
     ProviderTypes.WIKTIONARY.id to listOf(ServiceEndpoint.KAIKKI),
@@ -228,6 +235,7 @@ internal fun ProviderPage(
                         ),
                         checked = row.entry.enabled,
                         icon = Icons.Outlined.ToggleOn,
+                        info = stringResource(R.string.providers_page_on_info),
                     ) { on ->
                         save(ProviderEdits.setChain(tool, settings.value.providerChain(tool, env).toggled(row.key, on)))
                     }
@@ -246,13 +254,13 @@ internal fun ProviderPage(
         // The kind's own settings: what used to be appended to the tool's page.
         ProviderOwnSettings(repository, settings, tool, type, row, onNavigate)
         // What a paid service has cost so far (#1135).
-        if (row != null) ProviderUsageGroup(row, tool)
+        if (row != null) ProviderUsageGroup(row, tool, onNavigate)
         ServerFieldsGroup(repository, settings, endpoints = ProviderEndpoints[type.id].orEmpty(), level = SettingLevel.ADVANCED)
         val usedBy = settings.watch { s ->
             row?.let { ProviderEdits.usedBy(s, it.entry.credentialKey, tool, env) }.orEmpty()
         }
         SettingsGroup {
-            item(visible = usedBy.isNotEmpty()) {
+            item(visible = usedBy.isNotEmpty(), waitsOnSetting = false) {
                 WmRow(
                     title = stringResource(R.string.providers_page_used_by_title),
                     subtitle = usedBy.joinToString(", ") { context.getString(it.labelRes) },
@@ -343,12 +351,15 @@ internal fun ProviderOwnSettings(
         }
         ProviderTypes.WHISTLE.id -> if (WhistleEngine.shipped) WhistleModelManager(settings)
         ProviderTypes.ASR4ALL.id, ProviderTypes.PARAKEET.id, ProviderTypes.MOONSHINE.id,
-        ProviderTypes.SHERPA.id, ProviderTypes.OMNILINGUAL.id, ProviderTypes.VOSK.id,
+        ProviderTypes.SHERPA.id, ProviderTypes.OMNILINGUAL.id, ProviderTypes.QWEN3.id, ProviderTypes.VOSK.id,
         -> EtEngine.byId(type.id)?.takeIf { it.runtimeShipped }?.let {
             EtModelManager(it, settings)
-            if (it == EtEngine.SHERPA) SherpaCustomModels(settings)
+            // Models of the user's own, from files or Hugging Face (#1005, #1437).
+            if (it.takesCustomModels) EtCustomModelsGroup(it, settings)
             // How long Asr4All looks ahead before it writes (#1322).
             if (it == EtEngine.ASR4ALL) Asr4AllTierGroup(repository, settings)
+            // Parakeet Ultra past 50 seconds, cut at its own pauses (#1173).
+            if (it == EtEngine.PARAKEET) ParakeetUltraHeadGroup(settings)
             // Where the engine's phrase ends, next to the engine (#1174).
             if (it.live) VoicePhraseEndGroup(repository, settings)
         }
@@ -377,14 +388,38 @@ internal fun ProviderOwnSettings(
         ProviderTypes.OFFLINE_WORDNET.id -> OfflineDictionariesGroup(settings, listOf(OfflineDictionaryCatalog.OEWN))
         ProviderTypes.OFFLINE_BENGALI.id ->
             OfflineDictionariesGroup(settings, listOf(OfflineDictionaryCatalog.BENGALI_WIKTIONARY))
-        ProviderTypes.OFFLINE_LANGUAGES.id -> OfflineDictionariesGroup(settings, OfflineDictionaryCatalog.LANGUAGES)
+        ProviderTypes.OFFLINE_LANGUAGES.id -> {
+            OfflineDictionariesGroup(settings, OfflineDictionaryCatalog.LANGUAGES)
+            DictCcGroup()
+        }
         ProviderTypes.IMPORTED_DICTIONARIES.id -> ImportedDictionariesGroup()
         // ---- The speed test: a LibreSpeed row picks its server from the public list.
         ProviderTypes.LIBRESPEED.id -> LibreSpeedServerSettings(repository, settings, row)
         // ---- AI: the model on the phone, and the headers a service is sent with (#648).
         ProviderTypes.ON_DEVICE_AI.id -> LocalLlmModelManager(repository, settings)
+        ProviderTypes.BRAVE_ANSWERS.id -> {
+            BraveResearchGroup(repository, settings)
+            AiProviderHeadersGroup(repository, settings, AiProvider.BRAVE)
+        }
         else -> if (tool == ProviderTool.AI) {
             AiProviders.of(type.id)?.takeIf { it != AiProvider.ON_DEVICE }?.let { AiProviderHeadersGroup(repository, settings, it) }
+        }
+    }
+}
+
+/** Brave's research mode (`enable_research`), on the Brave row's own page. */
+@Composable
+private fun BraveResearchGroup(repository: SettingsRepository, settings: LiveSettings) {
+    val scope = rememberCoroutineScope()
+    SettingsGroup(level = SettingLevel.STANDARD) {
+        item {
+            ToggleSetting(
+                R.string.tooldetail_brave_research_title,
+                stringResource(R.string.tooldetail_brave_research_subtitle),
+                settings.watch { it.ai.braveResearch },
+                info = stringResource(R.string.tooldetail_brave_research_info),
+                default = SettingsDefaults.ai.braveResearch,
+            ) { on -> scope.launch { repository.setAiBraveResearch(on) } }
         }
     }
 }
@@ -454,11 +489,12 @@ private fun KlipyMemesSettings(repository: SettingsRepository, settings: LiveSet
 private fun SearxSettings(repository: SettingsRepository, settings: LiveSettings, row: ResolvedProvider?) {
     val scope = rememberCoroutineScope()
     val instance = row?.url.orEmpty()
-    val listed by produceState<List<String>?>(null, instance) {
+    val key = row?.apiKey.orEmpty()
+    val listed by produceState<List<String>?>(null, instance, key) {
         value = if (instance.isBlank()) {
             null
         } else {
-            withContext(Dispatchers.IO) { runCatching { SearxClient.categories(instance) }.getOrNull() }
+            withContext(Dispatchers.IO) { runCatching { SearxClient.categories(instance, key) }.getOrNull() }
                 ?.takeIf { it.isNotEmpty() }
         }
     }
@@ -536,6 +572,7 @@ private fun WhisperOfflineSettings(repository: SettingsRepository, settings: Liv
                 stringResource(R.string.voice_translate_subtitle),
                 settings.watch { it.whisper.translate },
                 default = SettingsDefaults.whisper.translate,
+                info = stringResource(R.string.voice_translate_info),
             ) { scope.launch { repository.setWhisperTranslate(it) } }
         }
     }

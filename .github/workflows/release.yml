@@ -2,6 +2,15 @@ name: Release
 
 # Tag a commit `v0.3.0` and push it. The tag must match wmkb.versionName in
 # gradle.properties or the first job stops the run.
+#
+# A version with a pre-release suffix (`0.6.8rc1`, `0.7.0-beta.2`) is a
+# pre-release: GitHub only, marked as one and never "latest", so the in-app
+# updater offers it only to people who turned on "Include pre-releases". Play
+# is not uploaded to, the linked issues are not commented on (the stable
+# release tells them), the bug report form keeps asking for the stable
+# version, and Telegram gets it in the beta testing topic instead of the
+# announcements one. It still needs its own wmkb.versionCode, one above the
+# last release, so it installs over it; the stable release takes the next.
 on:
   push:
     tags: ['v*']
@@ -25,6 +34,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       buildable: ${{ steps.v.outputs.buildable }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
       - id: v
@@ -44,6 +54,13 @@ jobs:
           fi
           echo "buildable=true" >> "$GITHUB_OUTPUT"
           echo "version=$declared" >> "$GITHUB_OUTPUT"
+          # Plain X.Y.Z is a release; anything after it (rc1, -beta.2) is not.
+          if echo "$declared" | grep -qE '^[0-9]+(\.[0-9]+)*$'; then
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$declared is a pre-release: GitHub and the Telegram beta topic only"
+          fi
           if [ "${{ github.ref_type }}" = 'tag' ]; then
             tag='${{ github.ref_name }}'
             if [ "v$declared" != "$tag" ]; then
@@ -698,12 +715,165 @@ jobs:
           path: build/resource-ids.txt
           retention-days: 30
 
+  # The BOOX build is the standard online English build plus Onyx's raw-pen
+  # backend. Its project-wide flag needs a separate Gradle invocation and
+  # runner, just like no-internet. The BOOX repository and proprietary SDK are
+  # confined to this job; no other release job sets wmkb.enableOnyxPen.
+  #
+  # The BOOX APK is an optional release asset: a failure in its repository,
+  # build or checks leaves it out of the release instead of holding back every
+  # other build. `ready` is what tells the publish job whether artifacts exist;
+  # job-level continue-on-error alone would also report failed builds as usable.
+  boox:
+    name: BOOX APK
+    needs: [verify, apks]
+    if: needs.verify.outputs.buildable == 'true'
+    continue-on-error: true
+    outputs:
+      ready: ${{ steps.collect.outcome }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      # Onyx's SDK adds resources. Seed aapt2 with the standard English IDs so
+      # the interface language packs cut against that build fit this one too.
+      # Keep the input: `collect` verifies that every standard ID survived,
+      # while allowing the new IDs Onyx and EasyPermissions add at the end.
+      - uses: actions/download-artifact@v8
+        with:
+          name: resource-ids-standard
+          path: standard-ids
+
+      - name: Restore keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KEYSTORE_BASE64 is not set. Release builds must be signed."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+
+      - name: Build the BOOX APK
+        id: build
+        env:
+          RELEASE_STORE_FILE: release.keystore
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          WMKB_ENABLE_PLAY_STORE: 'false'
+          WMKB_ENABLE_GMS: 'true'
+          WMKB_SPLIT_APKS: 'true'
+          WMKB_KEYMAN_LAYOUT_PACK: 'true'
+          WMKB_KLIPY_API_KEY: ${{ secrets.WMKB_KLIPY_API_KEY }}
+          WMKB_GIPHY_API_KEY: ${{ secrets.WMKB_GIPHY_API_KEY }}
+          WMKB_BRAVE_API_KEY: ${{ secrets.WMKB_BRAVE_API_KEY }}
+          WMKB_TRANSLATE_API_KEY: ${{ secrets.WMKB_TRANSLATE_API_KEY }}
+          WMKB_UNSPLASH_API_KEY: ${{ secrets.WMKB_UNSPLASH_API_KEY }}
+          WMKB_PEXELS_API_KEY: ${{ secrets.WMKB_PEXELS_API_KEY }}
+          WMKB_DROPBOX_APP_KEY: ${{ secrets.WMKB_DROPBOX_APP_KEY }}
+          WMKB_ONEDRIVE_CLIENT_ID: ${{ secrets.WMKB_ONEDRIVE_CLIENT_ID }}
+          WMKB_BOX_CLIENT_ID: ${{ secrets.WMKB_BOX_CLIENT_ID }}
+          WMKB_BOX_CLIENT_SECRET: ${{ secrets.WMKB_BOX_CLIENT_SECRET }}
+          WMKB_SMARTTHINGS_CLIENT_ID: ${{ secrets.WMKB_SMARTTHINGS_CLIENT_ID }}
+          WMKB_SMARTTHINGS_CLIENT_SECRET: ${{ secrets.WMKB_SMARTTHINGS_CLIENT_SECRET }}
+        run: |
+          ./gradlew assembleEnRelease -Pwmkb.enableOnyxPen=true \
+            "-Pwmkb.stableResourceIds=$PWD/standard-ids/resource-ids.txt" \
+            -Pkotlin.daemon.jvmargs=-Xmx4g --stacktrace
+
+      - name: Wipe keystore
+        if: always()
+        run: rm -f release.keystore
+
+      # ARM64 is the supported BOOX release target, including the Note Max the
+      # backend was exercised on. The other splits stay in build outputs rather
+      # than becoming advertised artifacts without device coverage.
+      #
+      # `-boox-` keeps ordinary installations on the standard update track.
+      # BOOX installations select this asset, and never fall back to a standard
+      # APK when a release leaves this optional job out.
+      - name: Collect and check
+        id: collect
+        if: steps.build.outcome == 'success'
+        run: |
+          version=$(grep '^wmkb.versionName=' gradle.properties | cut -d= -f2)
+          code=$(grep '^wmkb.versionCode=' gradle.properties | cut -d= -f2)
+          mkdir -p dist build
+          apk=app/build/outputs/apk/en/release/app-en-arm64-v8a-release.apk
+          [ -f "$apk" ] || { echo "::error::No BOOX arm64-v8a APK at $apk"; exit 1; }
+          cp "$apk" "dist/wmkeyboard-${version}-vc${code}-full-en-boox-arm64-v8a.apk"
+
+          map=app/build/outputs/mapping/enRelease/mapping.txt
+          [ -f "$map" ] || { echo "::error::No BOOX R8 mapping at $map"; exit 1; }
+          gzip -9c "$map" > "dist/wmkeyboard-${version}-vc${code}-full-en-boox-mapping.txt.gz"
+
+          syms=app/build/outputs/native-debug-symbols/enRelease/native-debug-symbols.zip
+          if [ -f "$syms" ]; then
+            cp "$syms" "dist/wmkeyboard-${version}-vc${code}-full-en-boox-native-symbols.zip"
+          else
+            echo "::warning::No BOOX native debug symbols at $syms"
+          fi
+
+          ids=app/build/intermediates/stable_resource_ids_file/enRelease/processEnReleaseResources/stableIds.txt
+          [ -f "$ids" ] || { echo "::error::No BOOX resource IDs at $ids"; exit 1; }
+          cp "$ids" build/resource-ids.txt
+
+          # Byte-for-byte equality cannot hold here: Onyx and EasyPermissions
+          # append their own resources. Equality matters only for the IDs the
+          # language packs name, all of which must still match the standard set.
+          missing=$(comm -23 <(sort standard-ids/resource-ids.txt) <(sort build/resource-ids.txt))
+          if [ -n "$missing" ]; then
+            echo "::error::The BOOX build changed or dropped standard resource IDs, so this release's language packs would not fit it"
+            printf '%s\n' "$missing" | head -40
+            exit 1
+          fi
+          echo "All $(wc -l < standard-ids/resource-ids.txt) standard resource IDs match; BOOX adds $(($(wc -l < build/resource-ids.txt) - $(wc -l < standard-ids/resource-ids.txt))) dependency IDs"
+
+          # Its native pins must have published files too. Identical standard
+          # and BOOX libraries hash to the same data-repository asset, so the
+          # publish step deduplicates them without assuming the pins match.
+          .github/scripts/collect-natives.sh "$apk" natives
+          ls -l dist
+
+      - uses: actions/upload-artifact@v7
+        if: steps.collect.outcome == 'success'
+        with:
+          name: boox-apks
+          path: dist/
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v7
+        if: steps.collect.outcome == 'success'
+        with:
+          name: natives-boox
+          path: natives/
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v7
+        if: steps.collect.outcome == 'success'
+        with:
+          name: resource-ids-boox
+          path: build/resource-ids.txt
+          retention-days: 30
+
   # The language packs are cut from the `apks` job's all-languages build,
   # compiled with the standard English build's resource IDs. The offline
   # English build is a separate compile on another runner, so it takes the
-  # same packs only if aapt2 gave it the same IDs, which it should: only its
-  # manifest differs. Checked here rather than assumed, in dry runs too,
-  # because a mismatch would load every pack's strings under the wrong names.
+  # same packs only if aapt2 gave it the same IDs. Checked here rather than
+  # assumed, in dry runs too, because a mismatch would load every pack's
+  # strings under the wrong names. BOOX makes its own inclusion check above,
+  # since its SDK adds IDs and byte-for-byte equality cannot hold there.
   pack-ids:
     name: Language packs fit the offline build
     needs: [apks, offline]
@@ -723,7 +893,7 @@ jobs:
             diff standard/resource-ids.txt offline/resource-ids.txt | head -40
             exit 1
           fi
-          echo "Resource IDs match ($(wc -l < standard/resource-ids.txt) resources)"
+          echo "Standard and offline resource IDs match ($(wc -l < standard/resource-ids.txt) resources)"
 
   bundle:
     name: Play bundle (artifact only)
@@ -801,7 +971,7 @@ jobs:
         if: always()
         run: rm -f release.keystore
 
-      # The fifth mapping. This job builds with the Play channel flags on, and
+      # The Play mapping. This job builds with the Play channel flags on, and
       # those change what R8 renames, so none of the four mappings the `apks`
       # job publishes retraces a crash from a Play install — which is most of
       # the crashes anyone will ever paste into an issue. Play Console reads
@@ -846,10 +1016,11 @@ jobs:
   # A release commit carrying `[skip play]` goes to GitHub and F-Droid only:
   # a version Play already has under an older versionCode, where a new upload
   # would only send production back through review for nothing.
+  # A pre-release is not uploaded either: testers get it from GitHub.
   play:
     name: Upload to Play (internal track)
     needs: [verify, bundle]
-    if: github.ref_type == 'tag' && !inputs.dry_run && !contains(github.event.head_commit.message, '[skip play]')
+    if: github.ref_type == 'tag' && !inputs.dry_run && needs.verify.outputs.prerelease != 'true' && !contains(github.event.head_commit.message, '[skip play]')
     runs-on: ubuntu-latest
     # The bundle upload alone can take most of an hour (see timeout: in the
     # Fastfile's internal lane).
@@ -890,9 +1061,11 @@ jobs:
     # both jobs carry the same `buildable` gate, so nothing that used to
     # publish is held back by waiting for it. `fdroid` because F-Droid fetches
     # its reference APK from this release, and a release without it fails their
-    # build of this version. `offline` for the no-internet APKs, and
-    # `pack-ids` so they never ship beside language packs that do not fit.
-    needs: [verify, apks, bundle, fdroid, offline, pack-ids]
+    # build of this version. `offline` and `pack-ids` so offline never ships
+    # beside language packs that do not fit. `boox` is here so a successful
+    # BOOX build lands before publishing; its continue-on-error makes the APK
+    # optional rather than something `repo.boox.com` can hold the release for.
+    needs: [verify, apks, bundle, fdroid, offline, boox, pack-ids]
     if: github.ref_type == 'tag' && !inputs.dry_run
     runs-on: ubuntu-latest
     steps:
@@ -923,6 +1096,14 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: offline-apks
+          path: dist
+
+      - uses: actions/download-artifact@v8
+        # The BOOX job is optional. No artifact is expected when it did not
+        # build, and its own resource-ID and native checks did not pass.
+        if: needs.boox.outputs.ready == 'success'
+        with:
+          name: boox-apks
           path: dist
 
       - uses: actions/download-artifact@v8
@@ -1031,7 +1212,8 @@ jobs:
             "$code" \
             '${{ github.ref_name }}' \
             dist \
-            '${{ github.repository }}' > release-body.md
+            '${{ github.repository }}' \
+            '${{ needs.verify.outputs.prerelease }}' > release-body.md
           echo "--- release body ---"
           cat release-body.md
 
@@ -1057,6 +1239,7 @@ jobs:
           REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
           TITLE: WM Keyboard ${{ needs.verify.outputs.version }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
         run: |
           shopt -s nullglob
           files=(dist/*.apk dist/*.dm dist/*-mapping.txt.gz dist/*-native-symbols.zip)
@@ -1077,12 +1260,19 @@ jobs:
             echo "uploading $(basename "$f")"
             gh release upload "$TAG" --repo "$REPO" --clobber "$f"
           done
-          gh release edit "$TAG" --repo "$REPO" --draft=false --latest
+          # A pre-release must never become "latest": /releases/latest is
+          # what the download page and everyone not testing reads.
+          if [ "$PRERELEASE" = true ]; then
+            gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease=false --latest
+          fi
           echo "announce=$announce" >> "$GITHUB_OUTPUT"
 
       # Announce the new release on the Telegram community in the
-      # announcements and releases topic (#19), linking the standard English
-      # arm64 APK (telegram_release.py says what it attaches).
+      # announcements and releases topic (#19), or a pre-release in the beta
+      # testing topic (#12671), linking the standard English arm64 APK
+      # (telegram_release.py says what it attaches).
       # Once per release: not when this run only updated a published one.
       - name: Announce on Telegram
         if: steps.release.outputs.announce == 'true'
@@ -1091,26 +1281,30 @@ jobs:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
           VERSION: ${{ needs.verify.outputs.version }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
         run: |
           if [ -z "$TELEGRAM_TOKEN" ]; then
             echo "::warning::TELEGRAM_TOKEN is not set; skipping Telegram announcement"
             exit 0
           fi
-          python3 .github/scripts/telegram_release.py \
-            --tag "$TAG" \
-            --repo "$REPO" \
-            --version "$VERSION" \
-            --notes-file release-body.md \
-            --dist dist
+          args=(--tag "$TAG" --repo "$REPO" --version "$VERSION"
+                --notes-file release-body.md --dist dist)
+          if [ "$PRERELEASE" = true ]; then
+            args+=(--prerelease)
+          fi
+          python3 .github/scripts/telegram_release.py "${args[@]}"
 
   # Comments on every issue the release notes link, now that there is a
   # release to point at. A call rather than a `release: published` trigger in
   # that workflow, because the release above is published with this run's
   # token, and GitHub starts no workflow for an event that token caused.
+  # Not for a pre-release: the issues hear once, when the stable release
+  # ships, and that one counts from the last stable tag, so everything the
+  # pre-release carried is in it.
   issue-comments:
     name: Tell the linked issues
     needs: [verify, publish]
-    if: github.ref_type == 'tag' && !inputs.dry_run
+    if: github.ref_type == 'tag' && !inputs.dry_run && needs.verify.outputs.prerelease != 'true'
     permissions:
       contents: read
       issues: write
@@ -1126,11 +1320,11 @@ jobs:
   # are asked to confirm they are on it. Runs after publish, so a failed or
   # dry run never advertises a version nobody can download. Commits to main,
   # not the tag: a tag can be cut from an older commit and the form must
-  # follow main.
+  # follow main. A pre-release leaves it on the stable version.
   issue-template:
     name: Bump bug report version
     needs: [verify, publish]
-    if: github.ref_type == 'tag' && !inputs.dry_run
+    if: github.ref_type == 'tag' && !inputs.dry_run && needs.verify.outputs.prerelease != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

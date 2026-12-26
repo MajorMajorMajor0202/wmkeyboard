@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,13 +35,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.wasimaster.wmkeyboard.BuildConfig
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.addons.CommunitySubmission
 import com.wasimaster.wmkeyboard.core.icons.IconPack
@@ -48,6 +50,8 @@ import com.wasimaster.wmkeyboard.core.icons.IconPackFile
 import com.wasimaster.wmkeyboard.core.icons.IconPackStore
 import com.wasimaster.wmkeyboard.core.layout.LayoutFile
 import com.wasimaster.wmkeyboard.core.layout.LayoutSpec
+import com.wasimaster.wmkeyboard.core.settings.KeyboardSettings
+import com.wasimaster.wmkeyboard.core.settings.ThemeSetup
 import com.wasimaster.wmkeyboard.core.share.RemixCredit
 import com.wasimaster.wmkeyboard.core.snippets.Snippet
 import com.wasimaster.wmkeyboard.core.snippets.SnippetFile
@@ -60,6 +64,8 @@ import com.wasimaster.wmkeyboard.core.theme.ThemeCodec
 import com.wasimaster.wmkeyboard.core.theme.ThemeSpec
 import com.wasimaster.wmkeyboard.core.theme.withEmbeddedImages
 import com.wasimaster.wmkeyboard.core.util.requireOutputStream
+import com.wasimaster.wmkeyboard.core.vocab.VocabPack
+import com.wasimaster.wmkeyboard.core.vocab.VocabPackFile
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -67,20 +73,52 @@ import kotlinx.coroutines.withContext
 
 /** Opens the publish dialog for one custom theme. */
 @Composable
-internal fun PublishThemeDialog(theme: ThemeSpec, onDismiss: () -> Unit) {
+internal fun PublishThemeDialog(theme: ThemeSpec, settings: KeyboardSettings, onDismiss: () -> Unit) {
     // The credit goes in its own form field, and the installer writes the
     // community repository's own credit on the way back in.
     val spec = theme.copy(basedOn = null)
+    val context = LocalContext.current
+    // The fonts, icons and shapes the settings draw around the theme, offered
+    // when there are any. Null until read, and for a theme that is all there is.
+    val setup by produceState<ThemeSetup?>(null, theme.id) {
+        value = withContext(Dispatchers.IO) { ThemeSetups.of(context, spec, settings) }
+    }
+    var whole by rememberSaveable(theme.id) { mutableStateOf(false) }
     CommunityPublishDialog(
         kind = CommunitySubmission.Kind.THEME,
         defaultName = theme.name,
         credit = theme.basedOn,
         payload = { shrink ->
-            val embedded = spec.withEmbeddedImages()
+            val around = setup?.takeIf { whole }
+            val packed = (around?.filled(spec) ?: spec).withEmbeddedImages()
+            val embedded = around?.embedInto(packed) ?: packed
             ThemeCodec.encode(if (shrink) embedded.withSmallerBackgrounds() else embedded).toByteArray()
         },
         canShrink = true,
         onDismiss = onDismiss,
+        extra = {
+            setup?.let { found ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(value = whole, role = Role.Checkbox, onValueChange = { whole = it }),
+                ) {
+                    Checkbox(checked = whole, onCheckedChange = null)
+                    Text(
+                        stringResource(R.string.theme_setup_publish_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                if (whole) {
+                    Text(
+                        themeSetupSummary(found) + "\n\n" + stringResource(R.string.theme_setup_publish_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
     )
 }
 
@@ -194,6 +232,59 @@ internal fun PublishSnippetsDialog(snippets: List<Snippet>, folders: List<Snippe
     )
 }
 
+/**
+ * Opens the publish dialog for one plugin. [payload] makes its `.wmplugin`,
+ * the same file Export writes: from the installed copy on the plugin's page,
+ * from the draft in the plugin editor. Called off the main thread.
+ */
+@Composable
+internal fun PublishPluginDialog(name: String, payload: () -> ByteArray, onDismiss: () -> Unit) {
+    CommunityPublishDialog(
+        kind = CommunitySubmission.Kind.PLUGIN,
+        defaultName = name,
+        credit = null,
+        payload = { payload() },
+        canShrink = false,
+        onDismiss = onDismiss,
+        extra = {
+            // A plugin is code: say who reads it, and what the bot shows them.
+            Text(
+                stringResource(R.string.community_publish_plugin_review),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+    )
+}
+
+/**
+ * Opens the publish dialog for one vocabulary pack: the same `.wmvocab.json`
+ * Export writes. The pack's language goes in the form's Language field, which
+ * the repository's manifest entry needs; to send it as another language,
+ * change the pack's language first.
+ */
+@Composable
+internal fun PublishVocabularyPackDialog(pack: VocabPack, onDismiss: () -> Unit) {
+    CommunityPublishDialog(
+        kind = CommunitySubmission.Kind.VOCABULARY,
+        defaultName = pack.name,
+        credit = null,
+        payload = { VocabPackFile.encode(pack, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME).toByteArray() },
+        canShrink = false,
+        onDismiss = onDismiss,
+        language = pack.langId,
+        extra = {
+            // Decks are often made from a textbook or someone else's shared
+            // deck: say whose definitions may go, and which language it lands in.
+            Text(
+                stringResource(R.string.community_publish_vocabulary_note, languageNameFor(pack.langId)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+    )
+}
+
 private enum class PublishStep { FORM, BUSY, PASTE, ATTACH, SAVED }
 
 /**
@@ -216,6 +307,8 @@ private fun CommunityPublishDialog(
     onDismiss: () -> Unit,
     /** Anything the kind asks beyond the shared fields, under the intro. */
     extra: @Composable () -> Unit = {},
+    /** A vocabulary pack's language id, for its form's Language field. */
+    language: String = "",
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -226,13 +319,16 @@ private fun CommunityPublishDialog(
             CommunitySubmission.Kind.ICON_PACK -> R.string.community_publish_kind_icon_pack
             CommunitySubmission.Kind.STICKERS -> R.string.community_publish_kind_stickers
             CommunitySubmission.Kind.SNIPPETS -> R.string.community_publish_kind_snippets
+            CommunitySubmission.Kind.PLUGIN -> R.string.community_publish_kind_plugin
+            CommunitySubmission.Kind.VOCABULARY -> R.string.community_publish_kind_vocabulary
         },
     )
+    val licenses = CommunitySubmission.licenses(kind)
 
     var name by rememberSaveable(defaultName) { mutableStateOf(defaultName) }
     var description by rememberSaveable { mutableStateOf("") }
     var tags by rememberSaveable { mutableStateOf("") }
-    var license by rememberSaveable { mutableStateOf(CommunitySubmission.LICENSES.first()) }
+    var license by rememberSaveable { mutableStateOf(licenses.first()) }
     var updates by rememberSaveable { mutableStateOf("") }
     // GitHub's issue form keeps every box the link fills in as it was: typing
     // there snaps it back. Off sends description and tags in the link (one
@@ -254,6 +350,7 @@ private fun CommunityPublishDialog(
         license = license,
         updates = updates,
         basedOn = credit?.key.orEmpty(),
+        language = language,
     )
 
     fun open(url: String) {
@@ -265,14 +362,14 @@ private fun CommunityPublishDialog(
         scope.launch {
             val file = withContext(Dispatchers.Default) { runCatching { payload(shrink) }.getOrNull() }
             if (file == null) {
-                error = context.getString(R.string.community_publish_failed, kindLabel)
+                error = context.safeString(R.string.community_publish_failed, kindLabel)
                 step = PublishStep.FORM
                 return@launch
             }
             // Past this the repository cannot take it at all: for stickers,
             // what one GitHub attachment carries.
             if (file.size > kind.maxBytes) {
-                error = context.getString(
+                error = context.safeString(
                     R.string.community_publish_too_big,
                     kindLabel,
                     android.text.format.Formatter.formatShortFileSize(context, kind.maxBytes),
@@ -378,7 +475,7 @@ private fun CommunityPublishDialog(
                         style = MaterialTheme.typography.labelLarge,
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (option in CommunitySubmission.LICENSES) {
+                        for (option in licenses) {
                             FilterChip(
                                 selected = license == option,
                                 onClick = { license = option },
@@ -454,6 +551,7 @@ private fun CommunityPublishDialog(
                     when {
                         canShrink && !shrunk -> stringResource(R.string.community_publish_attach_body)
                         kind == CommunitySubmission.Kind.LAYOUT -> stringResource(R.string.community_publish_attach_body_layout)
+                        kind == CommunitySubmission.Kind.PLUGIN -> stringResource(R.string.community_publish_attach_body_plugin)
                         else -> stringResource(R.string.community_publish_attach_body_pack, kindLabel)
                     },
                 )
@@ -492,6 +590,10 @@ private fun CommunityPublishDialog(
 private fun licenseExplanation(license: String): Int = when (license) {
     "CC-BY-4.0" -> R.string.community_publish_license_cc_by
     "CC-BY-SA-4.0" -> R.string.community_publish_license_cc_by_sa
+    // The plugin form's code licences, by what they ask of someone reusing the code.
+    "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC" -> R.string.community_publish_license_permissive
+    "MPL-2.0", "LGPL-3.0-or-later" -> R.string.community_publish_license_weak_copyleft
+    "GPL-3.0-or-later", "AGPL-3.0-or-later" -> R.string.community_publish_license_copyleft
     else -> R.string.community_publish_license_cc0
 }
 

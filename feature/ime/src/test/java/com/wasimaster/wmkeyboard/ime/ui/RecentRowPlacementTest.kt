@@ -6,6 +6,7 @@ import com.wasimaster.wmkeyboard.core.settings.RowSettings
 import com.wasimaster.wmkeyboard.core.settings.SuggestionStripSettings
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.RecentBarWord
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,10 +21,15 @@ class RecentRowPlacementTest {
         steady: Boolean = false,
         bar: List<RecentBarWord> = words,
         on: Boolean = true,
+        plainFirst: Boolean = false,
     ) = KeyboardUiState(
         settings = KeyboardSettings(
             suggestionStrip = SuggestionStripSettings(recentWordBar = on),
-            rows = RowSettings(recentWordPlacement = placement, recentWordSteady = steady),
+            rows = RowSettings(
+                recentWordPlacement = placement,
+                recentWordSteady = steady,
+                recentStackPlainFirst = plainFirst,
+            ),
         ),
         recentBar = bar,
     )
@@ -48,5 +54,49 @@ class RecentRowPlacementTest {
         assertTrue(recentWordsInline(inline))
         assertFalse(recentWordsInline(state(placement = RecentWordPlacement.INLINE, bar = emptyList())))
         assertFalse(recentWordsInline(state()))
+    }
+
+    @Test
+    fun `stacked they take no row and are not the inline words`() {
+        val stacked = state(placement = RecentWordPlacement.STACKED, steady = true)
+        assertFalse(recentRowShown(stacked))
+        assertFalse(recentWordsInline(stacked))
+        assertTrue(recentStackOn(stacked))
+        assertTrue(recentStackShown(stacked))
+    }
+
+    @Test
+    fun `the stacked strip holds itself up only with words to show`() {
+        assertFalse(recentStackShown(state(placement = RecentWordPlacement.STACKED, bar = emptyList())))
+        assertFalse(recentStackShown(state(placement = RecentWordPlacement.STACKED, on = false)))
+        assertFalse(recentStackShown(state(placement = RecentWordPlacement.INLINE)))
+        val selectedOnly = state(placement = RecentWordPlacement.STACKED, bar = emptyList())
+            .copy(recentSelected = words.first())
+        assertTrue(recentStackShown(selectedOnly))
+        val afterOnly = state(placement = RecentWordPlacement.STACKED, bar = emptyList())
+            .copy(recentBarAfter = words)
+        assertTrue(recentStackShown(afterOnly))
+    }
+
+    /** #1858: with Side by side until you type, an empty field gets the plain strip. */
+    @Test
+    fun `the stacked strip can be the plain one until something is written`() {
+        val stacked = RecentWordPlacement.STACKED
+        assertTrue(recentStackDrawn(state(placement = stacked, bar = emptyList())))
+        assertFalse(recentStackDrawn(state(placement = stacked, bar = emptyList(), plainFirst = true)))
+        assertTrue(recentStackDrawn(state(placement = stacked, plainFirst = true)))
+        val typing = state(placement = stacked, bar = emptyList(), plainFirst = true).copy(composingPreview = "hel")
+        assertTrue(recentStackDrawn(typing))
+        assertFalse(recentStackDrawn(state(placement = RecentWordPlacement.INLINE, bar = emptyList())))
+    }
+
+    @Test
+    fun `only the stacked strip makes the bar taller`() {
+        val plain = state().settings
+        val stacked = state(placement = RecentWordPlacement.STACKED).settings
+        assertEquals(topBarHeight(plain) + RecentStackExtra, topBarHeight(stacked))
+        assertEquals(topBarHeight(plain), topBarHeight(state(placement = RecentWordPlacement.INLINE).settings))
+        // Off, the placement left on Stacked changes nothing.
+        assertEquals(topBarHeight(plain), topBarHeight(state(placement = RecentWordPlacement.STACKED, on = false).settings))
     }
 }

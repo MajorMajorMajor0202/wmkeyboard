@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">Din detektering</string>
+    <string name="core_content_clip_entity_custom_tag">MATCH</string>
     <string name="core_content_clip_entity_email_label">E-postadress</string>
     <string name="core_content_clip_entity_email_tag">E-POST</string>
     <string name="core_content_clip_entity_otp_label">Engångskod</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Mono</string>
     <string name="core_content_selection_macro_chat_strike">Genomstrykning</string>
     <string name="core_content_selection_macro_colour">Färg</string>
+    <string name="core_content_selection_macro_convert_script">Konvertera skript</string>
     <string name="core_content_selection_macro_copy">Kopiera</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">Siffror</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Dela</string>
     <string name="core_content_selection_macro_sms">Meddelande</string>
     <string name="core_content_selection_macro_snippet">Snutt</string>
+    <string name="core_content_selection_macro_stats">Antal</string>
     <string name="core_content_selection_macro_strip_trackers">Ta bort spårare</string>
     <string name="core_content_selection_macro_switch_script">Byt skript</string>
     <string name="core_content_selection_macro_time_zones">Zoner</string>
@@ -207,7 +213,7 @@
         <item quantity="one">Appen tog bort %1$d utlösare som tangentbordet inte kan bevaka. Dess utdrag stannar kvar i listan.</item>
         <item quantity="other">Appen tog bort %1$d utlösare som tangentbordet inte kan bevaka. Deras utdrag stannar kvar i listan.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">Börjar med === men är inte en hel === utlösare === rad. För att starta en rad text med ===, skriv \=== istället</string>
+    <string name="core_content_snippet_text_bad_header">Börjar med === men är inte en hel === utlösare === rad. För att starta en rad text med ===, skriv \\=== istället</string>
     <string name="core_content_snippet_text_bad_pattern">Mönstret kan inte användas: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s kan inte vara %2$s</string>
     <string name="core_content_snippet_text_before_header">Text före den första 3d3d3d-utlösarlinjen 3d3d3d. Starta ett block med en, eller börja raden med #</string>
@@ -220,7 +226,7 @@
     <string name="core_content_snippet_text_skipped_line">Hoppade över textsnutten på rad %1$d, som innehåller ett fel</string>
     <string name="core_content_snippet_text_unknown_link">\@link heter %1$s, och ingen textsnutt här har den utlösaren</string>
     <string name="core_content_snippet_text_unknown_picture">\@picture heter %1$s, vilket ingen snutt använder. Lägg till bilder i snuttens egna redigerare</string>
-    <string name="core_content_snippet_text_unknown_setting">Tangentbordet känner inte till inställningen %1$s. För att börja en textsnutt med @, skriv \@ istället</string>
+    <string name="core_content_snippet_text_unknown_setting">Tangentbordet känner inte till inställningen %1$s. För att börja en textsnutt med @, skriv \\@ istället</string>
     <string name="core_content_snippet_var_app_info">Namnet på appen du skriver i</string>
     <string name="core_content_snippet_var_battery_info">Batteriladdningen, till exempel 85%</string>
     <string name="core_content_snippet_var_clip_info">Det senaste urklippet</string>
@@ -256,6 +262,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">Appen tappade bort ett klistermärke. Klistermärket namnger ingen bildfil.</string>
     <string name="core_content_sticker_repair_none_listed">Paketfilen listar inga klistermärken.</string>
+    <string name="core_content_sticker_repair_not_downloaded">Appen tog bort \"%1$s\". Den kunde inte laddas ner.</string>
     <string name="core_content_sticker_repair_not_saved">Appen tappade \"%1$s\". Appen kan inte spara den.</string>
     <string name="core_content_todo_reminder_done">Klar</string>
     <string name="core_content_todo_reminder_title">Att göra</string>

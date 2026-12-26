@@ -44,14 +44,16 @@ Before this panel became a layout, its four keys sat in a column down the right 
 
 <SettingsPath path="Tools / Handwriting / Full-screen writing" />
 
-Tap the expand button in the top-right corner of the panel and the canvas leaves the keyboard: it covers the whole screen, see-through, so you write straight over the app and watch each word land in the text field. The keyboard shrinks to a small bar at the bottom with the recogniser's other readings of the last word (tap one to swap it in), and keys for undo stroke, <KeyCap>Delete</KeyCap>, <KeyCap>Space</KeyCap>, <KeyCap>Enter</KeyCap>, a shrink button back to the panel, and a keyboard button that closes handwriting. It works the same with the keyboard floating. While the canvas is up, the app keeps its full height and never jumps around under your ink.
+Tap the expand button in the top-right corner of the panel and the canvas leaves the keyboard: it covers the whole screen, see-through, so you write straight over the app and watch each word land in the text field. The keyboard shrinks to a small bar at the bottom with the recogniser's other readings of the last word (tap one to swap it in), and keys for undo stroke, <KeyCap>Delete</KeyCap>, <KeyCap>Space</KeyCap>, <KeyCap>Enter</KeyCap>, a shrink button back to the panel, and a keyboard button that closes handwriting. It works the same with the keyboard floating.
+
+The bar rests at the bottom of the screen and the app ends above it, so a chat's text field stays in view while you write, and the app holds still under your ink from then on. Drag the handle along the bar's top edge to put the bar anywhere else, sideways too where it is narrower than the screen. Away from the bottom it floats over the app, which then has its full height. A tap on the handle sends the bar to the top of the screen, and the next one back to the bottom. It stays where you left it the next time. Up to 0.6.9rc1 the bar could not be moved and lay over a text field at the bottom of the screen.
 
 A see-through canvas has to decide which touches are writing and which are meant for the app. **Full-screen writing** picks how:
 
 - **Pen button** (the default): a pen button on the bar switches the canvas between writing and using the app. While it shows the pen, every touch on the screen is ink. Tap it and it turns into a hand: now every touch goes to the app underneath (scroll, tap a link, move the cursor) while the canvas stays out of the way. Works with a finger or any stylus.
 - **Stylus** (Android 14 and later): a stylus writes and a finger keeps using the app, at the same time, with no button. Start writing with the pen over a text field and Android hands the stroke to the keyboard, which then takes pen ink anywhere on the screen until you stop for ten seconds. This rides on Android's own stylus handwriting, so Android's **Write in text fields** setting for styluses has to be on. It sits with the phone's stylus settings, and phones that ship with a pen usually have it on already. It works in any app's text field even with the keyboard closed, since Android starts it from the pen. The row is not shown on Android 13 and older.
 
-The stylus mode only works with a stylus the screen reports as one (S Pen, a Wacom-type EMR pen, a USI pen, most Bluetooth styluses); a finger or a passive rubber-tip pen looks like a finger and goes to the app.
+The stylus mode only works with a stylus the screen reports as one (S Pen, a Wacom-type EMR pen, a USI pen, most Bluetooth styluses); a finger or a passive rubber-tip pen looks like a finger and goes to the app. The ink is drawn under the pen tip anywhere on the screen. Before 0.6.9 it landed about 100dp to the side of the pen on tablets, and strips along the left and right edges of the screen showed no ink at all (on a phone too), because Android sized its handwriting window like a dialog in the middle of the screen.
 
 ## Handwriting as a layout
 
@@ -66,7 +68,7 @@ There's a second way to write by hand that doesn't need the panel at all. Turn o
 Picking "Handwrite" swaps one set of options for another:
 
 - **Extra time for a dot or a cross** appears: default **700 ms**, adjustable from 0–1500 ms. Letters like i, j, and t need a second mark after the main stroke. For this long after you finish a stroke, a tap over the letters is folded into that same character, as the dot or the cross, instead of typing the key underneath it. Set it to 0 to turn the leeway off.
-- The glide-only rows go away: **Glide across the spacebar**, **Ask when a glide is unclear** and the four rows under it, **Space after a glided word**, **Backspace removes a glided word** and **Delay after typing**. None of them means anything once a swipe draws ink rather than a word.
+- The glide-only rows go away: **Glide across the spacebar**, **Ask when a glide is unclear** and the five rows under it, **Space after a glided word**, **Backspace removes a glided word** and **Delay after typing**. None of them means anything once a swipe draws ink rather than a word.
 
 If the language you're typing in has no downloaded model yet, a one-time notice points you at the Handwriting settings screen instead of silently failing.
 
@@ -100,7 +102,7 @@ If an enabled language has no ink model, it's called out separately underneath t
 
 <SettingsPath path="Tools / Handwriting / Offline recogniser for Chinese and Japanese" />
 
-[zinnia](https://github.com/taku910/zinnia) is a small open-source recogniser (BSD licence) that runs on the phone with models from the [Tegaki project](https://github.com/tegaki/tegaki). It reads Chinese and Japanese, and it takes over handwriting for them in three cases:
+[zinnia](https://github.com/taku910/zinnia) is a small open-source recogniser (BSD licence) that runs on the phone. Its Japanese model is the [Tegaki project](https://github.com/tegaki/tegaki)'s, and its Chinese ones are trained for this keyboard on Tegaki's drawings. It reads Chinese and Japanese, and it takes over handwriting for them in three cases:
 
 - In the F-Droid build, which has no ML Kit. zinnia is the only recogniser there, so handwriting works in Chinese and Japanese and in no other language, with no switch to set.
 - For Cantonese, in every build. ML Kit has no Cantonese model, so Cantonese writes with zinnia's Traditional Chinese one.
@@ -111,10 +113,12 @@ Chinese has two zinnia models, one for Simplified and one for Traditional charac
 | Model | Characters | Download |
 |---|---|---|
 | Japanese | 6,420 (kana and the common kanji) | 26.1 MB |
-| Simplified Chinese | 6,763 (all of GB 2312) | 26.8 MB |
-| Traditional Chinese | 11,853 (Big5) | 52.2 MB |
+| Simplified Chinese | 6,763 (all of GB 2312) | 27.2 MB |
+| Traditional Chinese | 11,853 (Big5) | 51.5 MB |
 
 The download is the model and, the first time, zinnia's own library (about 450 KB). One press fetches both; the offer says so first, and the panel and the settings row name the step that is running (**Step 1 of 2** for the library, **Step 2 of 2** for the model). On the F-Droid build the library is one of the [feature libraries](/privacy/network/), so it needs **Download feature libraries** turned on under Privacy first, and the panel says so if it is off. The models come from the project's data repository and are checked against the checksum the app ships with. A phone that cannot download can import a model file: the model's row under **Import from a file** links to it.
+
+The Chinese models are new after 0.6.9rc1. Before that they were Tegaki's own, which knew some characters only in an unusual stroke order: 好, 她 and 妈, written the way they are taught, came out as something else. On neat drawings in the standard order the Simplified model now puts the right character first 95.5% of the time, up from 76.9%, and the Traditional one 89.2%, up from 71.6%. If you already have the old model, it keeps working, and the empty canvas shows **Get the better model** with the size of the download; the same download is on the model's row under Recognition models.
 
 zinnia reads one character at a time. Write a line of characters with a gap between each, and the keyboard cuts the ink at the gaps and reads every way of joining the pieces back up, so a character whose halves stand apart (石 and 艮 in 硍) is not read as two. The reading zinnia is surest of commits, and the next ones wait in the suggestion strip. It is less accurate than ML Kit, especially for hurried or cursive writing, and it does not use the text before the cursor.
 
@@ -145,6 +149,7 @@ Write a word or a few words on one line. Several words written in one go are rea
 The panel is also the **Handwriting** bundle on [Extensions](/reference/settings/extensions/). Off there, the tool leaves the toolbar, the toolbox and the Tools list, and the models you downloaded stay on the phone.
 
 - **Stylus only**: off by default. With it on, only a stylus (S Pen or similar) draws on the canvas, and finger touches are ignored completely. Even with it off, a finger touch is briefly ignored right after a stylus stroke, so a palm resting on the screen while you write doesn't add stray ink.
+- **BOOX low-latency ink**: off by default, and shown only in the BOOX build running on an Onyx BOOX e-ink device. The pen's strokes are drawn by the screen's own fast pen mode, so ink keeps up with the stylus. Only the panel docked in the keyboard uses it. Turn it off if buttons, finished ink or recognized text stop refreshing properly.
 - **Automatic space**: on by default. Inserts a space between words you write one after another, but never before punctuation, and never next to Chinese, Japanese, Thai or another script written without spaces.
 - **Offline recogniser for Chinese and Japanese**: off by default, and shown only where ML Kit is in the build. With it on, Chinese and Japanese read through zinnia; see [zinnia for Chinese and Japanese](#zinnia-for-chinese-and-japanese).
 - **Panel layout**: opens the layout editor described in [The panel is a layout](#the-panel-is-a-layout).
@@ -160,6 +165,7 @@ Whatever the Recognition pause slider is set to, handwriting in these languages 
 
 - **Palm rejection** happens automatically and isn't a setting: once the canvas sees a stylus point, it ignores finger touches for 800 ms afterward.
 - There's no hover preview, no air-gesture support, and no S Pen side-button handling. The stylus-specific behaviors are palm rejection and the **Stylus** full-screen mode.
+- If the recogniser fails to read your ink while its model is on the phone, the panel says so and shows **Retry** in place of the canvas. A failed reading no longer leaves the canvas taking strokes that never turn into text.
 - Switching between the panel and full screen throws away ink that hasn't been recognised yet: it was drawn on the other canvas, at another size.
 - Auto-capitalization at the start of a sentence applies when you're writing in American English through ML Kit, or in a Latin, Cyrillic or Greek script through PaddleOCR, with Auto-capitalize on, and never in a password or other secure field. Bangla and other languages without letter case are skipped entirely.
 - ML Kit's recognizer only sees the last 20 characters of text before your cursor as context (a limit set by ML Kit itself, not WM Keyboard). PaddleOCR's reader sees the word just before the cursor, for its dictionary step. zinnia sees none.
@@ -168,3 +174,5 @@ Whatever the Recognition pause slider is set to, handwriting in these languages 
 ## On F-Droid
 
 ML Kit's digital ink recognition depends on `com.google.mlkit:digital-ink-recognition`. That library is Google's and not open source, so the F-Droid build leaves it out entirely. The Handwriting tool, the handwriting layouts and the "Handwrite" option of **What a swipe does** are all still there. Chinese and Japanese read through zinnia, and the nine scripts in the [PaddleOCR table](#paddleocr-for-other-scripts) through PaddleOCR on MNN; F-Droid compiles both libraries from source. Languages in other scripts, Bangla among them, get a note in the panel instead of a canvas. See [Which build you have](/start/editions/) if you're deciding between builds.
+
+The other builds write the same way with <SettingsPath path="Privacy / Google libraries" /> set to **Off**. ML Kit's models stay on the phone, unused, and come back into use when you switch back.

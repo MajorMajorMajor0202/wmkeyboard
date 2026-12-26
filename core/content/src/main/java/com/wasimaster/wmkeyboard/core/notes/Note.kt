@@ -3,6 +3,8 @@ package com.wasimaster.wmkeyboard.core.notes
 import androidx.annotation.StringRes
 import com.wasimaster.wmkeyboard.content.R
 import com.wasimaster.wmkeyboard.core.clipboard.capClipText
+import com.wasimaster.wmkeyboard.core.clipboard.clipPreviewText
+import com.wasimaster.wmkeyboard.core.notes.rich.NoteMarkup
 import com.wasimaster.wmkeyboard.core.tools.AiMarkdownBlocks
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -43,8 +45,9 @@ data class Note(
     val archived: Boolean = false,
     /**
      * Masked on the keyboard, behind the fingerprint in the app, and left out
-     * of a backup unless secrets go along. A lock on the screen, not on the
-     * bytes: the note is stored like any other.
+     * of a backup unless secrets go along and the file is encrypted. The body
+     * is stored sealed under this phone's key ([NoteSeal], [sealedBody]); the
+     * title and tags stay plain, as the lists show them.
      */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val locked: Boolean = false,
@@ -54,9 +57,25 @@ data class Note(
     /** In the trash since this time, or null when it is not. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val deletedAt: Long? = null,
+    /**
+     * A locked note's body sealed by [NoteSeal] (#560). In the file a
+     * locked note with text keeps it here and "" in [body]. In memory the store
+     * opens it into [body] and leaves this "", so it holds text only for a
+     * note this phone's key can't open: [unreadable].
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val sealedBody: String = "",
 ) {
 
     val inTrash: Boolean get() = deletedAt != null
+
+    /**
+     * Sealed under a key this phone does not have: the phone was reset, or
+     * the file came from another phone outside an encrypted backup. Its body
+     * reads "" and it can't be opened or unlocked here; it can still be
+     * deleted.
+     */
+    val unreadable: Boolean get() = sealedBody.isNotEmpty()
 
     /** Whether [name] is one of this note's tags, ignoring case. */
     fun hasTag(name: String): Boolean = tags.any { it.equals(name, ignoreCase = true) }
@@ -73,20 +92,48 @@ data class Note(
     fun displayTitle(): String {
         if (title.isNotBlank()) return title
         if (locked) return ""
-        val line = firstContentLine() ?: return ""
+        // Only the line's start: the title is cut to DISPLAY_TITLE_CHARS
+        // anyway, and a note holding a pasted file's text can open on one line
+        // hundreds of kilobytes long, which every card and every sort by title
+        // ran a regex and the Markdown reader over, on the main thread (#1466).
+        val line = firstContentLine(TITLE_SCAN_CHARS) ?: return ""
         return cleanTitleLine(line)
     }
 
     /**
      * The body for a list preview: when the title was read off the first line,
-     * that line is left out so the row does not say it twice.
+     * that line is left out so the row does not say it twice. At most [limit]
+     * characters of it, and only those are copied: a list asks this of every
+     * row as it draws, and a note can hold a pasted file's hundreds of
+     * kilobytes (#1466).
      */
-    fun previewBody(): String {
-        if (title.isNotBlank()) return body.trim()
-        val first = firstContentLine() ?: return ""
-        val index = body.indexOf(first)
-        if (index < 0) return body.trim()
-        return body.substring(index + first.length).trim()
+    fun previewBody(limit: Int = Int.MAX_VALUE): String {
+        val n = body.length
+        var start = if (title.isNotBlank()) 0 else lineEnd(firstContentLineStart() ?: return "")
+        while (start < n && body[start].isWhitespace()) start++
+        var end = n
+        while (end > start && body[end - 1].isWhitespace()) end--
+        if (end - start > limit) {
+            end = start + limit.coerceAtLeast(0)
+            if (end > start && Character.isHighSurrogate(body[end - 1])) end--
+        }
+        return body.substring(start, end)
+    }
+
+    /**
+     * What a list row shows under the title in [lines] lines: [previewBody],
+     * cut after the line break past the last line that shows, and never more
+     * than [PREVIEW_CHARS_PER_LINE] a line. Text layout measures every
+     * character it is handed, however few lines are drawn, so a row that
+     * shows three lines of a long paragraph is handed a few hundred
+     * characters of it, not the whole (#1466). The rich editor's tags
+     * (#1586) are taken out and its pictures shown by their descriptions: a
+     * row prints words, not `<span style="color:…">`.
+     */
+    fun preview(lines: Int): String {
+        val shown = lines.coerceAtLeast(1)
+        val cap = shown * PREVIEW_CHARS_PER_LINE
+        return clipPreviewText(NoteMarkup.strip(previewBody(cap)), shown, cap)
     }
 
     /** Words in the body, as whitespace separates them. */
@@ -97,11 +144,55 @@ data class Note(
     /** The body's task boxes, ticked and in total. */
     fun checklist(): NoteChecklist.Progress = NoteChecklist.progress(body)
 
-    private fun firstContentLine(): String? = body.lineSequence().firstOrNull { it.isNotBlank() }
+    /**
+     * The first line of the body that is not blank, cut to [limit] characters,
+     * or null. Lines end where [lineSequence] ends them: `\n`, `\r\n` or `\r`.
+     * Only that line is copied, not every line before it or the rest of it.
+     */
+    private fun firstContentLine(limit: Int = Int.MAX_VALUE): String? {
+        val start = firstContentLineStart() ?: return null
+        val end = lineEnd(start)
+        return body.substring(start, if (end - start > limit) start + limit else end)
+    }
+
+    /** Where the first line that is not blank starts, or null for a blank body. */
+    private fun firstContentLineStart(): Int? {
+        val n = body.length
+        var start = 0
+        while (start <= n) {
+            var end = start
+            var content = false
+            while (end < n && body[end] != '\n' && body[end] != '\r') {
+                if (!content && !body[end].isWhitespace()) content = true
+                end++
+            }
+            if (content) return start
+            if (end >= n) return null
+            start = if (body[end] == '\r' && end + 1 < n && body[end + 1] == '\n') end + 2 else end + 1
+        }
+        return null
+    }
+
+    /** Where the line starting at [start] ends: its `\n` or `\r`, or the body's end. */
+    private fun lineEnd(start: Int): Int {
+        var end = start
+        while (end < body.length && body[end] != '\n' && body[end] != '\r') end++
+        return end
+    }
 
     companion object {
         /** Longest derived title. Stored titles are capped by [NoteStore.MAX_TITLE_LENGTH]. */
         const val DISPLAY_TITLE_CHARS = 80
+
+        /** How much of the first line [displayTitle] reads: room for markers and Markdown around 80 characters. */
+        private const val TITLE_SCAN_CHARS = 1_000
+
+        /**
+         * The most characters a preview line is handed: more than the widest
+         * row fits of the narrowest letters, so a cut preview still overflows
+         * its lines and ends in an ellipsis.
+         */
+        const val PREVIEW_CHARS_PER_LINE = 200
 
         private val WHITESPACE = Regex("""\s+""")
 

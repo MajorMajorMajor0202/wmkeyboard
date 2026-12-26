@@ -116,10 +116,17 @@ private class Walker(
             is MapShape -> mapValue(node, shape, property, name)
             is EnumShape -> enumValue(node, shape, name, coercible && property?.optional == true)
             TextShape -> textValue(node, property, name)
+            is LabelledTextShape -> if (node is JsonObjectNode) {
+                members(node, shape.entry, allowed = null)
+            } else {
+                textValue(node, property, name)
+            }
             is NumberShape -> numberValue(node, shape, property, name)
             BooleanShape -> if (!(node is JsonScalarNode && (node.kind == JsonTokenKind.TRUE || node.kind == JsonTokenKind.FALSE))) {
                 wrong(node, JsonIssueCode.EXPECTED_BOOLEAN, name)
             }
+            // Any one value (#1911); a list or an object is what it cannot be.
+            ScalarShape -> if (node !is JsonScalarNode) wrong(node, JsonIssueCode.EXPECTED_TEXT, name)
         }
     }
 
@@ -259,6 +266,7 @@ private class Walker(
             JsonValueDomain.ICON -> issue(scalar, JsonSeverity.WARNING, JsonIssueCode.UNKNOWN_ICON, scalar.text)
             JsonValueDomain.THEME -> issue(scalar, JsonSeverity.INFO, JsonIssueCode.UNKNOWN_THEME, scalar.text)
             JsonValueDomain.SECONDARY_LAYOUT -> issue(scalar, JsonSeverity.WARNING, JsonIssueCode.UNKNOWN_SECONDARY_LAYOUT, scalar.text)
+            JsonValueDomain.RULE_SET -> issue(scalar, JsonSeverity.WARNING, JsonIssueCode.UNKNOWN_RULE_SET, scalar.text)
             JsonValueDomain.FONT -> Unit
         }
     }

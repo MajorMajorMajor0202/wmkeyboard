@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -27,7 +28,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -35,9 +38,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -47,12 +52,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -62,29 +69,39 @@ import coil3.compose.AsyncImage
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.ArrowBack
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.Send
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Edit
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Info
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Pause
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PlayArrow
 import com.wasimaster.wmkeyboard.core.media.gallery.GalleryItem
 import com.wasimaster.wmkeyboard.core.media.gallery.GalleryKind
+import com.wasimaster.wmkeyboard.core.media.gallery.GalleryPath
+import com.wasimaster.wmkeyboard.core.media.gallery.MediaPrep
+import com.wasimaster.wmkeyboard.core.media.gallery.edit.PhotoEdit
+import com.wasimaster.wmkeyboard.core.media.gallery.edit.PhotoEditRenderer
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.gallery.GalleryAction
 import com.wasimaster.wmkeyboard.ime.gallery.GalleryUi
 import com.wasimaster.wmkeyboard.ime.gallery.SendMode
 import com.wasimaster.wmkeyboard.ime.gallery.ViewerUi
+import com.wasimaster.wmkeyboard.ime.ui.FilePathLine
 import com.wasimaster.wmkeyboard.ime.ui.LocalKbTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 /**
  * A photo or video full size, at the sheet's full height: swipe between
  * them, pinch or double-tap to zoom, drag down to put it away. The bars over
  * it pick it, open it in the editor, and send; a tap on the picture hides
- * them for an unobstructed look.
+ * them for an unobstructed look. [showPath] is off on the lock screen, where
+ * the details leave out the path.
  */
 @Composable
-internal fun GalleryViewer(ui: GalleryUi, viewer: ViewerUi, act: (GalleryAction) -> Unit) {
+internal fun GalleryViewer(ui: GalleryUi, viewer: ViewerUi, showPath: Boolean, act: (GalleryAction) -> Unit) {
     val items = ui.viewerItems
     if (items.isEmpty()) {
         LaunchedEffect(Unit) { act(GalleryAction.CloseViewer) }
@@ -153,12 +170,9 @@ internal fun GalleryViewer(ui: GalleryUi, viewer: ViewerUi, act: (GalleryAction)
             if (item.kind == GalleryKind.VIDEO) {
                 VideoPage(item, current, viewer.muted, onTap = { act(GalleryAction.ViewerChrome) })
             } else {
-                AsyncImage(
-                    model = item.uri,
-                    contentDescription = null,
-                    imageLoader = rememberGalleryImageLoader(),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
+                var still by remember(item.id, item.modifiedSec) { mutableStateOf<IntSize?>(null) }
+                Box(
+                    Modifier
                         .fillMaxSize()
                         .zoomAndPan(
                             zoomed = current && zoomed,
@@ -187,7 +201,26 @@ internal fun GalleryViewer(ui: GalleryUi, viewer: ViewerUi, act: (GalleryAction)
                                 translationY = offset.y
                             }
                         },
-                )
+                ) {
+                    val edit = ui.editOf(item.id)
+                    if (edit.isEmpty) {
+                        AsyncImage(
+                            model = item.uri,
+                            contentDescription = null,
+                            imageLoader = rememberGalleryImageLoader(),
+                            contentScale = ContentScale.Fit,
+                            onSuccess = { still = stillSize(it) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        EditedPhoto(item, edit)
+                    }
+                    val shown = still
+                    // The full-resolution detail is the original's: an edited photo zooms its own picture.
+                    if (current && zoomed && shown != null && edit.isEmpty) {
+                        PictureDetail(item.uri, shown, scale = { scale }, pan = { offset }, version = item.modifiedSec)
+                    }
+                }
             }
         }
 
@@ -200,7 +233,51 @@ internal fun GalleryViewer(ui: GalleryUi, viewer: ViewerUi, act: (GalleryAction)
                 }
             }
         }
-        if (viewer.infoOpen) InfoCard(item, Modifier.align(Alignment.Center)) { act(GalleryAction.ViewerInfo) }
+        if (viewer.infoOpen) InfoCard(item, showPath, act, Modifier.align(Alignment.Center)) { act(GalleryAction.ViewerInfo) }
+        ui.confirmDelete?.let { DeleteWarning(ui.deleting, act, Modifier.align(Alignment.Center)) }
+    }
+}
+
+/**
+ * The warning before a server picture is deleted (#1366), drawn in the panel
+ * like the info card rather than as a dialog the keyboard window cannot host.
+ */
+@Composable
+private fun DeleteWarning(deleting: Boolean, act: (GalleryAction) -> Unit, modifier: Modifier) {
+    Column(
+        modifier
+            .padding(24.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.Black.copy(alpha = 0.9f))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(stringResource(R.string.ime_gallery_immich_delete_title), color = OnPhoto, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.ime_gallery_immich_delete_body), color = OnPhoto.copy(alpha = 0.85f), fontSize = 12.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.ime_gallery_immich_delete_cancel),
+                color = OnPhoto,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(enabled = !deleting) { act(GalleryAction.DeleteRemote(confirm = false)) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(if (deleting) R.string.ime_gallery_immich_deleting else R.string.ime_gallery_immich_delete_confirm),
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFFC62828))
+                    .clickable(enabled = !deleting) { act(GalleryAction.DeleteRemote(confirm = true)) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
     }
 }
 
@@ -240,6 +317,13 @@ private fun TopBar(
             )
             if (item.dateMs > 0) Text(takenText(item.dateMs), color = OnPhoto.copy(alpha = 0.75f), fontSize = 11.sp, maxLines = 1)
         }
+        // Deleting from the server, when the setting allows it (#1366).
+        if (item.isRemote && ui.immichDelete) {
+            PhotoButton(Icons.Outlined.Delete, stringResource(R.string.ime_gallery_immich_delete_desc)) {
+                act(GalleryAction.AskDeleteRemote(item))
+            }
+            Spacer(Modifier.width(8.dp))
+        }
         PhotoButton(Icons.Outlined.Info, stringResource(R.string.ime_gallery_viewer_info), active = viewer.infoOpen) {
             act(GalleryAction.ViewerInfo)
         }
@@ -274,12 +358,9 @@ private fun BottomBar(
             ) {
                 itemsIndexed(ui.selection, key = { _, it -> it.id }) { i, s ->
                     val on = s.id == item.id
-                    AsyncImage(
-                        model = MediaThumb.of(s, 144),
-                        contentDescription = null,
-                        imageLoader = loader,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
+                    // Drawn with its edit, like the strip under the grid: a cropped pick shows cropped.
+                    Box(
+                        Modifier
                             .size(if (on) 50.dp else 42.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .then(if (on) Modifier.background(kb.accent) else Modifier)
@@ -287,7 +368,7 @@ private fun BottomBar(
                                 val inList = ui.viewerItems.indexOfFirst { it.id == s.id }
                                 if (inList >= 0) jump(inList) else act(GalleryAction.OpenViewer(i, fromSelection = true))
                             },
-                    )
+                    ) { PickThumb(s, ui.editOf(s.id), loader) }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -342,6 +423,40 @@ private fun BottomBar(
 }
 
 /**
+ * An edited photo as it will be sent, drawn by the renderer that draws the
+ * sent copy: the viewer showed the untouched original, so a crop made in
+ * the editor seemed not to have taken. The last drawing stays up while the
+ * next renders.
+ */
+@Composable
+private fun EditedPhoto(item: GalleryItem, edit: PhotoEdit) {
+    val context = LocalContext.current
+    var rendered by remember(item.id) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(item.uri, edit) {
+        rendered = withContext(Dispatchers.Default) {
+            val src = MediaPrep.decode(context, item.uri, EDITED_VIEW_EDGE) ?: return@withContext null
+            runCatching { PhotoEditRenderer.render(src, edit, PreviewStickers()).asImageBitmap() }.getOrNull()
+        } ?: rendered
+    }
+    val shown = rendered
+    if (shown == null) {
+        // The original until the edit is drawn, and for good if it cannot be.
+        AsyncImage(
+            model = item.uri,
+            contentDescription = null,
+            imageLoader = rememberGalleryImageLoader(),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else {
+        Image(shown, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+    }
+}
+
+/** The longest side an edited photo is drawn at in the viewer, in px. */
+private const val EDITED_VIEW_EDGE = 2048
+
+/**
  * A video page: plays while it is the page on screen, loops, and pauses the
  * moment it is swiped away. Preview only: what is sent is the file itself.
  */
@@ -377,11 +492,45 @@ private fun VideoPage(item: GalleryItem, current: Boolean, muted: Boolean, onTap
         }
     }
     DisposableEffect(item.id) { onDispose { runCatching { view?.stopPlayback() } } }
+    // An Immich video (#1205) plays from its original, fetched first; its
+    // server picture stands in, with a spinner, until it is here.
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val playUri by androidx.compose.runtime.produceState(if (item.isRemote) null else item.uri, item.id) {
+        if (item.isRemote) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.wasimaster.wmkeyboard.ime.gallery.immich.ImmichLibrary.fetchFromServer(appContext, item)?.uri
+            }
+        }
+    }
+    val source = playUri
+    if (source == null) {
+        Box(Modifier.fillMaxSize().clickable(onClick = onTap), contentAlignment = Alignment.Center) {
+            AsyncImage(
+                model = MediaThumb.of(item, REMOTE_VIDEO_STILL_PX),
+                contentDescription = null,
+                imageLoader = rememberGalleryImageLoader(),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Saving data (#1374): a server video is its original, so it waits for Wi-Fi.
+            if (item.isRemote && com.wasimaster.wmkeyboard.ime.gallery.immich.ImmichLibrary.lean) {
+                Text(
+                    stringResource(R.string.ime_gallery_notice_immich_video_waits),
+                    color = OnPhoto,
+                    fontSize = 13.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(12.dp),
+                )
+            } else {
+                androidx.compose.material3.CircularProgressIndicator(color = OnPhoto)
+            }
+        }
+        return
+    }
     Box(Modifier.fillMaxSize()) {
         AndroidView(
             factory = { ctx ->
                 VideoView(ctx).apply {
-                    setVideoURI(item.uri)
+                    setVideoURI(source)
                     setOnPreparedListener { mp ->
                         mp.isLooping = true
                         player = mp
@@ -441,13 +590,23 @@ private fun VideoPage(item: GalleryItem, current: Boolean, muted: Boolean, onTap
 
 /** What is known about the picture, and what will and will not travel with it. */
 @Composable
-private fun InfoCard(item: GalleryItem, modifier: Modifier, onDismiss: () -> Unit) {
+private fun InfoCard(
+    item: GalleryItem,
+    showPath: Boolean,
+    act: (GalleryAction) -> Unit,
+    modifier: Modifier,
+    onDismiss: () -> Unit,
+) {
+    // A long path in a short keyboard is taller than the card can be. It scrolls
+    // only then, so a drag down on a card that fits still puts the viewer away.
+    val scroll = rememberScrollState()
     Column(
         modifier
             .padding(24.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(Color.Black.copy(alpha = 0.82f))
             .clickable(onClick = onDismiss)
+            .verticalScroll(scroll, enabled = scroll.canScrollForward || scroll.canScrollBackward)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -457,9 +616,31 @@ private fun InfoCard(item: GalleryItem, modifier: Modifier, onDismiss: () -> Uni
         if (item.size > 0) InfoLine(R.string.ime_gallery_info_bytes, sizeText(item.size))
         if (item.isVideo && item.durationMs > 0) InfoLine(R.string.ime_gallery_info_length, durationText(item.durationMs))
         if (item.bucketName.isNotBlank()) InfoLine(R.string.ime_gallery_info_album, item.bucketName)
+        if (showPath) key(item.id, item.modifiedSec) { InfoPath(item, act, onDismiss) }
         Spacer(Modifier.height(4.dp))
         Text(stringResource(R.string.ime_gallery_info_privacy), color = OnPhoto.copy(alpha = 0.75f), fontSize = 11.sp)
     }
+}
+
+/**
+ * [item]'s full path, once it has been looked up; nothing when it isn't known
+ * (#1658). Called under a key of the item, so a swipe to the next one never
+ * shows it the last one's path.
+ */
+@Composable
+private fun InfoPath(item: GalleryItem, act: (GalleryAction) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val found by produceState<String?>(null) {
+        value = withContext(Dispatchers.IO) { GalleryPath.of(context, item) }
+    }
+    val path = found ?: return
+    FilePathLine(
+        path,
+        labelColor = OnPhoto.copy(alpha = 0.7f),
+        color = OnPhoto,
+        onTap = onDismiss,
+        onCopy = { act(GalleryAction.CopyPath(path)) },
+    )
 }
 
 @Composable
@@ -469,3 +650,6 @@ private fun InfoLine(label: Int, value: String) {
         Text(value, color = OnPhoto, fontSize = 12.sp)
     }
 }
+
+/** The size of the server picture an Immich video shows while it downloads (#1205). */
+private const val REMOTE_VIDEO_STILL_PX = 1440

@@ -283,9 +283,18 @@ object EspansoWriter {
         SnippetVariable.LANGUAGE,
     )
 
-    private val CUSTOM_DATE = Regex("""\{date([+-]\d{1,9})?(?::([^}\n]{1,40}))?\}""")
-    private val RANDOM = Regex("""\{random:([^}\n]{1,400})\}""")
-    private val REFERENCE = Regex("""\$(\d)|\$\{(\d):([a-z]{1,8})\}""")
+    // Built on first use: each compiled Regex holds native ICU sets for the
+    // life of the process, about 19 KB across this file's patterns.
+    private val CUSTOM_DATE by lazy {
+        Regex("""\{date(?:([+-]\d{1,9})([smhdwMy])?)?(?:@([A-Za-z][A-Za-z-]{1,23}))?(?::([^}\n]{1,40}))?\}""")
+    }
+    private val RANDOM by lazy { Regex("""\{random:([^}\n]{1,400})\}""") }
+
+    /** Seconds in each unit a `{date±n…}` shift can name; a month and a year are approximate. */
+    private val OFFSET_SECONDS = mapOf(
+        "m" to 60L, "h" to 3_600L, "d" to 86_400L, "w" to 604_800L, "M" to 2_592_000L, "y" to 31_536_000L,
+    )
+    private val REFERENCE by lazy { Regex("""\$(\d)|\$\{(\d):([a-z]{1,8})\}""") }
 
     /**
      * Snippet text as an Espanso replacement, and the variables it needs.
@@ -311,10 +320,15 @@ object EspansoWriter {
         }
         out = CUSTOM_DATE.replace(out) { match ->
             val name = nextName()
-            val offset = match.groupValues[1].toLongOrNull()
-            val pattern2 = match.groupValues[2].ifEmpty { "d MMM yyyy" }
+            // Espanso's offset is in seconds, so a month or a year is the
+            // nearest whole number of days, and noted as not exact.
+            val unit = match.groupValues[2]
+            val offset = match.groupValues[1].toLongOrNull()?.let { it * (OFFSET_SECONDS[unit] ?: 1L) }
+            val pattern2 = match.groupValues[4].ifEmpty { "d MMM yyyy" }
             val strftime = EspansoDate.toStrftime(pattern2)
-            notes.addIf(strftime.dropped.isNotEmpty(), EspansoNote.DATE)
+            // Espanso writes the Gregorian date only: `{date@hijri:…}` goes as one.
+            val calendar = match.groupValues[3].isNotEmpty()
+            notes.addIf(strftime.dropped.isNotEmpty() || unit == "M" || unit == "y" || calendar, EspansoNote.DATE)
             vars += dateVariable(name, strftime.value, offset)
             "{{$name}}"
         }
@@ -392,7 +406,7 @@ object EspansoWriter {
     }
 
     /** `{ask:Name}` or `{ask:Name:default}`, as [SnippetStore.asks] reads them. */
-    private val ASK = Regex("""\{(?i:ask):([^}:\n]{1,40})(?::([^}\n]{0,200}))?\}""")
+    private val ASK by lazy { Regex("""\{(?i:ask):([^}:\n]{1,40})(?::([^}\n]{0,200}))?\}""") }
 
     /** The name the form an exported snippet's fill-in fields share goes under. */
     private const val FORM_VAR = "wmform"

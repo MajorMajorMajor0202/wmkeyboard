@@ -4,6 +4,7 @@ import com.wasimaster.wmkeyboard.core.theme.PhotoAttribution
 import com.wasimaster.wmkeyboard.core.theme.ThemeSpec
 import com.wasimaster.wmkeyboard.core.theme.alphaFraction
 import com.wasimaster.wmkeyboard.core.theme.themeFromSeed
+import com.wasimaster.wmkeyboard.core.theme.withPictureOnKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -238,6 +239,16 @@ class RotatingBackgroundTest {
         assertEquals(0xFF17181C, shown.boardBackground)
     }
 
+    @Test
+    fun `the scrim leaves the gaps alone when the picture is on the keys`() {
+        val theme = ThemeSpec(id = "a", name = "A", boardBackground = 0xFF17181C).withPictureOnKeys(true)
+        val shown = theme.withRotation(
+            rotating(),
+            PhotoBackgroundSettings(rotateEnabled = true, readabilityGuard = true),
+        )
+        assertEquals(0xFF17181C, shown.boardBackground)
+    }
+
     // ---- the list-level helper ----------------------------------------
 
     @Test
@@ -264,6 +275,32 @@ class RotatingBackgroundTest {
                 activeThemeId = "a",
             ),
         )
+    }
+
+    // ---- into a theme file --------------------------------------------
+
+    private val rotateAll = PhotoBackgroundSettings(rotateEnabled = true, scope = RotationScope.ALL_THEMES)
+
+    @Test
+    fun `an exported look without a picture takes the photo on show`() {
+        val theme = ThemeSpec(id = "a", name = "A", backgroundImageLandscape = "/wide.img")
+        val out = theme.withPhotoOnShow(mapOf("a" to rotating()), rotateAll, "a") { true }
+        assertEquals("/files/theme_photos/p1.img", out.backgroundImage)
+        assertEquals("/wide.img", out.backgroundImageLandscape)
+    }
+
+    @Test
+    fun `an exported look keeps the picture it was given`() {
+        val theme = ThemeSpec(id = "a", name = "A", backgroundImage = "/own.img")
+        assertEquals(theme, theme.withPhotoOnShow(mapOf("a" to rotating()), rotateAll, "a") { true })
+    }
+
+    @Test
+    fun `an exported look takes no photo that is gone or not on show`() {
+        val theme = ThemeSpec(id = "a", name = "A")
+        val states = mapOf("a" to rotating())
+        assertEquals(theme, theme.withPhotoOnShow(states, rotateAll, "a") { false })
+        assertEquals(theme, theme.withPhotoOnShow(states, rotateAll.copy(rotateEnabled = false), "a") { true })
     }
 
     // ---- the stored map -----------------------------------------------

@@ -5,11 +5,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,15 +29,17 @@ import androidx.compose.foundation.verticalScroll
 import android.os.SystemClock
 import androidx.compose.material.icons.Icons
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Check
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Close
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ExpandMore
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -53,7 +57,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalContext
@@ -75,8 +82,10 @@ import com.wasimaster.wmkeyboard.core.tools.AiToolActivity
 import com.wasimaster.wmkeyboard.core.tools.AiToolApproval
 import com.wasimaster.wmkeyboard.core.tools.BuiltInAiActions
 import com.wasimaster.wmkeyboard.core.tools.TextDiff
+import com.wasimaster.wmkeyboard.core.tools.TranslateClient
 import com.wasimaster.wmkeyboard.core.tools.visibleAiActions
 import com.wasimaster.wmkeyboard.ime.AiChatAction
+import com.wasimaster.wmkeyboard.ime.AiPanelAction
 import com.wasimaster.wmkeyboard.ime.AiUi
 import com.wasimaster.wmkeyboard.ime.FocusRegion
 import com.wasimaster.wmkeyboard.ime.KeyboardClipboard
@@ -107,11 +116,18 @@ internal fun AiPanel(
     onSetShowDiff: (Boolean) -> Unit,
     onReport: () -> Unit,
     onOpenToolSettings: (ToolbarTool) -> Unit,
+    /** The instruction box's Recent list (#1758). */
+    onPanel: (AiPanelAction) -> Unit,
     /** The chat's callback, which also carries the answer to a tool that asks first (#573). */
     onChat: (AiChatAction) -> Unit,
 ) {
     val kb = LocalKbTheme.current
     val ai0 = state.ai
+    // Whether the Recent list (#1758) stands over the instruction box. Here
+    // rather than in the branch, so the focus ring's chips can toggle it too;
+    // keyed on the box, so the next time it opens it opens on the box.
+    var recentShown by remember(ai0 is AiUi.CustomInput) { mutableStateOf(false) }
+    val recentOpen = recentShown && ai0 is AiUi.CustomInput && ai0.history.isNotEmpty()
     val onToolApproval = remember(onChat) { { choice: AiToolApproval -> onChat(AiChatAction.ToolApproval(choice)) } }
     val settings = state.settings
     val actions = remember(
@@ -145,6 +161,8 @@ internal fun AiPanel(
         onSetShowDiff = onSetShowDiff,
         onReport = onReport,
         onOpenToolSettings = onOpenToolSettings,
+        onToggleRecent = { recentShown = !recentShown },
+        onUndoReplace = { onPanel(AiPanelAction.UndoReplace) },
     )
     val focusedResult = state.focusedIndex(FocusRegion.RESULTS)
 
@@ -160,6 +178,18 @@ internal fun AiPanel(
         }
         if (settings.ai.panelModelPicker && settings.ai.provider != AiProvider.ON_DEVICE && ai0 is AiUi.Idle) {
             ModelNameRow(state)
+        }
+        // Only Translate has a language to pick, so the row stands while
+        // Translate can be pressed or its result is on screen, and never under
+        // any other action's result.
+        val translateShown = when (ai0) {
+            AiUi.Idle -> actions.any { it.id == BuiltInAiActions.TRANSLATE_ID }
+            is AiUi.Ready -> ai0.action.id == BuiltInAiActions.TRANSLATE_ID && !ai0.generating
+            is AiUi.Error -> ai0.action.id == BuiltInAiActions.TRANSLATE_ID
+            else -> false
+        }
+        if (translateShown) {
+            TranslateToRow(state)
         }
         when (val ai = state.ai) {
             AiUi.NeedSetup -> Column(
@@ -250,64 +280,15 @@ internal fun AiPanel(
             // panel is compact here), run on the field text via Run or Enter.
             // No chip grid — like the dictionary/translate search modes, the
             // header chevron is the way back out.
-            is AiUi.CustomInput -> Column(Modifier.fillMaxSize()) {
-                val blank = ai.instruction.isEmpty()
-                val inputShape = kb.cardShape()
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .clip(inputShape)
-                        .frostGlass(kb, inputShape, FrostSurface.CHIPS)
-                        .background(kb.chip)
-                        .chipBorder(kb, inputShape)
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    Text(
-                        when {
-                            !blank -> ai.instruction
-                            // The example has to match what the instruction
-                            // will actually do: with an empty field there is
-                            // no "this" to make a haiku out of.
-                            state.aiHasText -> stringResource(R.string.ime_ai_custom_hint_text)
-                            else -> stringResource(R.string.ime_ai_custom_hint_empty)
-                        },
-                        color = if (blank) kb.secondaryText else kb.chipText,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Only the instruction is required: with an empty field
-                    // Custom writes from scratch rather than transforming.
-                    ToolPanelChip(
-                        stringResource(R.string.ime_ai_run_action),
-                        selected = !blank,
-                        enabled = !blank,
-                        modifier = Modifier.focusRing(focusedResult == 0),
-                    ) { onRunCustom() }
-                    Spacer(Modifier.width(8.dp))
-                    // The focus switch (#665): the key rows below type into
-                    // the app's field instead while it is on.
-                    FieldFocusSwitch(LocalCaptureCaret.current, Modifier.padding(end = 8.dp))
-                    val provider = stringResource(state.settings.ai.provider.labelRes)
-                    Text(
-                        if (state.aiHasText) {
-                            stringResource(R.string.ime_ai_custom_body, provider)
-                        } else {
-                            stringResource(R.string.ime_ai_custom_empty_body, provider)
-                        },
-                        color = kb.secondaryText,
-                        fontSize = 11.sp,
-                    )
-                }
-            }
+            is AiUi.CustomInput -> CustomInput(
+                state = state,
+                ai = ai,
+                recentOpen = recentOpen,
+                focusedResult = focusedResult,
+                onRecent = { recentShown = it },
+                onRunCustom = onRunCustom,
+                onPanel = onPanel,
+            )
             is AiUi.Loading -> Column(Modifier.fillMaxSize()) {
                 ActionChips(actions, onAction, running = ai.action)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -439,6 +420,24 @@ internal fun AiPanel(
                             ),
                     )
                 }
+                // A phone model that handed the text back as it was. A small
+                // one does that with a mistake it cannot see ("He was do his
+                // work tomorrow" through Fix grammar on LFM2.5 350M, by mail
+                // 2026-12-17), and an unchanged result reads as "there was
+                // nothing to fix" unless the panel says otherwise.
+                if (!ai.generating && ai.diffable && ai.action.outputOnly &&
+                    state.settings.ai.provider == AiProvider.ON_DEVICE &&
+                    ai.sourceText.isNotBlank() &&
+                    AiThinking.stripped(shown).ifBlank { shown }.trim() == ai.sourceText.trim()
+                ) {
+                    Text(
+                        stringResource(R.string.ime_ai_on_device_unchanged),
+                        color = kb.chipText.copy(alpha = 0.7f),
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -495,6 +494,19 @@ internal fun AiPanel(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
+                    // Replace has put the result in the field: the text that
+                    // was there before, one tap away (#1813). First in the
+                    // row, where a list of actions too long for it cannot
+                    // push it off the edge.
+                    if (state.aiRewriteUndo) {
+                        val undoIndex = (if (state.settings.ai.diffView && ai.diffable && !ai.generating) 2 else 0) +
+                            (if (hasMarkdown) 1 else 0) + (if (ai.generating) 0 else 1)
+                        ToolPanelChip(
+                            stringResource(R.string.ime_ai_undo_rewrite),
+                            selected = true,
+                            modifier = Modifier.focusRing(state.focusedIndex(FocusRegion.CHIPS) == undoIndex),
+                        ) { onPanel(AiPanelAction.UndoReplace) }
+                    }
                     for ((index, action) in actions.withIndex()) {
                         ToolPanelChip(
                             aiActionLabel(action),
@@ -534,6 +546,8 @@ private fun AiFocusTargets(
     onSetShowDiff: (Boolean) -> Unit,
     onReport: () -> Unit,
     onOpenToolSettings: (ToolbarTool) -> Unit,
+    onToggleRecent: () -> Unit,
+    onUndoReplace: () -> Unit,
 ) {
     val ai = state.ai
     val chips: List<() -> Unit> = if (ai is AiUi.Ready) {
@@ -545,6 +559,7 @@ private fun AiFocusTargets(
             }
             if (hasMarkdown) add(onToggleStripMarkdown)
             if (!ai.generating) add(onReport)
+            if (state.aiRewriteUndo) add(onUndoReplace)
         }
     } else {
         modelPicks.map { it.onClick }
@@ -569,7 +584,13 @@ private fun AiFocusTargets(
             emptyList()
         }
         AiUi.Idle -> actions.map { { reRun(it) } }
-        is AiUi.CustomInput -> listOf { if (ai.instruction.isNotEmpty()) onRunCustom() }
+        // Run, then Recent when there is a list (#1758). Clear, drawn while
+        // the list is open, is a tap: a ring slot for it would move under
+        // the ring as the list opens and closes.
+        is AiUi.CustomInput -> buildList {
+            add { if (ai.instruction.isNotEmpty()) onRunCustom() }
+            if (ai.history.isNotEmpty()) add(onToggleRecent)
+        }
         // The chips on screen are the label of what is in flight, not an offer.
         is AiUi.Loading -> emptyList()
         is AiUi.Error -> actions.map { { reRun(it) } } + listOf(onRetry)
@@ -915,6 +936,64 @@ private fun ModelNameRow(state: KeyboardUiState) {
     }
 }
 
+/**
+ * The language the Translate action writes in, and, once pressed, the others to
+ * pick from: the keyboard's own languages first, then every language the
+ * translate tool knows. A pick with a translation on screen redoes it.
+ */
+@Composable
+private fun TranslateToRow(state: KeyboardUiState) {
+    val kb = LocalKbTheme.current
+    val onPick = LocalAiSuggest.current.onPickTranslateTo
+    val current = state.settings.ai.translateTo
+    var open by remember { mutableStateOf(false) }
+    val choices = remember(current, state.settings.enabledLanguages, state.settings.translateTargetLang) {
+        translateToChoices(
+            current = current,
+            keyboard = state.settings.enabledLanguages.map { it.englishName },
+            translateTool = TranslateClient.languageName(state.settings.translateTargetLang),
+        )
+    }
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        item(key = "label") {
+            Text(
+                stringResource(R.string.ime_ai_translate_to_label),
+                color = kb.secondaryText,
+                fontSize = 11.sp,
+            )
+        }
+        item(key = "current") {
+            ToolPanelChip(current, selected = open) { open = !open }
+        }
+        if (open) {
+            items(choices, key = { it }) { name ->
+                ToolPanelChip(name, selected = false) {
+                    open = false
+                    onPick(name)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * What [TranslateToRow] offers besides [current]: the keyboard's languages, the
+ * translate tool's own target and English, then every language the translate
+ * tool lists. English names, because the name goes into the model's prompt.
+ */
+internal fun translateToChoices(current: String, keyboard: List<String>, translateTool: String): List<String> {
+    val first = keyboard.map { it.substringBefore(" (").trim() } + translateTool + "English"
+    return (first + TranslateClient.languages.map { it.second })
+        .filter { it.isNotBlank() && !it.equals(current.trim(), ignoreCase = true) }
+        .distinctBy { it.lowercase() }
+}
+
 @Composable
 internal fun ModelPickerRow(picks: List<ModelPick>, focused: Int? = null) {
     val kb = LocalKbTheme.current
@@ -980,6 +1059,210 @@ private fun DiffSummary(diff: TextDiff.Result?) {
 @Composable
 internal fun aiActionLabel(spec: AiActionSpec): String =
     BuiltInAiActions.labelRes(spec)?.let { stringResource(it) } ?: spec.name
+
+/** The AI panel's height while an instruction is typed into it: the header, a box of about three lines, and Run under it. */
+internal val AiCustomCompactHeight = 208.dp
+
+/** The least it gets on a short screen: the header and a box of one line, with Run beside it. */
+internal val AiCustomCompactFloor = FullBleedHeaderHeight + 52.dp
+
+/** Below this the box and the row of chips under it no longer both fit, and they share one line. */
+private val CustomInputStackedHeight = 92.dp
+
+/**
+ * The box an instruction is typed in, with Run, the Recent list (#1758) and a
+ * line on what it will run on.
+ *
+ * The box always has the room (#1781). It used to take what the row under it
+ * left over, which once the suggestion strip had been paid for was nothing:
+ * the instruction was typed unseen, and showed only with the keys put down.
+ * On a panel too short for both, Run and Recent stand beside the box instead
+ * and the line of explanation goes.
+ */
+@Composable
+private fun CustomInput(
+    state: KeyboardUiState,
+    ai: AiUi.CustomInput,
+    recentOpen: Boolean,
+    focusedResult: Int?,
+    onRecent: (Boolean) -> Unit,
+    onRunCustom: () -> Unit,
+    onPanel: (AiPanelAction) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxHeight < CustomInputStackedHeight) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                InstructionBox(state, ai, recentOpen, onRecent, onPanel, Modifier.weight(1f).fillMaxHeight())
+                Spacer(Modifier.width(6.dp))
+                CustomInputChips(ai, recentOpen, focusedResult, onRecent, onRunCustom, onPanel, clear = false)
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                InstructionBox(state, ai, recentOpen, onRecent, onPanel, Modifier.weight(1f).fillMaxWidth())
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CustomInputChips(ai, recentOpen, focusedResult, onRecent, onRunCustom, onPanel, clear = true)
+                    Spacer(Modifier.width(8.dp))
+                    val provider = stringResource(state.settings.ai.provider.labelRes)
+                    Text(
+                        if (state.aiHasText) {
+                            stringResource(R.string.ime_ai_custom_body, provider)
+                        } else {
+                            stringResource(R.string.ime_ai_custom_empty_body, provider)
+                        },
+                        color = LocalKbTheme.current.secondaryText,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The instruction being typed, or the Recent list in its place while that is open. */
+@Composable
+private fun InstructionBox(
+    state: KeyboardUiState,
+    ai: AiUi.CustomInput,
+    recentOpen: Boolean,
+    onRecent: (Boolean) -> Unit,
+    onPanel: (AiPanelAction) -> Unit,
+    modifier: Modifier,
+) {
+    val kb = LocalKbTheme.current
+    val shape = kb.cardShape()
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .frostGlass(kb, shape, FrostSurface.CHIPS)
+            .background(kb.chip)
+            .chipBorder(kb, shape)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        if (recentOpen) {
+            // The instructions run before, newest first, in the box's place
+            // (#1758): a tap puts one in the box to run or change, the cross
+            // takes it off the list.
+            RecentInstructions(
+                items = ai.history,
+                onPick = {
+                    onRecent(false)
+                    onPanel(AiPanelAction.PickInstruction(it))
+                },
+                onForget = { onPanel(AiPanelAction.ForgetInstruction(it)) },
+            )
+        } else {
+            // The shared field, whose caret shows where the keys type (#1633).
+            // It draws the focus switch (#665) as well. Its lines are closer
+            // together here: the box is a short one.
+            CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(lineHeight = 18.sp)) {
+                ClipEditText(
+                    text = ai.instruction,
+                    // The example has to match what the instruction will
+                    // actually do: with an empty field there is no "this" to
+                    // make a haiku out of.
+                    placeholder = stringResource(
+                        if (state.aiHasText) R.string.ime_ai_custom_hint_text else R.string.ime_ai_custom_hint_empty,
+                    ),
+                    textColor = kb.chipText,
+                    placeholderColor = kb.secondaryText,
+                    placeholderLines = 2,
+                )
+            }
+        }
+    }
+}
+
+/** Run, then Recent once there is a list, then Clear list while it is open and there is room ([clear]). */
+@Composable
+private fun CustomInputChips(
+    ai: AiUi.CustomInput,
+    recentOpen: Boolean,
+    focusedResult: Int?,
+    onRecent: (Boolean) -> Unit,
+    onRunCustom: () -> Unit,
+    onPanel: (AiPanelAction) -> Unit,
+    clear: Boolean,
+) {
+    val blank = ai.instruction.isEmpty()
+    // Only the instruction is required: with an empty field Custom writes from
+    // scratch rather than transforming.
+    ToolPanelChip(
+        stringResource(R.string.ime_ai_run_action),
+        selected = !blank,
+        enabled = !blank,
+        modifier = Modifier.focusRing(focusedResult == 0),
+    ) { onRunCustom() }
+    if (ai.history.isEmpty()) return
+    // The drop-down of past instructions (#1758).
+    Spacer(Modifier.width(6.dp))
+    ToolPanelChip(
+        stringResource(R.string.ime_ai_recent_action),
+        selected = recentOpen,
+        mark = Icons.Outlined.ExpandMore,
+        modifier = Modifier.focusRing(focusedResult == 1),
+    ) { onRecent(!recentOpen) }
+    if (recentOpen && clear) {
+        Spacer(Modifier.width(6.dp))
+        ToolPanelChip(stringResource(R.string.ime_ai_recent_clear)) {
+            onRecent(false)
+            onPanel(AiPanelAction.ClearInstructions)
+        }
+    }
+}
+
+/**
+ * The Recent list (#1758): instructions run before with the action whose box
+ * is open, newest first, one per line. It scrolls in the box's own space,
+ * which is short while the key rows are up.
+ */
+@Composable
+private fun RecentInstructions(
+    items: List<String>,
+    onPick: (String) -> Unit,
+    onForget: (String) -> Unit,
+) {
+    val kb = LocalKbTheme.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        for (item in items) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    item,
+                    color = kb.chipText,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onPick(item) }
+                        .padding(vertical = 6.dp),
+                )
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.ime_ai_recent_forget),
+                    tint = kb.secondaryText,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onForget(item) }
+                        .padding(6.dp),
+                )
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

@@ -3,8 +3,8 @@
   "version": 1,
   "layout": {
     "id": "asset_sam_sr_t9",
-    "name": "T9 Samsung (Српски)",
-    "langId": "sr",
+    "name": "T9 Samsung (Srpski)",
+    "langId": "sr-Latn",
     "layers": {
       "letters": {
         "rows": [

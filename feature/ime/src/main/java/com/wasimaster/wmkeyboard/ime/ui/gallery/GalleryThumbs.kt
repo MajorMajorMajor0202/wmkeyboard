@@ -119,7 +119,8 @@ private fun decodeBytes(bytes: ByteArray, side: Int): Bitmap? = runCatching {
  */
 private class ImmichPictureFetcher(private val uri: android.net.Uri, private val options: Options) : Fetcher {
     override suspend fun fetch(): FetchResult? {
-        val bytes = withContext(Dispatchers.IO) { ImmichLibrary.picture(uri, preview = true) } ?: return null
+        // A tap opened the viewer: its preview comes down even while saving data (#1374).
+        val bytes = withContext(Dispatchers.IO) { ImmichLibrary.picture(uri, preview = true, asked = true) } ?: return null
         return SourceFetchResult(
             source = ImageSource(Buffer().write(bytes), options.fileSystem),
             mimeType = null,
@@ -180,8 +181,12 @@ fun rememberGalleryImageLoader(): ImageLoader {
     return remember(context) { galleryImageLoader(context) }
 }
 
-/** A share of the heap: a few screens of thumbnails, the same budget as the media panels'. */
-private const val MEMORY_SHARE = 0.10
+/**
+ * A share of the heap: a few screens of thumbnails, the same budget as the
+ * media panels'. The cells on screen keep their own pictures; this is only
+ * what has scrolled away.
+ */
+private const val MEMORY_SHARE = 0.05
 
 /** A sticker file the editor places, decoded small enough for a tray cell or a layer. */
 fun decodeStickerFile(path: String, maxSide: Int = 512): Bitmap? = runCatching {

@@ -30,9 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Close
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
@@ -55,9 +55,9 @@ internal fun ReadBackToolSettings(settings: LiveSettings) {
 }
 
 /**
- * Kokoro: one download that reads English (American and British voices) and
- * Mandarin, ahead of MMS for those languages, with a voice to pick per
- * language once it is here. Apache-2.0, so nothing to agree to first.
+ * Kokoro: one download that reads English (American and British voices),
+ * Spanish, French, Italian, Brazilian Portuguese and Mandarin, ahead of MMS
+ * for those languages, with a voice to pick per language once it is here. Apache-2.0, so nothing to agree to first.
  */
 @Composable
 internal fun KokoroGroup(settings: LiveSettings) {
@@ -129,6 +129,10 @@ internal fun KokoroGroup(settings: LiveSettings) {
             for ((language, label) in listOf(
                 KokoroVoices.Language.EN_US to R.string.speech_kokoro_voice_us,
                 KokoroVoices.Language.EN_GB to R.string.speech_kokoro_voice_gb,
+                KokoroVoices.Language.ES to R.string.speech_kokoro_voice_es,
+                KokoroVoices.Language.FR to R.string.speech_kokoro_voice_fr,
+                KokoroVoices.Language.IT to R.string.speech_kokoro_voice_it,
+                KokoroVoices.Language.PT_BR to R.string.speech_kokoro_voice_pt,
                 KokoroVoices.Language.ZH to R.string.speech_kokoro_voice_zh,
             )) {
                 item {

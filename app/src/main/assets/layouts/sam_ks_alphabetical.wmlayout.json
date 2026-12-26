@@ -3,8 +3,8 @@
   "version": 1,
   "layout": {
     "id": "asset_sam_ks_alphabetical",
-    "name": "کٲشُر alphabetical (Samsung)",
-    "langId": "ks",
+    "name": "Kashmiri (Devanagari) alphabetical (Samsung)",
+    "langId": "ks-Deva",
     "version": 2,
     "layers": {
       "letters": {

@@ -58,6 +58,8 @@
     <string name="core_tools_provider_mozhi_desc">A Mozhi server: a free front end to Google, DeepL, DuckDuckGo, Yandex and Reverso. Choose the engine. DeepL and Reverso need a source language.</string>
     <string name="core_tools_provider_simplytranslate" translatable="false">SimplyTranslate</string>
     <string name="core_tools_provider_simplytranslate_desc">A SimplyTranslate server: a free front end to Google and other engines.</string>
+    <string name="core_tools_provider_wmtranslate" translatable="false">WM Translate</string>
+    <string name="core_tools_provider_wmtranslate_desc">The WM Translate app on this phone, with the providers, glossaries and settings you have there. Needs WM Translate installed.</string>
     <string name="core_tools_provider_lingva" translatable="false">Lingva</string>
     <string name="core_tools_provider_lingva_desc">A Lingva server: a free front end to Google Translate.</string>
     <string name="core_tools_provider_translite" translatable="false">Translite</string>
@@ -65,6 +67,12 @@
     <string name="core_tools_provider_rens" translatable="false">Rens</string>
     <string name="core_tools_provider_rens_desc">A Rens server: a free front end to Google Lens. It reads the text in a photo for you, in most scripts.</string>
     <string name="core_tools_provider_rens_translate_desc">A Rens server: a free front end to Google Lens. It gives the photo back with its text translated.</string>
+    <string name="core_tools_provider_ocr_on_device">On this phone</string>
+    <string name="core_tools_provider_ocr_on_device_desc">Reads on the phone with the best engine this build has for the script: ML Kit, Tesseract or PaddleOCR. Nothing leaves the phone.</string>
+    <string name="core_tools_provider_ocr_mlkit">ML Kit</string>
+    <string name="core_tools_provider_ocr_mlkit_desc">Google\'s text recognizer, on the phone: Latin, Chinese, Japanese, Korean and Devanagari.</string>
+    <string name="core_tools_provider_ocr_tesseract">Tesseract</string>
+    <string name="core_tools_provider_ocr_tesseract_desc">Free software, on the phone, for any script it has a language pack for. The packs download from the OCR tool\'s page.</string>
     <string name="core_tools_provider_vision_ocr">Your vision model</string>
     <string name="core_tools_provider_vision_ocr_desc">A model that reads images, through a server that answers OpenAI chat requests. Needs the address and the model name.</string>
     <string name="core_tools_provider_google_translate">Google Translate</string>
@@ -76,6 +84,18 @@
     <string name="core_tools_provider_brave">Brave Search</string>
     <string name="core_tools_provider_mwmbl" translatable="false">Mwmbl</string>
     <string name="core_tools_provider_mwmbl_desc">A free, non-profit search engine with its own index. No key. Web results only, no images.</string>
+    <string name="core_tools_provider_plugin">Plugin</string>
+    <string name="core_tools_provider_plugin_desc">A provider from a plugin you installed. It sends the request to the plugin, which may send it to the websites it lists.</string>
+    <string name="core_tools_provider_metasearch">Built-in search</string>
+    <string name="core_tools_provider_metasearch_desc">The keyboard\'s own search. It asks Mwmbl, Marginalia, Wikipedia and Wiby at the same time and merges their results on your phone. Pictures come from Wikimedia Commons, or from Openverse when Commons does not answer. No key and nothing to set up.</string>
+    <string name="core_tools_provider_wiby" translatable="false">Wiby</string>
+    <string name="core_tools_provider_wiby_desc">A search engine for the small web: personal and hobby pages, the way the web used to be. No key. Web results only, no images.</string>
+    <string name="core_tools_provider_marginalia" translatable="false">Marginalia Search</string>
+    <string name="core_tools_provider_marginalia_desc">An independent search engine that favours non-commercial, text-first sites. Works without a key on a shared one that is often busy; a free key of your own comes by e-mail. Web results only.</string>
+    <string name="core_tools_provider_wikipedia_search">Wikipedia</string>
+    <string name="core_tools_provider_wikipedia_search_desc">Searches Wikipedia\'s articles, in the Wikipedia tool\'s language. No key. Articles only, no images.</string>
+    <string name="core_tools_provider_browser">Search in the browser</string>
+    <string name="core_tools_provider_browser_desc">Hands what you typed to your default browser\'s own search and does nothing more. No results in the keyboard, and the AI tools skip it.</string>
     <string name="core_tools_provider_brave_desc">Web and image search. Needs a Brave Search API key, unless this build has one.</string>
     <string name="core_tools_provider_unsplash_desc">Photos from Unsplash. Needs an API key, unless this build has one.</string>
     <string name="core_tools_provider_pexels_desc">Photos from Pexels. Needs an API key, unless this build has one.</string>
@@ -152,8 +172,12 @@
     <string name="core_tools_provider_omnilingual" translatable="false">Omnilingual</string>
     <string name="core_tools_provider_vosk" translatable="false">Vosk</string>
     <string name="core_tools_provider_vosk_desc">Small Kaldi models from Alpha Cephei for 29 languages, about 40 MB each, that type as you speak on the phone. Light enough for an older phone.</string>
+    <string name="core_tools_provider_qwen3" translatable="false">Qwen3-ASR</string>
+    <string name="core_tools_provider_qwen3_desc">Alibaba\'s model for 30 languages and 22 Chinese dialects, with punctuation of its own, on the phone. A large model for recent phones. Each phrase arrives at the pause after it.</string>
     <string name="core_tools_provider_omnilingual_desc">Meta\'s one model for 1,600 languages, hundreds of them with no other voice typing, on the phone. Each phrase arrives at the pause after it.</string>
     <string name="core_tools_provider_transcription_server">Transcription server</string>
+    <string name="core_tools_provider_gemini_transcribe">Gemini Transcribe</string>
+    <string name="core_tools_provider_gemini_transcribe_desc">Google\'s Gemini 3.5 Transcribe with your own Gemini API key, or the one the AI tool uses when this row has none. It takes out filler words and the corrections you say aloud, and edits what you just dictated when you tell it to. Leave the model blank to send each clip when you stop, or enter gemini-3.5-transcribe-live to see the words as you speak. Your voice goes to Google.</string>
     <string name="core_tools_provider_transcription_server_desc">A server that speaks OpenAI\'s audio transcription API: speaches, whisper.cpp\'s server, LocalAI, Groq or OpenAI. Each clip is sent to it when you stop speaking.</string>
 
     <!-- Grammar as a provider list -->

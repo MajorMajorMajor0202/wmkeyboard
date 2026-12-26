@@ -42,6 +42,7 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Refresh
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.DragHandle
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Edit
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.EditNote
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Add
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -75,10 +76,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,6 +120,7 @@ import com.wasimaster.wmkeyboard.core.settings.stripHidden
 import com.wasimaster.wmkeyboard.core.settings.AppGroup
 import com.wasimaster.wmkeyboard.core.settings.ModeField
 import com.wasimaster.wmkeyboard.core.settings.ModeOrientation
+import com.wasimaster.wmkeyboard.core.settings.ModeStartOn
 import com.wasimaster.wmkeyboard.core.settings.ModeScreenSize
 import com.wasimaster.wmkeyboard.core.settings.OneHandedMode
 import com.wasimaster.wmkeyboard.core.tools.BuiltInSymbolSets
@@ -128,6 +132,8 @@ import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.settings.ToolKey
 import com.wasimaster.wmkeyboard.core.settings.pluginToolKey
 import com.wasimaster.wmkeyboard.core.settings.shownWith
+import com.wasimaster.wmkeyboard.core.settings.liveCustomToolIds
+import com.wasimaster.wmkeyboard.core.settings.customToolKey
 import com.wasimaster.wmkeyboard.core.settings.toolKeys
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -174,6 +180,7 @@ private fun barRowTitle(row: BarRow, settings: KeyboardSettings): Int = when (ro
     BarRow.STICKERS -> R.string.rows_bar_stickers_title
     BarRow.RECENT -> R.string.typing_recent_word_bar_title
     BarRow.SECOND_TOOLBAR -> R.string.rows_bar_second_toolbar_title
+    BarRow.CLIP_WRITE -> R.string.rows_bar_clip_write_title
     BarRow.KEYBOARD -> R.string.rows_bar_keyboard_title
 }
 
@@ -223,6 +230,8 @@ private fun barRowStatus(row: BarRow, settings: KeyboardSettings): Int? = when (
     BarRow.RECENT -> CommonR.string.common_off.takeUnless { settings.suggestionStrip.recentWordBar }
     // Only listed while it is on ([barRowsListed]).
     BarRow.SECOND_TOOLBAR -> null
+    // Only listed while the box has a row of its own ([barRowsListed]).
+    BarRow.CLIP_WRITE -> R.string.rows_bar_clip_write_subtitle
     BarRow.KEYBOARD -> null
 }
 
@@ -240,11 +249,16 @@ private fun barRowShown(row: BarRow, settings: KeyboardSettings): Boolean = when
     BarRow.DICTIONARY -> settings.rows.dictionaryBarEnabled
     BarRow.MACROS -> settings.selectionMacros.enabled &&
         settings.selectionMacros.placement == SelectionMacroPlacement.OWN_ROW
-    BarRow.STICKERS -> settings.gif.stickerSuggest
+    BarRow.STICKERS -> stickerRowInUse(settings)
     BarRow.RECENT -> settings.suggestionStrip.recentWordBar
     BarRow.SECOND_TOOLBAR -> settings.toolbarBehavior.secondRow
+    BarRow.CLIP_WRITE -> settings.rows.clipWriteOwnRow
     BarRow.KEYBOARD -> true
 }
+
+/** Whether anything offers stickers while typing: the user's own, or dynamic stickers. */
+private fun stickerRowInUse(settings: KeyboardSettings): Boolean =
+    settings.gif.stickerSuggest || (settings.gif.dynamic.enabled && settings.gif.dynamic.inTray)
 
 /**
  * The rows the order list offers, out of the stored order.
@@ -259,11 +273,13 @@ internal fun barRowsListed(order: List<BarRow>, settings: KeyboardSettings): Lis
     order.filter { row ->
         when (row) {
             BarRow.TOOLS -> settings.toolbarBehavior.placement.isOwnRow
-            BarRow.STICKERS -> settings.gif.stickerSuggest
+            BarRow.STICKERS -> stickerRowInUse(settings)
             // Inline they are part of the strip's entry, as the tools are.
             BarRow.RECENT -> settings.rows.recentWordPlacement == RecentWordPlacement.OWN_ROW
             // A row that is switched off on the Toolbar page (#1217).
             BarRow.SECOND_TOOLBAR -> settings.toolbarBehavior.secondRow
+            // In the strip's place the box is part of the strip's entry (#1635).
+            BarRow.CLIP_WRITE -> settings.rows.clipWriteOwnRow
             else -> true
         }
     }
@@ -383,6 +399,13 @@ private fun BarRowPreview(row: BarRow, shown: Boolean) {
                 Icons.Outlined.ContentCut, Icons.Outlined.ContentCopy, Icons.Outlined.ContentPaste,
             )) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(12.dp), tint = scheme.onSurfaceVariant)
+            }
+            // The box, with its ✕ in front.
+            BarRow.CLIP_WRITE -> {
+                for (icon in listOf(Icons.Outlined.Close, Icons.Outlined.EditNote)) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(12.dp), tint = scheme.onSurfaceVariant)
+                }
+                PreviewPill(120.dp, scheme.surfaceVariant)
             }
             BarRow.KEYBOARD -> PreviewKeys(scheme.outline)
         }
@@ -537,6 +560,10 @@ internal fun RowsSettings(
             }
         }
     }
+    // Which of the rows above give way when the app is short of room (#1551).
+    SettingsGroup(stringResource(R.string.rows_app_room_title)) {
+        item(level = SettingLevel.STANDARD) { AppRoomSetting(repository, settings) }
+    }
     SettingsGroup(stringResource(R.string.rows_fancy_title)) {
         item {
             ToggleSetting(
@@ -551,6 +578,7 @@ internal fun RowsSettings(
     // and where they go. A row of their own is listed in the order above.
     val recentOn = settings.watch { it.suggestionStrip.recentWordBar }
     val recentOwnRow = settings.watch { it.rows.recentWordPlacement == RecentWordPlacement.OWN_ROW }
+    val recentStacked = settings.watch { it.rows.recentWordPlacement == RecentWordPlacement.STACKED }
     SettingsGroup(stringResource(R.string.typing_recent_word_bar_title)) {
         item {
             ToggleSetting(
@@ -568,6 +596,7 @@ internal fun RowsSettings(
                 options = listOf(
                     RecentWordPlacement.OWN_ROW to stringResource(R.string.rows_recent_words_placement_row),
                     RecentWordPlacement.INLINE to stringResource(R.string.rows_recent_words_placement_inline),
+                    RecentWordPlacement.STACKED to stringResource(R.string.rows_recent_words_placement_stacked),
                 ),
                 selected = settings.watch { it.rows.recentWordPlacement },
                 default = SettingsDefaults.rows.recentWordPlacement,
@@ -581,6 +610,27 @@ internal fun RowsSettings(
                 info = stringResource(R.string.rows_recent_words_steady_info),
                 default = SettingsDefaults.rows.recentWordSteady,
             ) { scope.launch { repository.setRecentWordSteady(it) } }
+        }
+        // The plain strip while the field is empty (#1858).
+        item(visible = recentOn && recentStacked, level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.rows_recent_stack_plain_first_title,
+                stringResource(R.string.rows_recent_stack_plain_first_subtitle),
+                settings.watch { it.rows.recentStackPlainFirst },
+                info = stringResource(R.string.rows_recent_stack_plain_first_info),
+                default = SettingsDefaults.rows.recentStackPlainFirst,
+            ) { scope.launch { repository.setRecentStackPlainFirst(it) } }
+        }
+    }
+    SettingsGroup(stringResource(R.string.rows_bar_clip_write_title)) {
+        item(level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.rows_clip_write_row_title,
+                stringResource(R.string.rows_clip_write_row_subtitle),
+                settings.watch { it.rows.clipWriteOwnRow },
+                info = stringResource(R.string.rows_clip_write_row_info),
+                default = SettingsDefaults.rows.clipWriteOwnRow,
+            ) { scope.launch { repository.setClipWriteOwnRow(it) } }
         }
     }
     SettingsGroup(stringResource(R.string.rows_dictionary_bar_title)) {
@@ -746,6 +796,7 @@ internal fun SymbolRowSettings(
                             ),
                         )
                     },
+                    info = stringResource(R.string.rows_symbol_row_scroll_info),
                 ) { scope.launch { repository.setSymbolRowScroll(it) } }
             }
         }
@@ -1112,12 +1163,12 @@ private fun modeBindingsSummary(mode: KeyboardMode): String {
     val resources = LocalContext.current.resources
     val parts = mutableListOf<String>()
     if (mode.apps.isNotEmpty()) {
-        parts += resources.getQuantityString(
+        parts += resources.safeQuantityString(
             R.plurals.rows_mode_bindings_apps, mode.apps.size, mode.apps.size,
         )
     }
     if (mode.fieldKinds.isNotEmpty()) {
-        parts += resources.getString(
+        parts += resources.safeString(
             R.string.rows_mode_bindings_fields,
             mode.fieldKinds.joinToString(", ") {
                 resources.getString(modeFieldLowercaseLabel(it))
@@ -1125,7 +1176,7 @@ private fun modeBindingsSummary(mode: KeyboardMode): String {
         )
     }
     if (mode.hints.isNotEmpty()) {
-        parts += resources.getQuantityString(
+        parts += resources.safeQuantityString(
             R.plurals.rows_mode_bindings_hints, mode.hints.size, mode.hints.size,
         )
     }
@@ -1137,7 +1188,7 @@ private fun modeBindingsSummary(mode: KeyboardMode): String {
     return if (parts.isEmpty()) {
         resources.getString(R.string.rows_mode_bindings_manual)
     } else {
-        resources.getString(R.string.rows_mode_bindings_auto, parts.joinToString(" + "))
+        resources.safeString(R.string.rows_mode_bindings_auto, parts.joinToString(" + "))
     }
 }
 @Composable
@@ -1401,11 +1452,13 @@ private fun ReorderRow(
                 .fillMaxWidth()
                 .height(rowHeight),
         ) {
+            // The place in the list, in the gutter a list row's leading icon would have.
             Text(
                 stringResource(R.string.rows_reorder_position_label, position),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(28.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(start = 12.dp, end = 4.dp).width(24.dp),
             )
             content()
             if (onDelete != null) {
@@ -1417,14 +1470,21 @@ private fun ReorderRow(
                     )
                 }
             }
-            Icon(
-                Icons.Outlined.DragHandle,
-                contentDescription = stringResource(R.string.rows_reorder_handle_desc, label),
+            // A full 48 dp grip, clear of the screen's edge; the icon in its middle.
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .padding(start = 8.dp)
-                    .size(28.dp)
+                    .padding(end = 4.dp)
+                    .size(48.dp)
                     .then(handle),
-            )
+            ) {
+                Icon(
+                    Icons.Outlined.DragHandle,
+                    contentDescription = stringResource(R.string.rows_reorder_handle_desc, label),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
 }
@@ -1441,6 +1501,8 @@ internal fun <T> ReorderDialog(
     label: (T) -> String,
     onConfirm: (List<T>) -> Unit,
     onDismiss: () -> Unit,
+    /** The row's own body in place of [label]'s line; see [ReorderableColumn]. */
+    content: (@Composable RowScope.(T) -> Unit)? = null,
 ) {
     var working by remember { mutableStateOf(items) }
     AlertDialog(
@@ -1449,7 +1511,7 @@ internal fun <T> ReorderDialog(
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 CaptionText(stringResource(R.string.rows_reorder_caption))
-                ReorderableColumn(working, label, onReorder = { working = it })
+                ReorderableColumn(working, label, onReorder = { working = it }, content = content)
             }
         },
         confirmButton = {
@@ -1474,6 +1536,8 @@ internal fun <T> ReorderSetting(
     items: List<T>,
     label: (T) -> String,
     icon: ImageVector? = null,
+    /** Each row's own body in the dialog, in place of its label. */
+    content: (@Composable RowScope.(T) -> Unit)? = null,
     onReordered: (List<T>) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -1500,6 +1564,7 @@ internal fun <T> ReorderSetting(
                 onReordered(it)
             },
             onDismiss = { open = false },
+            content = content,
         )
     }
 }
@@ -1570,34 +1635,35 @@ internal fun ModesSettings(
         ) { scope.launch { repository.setModesEnabled(true) } }
     }
     SettingsGroup {
-        if (!modesOn) return@SettingsGroup
-        item(level = SettingLevel.STANDARD) {
-            ChoiceSetting(
-                R.string.modes_manual_duration_title,
-                subtitle = stringResource(R.string.modes_manual_duration_subtitle),
-                options = listOf(
-                    ManualModeDuration.UNTIL_APP_CHANGES to
-                        stringResource(R.string.modes_manual_duration_app_label),
-                    ManualModeDuration.UNTIL_CHANGED to
-                        stringResource(R.string.modes_manual_duration_changed_label),
-                    ManualModeDuration.FOR_EACH_APP to
-                        stringResource(R.string.modes_manual_duration_each_app_label),
-                ),
-                selected = settings.watch { it.rows.manualModeDuration },
-                info = stringResource(R.string.modes_manual_duration_info),
-                default = SettingsDefaults.rows.manualModeDuration,
-                detail = { duration ->
-                    ChoiceDetail(
-                        stringResource(
-                            when (duration) {
-                                ManualModeDuration.UNTIL_CHANGED -> R.string.modes_manual_duration_changed_desc
-                                ManualModeDuration.FOR_EACH_APP -> R.string.modes_manual_duration_each_app_desc
-                                ManualModeDuration.UNTIL_APP_CHANGES -> R.string.modes_manual_duration_app_desc
-                            },
-                        ),
-                    )
-                },
-            ) { scope.launch { repository.setManualModeDuration(it) } }
+        dependsOn(modesOn) {
+            item(level = SettingLevel.STANDARD) {
+                ChoiceSetting(
+                    R.string.modes_manual_duration_title,
+                    subtitle = stringResource(R.string.modes_manual_duration_subtitle),
+                    options = listOf(
+                        ManualModeDuration.UNTIL_APP_CHANGES to
+                            stringResource(R.string.modes_manual_duration_app_label),
+                        ManualModeDuration.UNTIL_CHANGED to
+                            stringResource(R.string.modes_manual_duration_changed_label),
+                        ManualModeDuration.FOR_EACH_APP to
+                            stringResource(R.string.modes_manual_duration_each_app_label),
+                    ),
+                    selected = settings.watch { it.rows.manualModeDuration },
+                    info = stringResource(R.string.modes_manual_duration_info),
+                    default = SettingsDefaults.rows.manualModeDuration,
+                    detail = { duration ->
+                        ChoiceDetail(
+                            stringResource(
+                                when (duration) {
+                                    ManualModeDuration.UNTIL_CHANGED -> R.string.modes_manual_duration_changed_desc
+                                    ManualModeDuration.FOR_EACH_APP -> R.string.modes_manual_duration_each_app_desc
+                                    ManualModeDuration.UNTIL_APP_CHANGES -> R.string.modes_manual_duration_app_desc
+                                },
+                            ),
+                        )
+                    },
+                ) { scope.launch { repository.setManualModeDuration(it) } }
+            }
         }
     }
     SettingsGroup(stringResource(R.string.modes_group_title)) {
@@ -1676,16 +1742,17 @@ internal fun ModesSettings(
         onNavigate(modeEditRoute("mode_custom_${System.currentTimeMillis()}"))
     }
     SettingsGroup(stringResource(R.string.modes_rearrange_group_title), level = SettingLevel.ADVANCED) {
-        if (!modesOn) return@SettingsGroup
-        item {
-            ToggleSetting(
-                R.string.modes_drag_edits_title,
-                stringResource(R.string.modes_drag_edits_subtitle),
-                settings.watch { it.modeToolOrderEdits },
-                info = stringResource(R.string.modes_drag_edits_info) + "\n\n" +
-                    stringResource(R.string.modes_tool_order_body),
-                default = SettingsDefaults.modeToolOrderEdits,
-            ) { scope.launch { repository.setModeToolOrderEdits(it) } }
+        dependsOn(modesOn) {
+            item {
+                ToggleSetting(
+                    R.string.modes_drag_edits_title,
+                    stringResource(R.string.modes_drag_edits_subtitle),
+                    settings.watch { it.modeToolOrderEdits },
+                    info = stringResource(R.string.modes_drag_edits_info) + "\n\n" +
+                        stringResource(R.string.modes_tool_order_body),
+                    default = SettingsDefaults.modeToolOrderEdits,
+                ) { scope.launch { repository.setModeToolOrderEdits(it) } }
+            }
         }
     }
     confirmDelete?.let { mode ->
@@ -1812,6 +1879,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).emojiBarMode },
                 detail = { barMode -> ChoiceDetail(stringResource(modeEmojiRowDescRes(barMode))) },
+                info = stringResource(R.string.modes_emoji_row_info),
             ) { save(current().copy(emojiBarMode = it)) }
         }
         item {
@@ -1824,6 +1892,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).symbolRowEnabled },
                 detail = inheritDetail(),
+                info = stringResource(R.string.modes_symbol_row_info),
             ) { save(current().copy(symbolRowEnabled = it)) }
         }
         // Typing behaviour. A mode dressed the keyboard but never changed what
@@ -1839,6 +1908,7 @@ internal fun ModeEditor(
                 options = listOf(null to inherit, true to on, false to off),
                 selected = settings.watch { modeIn(it).autocorrect },
                 detail = inheritDetail(),
+                info = stringResource(R.string.modes_autocorrect_info),
             ) { save(current().copy(autocorrect = it)) }
         }
         item(level = SettingLevel.STANDARD) {
@@ -1850,6 +1920,7 @@ internal fun ModeEditor(
                 options = listOf(null to inherit, true to on, false to off),
                 selected = settings.watch { modeIn(it).autoCapitalize },
                 detail = inheritDetail(),
+                info = stringResource(R.string.modes_autocapitalize_info),
             ) { save(current().copy(autoCapitalize = it)) }
         }
         item {
@@ -1861,6 +1932,7 @@ internal fun ModeEditor(
                 options = listOf(null to inherit, true to on, false to off),
                 selected = settings.watch { modeIn(it).suggestions },
                 detail = inheritDetail(),
+                info = stringResource(R.string.modes_suggestions_info),
             ) { save(current().copy(suggestions = it)) }
         }
         // The spaces nobody pressed for, as one question: a field either wants
@@ -1999,6 +2071,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).numberRow },
                 detail = inheritDetail(),
+                info = stringResource(R.string.modes_number_row_info),
             ) { save(current().copy(numberRow = it)) }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -2012,6 +2085,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).oneHandedOverride },
                 detail = inheritDetail(),
+                info = stringResource(R.string.modes_one_handed_override_info),
             ) { save(current().copy(oneHandedOverride = it)) }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -2038,6 +2112,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).keyHeightPercent },
                 detail = inheritDetail(),
+                info = stringResource(R.string.modes_key_height_info),
             ) { save(current().copy(keyHeightPercent = it)) }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -2050,6 +2125,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).keyPreview },
                 detail = inheritDetail(),
+                info = stringResource(R.string.modes_key_preview_info),
             ) { save(current().copy(keyPreview = it)) }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -2065,6 +2141,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).longPressDelayMs },
                 detail = inheritDetail(),
+                info = stringResource(R.string.modes_long_press_info),
             ) { save(current().copy(longPressDelayMs = it)) }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -2077,6 +2154,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).clipboardChip },
                 detail = inheritDetail(),
+                info = stringResource(R.string.modes_clipboard_chip_info),
             ) { save(current().copy(clipboardChip = it)) }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -2089,6 +2167,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).keySwipes },
                 detail = inheritDetail(),
+                info = stringResource(R.string.modes_key_swipes_info),
             ) { save(current().copy(keySwipes = it)) }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -2125,6 +2204,21 @@ internal fun ModeEditor(
                 detail = inheritDetail(),
             ) { save(current().copy(layoutId = it)) }
         }
+        // The page a new field opens on (#1546): the number pad for an app
+        // that only ever takes numbers, without a layout of digits for it.
+        item {
+            ChoiceSetting(
+                title = R.string.modes_start_on_title,
+                subtitle = stringResource(R.string.modes_start_on_subtitle),
+                options = listOf(
+                    null to stringResource(R.string.modes_start_on_letters),
+                    ModeStartOn.SYMBOLS to stringResource(R.string.modes_start_on_symbols),
+                    ModeStartOn.NUMBER_PAD to stringResource(R.string.modes_start_on_number_pad),
+                ),
+                selected = settings.watch { modeIn(it).startOn },
+                info = stringResource(R.string.modes_start_on_info),
+            ) { save(current().copy(startOn = it)) }
+        }
         item {
             var themePickerOpen by remember { mutableStateOf(false) }
             val themeId = settings.watch { modeIn(it).themeId }
@@ -2159,6 +2253,7 @@ internal fun ModeEditor(
                 R.string.modes_pinned_tools_title,
                 stringResource(R.string.modes_pinned_tools_subtitle),
                 pinned != null,
+                info = stringResource(R.string.modes_pinned_tools_info),
             ) { on ->
                 val mode = current()
                 save(
@@ -2203,6 +2298,7 @@ internal fun ModeEditor(
                             else Icons.Outlined.FindReplace,
                         )
                     },
+                    info = stringResource(R.string.modes_pinned_behaviour_info),
                 ) { append ->
                     // Switching to append: the copied-in global pins would
                     // duplicate what is already on the toolbar, so drop them.
@@ -2215,14 +2311,15 @@ internal fun ModeEditor(
                 }
             }
             item(level = SettingLevel.STANDARD) {
-                // A mode can pin a plugin's tool too, after the built-in ones.
+                // A mode can pin a plugin's tool too, and a custom button
+                // (#1345), after the built-in ones.
                 val pluginNames = rememberPluginToolNames()
                 ToolChips(
                     tools = settings.watch { s ->
                         ToolbarTool.entries.filter {
                             it in s.enabledTools && isSupportedTool(it) &&
                                 isUsableTool(it, s)
-                        }.toolKeys()
+                        }.toolKeys() + s.toolbox.customButtons.filter { it.usable }.map { customToolKey(it.id) }
                     } + pluginNames.keys.map(::pluginToolKey),
                     selected = pinned,
                     pluginNames = pluginNames,
@@ -2238,9 +2335,11 @@ internal fun ModeEditor(
                 // toolTitle() hands back a resource id, and the reorder dialog
                 // takes a plain (T) -> String, so the names are resolved here.
                 val pluginNames = rememberPluginToolNames()
+                // A folder pinned among the mode's tools (#1497) goes by its name.
+                val folderNames = settings.watch { s -> s.toolbox.folders.associate { it.id to it.name } }
                 val toolNames = mutableMapOf<ToolKey, String>()
                 for (tool in pinned) {
-                    toolNames[tool] = toolKeyTitle(tool, pluginNames)
+                    toolNames[tool] = toolKeyTitle(tool, pluginNames, folderNames)
                 }
                 ReorderableColumn(
                     pinned,
@@ -2255,6 +2354,7 @@ internal fun ModeEditor(
                 R.string.modes_toolbox_order_title,
                 stringResource(R.string.modes_toolbox_order_subtitle),
                 order != null,
+                info = stringResource(R.string.modes_toolbox_order_info),
             ) { on ->
                 save(current().copy(toolboxOrder = if (on) emptyList() else null))
             }
@@ -2265,7 +2365,7 @@ internal fun ModeEditor(
                 ToolChips(
                     tools = settings.watch { s ->
                         s.toolboxOrder.filter { key ->
-                            key.shownWith(pluginNames.keys) {
+                            key.shownWith(pluginNames.keys, s.toolbox.customButtons.liveCustomToolIds()) {
                                 it in s.enabledTools && isSupportedTool(it) && isUsableTool(it, s)
                             }
                         }
@@ -2301,6 +2401,7 @@ internal fun ModeEditor(
                 R.string.modes_symbol_sets_title,
                 stringResource(R.string.modes_symbol_sets_subtitle),
                 settings.watch { modeIn(it).symbolSetIds != null },
+                info = stringResource(R.string.modes_symbol_sets_info),
             ) { on ->
                 save(
                     current().copy(
@@ -2368,7 +2469,7 @@ internal fun ModeEditor(
     ) {
         item {
             val fieldKinds = settings.watch { modeIn(it).fieldKinds }
-            ControlSetting(R.string.modes_field_types_title) {
+            ControlSetting(R.string.modes_field_types_title, info = stringResource(R.string.modes_field_types_info)) {
                 FlowRow(
                     modifier = Modifier.padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2588,6 +2689,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).orientation },
                 default = null,
+                info = stringResource(R.string.modes_orientation_info),
             ) { save(current().copy(orientation = it)) }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -2600,6 +2702,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).hardwareKeyboard },
                 default = null,
+                info = stringResource(R.string.modes_hardware_keyboard_info),
             ) { save(current().copy(hardwareKeyboard = it)) }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -2625,6 +2728,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).oneHanded },
                 default = null,
+                info = stringResource(R.string.modes_one_handed_info),
             ) { save(current().copy(oneHanded = it)) }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -2650,6 +2754,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).bluetoothAudio },
                 default = null,
+                info = stringResource(R.string.modes_bluetooth_info),
             ) { save(current().copy(bluetoothAudio = it)) }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -2683,6 +2788,7 @@ internal fun ModeEditor(
                 ),
                 selected = settings.watch { modeIn(it).fieldEmpty },
                 default = null,
+                info = stringResource(R.string.modes_field_empty_info),
             ) { save(current().copy(fieldEmpty = it)) }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -2711,6 +2817,7 @@ internal fun ModeEditor(
                     R.string.modes_time_title,
                     stringResource(R.string.modes_time_subtitle),
                     from != null && to != null,
+                    info = stringResource(R.string.modes_time_info),
                 ) { on ->
                     save(
                         if (on) {
@@ -2723,11 +2830,13 @@ internal fun ModeEditor(
                 if (from != null && to != null) {
                     WmRow(
                         title = stringResource(R.string.modes_time_from),
+                        icon = SettingsRowIcons[R.string.modes_time_from],
                         subtitle = clock(from),
                         onClick = { pick(from) { save(current().copy(timeFrom = it)) } },
                     )
                     WmRow(
                         title = stringResource(R.string.modes_time_to),
+                        icon = SettingsRowIcons[R.string.modes_time_to],
                         subtitle = clock(to),
                         onClick = { pick(to) { save(current().copy(timeTo = it)) } },
                     )

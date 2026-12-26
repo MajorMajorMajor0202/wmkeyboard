@@ -37,6 +37,8 @@
     <string name="core_theme_builtin_slate_label">Slate</string>
     <!-- True black. The theme saves power on an OLED screen. -->
     <string name="core_theme_builtin_pitch_label">Pitch black</string>
+    <!-- True black, with the Enter key the same near-black as the other function keys instead of a colour. -->
+    <string name="core_theme_builtin_all_black_label">All black</string>
     <!-- Light theme, cool white. -->
     <string name="core_theme_builtin_snow_label">Snow</string>
     <!-- Light theme, soft green. -->
@@ -56,6 +58,7 @@
     <string name="core_theme_builtin_sunset_drift_label">Sunset drift</string>
     <!-- Green and blue, and the colours turn slowly. Named after the northern lights. -->
     <string name="core_theme_builtin_aurora_label">Aurora</string>
+    <string name="core_theme_builtin_swell_label">Swell</string>
     <!-- Dark blue, darkest at the edges. -->
     <string name="core_theme_builtin_deep_sea_label">Deep sea</string>
 
@@ -72,6 +75,10 @@
     <string name="core_theme_builtin_frost_light_label">Frost light</string>
     <!-- Dark glass with clear, lens-like keys (Apple's "liquid glass" look). -->
     <string name="core_theme_builtin_frost_liquid_label">Frost liquid</string>
+    <!-- Looks like Material 3 Expressive home screen widgets: bold colors and playful shapes. -->
+    <string name="core_theme_builtin_expressive_label">Expressive</string>
+    <!-- The dark version of Expressive. -->
+    <string name="core_theme_builtin_expressive_dark_label">Expressive dark</string>
     <string name="core_theme_builtin_soft_label">Soft</string>
     <string name="core_theme_builtin_soft_dark_label">Soft dark</string>
     <string name="core_theme_builtin_dot_matrix_label">Dot matrix</string>
@@ -129,6 +136,7 @@
     <string name="core_theme_family_gradient_label">Gradients</string>
     <!-- The family of the frosted-glass themes (Frost, Frost wallpaper, Frost light). -->
     <string name="core_theme_family_frost_label">Frost</string>
+    <string name="core_theme_family_expressive_label">Expressive</string>
     <string name="core_theme_family_soft_label">Soft</string>
     <string name="core_theme_family_dot_matrix_label">Dot matrix</string>
     <string name="core_theme_family_blocks_label">Blocks</string>

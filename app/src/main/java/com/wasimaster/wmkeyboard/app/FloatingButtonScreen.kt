@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +37,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -44,22 +45,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.accessibility.ScreenContextService
 import com.wasimaster.wmkeyboard.core.accessibility.SystemButtonsService
 import com.wasimaster.wmkeyboard.core.icons.IconSlots
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Architecture
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Close
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Edit
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Folder
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.OpenInNew
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Straighten
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.VerticalSplit
 import com.wasimaster.wmkeyboard.core.settings.AppletTools
 import com.wasimaster.wmkeyboard.core.settings.DefaultFloatingMenu
@@ -71,11 +74,18 @@ import com.wasimaster.wmkeyboard.core.settings.FloatingButtonShape
 import com.wasimaster.wmkeyboard.core.settings.FloatingButtonSizeRange
 import com.wasimaster.wmkeyboard.core.settings.FloatingButtonStyle
 import com.wasimaster.wmkeyboard.core.settings.FloatingCategory
+import com.wasimaster.wmkeyboard.core.settings.DEFAULT_FLICK_ANGLE
+import com.wasimaster.wmkeyboard.core.settings.FlickAngleRange
 import com.wasimaster.wmkeyboard.core.settings.FlickDirection
+import com.wasimaster.wmkeyboard.core.settings.FlickDistanceDpRange
+import com.wasimaster.wmkeyboard.core.settings.flickAngleOf
+import com.wasimaster.wmkeyboard.core.settings.FloatingDropHide
 import com.wasimaster.wmkeyboard.core.settings.FloatingMenuAnimation
 import com.wasimaster.wmkeyboard.core.settings.LauncherSplitCombo
 import com.wasimaster.wmkeyboard.core.settings.FloatingAnimationSpeedRange
 import com.wasimaster.wmkeyboard.core.settings.FloatingMenuGapRange
+import com.wasimaster.wmkeyboard.core.settings.FloatingCornerRoundnessRange
+import com.wasimaster.wmkeyboard.core.settings.FloatingMenuItemSizeRange
 import com.wasimaster.wmkeyboard.core.settings.FloatingPillLengthRange
 import com.wasimaster.wmkeyboard.core.settings.FloatingPillThicknessRange
 import com.wasimaster.wmkeyboard.core.settings.FloatingPillTouchRange
@@ -84,6 +94,7 @@ import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import com.wasimaster.wmkeyboard.core.settings.SummonButtonSettings
 import com.wasimaster.wmkeyboard.core.settings.SystemButton
+import com.wasimaster.wmkeyboard.core.settings.SystemButtonTools
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.settings.categoryById
 import com.wasimaster.wmkeyboard.core.settings.categoryItems
@@ -93,13 +104,12 @@ import com.wasimaster.wmkeyboard.core.settings.gestureActions
 import com.wasimaster.wmkeyboard.core.settings.isSupportedTool
 import com.wasimaster.wmkeyboard.core.settings.pillTouchWidthDp
 import com.wasimaster.wmkeyboard.core.settings.readsScreen
+import com.wasimaster.wmkeyboard.core.settings.translatesScreen
 import com.wasimaster.wmkeyboard.core.settings.pressesSystemButtons
 import com.wasimaster.wmkeyboard.core.settings.cyclesRinger
 import com.wasimaster.wmkeyboard.ime.floating.DeviceControls
 import com.wasimaster.wmkeyboard.ime.AppCatalog
 import com.wasimaster.wmkeyboard.ime.KeyboardControls
-import com.wasimaster.wmkeyboard.ime.floating.FLOATING_MENU_ITEM_DP
-import com.wasimaster.wmkeyboard.ime.floating.FLOATING_MENU_LABEL_DP
 import com.wasimaster.wmkeyboard.ime.floating.FloatingButtonFace
 import com.wasimaster.wmkeyboard.ime.floating.FloatingEdgePill
 import com.wasimaster.wmkeyboard.ime.floating.FloatingMenuItem
@@ -107,6 +117,8 @@ import com.wasimaster.wmkeyboard.ime.floating.floatingActionIcon
 import com.wasimaster.wmkeyboard.ime.floating.floatingActionLabel
 import com.wasimaster.wmkeyboard.ime.floating.FLOATING_RING_SIZE
 import com.wasimaster.wmkeyboard.ime.floating.floatingRings
+import com.wasimaster.wmkeyboard.ime.floating.floatingSlotSpacingDp
+import com.wasimaster.wmkeyboard.ime.floating.floatingSlotWidthDp
 import com.wasimaster.wmkeyboard.ime.floating.rememberFloatingAppIcon
 import com.wasimaster.wmkeyboard.ime.ui.ModeIcons
 import com.wasimaster.wmkeyboard.ime.ui.SlotIcon
@@ -118,6 +130,9 @@ import kotlinx.coroutines.launch
 internal const val FloatingButtonRoute = "floating_button"
 
 /** Which gesture a picker is choosing for, or the quick menu's add. */
+/** A swipe fan's slider moves in steps of this many degrees (#1171). */
+private const val FLICK_ANGLE_STEP = 5
+
 private enum class FloatingPick { TAP, DOUBLE_TAP, HOLD, TAP_TYPING, DOUBLE_TAP_TYPING, MENU_ADD, FLICK }
 
 /** A swipe direction's row on the page (#1171). */
@@ -144,6 +159,7 @@ internal fun FloatingButtonSettingsScreen(
     settings: LiveSettings,
 ) {
     val scope = rememberCoroutineScope()
+    val navigate = LocalSettingsNavigate.current
     val button = settings.watch { it.summonButton }
     // The app launcher's split pairs, which an action can open (#1140).
     val combos = settings.watch { it.launcher.combos }
@@ -161,6 +177,15 @@ internal fun FloatingButtonSettingsScreen(
     val askSystemButtons = rememberDisclosedSpecialAccess(SpecialAccess.SYSTEM_BUTTONS)
     val doNotDisturb = rememberGrantState(::hasDoNotDisturbAccess)
     val askDoNotDisturb = rememberDisclosedSpecialAccess(SpecialAccess.DO_NOT_DISTURB)
+    // The phone controls' rows say whether a switch flips itself (#1364),
+    // which turns on Use root as well as on Shizuku: read here, as the
+    // keyboard reads it before it runs one.
+    val useRoot = settings.watch { it.launcher.useRoot }
+    val pageContext = LocalContext.current
+    androidx.compose.runtime.SideEffect {
+        com.wasimaster.wmkeyboard.core.shell.ShellAccess.init(pageContext)
+        com.wasimaster.wmkeyboard.core.shell.ShellAccess.rootAllowed = useRoot
+    }
     // The keyboard only re-checks the grant when it next closes; coming back
     // from the system screen with it is worth showing the button at once.
     LaunchedEffect(button.enabled, overlayGranted) {
@@ -175,10 +200,12 @@ internal fun FloatingButtonSettingsScreen(
     var pickingPair by remember { mutableStateOf<FloatingPick?>(null) }
     // The category whose page is open (#923), by id.
     var editingCategory by remember { mutableStateOf<String?>(null) }
+    var confirmingMenuReset by remember { mutableStateOf(false) }
     val newCategoryName = stringResource(R.string.floating_button_category_default_name)
     val defaults = SettingsDefaults.summonButton
     val percentFormat = stringResource(R.string.typing_value_percent)
     val dpFormat = stringResource(R.string.typing_value_dp)
+    val degreesFormat = stringResource(R.string.theme_color_degrees_value)
     val menuOpens = FloatingAction.Menu in button.gestureActions()
 
     SettingsGroup {
@@ -197,7 +224,7 @@ internal fun FloatingButtonSettingsScreen(
                 if (on && !overlayGranted) askOverlay()
             }
         }
-        item(visible = button.enabled && !overlayGranted) {
+        item(visible = button.enabled && !overlayGranted, waitsOnSetting = false) {
             NavRow(
                 R.string.layout_summon_button_permission_title,
                 subtitle = stringResource(R.string.layout_summon_button_permission_subtitle),
@@ -206,16 +233,25 @@ internal fun FloatingButtonSettingsScreen(
         item(
             visible = button.enabled && overlayGranted && button.readsScreen() &&
                 !screenReading && ChannelFeatures.SCREEN_CONTEXT,
+            waitsOnSetting = false,
         ) {
             NavRow(
                 R.string.floating_button_screen_title,
                 subtitle = stringResource(R.string.floating_button_screen_subtitle),
             ) { askScreenReading() }
         }
+        // Translate the screen bound (#1592): where the text goes, and the list that decides it.
+        item(visible = button.translatesScreen() && ChannelFeatures.SCREEN_CONTEXT, waitsOnSetting = false) {
+            NavRow(
+                R.string.floating_button_translate_title,
+                subtitle = stringResource(R.string.floating_button_translate_subtitle),
+            ) { navigate("tool/${ToolbarTool.TRANSLATE.name}") }
+        }
         // Screenshot bound to a gesture or the menu (#1148), its service off.
         item(
             visible = button.enabled && overlayGranted && button.pressesSystemButtons() &&
                 !systemButtons && ChannelFeatures.SYSTEM_BUTTONS,
+            waitsOnSetting = false,
         ) {
             NavRow(
                 R.string.floating_button_system_buttons_title,
@@ -223,7 +259,7 @@ internal fun FloatingButtonSettingsScreen(
             ) { askSystemButtons() }
         }
         // Ringer mode bound (#1326), Do Not Disturb access missing: no silent.
-        item(visible = button.enabled && overlayGranted && button.cyclesRinger() && !doNotDisturb) {
+        item(visible = button.enabled && overlayGranted && button.cyclesRinger() && !doNotDisturb, waitsOnSetting = false) {
             NavRow(
                 R.string.floating_button_do_not_disturb_title,
                 subtitle = stringResource(R.string.floating_button_do_not_disturb_subtitle),
@@ -257,6 +293,7 @@ internal fun FloatingButtonSettingsScreen(
                 stringResource(R.string.floating_button_docked_subtitle),
                 button.docked,
                 default = defaults.docked,
+                info = stringResource(R.string.floating_button_docked_info),
             ) { scope.launch { repository.setFloatingButtonDocked(it) } }
         }
         for (direction in FlickDirection.entries) {
@@ -268,6 +305,38 @@ internal fun FloatingButtonSettingsScreen(
                 ) {
                     flickPicking = direction
                     picking = FloatingPick.FLICK
+                }
+            }
+        }
+        // How far a swipe goes before it counts, and how wide a fan each
+        // bound direction answers to (#1171), like a gesture handle's angles.
+        val swipesSet = button.docked && button.flicks.isNotEmpty()
+        item(visible = swipesSet, level = SettingLevel.ADVANCED) {
+            SliderSetting(
+                R.string.floating_button_flick_distance_title,
+                subtitle = stringResource(R.string.floating_button_flick_distance_subtitle),
+                value = button.flickDistanceDp.toFloat(),
+                range = FlickDistanceDpRange.first.toFloat()..FlickDistanceDpRange.last.toFloat(),
+                display = { dpFormat.format(it.roundToInt()) },
+                icon = Icons.Outlined.Straighten,
+                default = defaults.flickDistanceDp.toFloat(),
+                info = stringResource(R.string.floating_button_flick_distance_info),
+            ) { scope.launch { repository.setFloatingButtonFlickDistance(it.roundToInt()) } }
+        }
+        for (direction in FlickDirection.entries) {
+            item(visible = swipesSet && direction in button.flicks, level = SettingLevel.ADVANCED) {
+                SliderSetting(
+                    title = stringResource(R.string.floating_button_flick_angle_title, stringResource(flickTitle(direction))),
+                    subtitle = stringResource(R.string.floating_button_flick_angle_subtitle),
+                    value = flickAngleOf(direction, button.flickAngles).toFloat(),
+                    range = FlickAngleRange.first.toFloat()..FlickAngleRange.last.toFloat(),
+                    display = { degreesFormat.format(it.roundToInt()) },
+                    info = stringResource(R.string.floating_button_flick_angle_info),
+                    icon = Icons.Outlined.Architecture,
+                    default = DEFAULT_FLICK_ANGLE.toFloat(),
+                ) { degrees ->
+                    val snapped = (degrees / FLICK_ANGLE_STEP).roundToInt() * FLICK_ANGLE_STEP
+                    scope.launch { repository.setFloatingButtonFlickAngle(direction, snapped) }
                 }
             }
         }
@@ -335,7 +404,30 @@ internal fun FloatingButtonSettingsScreen(
                 stringResource(R.string.floating_button_menu_labels_subtitle),
                 button.menuLabels,
                 default = defaults.menuLabels,
+                info = stringResource(R.string.floating_button_menu_labels_info),
             ) { scope.launch { repository.setFloatingButtonMenuLabels(it) } }
+        }
+        // The actions' own size, apart from the button's (#1372).
+        item(level = SettingLevel.STANDARD) {
+            SliderSetting(
+                R.string.floating_button_menu_item_size_title,
+                subtitle = stringResource(R.string.floating_button_menu_item_size_subtitle),
+                value = button.menuItemSizeDp.toFloat(),
+                range = FloatingMenuItemSizeRange.first.toFloat()..FloatingMenuItemSizeRange.last.toFloat(),
+                display = { dpFormat.format(it.roundToInt()) },
+                default = defaults.menuItemSizeDp.toFloat(),
+                info = stringResource(R.string.floating_button_menu_item_size_info),
+            ) { scope.launch { repository.setFloatingButtonMenuItemSize(it.roundToInt()) } }
+        }
+        // A tool that floats opens in its box on a hold, as on a swipe off it (#1401).
+        item(level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.floating_button_menu_hold_floats_title,
+                stringResource(R.string.floating_button_menu_hold_floats_subtitle),
+                button.menuHoldFloats,
+                default = defaults.menuHoldFloats,
+                info = stringResource(R.string.floating_button_menu_hold_floats_info),
+            ) { scope.launch { repository.setFloatingButtonMenuHoldFloats(it) } }
         }
         item(level = SettingLevel.ADVANCED) {
             SliderSetting(
@@ -345,6 +437,7 @@ internal fun FloatingButtonSettingsScreen(
                 range = FloatingMenuGapRange.first.toFloat()..FloatingMenuGapRange.last.toFloat(),
                 display = { dpFormat.format(it.roundToInt()) },
                 default = defaults.menuGapDp.toFloat(),
+                info = stringResource(R.string.floating_button_menu_gap_info),
             ) { scope.launch { repository.setFloatingButtonMenuGap(it.roundToInt()) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -353,6 +446,7 @@ internal fun FloatingButtonSettingsScreen(
                 options = FloatingMenuAnimation.entries.map { it to stringResource(animationLabel(it)) },
                 selected = button.menuAnimation,
                 default = defaults.menuAnimation,
+                info = stringResource(R.string.floating_button_menu_animation_info),
             ) { scope.launch { repository.setFloatingButtonMenuAnimation(it) } }
         }
         // Faster for those who find the motion slow (#1138); the button's own
@@ -366,13 +460,8 @@ internal fun FloatingButtonSettingsScreen(
                 range = FloatingAnimationSpeedRange,
                 display = { speedFormat.format(it) },
                 default = defaults.animationSpeed,
+                info = stringResource(R.string.floating_button_animation_speed_info),
             ) { scope.launch { repository.setFloatingButtonAnimationSpeed((it * 20).roundToInt() / 20f) } }
-        }
-        item(visible = button.menu != DefaultFloatingMenu) {
-            NavRow(
-                R.string.floating_button_menu_reset_title,
-                subtitle = stringResource(R.string.floating_button_menu_reset_subtitle),
-            ) { scope.launch { repository.resetFloatingButtonMenu() } }
         }
     }
 
@@ -383,6 +472,7 @@ internal fun FloatingButtonSettingsScreen(
                 options = FloatingButtonStyle.entries.map { it to stringResource(styleLabel(it)) },
                 selected = button.style,
                 default = defaults.style,
+                info = stringResource(R.string.floating_button_style_info),
             ) { scope.launch { repository.setFloatingButtonStyle(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -392,7 +482,20 @@ internal fun FloatingButtonSettingsScreen(
                 options = FloatingButtonShape.entries.map { it to stringResource(shapeLabel(it)) },
                 selected = button.shape,
                 default = defaults.shape,
+                info = stringResource(R.string.floating_button_shape_info),
             ) { scope.launch { repository.setFloatingButtonShape(it) } }
+        }
+        // Softer corners on any shape that has them (#1372).
+        item(visible = button.shape.hasCorners, level = SettingLevel.STANDARD) {
+            SliderSetting(
+                R.string.floating_button_corner_title,
+                subtitle = stringResource(R.string.floating_button_corner_subtitle),
+                value = button.cornerRoundness.toFloat(),
+                range = FloatingCornerRoundnessRange.first.toFloat()..FloatingCornerRoundnessRange.last.toFloat(),
+                display = { percentFormat.format(it.roundToInt()) },
+                default = defaults.cornerRoundness.toFloat(),
+                info = stringResource(R.string.floating_button_corner_info),
+            ) { scope.launch { repository.setFloatingButtonCornerRoundness(it.roundToInt()) } }
         }
         // A slim line against the edge for a small screen (#1137); the rest of
         // the page, the quick menu above all, works the same on it.
@@ -402,6 +505,7 @@ internal fun FloatingButtonSettingsScreen(
                 stringResource(R.string.floating_button_pill_subtitle),
                 button.edgePill,
                 default = defaults.edgePill,
+                info = stringResource(R.string.floating_button_pill_info),
             ) { scope.launch { repository.setFloatingButtonPill(it) } }
         }
         item(visible = button.edgePill, level = SettingLevel.STANDARD) {
@@ -412,6 +516,7 @@ internal fun FloatingButtonSettingsScreen(
                 range = FloatingPillThicknessRange.first.toFloat()..FloatingPillThicknessRange.last.toFloat(),
                 display = { dpFormat.format(it.roundToInt()) },
                 default = defaults.pillThicknessDp.toFloat(),
+                info = stringResource(R.string.floating_button_pill_thickness_info),
             ) { scope.launch { repository.setFloatingButtonPillThickness(it.roundToInt()) } }
         }
         item(visible = button.edgePill, level = SettingLevel.STANDARD) {
@@ -422,6 +527,7 @@ internal fun FloatingButtonSettingsScreen(
                 range = FloatingPillLengthRange.first.toFloat()..FloatingPillLengthRange.last.toFloat(),
                 display = { dpFormat.format(it.roundToInt()) },
                 default = defaults.pillLengthDp.toFloat(),
+                info = stringResource(R.string.floating_button_pill_length_info),
             ) { scope.launch { repository.setFloatingButtonPillLength(it.roundToInt()) } }
         }
         item(visible = button.edgePill, level = SettingLevel.ADVANCED) {
@@ -433,6 +539,7 @@ internal fun FloatingButtonSettingsScreen(
                 range = FloatingPillTouchRange.first.toFloat()..FloatingPillTouchRange.last.toFloat(),
                 display = { dpFormat.format(it.roundToInt()) },
                 default = defaults.pillTouchDp.toFloat(),
+                info = stringResource(R.string.floating_button_pill_touch_info),
             ) { scope.launch { repository.setFloatingButtonPillTouch(it.roundToInt()) } }
         }
         item {
@@ -443,6 +550,7 @@ internal fun FloatingButtonSettingsScreen(
                 range = FloatingButtonSizeRange.first.toFloat()..FloatingButtonSizeRange.last.toFloat(),
                 display = { dpFormat.format(it.roundToInt()) },
                 default = defaults.sizeDp.toFloat(),
+                info = stringResource(R.string.floating_button_size_info),
             ) { scope.launch { repository.setFloatingButtonSize(it.roundToInt()) } }
         }
         item {
@@ -453,6 +561,7 @@ internal fun FloatingButtonSettingsScreen(
                 range = 0.3f..1f,
                 display = { percentFormat.format((it * 100).roundToInt()) },
                 default = defaults.opacity,
+                info = stringResource(R.string.floating_button_opacity_info),
             ) { scope.launch { repository.setFloatingButtonOpacity(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -466,6 +575,7 @@ internal fun FloatingButtonSettingsScreen(
                 display = { it.roundToInt().let { s -> if (s == 0) never else seconds.format(s) } },
                 default = defaults.idleFadeSeconds.toFloat(),
                 typed = false,
+                info = stringResource(R.string.floating_button_idle_info),
             ) { scope.launch { repository.setFloatingButtonIdleFade(it.roundToInt()) } }
         }
         item(visible = button.idleFadeSeconds > 0, level = SettingLevel.ADVANCED) {
@@ -476,15 +586,18 @@ internal fun FloatingButtonSettingsScreen(
                 range = 0.15f..1f,
                 display = { percentFormat.format((it * 100).roundToInt()) },
                 default = defaults.idleOpacity,
+                info = stringResource(R.string.floating_button_idle_opacity_info),
             ) { scope.launch { repository.setFloatingButtonIdleOpacity(it) } }
         }
-        // A pill already sits against the edge, so it has nothing to tuck.
-        item(visible = button.idleFadeSeconds > 0 && !button.edgePill, level = SettingLevel.ADVANCED) {
+        // A pill already sits against the edge, so it has nothing to tuck. A
+        // fixed button tucks for good (#1370), faded or not.
+        item(visible = (button.idleFadeSeconds > 0 || button.docked) && !button.edgePill, level = SettingLevel.ADVANCED) {
             ToggleSetting(
                 R.string.floating_button_tuck_title,
                 stringResource(R.string.floating_button_tuck_subtitle),
                 button.tuck,
                 default = defaults.tuck,
+                info = stringResource(R.string.floating_button_tuck_info),
             ) { scope.launch { repository.setFloatingButtonTuck(it) } }
         }
     }
@@ -496,14 +609,17 @@ internal fun FloatingButtonSettingsScreen(
                 stringResource(R.string.floating_button_while_typing_subtitle),
                 button.whileTyping,
                 default = defaults.whileTyping,
+                info = stringResource(R.string.floating_button_while_typing_info),
             ) { scope.launch { repository.setFloatingButtonWhileTyping(it) } }
         }
-        item(visible = button.whileTyping, level = SettingLevel.ADVANCED) {
+        // A fixed button floats over the keys anyway (#926).
+        item(visible = button.whileTyping && !button.docked, level = SettingLevel.ADVANCED) {
             ToggleSetting(
                 R.string.floating_button_over_keyboard_title,
                 stringResource(R.string.floating_button_over_keyboard_subtitle),
                 button.overKeyboard,
                 default = defaults.overKeyboard,
+                info = stringResource(R.string.floating_button_over_keyboard_info),
             ) { scope.launch { repository.setFloatingButtonOverKeyboard(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -512,7 +628,40 @@ internal fun FloatingButtonSettingsScreen(
                 stringResource(R.string.floating_button_landscape_subtitle),
                 button.hideInLandscape,
                 default = defaults.hideInLandscape,
+                info = stringResource(R.string.floating_button_landscape_info),
             ) { scope.launch { repository.setFloatingButtonHideInLandscape(it) } }
+        }
+        // Only the system buttons service runs while another keyboard is in use.
+        item(
+            visible = ChannelFeatures.SYSTEM_BUTTONS && SystemButtonsService.canUseKeyboard,
+            level = SettingLevel.ADVANCED,
+            waitsOnSetting = false,
+        ) {
+            ToggleSetting(
+                R.string.floating_button_stay_away_title,
+                stringResource(
+                    if (button.stayAway && !systemButtons) {
+                        R.string.floating_button_stay_away_subtitle_service
+                    } else {
+                        R.string.floating_button_stay_away_subtitle
+                    },
+                ),
+                button.stayAway,
+                default = defaults.stayAway,
+                info = stringResource(R.string.floating_button_stay_away_info),
+            ) { on ->
+                scope.launch { repository.setFloatingButtonStayAway(on) }
+                if (on && !systemButtons) askSystemButtons()
+            }
+        }
+        item(level = SettingLevel.STANDARD) {
+            ChoiceSetting(
+                title = R.string.floating_button_drop_hide_title,
+                options = FloatingDropHide.entries.map { it to stringResource(dropHideLabel(it)) },
+                selected = button.dropHide,
+                default = defaults.dropHide,
+                info = stringResource(R.string.floating_button_drop_hide_info),
+            ) { scope.launch { repository.setFloatingButtonDropHide(it) } }
         }
         item(level = SettingLevel.STANDARD) {
             ToggleSetting(
@@ -520,14 +669,42 @@ internal fun FloatingButtonSettingsScreen(
                 stringResource(R.string.floating_button_haptics_subtitle),
                 button.haptics,
                 default = defaults.haptics,
+                info = stringResource(R.string.floating_button_haptics_info),
             ) { scope.launch { repository.setFloatingButtonHaptics(it) } }
         }
-        item(visible = button.xFraction != defaults.xFraction || button.yFraction != defaults.yFraction) {
+        item(visible = button.xFraction != defaults.xFraction || button.yFraction != defaults.yFraction, waitsOnSetting = false) {
             NavRow(
                 R.string.floating_button_reset_position_title,
                 subtitle = stringResource(R.string.floating_button_reset_position_subtitle),
             ) { scope.launch { repository.resetSummonButtonPosition() } }
         }
+        // Last on the page and behind a question (#1443): it sat under the
+        // menu's sliders, where a tap meant for them wiped a whole menu.
+        item(visible = button.menu != DefaultFloatingMenu, waitsOnSetting = false) {
+            NavRow(
+                R.string.floating_button_menu_reset_title,
+                subtitle = stringResource(R.string.floating_button_menu_reset_subtitle),
+            ) { confirmingMenuReset = true }
+        }
+    }
+
+    if (confirmingMenuReset) {
+        AlertDialog(
+            onDismissRequest = { confirmingMenuReset = false },
+            title = { Text(stringResource(R.string.floating_button_menu_reset_title)) },
+            text = { Text(stringResource(R.string.floating_button_menu_reset_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingMenuReset = false
+                    scope.launch { repository.resetFloatingButtonMenu() }
+                }) { Text(stringResource(CommonR.string.common_reset)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingMenuReset = false }) {
+                    Text(stringResource(CommonR.string.common_cancel))
+                }
+            },
+        )
     }
 
     /** What the gesture a pick answers for is bound to now; null for the menu's add. */
@@ -541,8 +718,22 @@ internal fun FloatingButtonSettingsScreen(
         FloatingPick.MENU_ADD -> null
     }
 
+    /**
+     * Explains the access a picked action needs, then opens Android's own
+     * switch for it. Asked from this page, never from a picker: a pick closes
+     * the picker, and a prompt kept there would go with it before it was drawn.
+     */
+    fun askFor(action: FloatingAction?) {
+        when (accessToAskFor(action, screenReading, doNotDisturb)) {
+            SpecialAccess.SCREEN_CONTENT -> askScreenReading()
+            SpecialAccess.DO_NOT_DISTURB -> askDoNotDisturb()
+            else -> Unit
+        }
+    }
+
     /** What a pick answers: the gesture's binding, or a slot added to the menu. */
     fun answer(pick: FloatingPick, action: FloatingAction?) {
+        askFor(action)
         scope.launch {
             // Only the keyboard-up gestures offer "Same as", the one null.
             when {
@@ -640,6 +831,7 @@ internal fun FloatingButtonSettingsScreen(
             category = category,
             combos = combos,
             onChange = { scope.launch { repository.setFloatingButtonCategory(it) } },
+            onAdded = { askFor(it) },
             onRemove = {
                 editingCategory = null
                 scope.launch { repository.setFloatingButtonMenu(button.menu - FloatingAction.Category(id)) }
@@ -660,6 +852,7 @@ private fun shapeLabel(shape: FloatingButtonShape): Int = when (shape) {
     FloatingButtonShape.CIRCLE -> R.string.floating_button_shape_circle
     FloatingButtonShape.SQUIRCLE -> R.string.floating_button_shape_squircle
     FloatingButtonShape.ROUNDED_SQUARE -> R.string.floating_button_shape_rounded_square
+    FloatingButtonShape.SQUARE -> R.string.floating_button_shape_square
     FloatingButtonShape.OVAL -> R.string.floating_button_shape_oval
     FloatingButtonShape.DIAMOND -> R.string.floating_button_shape_diamond
     FloatingButtonShape.PENTAGON -> R.string.floating_button_shape_pentagon
@@ -668,6 +861,11 @@ private fun shapeLabel(shape: FloatingButtonShape): Int = when (shape) {
     FloatingButtonShape.STAR -> R.string.floating_button_shape_star
     FloatingButtonShape.HEART -> R.string.floating_button_shape_heart
 }
+
+/** The shapes the corner roundness slider changes (#1372): every one but the round ones. */
+private val FloatingButtonShape.hasCorners: Boolean
+    get() = this != FloatingButtonShape.CIRCLE && this != FloatingButtonShape.OVAL &&
+        this != FloatingButtonShape.SQUIRCLE && this != FloatingButtonShape.HEART
 
 private fun animationLabel(animation: FloatingMenuAnimation): Int = when (animation) {
     FloatingMenuAnimation.SPRING -> R.string.floating_button_menu_animation_spring
@@ -703,9 +901,11 @@ private fun FloatingButtonPreview(button: SummonButtonSettings) {
                 .clip(RoundedCornerShape(24.dp))
                 .background(colors.surfaceContainerHighest)
                 .alpha(if (button.enabled) 1f else 0.55f),
+            // The button rests on the same side of the screen in every language.
+            contentAlignment = AbsoluteAlignment.TopLeft,
         ) {
-            // Lines standing in for an app's content.
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Lines standing in for an app's content, which do follow the language.
+            Column(Modifier.align(Alignment.TopStart).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(0.7f, 0.9f, 0.5f, 0.8f, 0.6f, 0.85f).forEach { width ->
                     Box(
                         Modifier
@@ -726,32 +926,35 @@ private fun FloatingButtonPreview(button: SummonButtonSettings) {
                 if (onLeft) edge + half else widthPx - edge - half,
                 heightPx * 0.55f,
             )
-            val centers = remember(slots.size, widthPx, heightPx, anchor, button.menuLabels, disc, button.menuGapDp) {
+            val item = button.menuItemSizeDp
+            val centers = remember(slots.size, widthPx, heightPx, anchor, button.menuLabels, disc, button.menuGapDp, item) {
                 with(density) {
                     floatingRings(
                         count = slots.size,
                         anchor = anchor,
                         width = widthPx,
                         height = heightPx,
-                        radius = (disc.dp / 2 + button.menuGapDp.dp + (FLOATING_MENU_ITEM_DP.dp / 2)).toPx(),
-                        spacing = (if (button.menuLabels) 86.dp else 64.dp).toPx(),
-                        margin = (FLOATING_MENU_ITEM_DP.dp / 2 + 8.dp + if (button.menuLabels) 18.dp else 0.dp).toPx(),
+                        radius = (disc.dp / 2 + button.menuGapDp.dp + (item.dp / 2)).toPx(),
+                        spacing = floatingSlotSpacingDp(item, button.menuLabels).dp.toPx(),
+                        margin = (item.dp / 2 + 8.dp + if (button.menuLabels) 18.dp else 0.dp).toPx(),
                     )
                 }
             }
-            val labelHalf = with(density) { (FLOATING_MENU_LABEL_DP.dp / 2).toPx() }
-            val itemHalf = with(density) { (FLOATING_MENU_ITEM_DP.dp / 2).toPx() }
+            val labelHalf = with(density) { (floatingSlotWidthDp(item).dp / 2).toPx() }
+            val itemHalf = with(density) { (item.dp / 2).toPx() }
             slots.forEachIndexed { i, action ->
                 val center = centers.getOrNull(i) ?: return@forEachIndexed
                 FloatingMenuItem(
                     icon = floatingActionIcon(action, categories = button.categories),
-                    image = rememberFloatingAppIcon(action as? FloatingAction.App, FLOATING_MENU_ITEM_DP),
+                    image = rememberActionPicture(action, item),
                     label = floatingActionLabel(action, categories = button.categories),
                     style = button.style,
                     shape = button.shape,
                     showLabel = button.menuLabels,
                     hovered = i == 0,
-                    modifier = Modifier.offset {
+                    sizeDp = item,
+                    roundness = button.cornerRoundness,
+                    modifier = Modifier.absoluteOffset {
                         IntOffset((center.x - labelHalf).roundToInt(), (center.y - itemHalf).roundToInt())
                     },
                 )
@@ -766,7 +969,7 @@ private fun FloatingButtonPreview(button: SummonButtonSettings) {
                     lengthDp = button.pillLengthDp,
                     onLeft = onLeft,
                     modifier = Modifier
-                        .offset {
+                        .absoluteOffset {
                             IntOffset(
                                 (if (onLeft) 0f else widthPx - thick).roundToInt(),
                                 (anchor.y - length / 2).roundToInt(),
@@ -777,12 +980,13 @@ private fun FloatingButtonPreview(button: SummonButtonSettings) {
             } else {
                 FloatingButtonFace(
                     icon = floatingActionIcon(button.tap, categories = button.categories),
-                    image = rememberFloatingAppIcon(button.tap as? FloatingAction.App, disc),
+                    image = rememberActionPicture(button.tap, disc),
                     style = button.style,
                     shape = button.shape,
                     sizeDp = disc,
+                    roundness = button.cornerRoundness,
                     modifier = Modifier
-                        .offset { IntOffset((anchor.x - half).roundToInt(), (anchor.y - half).roundToInt()) }
+                        .absoluteOffset { IntOffset((anchor.x - half).roundToInt(), (anchor.y - half).roundToInt()) }
                         .alpha(button.opacity),
                 )
             }
@@ -856,12 +1060,13 @@ private fun FloatingMenuEditor(
  * (#1138), else the glyph the button draws, a category's own among them.
  */
 @Composable
-private fun FloatingActionGlyph(
+internal fun FloatingActionGlyph(
     action: FloatingAction,
     modifier: Modifier = Modifier,
     categories: List<FloatingCategory> = emptyList(),
 ) {
-    val app = rememberFloatingAppIcon(action as? FloatingAction.App, 24) ?: rememberCustomButtonIcon(action, 24)
+    val picture = rememberActionPicture(action, 24)
+    val painter = picture?.let { com.wasimaster.wmkeyboard.ime.ui.resolvedPainter(it) }
     // A plugin wears its own icon, read from its archive when it is a drawing.
     val plugin = (action as? FloatingAction.Plugin)?.let { a ->
         val context = androidx.compose.ui.platform.LocalContext.current
@@ -869,8 +1074,10 @@ private fun FloatingActionGlyph(
     }
     if (plugin != null) {
         com.wasimaster.wmkeyboard.ime.ui.PluginIcon(plugin, modifier = modifier, tint = plugin.toolColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
-    } else if (app != null) {
-        androidx.compose.foundation.Image(app, contentDescription = null, modifier = modifier)
+    } else if (painter != null && picture?.monochrome == true) {
+        Icon(painter, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
+    } else if (painter != null) {
+        androidx.compose.foundation.Image(painter, contentDescription = null, modifier = modifier)
     } else {
         Icon(
             floatingActionIcon(action, categories = categories),
@@ -884,13 +1091,15 @@ private fun FloatingActionGlyph(
 /**
  * A category's page (#923): its name, its actions in the order its ring
  * fans them out, and a way to add more, up to [MAX_FLOATING_MENU_ITEMS].
- * Every change is written as it is made.
+ * Every change is written as it is made, and [onAdded] hears each action
+ * added, to ask for the access it needs.
  */
 @Composable
 private fun FloatingCategoryPage(
     category: FloatingCategory,
     combos: List<LauncherSplitCombo>,
     onChange: (FloatingCategory) -> Unit,
+    onAdded: (FloatingAction) -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -905,7 +1114,10 @@ private fun FloatingCategoryPage(
         val kept = name.trim().ifEmpty { fallback }
         if (kept != category.name) onChange(category.copy(name = kept))
     }
-    fun add(action: FloatingAction) = onChange(category.copy(items = categoryItems(category.items + action)))
+    fun add(action: FloatingAction) {
+        onChange(category.copy(items = categoryItems(category.items + action)))
+        onAdded(action)
+    }
     val close = {
         commitName()
         onDismiss()
@@ -1203,12 +1415,16 @@ private fun FloatingActionPicker(
         FloatingAction.Keyboard to R.string.floating_button_pick_keyboard_subtitle,
         FloatingAction.AskAi to R.string.floating_button_pick_ai_subtitle,
         FloatingAction.LookUp to R.string.floating_button_pick_lookup_subtitle,
+        FloatingAction.TranslateScreen to R.string.floating_button_pick_translate_subtitle,
+        FloatingAction.WriteClip to R.string.floating_button_pick_write_clip_subtitle,
         FloatingAction.Menu to R.string.floating_button_pick_menu_subtitle,
         FloatingAction.Hide to R.string.floating_button_pick_hide_subtitle,
         FloatingAction.None to R.string.floating_button_pick_none_subtitle,
     ).filter { (action, _) -> offered(action) }
-        // Look up reads the screen, which the Play build cannot (#765).
-        .filter { (action, _) -> action != FloatingAction.LookUp || ChannelFeatures.SCREEN_CONTEXT }
+        // These two are nothing without reading the screen, which the Play build cannot (#765, #1592).
+        .filter { (action, _) ->
+            ChannelFeatures.SCREEN_CONTEXT || (action != FloatingAction.LookUp && action != FloatingAction.TranslateScreen)
+        }
     val sameRow = sameAs?.let { gesture ->
         PickerRow(
             key = "same",
@@ -1256,7 +1472,10 @@ private fun FloatingActionPicker(
             onPick = { onPick(action) },
         )
     } + listOfNotNull(appRow, pairRow, categoryRow)
-    val supported = ToolbarTool.entries.filter { isSupportedTool(it) && offered(FloatingAction.Tool(it)) }.toSet()
+    // Back, Home and Recent apps are already the System buttons group's (#1521).
+    val supported = ToolbarTool.entries.filter {
+        isSupportedTool(it) && it !in SystemButtonTools && offered(FloatingAction.Tool(it))
+    }.toSet()
     val grouped = ToolGroups.withExtensions(LocalExtensions.current)
         .map { (titleRes, tools) -> titleRes to tools.filter { it in supported } }
     val placed = grouped.flatMapTo(HashSet()) { it.second }
@@ -1299,11 +1518,8 @@ private fun FloatingActionPicker(
             }
     }
     // The phone's own controls (#1326). Each says what it does on this phone:
-    // a switch the keyboard flips, or Android's page for it. Ringer mode asks
-    // for Do Not Disturb access as it is picked, since silent needs it.
+    // a switch the keyboard flips, or Android's page for it.
     val context = LocalContext.current
-    val dndOn = rememberGrantState(::hasDoNotDisturbAccess)
-    val askDnd = rememberDisclosedSpecialAccess(SpecialAccess.DO_NOT_DISTURB)
     val deviceRows = DeviceControl.entries
         .map { FloatingAction.Device(it) }
         .filter { offered(it) }
@@ -1314,10 +1530,7 @@ private fun FloatingActionPicker(
                 subtitle = remember(action) { DeviceControls.description(context, action.control) },
                 selected = current == action,
                 leading = { Icon(floatingActionIcon(action), contentDescription = null) },
-                onPick = {
-                    onPick(action)
-                    if (action.control == DeviceControl.RINGER && !dndOn) askDnd()
-                },
+                onPick = { onPick(action) },
             )
         }
     // The user's own buttons (#1213, #1236), made on Tools › Custom buttons.
@@ -1403,21 +1616,40 @@ private fun FloatingActionPicker(
     )
 }
 
+/**
+ * The access to ask for as [action] is picked, or null when it needs none or
+ * has it: screen reading for Translate the screen (#1592), and Do Not Disturb
+ * for Ringer mode, which needs it for silent (#1326).
+ */
+internal fun accessToAskFor(
+    action: FloatingAction?,
+    screenReading: Boolean,
+    doNotDisturb: Boolean,
+): SpecialAccess? = when {
+    action == FloatingAction.TranslateScreen && !screenReading -> SpecialAccess.SCREEN_CONTENT
+    action == FloatingAction.Device(DeviceControl.RINGER) && !doNotDisturb -> SpecialAccess.DO_NOT_DISTURB
+    else -> null
+}
+
 /** Whether the keyboard holds Do Not Disturb access, which the ringer action needs for silent (#1326). */
 private fun hasDoNotDisturbAccess(context: android.content.Context): Boolean =
     context.getSystemService(android.app.NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
 
-/** A shortcut button's own picture for a list row (#1213), or null for anything else. */
+/** What [action] wears in place of a glyph: an app's icon (#922), or a custom button's picture (#1213); null for the rest. */
 @Composable
-private fun rememberCustomButtonIcon(action: FloatingAction, sizeDp: Int): androidx.compose.ui.graphics.ImageBitmap? {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val id = (action as? FloatingAction.Custom)?.id ?: return null
-    val px = (sizeDp * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
-    val icon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, id, px) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            com.wasimaster.wmkeyboard.ime.ui.CustomButtonFaces.byId(id)
-                ?.let { com.wasimaster.wmkeyboard.ime.ui.CustomButtonFaces.icon(context, it, px) }
-        }
-    }
-    return icon
+private fun rememberActionPicture(action: FloatingAction, sizeDp: Int): com.wasimaster.wmkeyboard.ime.ui.ResolvedIcon? {
+    val custom = (action as? FloatingAction.Custom)?.let { com.wasimaster.wmkeyboard.ime.ui.CustomButtonFaces.byId(it.id) }
+    if (custom != null) return com.wasimaster.wmkeyboard.ime.ui.rememberCustomPicture(custom)
+    val app = rememberFloatingAppIcon(action as? FloatingAction.App, sizeDp)
+    return remember(app) { app?.let { com.wasimaster.wmkeyboard.ime.ui.ResolvedIcon(bitmap = it, monochrome = false) } }
+}
+
+/** How Dropping on the cross names each choice (Telegram 17339). */
+private fun dropHideLabel(hide: FloatingDropHide): Int = when (hide) {
+    FloatingDropHide.UNTIL_KEYBOARD -> R.string.floating_button_drop_hide_until_keyboard
+    FloatingDropHide.SECONDS_15 -> R.string.floating_button_drop_hide_15s
+    FloatingDropHide.SECONDS_30 -> R.string.floating_button_drop_hide_30s
+    FloatingDropHide.MINUTE_1 -> R.string.floating_button_drop_hide_1m
+    FloatingDropHide.MINUTES_5 -> R.string.floating_button_drop_hide_5m
+    FloatingDropHide.TURN_OFF -> R.string.floating_button_drop_hide_off
 }

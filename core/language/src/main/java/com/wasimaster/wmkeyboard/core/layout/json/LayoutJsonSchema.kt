@@ -2,6 +2,7 @@
 
 package com.wasimaster.wmkeyboard.core.layout.json
 
+import com.wasimaster.wmkeyboard.core.layout.AddressHolds
 import com.wasimaster.wmkeyboard.core.layout.AlternateColumnsRange
 import com.wasimaster.wmkeyboard.core.layout.CurrentLayoutSpecVersion
 import com.wasimaster.wmkeyboard.core.layout.CurrentPanelLayoutVersion
@@ -11,6 +12,7 @@ import com.wasimaster.wmkeyboard.core.layout.KeyAction
 import com.wasimaster.wmkeyboard.core.layout.KeyAlternate
 import com.wasimaster.wmkeyboard.core.layout.KeyHintScaleRange
 import com.wasimaster.wmkeyboard.core.layout.KeyLabelScaleRange
+import com.wasimaster.wmkeyboard.core.layout.KeyTexts
 import com.wasimaster.wmkeyboard.core.layout.InputMethodBinding
 import com.wasimaster.wmkeyboard.core.layout.KeymanBinding
 import com.wasimaster.wmkeyboard.core.layout.LayerSpec
@@ -25,6 +27,9 @@ import com.wasimaster.wmkeyboard.core.layout.MinRowHeightScale
 import com.wasimaster.wmkeyboard.core.layout.PanelKind
 import com.wasimaster.wmkeyboard.core.layout.PanelLayoutSpec
 import com.wasimaster.wmkeyboard.core.layout.RectGridKind
+import com.wasimaster.wmkeyboard.core.layout.RowPage
+import com.wasimaster.wmkeyboard.core.layout.RowPages
+import com.wasimaster.wmkeyboard.core.layout.SequenceRule
 import com.wasimaster.wmkeyboard.core.layout.layoutJson
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.descriptors.PolymorphicKind
@@ -103,12 +108,21 @@ class EnumShape(val typeName: String, val values: List<String>) : JsonShape
 
 data object TextShape : JsonShape
 
+/** A text that may be written as an object with a label of its own instead; see [KeyTexts]. [entry] is that object. */
+class LabelledTextShape(val entry: ObjectShape) : JsonShape
+
 class NumberShape(val whole: Boolean) : JsonShape
 
 data object BooleanShape : JsonShape
 
+/**
+ * A string, a number or a boolean, whichever was written: a broadcast's
+ * extras (#1911), which go into the intent typed by what they hold.
+ */
+data object ScalarShape : JsonShape
+
 /** Where the values of a free-text property come from, when something on the device knows them. */
-enum class JsonValueDomain { LANGUAGE, THEME, FONT, ICON, SECONDARY_LAYOUT }
+enum class JsonValueDomain { LANGUAGE, THEME, FONT, ICON, SECONDARY_LAYOUT, RULE_SET }
 
 /** A value worth offering for a property, as JSON, with a few words about it. */
 data class JsonValueExample(val value: String, val note: String? = null)
@@ -177,6 +191,21 @@ object LayoutJsonSchema {
         )
     }
 
+    /**
+     * The object form of a text that carries a label. No class has it: the
+     * key's serializer reads it into two places ([KeyTexts]), so it is spelled
+     * out here.
+     */
+    private val labelledText = LabelledTextShape(
+        ObjectShape(
+            "LabelledText",
+            listOf(
+                PropertyShape("LabelledText", KeyTexts.LABEL, TextShape, optional = true, nullable = false),
+                PropertyShape("LabelledText", KeyTexts.TEXT, TextShape, optional = true, nullable = false),
+            ),
+        ),
+    )
+
     /** The shape the whole of [document] should have, for the screen [root] names. */
     fun rootShape(document: JsonDocument, root: LayoutJsonRoot): JsonShape = when (root) {
         LayoutJsonRoot.PANEL -> panel
@@ -196,6 +225,7 @@ object LayoutJsonSchema {
                     walk(shape.key)
                     walk(shape.value)
                 }
+                is LabelledTextShape -> walk(shape.entry)
                 else -> Unit
             }
         }
@@ -207,6 +237,8 @@ object LayoutJsonSchema {
     @Synchronized
     private fun shapeOf(descriptor: SerialDescriptor): JsonShape {
         val name = descriptor.serialName.removeSuffix("?")
+        // Typed as a string by its serializer, but it holds any scalar.
+        if (name == JSON_PRIMITIVE) return ScalarShape
         return when (descriptor.kind) {
             StructureKind.CLASS, StructureKind.OBJECT ->
                 shapes[name] ?: objectShape(simpleName(name), descriptor).also { shapes[name] = it }
@@ -229,12 +261,20 @@ object LayoutJsonSchema {
             PropertyShape(
                 owner = owner,
                 name = descriptor.getElementName(index),
-                shape = shapeOf(element),
+                shape = withLabels(owner, descriptor.getElementName(index), shapeOf(element)),
                 optional = descriptor.isElementOptional(index),
                 nullable = element.isNullable,
             )
         },
     )
+
+    /** [shape] with the texts that may carry a label marked, for the key properties that take them. */
+    private fun withLabels(owner: String, name: String, shape: JsonShape): JsonShape = when {
+        owner != "Key" -> shape
+        (name == KeyTexts.LONG_PRESS || name == KeyTexts.SHIFT_LONG_PRESS) && shape is ListShape -> ListShape(labelledText)
+        (name == KeyTexts.FLICK || name == KeyTexts.FLICK_SHIFT) && shape is MapShape -> MapShape(shape.key, labelledText)
+        else -> shape
+    }
 
     /**
      * A sealed class's descriptor holds the discriminator and a second element
@@ -278,6 +318,10 @@ object LayoutJsonSchema {
             "InputMethodBinding",
             layoutJson.encodeToJsonElement(InputMethodBinding.serializer(), InputMethodBinding(id = "")),
         )
+        take("SequenceRule", layoutJson.encodeToJsonElement(SequenceRule.serializer(), SequenceRule(pattern = "")))
+        take("AddressHolds", layoutJson.encodeToJsonElement(AddressHolds.serializer(), AddressHolds()))
+        take("RowPages", layoutJson.encodeToJsonElement(RowPages.serializer(), RowPages(row = 0)))
+        take("RowPage", layoutJson.encodeToJsonElement(RowPage.serializer(), RowPage()))
         take(
             "PanelLayoutSpec",
             layoutJson.encodeToJsonElement(PanelLayoutSpec.serializer(), PanelLayoutSpec(PanelKind.EMOJI, LayerSpec(emptyList()))),
@@ -323,6 +367,7 @@ object LayoutJsonHints {
             // Written by the addon installer, never typed.
             "LayoutSpec.basedOn" to PropertyHint(hidden = true),
             "LayoutSpec.layers" to PropertyHint(keys = layerNames),
+            "LayoutSpec.ruleSets" to PropertyHint(domain = JsonValueDomain.RULE_SET),
             "LayoutSpec.grid" to PropertyHint(examples = listOf(JsonValueExample("\"$HexGridKind\""))),
             "LayerSpec.grid" to PropertyHint(
                 examples = listOf(JsonValueExample("\"$HexGridKind\""), JsonValueExample("\"$RectGridKind\"")),
@@ -453,6 +498,11 @@ fun resolveShape(root: JsonShape, path: List<JsonPathStep>, document: JsonDocume
                 if (step !is JsonPathStep.Key) return null
                 shape = here.value
             }
+            is LabelledTextShape -> {
+                val name = (step as? JsonPathStep.Key)?.name ?: return null
+                property = here.entry.property(name) ?: return null
+                shape = property.shape
+            }
             else -> return null
         }
     }
@@ -479,9 +529,14 @@ fun JsonShape.summary(): String = when (this) {
         typeName
     }
     TextShape -> "string"
+    is LabelledTextShape -> "string or {label, text}"
     is NumberShape -> if (whole) "integer" else "number"
     BooleanShape -> "boolean"
+    ScalarShape -> "string, number or boolean"
 }
+
+/** The serial name of kotlinx's [kotlinx.serialization.json.JsonPrimitive], the one [ScalarShape] stands for. */
+private const val JSON_PRIMITIVE = "kotlinx.serialization.json.JsonPrimitive"
 
 // Eight, so the flick directions still spell themselves out in a hover.
 private const val ENUM_SUMMARY_VALUES = 8

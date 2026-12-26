@@ -190,16 +190,202 @@ class FrostSpecTest {
         // Round-trips, so a shared theme keeps the look.
         assertTrue(ThemeCodec.decode(ThemeCodec.encode(on))!!.pictureOnKeys)
 
+        // Off gives back the colours from before, the see-through board
+        // included, so the picture shows on the board again (#1394, #1395).
         val off = on.withPictureOnKeys(false)
         assertFalse(off.pictureOnKeys)
         assertFalse(off.frost!!.enabled)
         assertEquals(0xFF303338L, off.keyBackground)
-        assertEquals(0xFF222428L, off.modifierKeyBackground)
+        assertEquals(0x80222428L, off.modifierKeyBackground)
+        assertEquals(0x0017181CL, off.boardBackground)
+        assertEquals(null, off.frost!!.beforeCutout)
+    }
+
+    @Test
+    fun `picture on keys keeps popup glass and gives the theme's own glass back`() {
+        val sheen = GradientSpec(listOf(0x14FFFFFF, 0x26000000), GradientType.LINEAR, 90f)
+        val glass = FrostSpec(rim = 0.8f, grain = 0.1f, surfaces = FrostSurface.DEFAULT_NAMES)
+        val theme = ThemeSpec(id = "t", name = "T", frost = glass, keyGradient = sheen)
+
+        val on = theme.withPictureOnKeys(true)
+        assertEquals(
+            (PICTURE_ON_KEYS_SURFACES + FrostSurface.POPUPS.name + FrostSurface.MENUS.name).toSet(),
+            on.frost!!.surfaces.toSet(),
+        )
+        assertEquals(null, on.keyGradient)
+
+        // Through storage, and a second "on" in between, which must not
+        // overwrite what was kept.
+        val stored = ThemeCodec.decode(ThemeCodec.encode(on.withPictureOnKeys(true)))!!
+        val off = stored.withPictureOnKeys(false)
+        assertEquals(glass, off.frost)
+        assertEquals(sheen, off.keyGradient)
+
+        // A gradient picked while it was on is the user's, and stays.
+        val other = GradientSpec(listOf(0x00000000, 0x40FFFFFF), GradientType.LINEAR, 0f)
+        assertEquals(other, stored.copy(keyGradient = other).withPictureOnKeys(false).keyGradient)
+
+        // Glass that was switched off brings no popup glass with it.
+        val unlit = theme.copy(frost = glass.copy(enabled = false)).withPictureOnKeys(true)
+        assertEquals(PICTURE_ON_KEYS_SURFACES, unlit.frost!!.surfaces)
+    }
+
+    @Test
+    fun `popups keep their own rim and grain while the picture is on the keys`() {
+        val glass = FrostSpec(rim = 0.8f, grain = 0.1f, style = "LIQUID")
+        val theme = ThemeSpec(id = "t", name = "T", frost = glass)
+        assertNull(theme.frost!!.popupGlass)
+
+        val on = theme.withPictureOnKeys(true)
+        assertEquals(0f, on.frost!!.rim)
+        assertEquals(glass, ThemeCodec.decode(ThemeCodec.encode(on))!!.frost!!.popupGlass)
+        // A rim or grain the user gives the keys is the popups' too.
+        assertNull(on.frost!!.copy(rim = 0.3f).popupGlass)
+        assertNull(on.frost!!.copy(grain = 0.05f).popupGlass)
+
+        // Nothing to wear: no glass, glass switched off, or a build that kept none.
+        assertNull(ThemeSpec(id = "t", name = "T").withPictureOnKeys(true).frost!!.popupGlass)
+        assertNull(theme.copy(frost = glass.copy(enabled = false)).withPictureOnKeys(true).frost!!.popupGlass)
+        assertNull(FrostSpec(cutout = true, rim = 0f, grain = 0f).popupGlass)
+    }
+
+    @Test
+    fun `popups keep the letter keys' colour while the picture is on the keys`() {
+        val theme = ThemeSpec(id = "t", name = "T", keyBackground = 0x30AABBCCL, frost = FrostSpec())
+        val on = theme.withPictureOnKeys(true)
+        assertEquals(0x00AABBCCL, on.keyBackground)
+        assertEquals(0x30AABBCCL, ThemeCodec.decode(ThemeCodec.encode(on))!!.frost!!.popupKey)
+        assertFalse(on.frost!!.popupKeyUnlessBlurred)
+        // A rim or grain on the keys changes the popups' edge, not their colour.
+        assertEquals(0x30AABBCCL, on.frost!!.copy(rim = 0.3f, grain = 0.05f).popupKey)
+
+        // Solid again where the image is what made the keys see-through.
+        val softened = theme.copy(
+            keyBackground = 0x9EAABBCCL,
+            frost = FrostSpec(beforeImage = BeforeImage(boardAlpha = 0xFF, keyAlpha = 0x9E)),
+        )
+        assertEquals(0xFFAABBCCL, softened.withPictureOnKeys(true).frost!!.popupKey)
+
+        // Off the keys there is nothing to stand in for.
+        assertNull(theme.frost!!.popupKey)
+        assertNull(on.withPictureOnKeys(false).frost!!.popupKey)
+    }
+
+    @Test
+    fun `popups that were in the popup colour before the picture stay in it`() {
+        fun popupKey(glass: FrostSpec?) =
+            ThemeSpec(id = "t", name = "T", frost = glass).withPictureOnKeys(true).frost!!.popupKey
+        assertNull(popupKey(null))
+        assertNull(popupKey(FrostSpec(enabled = false)))
+        assertNull(popupKey(FrostSpec(backdrop = "NONE", windowBlur = true)))
+        // One an older build cut, which kept the key colour but no glass.
+        assertNull(
+            FrostSpec(
+                cutout = true,
+                beforeCutout = CutoutColors(board = 0xFF17181CL, key = 0xFF303338L, modifierKey = 0xFF222428L),
+            ).popupKey,
+        )
+
+        // Over the app's live blur, where the phone can show it. A wallpaper
+        // or an image covers the blur, so those were panes either way.
+        fun unlessBlurred(backdrop: String) =
+            ThemeSpec(id = "t", name = "T", frost = FrostSpec(windowBlur = true, backdrop = backdrop))
+                .withPictureOnKeys(true).frost!!.popupKeyUnlessBlurred
+        assertTrue(unlessBlurred("AUTO"))
+        assertFalse(unlessBlurred("WALLPAPER"))
+        assertFalse(unlessBlurred("IMAGE"))
+    }
+
+    @Test
+    fun `a theme an older build dimmed is bright after the switch goes off and on`() {
+        // As 0.6.7 and the first 0.6.8 beta left it: the letters' gradient is
+        // over the picture, and only the keys are glass.
+        val sheen = GradientSpec(listOf(0xA0102020, 0xE0102020), GradientType.LINEAR, 45f)
+        val older = ThemeSpec(
+            id = "t", name = "T", backgroundImage = "/x.img",
+            keyBackground = 0x00303338L, modifierKeyBackground = 0x00222428L,
+            keyGradient = sheen,
+            frost = FrostSpec(
+                surfaces = PICTURE_ON_KEYS_SURFACES, backdrop = "IMAGE", backdropBlur = 0f,
+                saturation = 1f, rim = 0f, grain = 0f, blurBoard = false, cutout = true,
+                beforeCutout = CutoutColors(board = 0x0017181CL, key = 0x30303338L, modifierKey = 0x30222428L),
+            ),
+        )
+        val off = older.withPictureOnKeys(false)
+        assertEquals(sheen, off.keyGradient)
+        val lit = off.copy(frost = off.frost!!.copy(enabled = true))
+        val on = lit.withPictureOnKeys(true)
+        assertNull(on.keyGradient)
+        assertTrue(on.frost!!.has(FrostSurface.POPUPS))
+        assertEquals(FrostSpec(), on.frost!!.popupGlass)
+        assertEquals(0x30303338L, on.frost!!.popupKey)
+        assertEquals(lit, on.withPictureOnKeys(false))
+    }
+
+    @Test
+    fun `glass switched on again after the picture was on the keys reaches the popups`() {
+        // No glass of its own, so nothing to give back, and 0.6.7 and the
+        // first 0.6.8 beta kept none for any theme.
+        val plain = ThemeSpec(id = "t", name = "T").withPictureOnKeys(true)
+        val older = ThemeSpec(
+            id = "t", name = "T",
+            frost = plain.frost!!.copy(
+                beforeCutout = CutoutColors(board = 0xFF17181CL, key = 0xFF303338L, modifierKey = 0xFF222428L),
+                rimColor = 0xFF00FF00L,
+            ),
+        )
+        for (theme in listOf(plain, older)) {
+            val off = theme.withPictureOnKeys(false).frost!!
+            assertFalse(off.enabled)
+            val lit = off.copy(enabled = true)
+            assertTrue(lit.has(FrostSurface.POPUPS))
+            assertTrue(lit.has(FrostSurface.MENUS))
+            assertEquals(FrostSpec().copy(rimColor = theme.frost!!.rimColor), lit)
+        }
+    }
+
+    @Test
+    fun `a theme cut by an older build gets a see-through board back`() {
+        val old = ThemeSpec(
+            id = "t", name = "T", backgroundImage = "/x.img",
+            boardBackground = 0xFF17181CL, keyBackground = 0x00303338L,
+            frost = FrostSpec(cutout = true),
+        )
+        val off = old.withPictureOnKeys(false)
+        assertEquals(0x0017181CL, off.boardBackground)
+        assertEquals(0xFF303338L, off.keyBackground)
+    }
+
+    @Test
+    fun `the image blur reaches the keys while the picture is on them`() {
+        val on = ThemeSpec(id = "t", name = "T", backgroundImageBlur = 6f).withPictureOnKeys(true)
+        assertEquals(6f, on.frost!!.backdropBlur)
+        val blurred = on.withImageBlur(12f)
+        assertEquals(12f, blurred.backgroundImageBlur)
+        assertEquals(12f, blurred.frost!!.backdropBlur)
+        // Off the keys, the slider leaves the glass alone.
+        val plain = ThemeSpec(id = "t", name = "T", frost = FrostSpec(backdropBlur = 3f)).withImageBlur(9f)
+        assertEquals(3f, plain.frost!!.backdropBlur)
     }
 
     @Test
     fun `a glass preset drops the picture-on-keys cut`() {
         val on = ThemeSpec(id = "t", name = "T").withPictureOnKeys(true)
         assertFalse(on.dressedForGlass(FrostPreset.FROSTED).pictureOnKeys)
+    }
+
+    @Test
+    fun `a glass preset dresses the theme from before the picture was on the keys`() {
+        val theme = ThemeSpec(
+            id = "t", name = "T", backgroundImage = "/x.img",
+            boardBackground = 0x0017181CL,
+            frost = FrostSpec(beforeImage = BeforeImage(boardAlpha = 0xFF)),
+        )
+        val dressed = theme.withPictureOnKeys(true).dressedForGlass(FrostPreset.SMOKED)
+        // The board no longer covers the picture, and popups are glass.
+        assertEquals(theme.dressedForGlass(FrostPreset.SMOKED), dressed)
+        assertEquals(0x0017181CL, dressed.boardBackground)
+        assertTrue(dressed.frost!!.has(FrostSurface.POPUPS))
+        assertEquals(BeforeImage(boardAlpha = 0xFF), dressed.frost!!.beforeImage)
     }
 }

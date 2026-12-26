@@ -70,4 +70,27 @@ class NoteHighlightsTest {
         assertEquals(1, find("Call 01712345678\nOr 01712345678 again").count { it.kind == NoteHighlightKind.PHONE })
         assertTrue(find("   \n ").isEmpty())
     }
+
+    @Test
+    fun `a Bengali deadline with Bengali digits and month reads as the same date`() {
+        // #1293: "শেষ তারিখ" makes it a deadline; ২০শে নভেম্বর is 20 November.
+        val found = find("ফর্ম জমার শেষ তারিখ ২০শে নভেম্বর").single()
+        assertEquals(NoteHighlightKind.DEADLINE, found.kind)
+        assertEquals("২০শে নভেম্বর", found.text)
+        assertEquals(at(2026, 11, 20), found.whenMillis)
+    }
+
+    @Test
+    fun `Bengali dates are read in Bengali whatever the locale`() {
+        // The note's script brings its language in: Locale.UK here. A year
+        // written after the month is kept, and আগামী before a weekday is the
+        // coming one (the anchor is a Friday, so a week on).
+        val found = find("সভা ২০শে নভেম্বর ২০২৬\nজমা আগামী শুক্রবার বিকেলে").associateBy { it.text }
+        assertEquals(setOf("২০শে নভেম্বর ২০২৬", "আগামী শুক্রবার"), found.keys)
+        assertEquals(NoteHighlightKind.DATE, found.getValue("২০শে নভেম্বর ২০২৬").kind)
+        assertEquals(at(2026, 11, 20), found.getValue("২০শে নভেম্বর ২০২৬").whenMillis)
+        // জমা (hand in) before it makes the weekday a deadline.
+        assertEquals(NoteHighlightKind.DEADLINE, found.getValue("আগামী শুক্রবার").kind)
+        assertEquals(at(2026, 11, 20), found.getValue("আগামী শুক্রবার").whenMillis)
+    }
 }

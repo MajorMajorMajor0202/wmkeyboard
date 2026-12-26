@@ -121,7 +121,7 @@ from it. Nothing in the engine or the service names Hindi.
 ### Native conversion engines
 
 The CJK composers are Kotlin, and a native engine (RIME for Chinese, Mozc for
-Japanese) stands in for one of them rather than beside it.
+Japanese, Chewing for Zhuyin) stands in for one of them rather than beside it.
 `LayoutSpec.resolvedComposer()` builds the layout's built-in composer, then
 asks `ConversionEngines` (`core/input/.../composer/ConversionEngines.kt`)
 whether a registered `ConversionEngine` replaces it for the layout's
@@ -194,6 +194,25 @@ Mozc's half (`core/input/.../mozc/`):
   segment in the composing region; the composer replays the operations from
   Mozc's own split on each call, and a pick commits the segments up to the
   focused one. `remainderAfterCommit` keeps the rest split.
+
+Chewing's half (`core/input/.../chewing/`):
+
+- `ChewingEngine` replaces the composer for `ComposerType.ZHUYIN` in
+  Chinese, ahead of RIME: `ConversionEngine.priority` puts an engine picked
+  for one method before one picked for a whole language.
+- `ChewingRuntime` opens libchewing once both the library (`chewing` gate,
+  LGPL, so its own `.so`) and the dictionary (`ChewingData`, libchewing-data
+  compiled into one trie by `native/chewing-jni`'s `chewing-dictc`) are on
+  the device, and guards every call with `tryLock`. Learned phrases live in
+  `filesDir/chewing/user/chewing.dat` (libchewing's own trie format); the
+  settings backup carries the file under the dictionary section.
+- The bridge keeps no state between calls: each one replays the bopomofo
+  into a fresh libchewing `Editor` as Dai Chien keys, with the fuzzy lookup
+  so toneless syllables close at the next initial, and reads back the
+  sentence (`display`), its next conversions (Tab) and the candidate window
+  at the front of the reading. `ChewingComposer` keeps the keys on the
+  built-in `ZhuyinComposer` and passes the bopomofo through untouched, so
+  lengths need no mapping: one bopomofo is one UTF-16 unit.
 
 ### Prediction
 
@@ -284,6 +303,28 @@ rank) > exact token (100) > curated synonym expansion (60) > keyword prefix
 tokens. The search field lives inside the keyboard: while it is active, letter
 keys feed the query instead of the app.
 
+### Animated stickers: libwebp and Skottie
+
+Animated stickers are encoded by libwebp's own animation encoder
+(`WebPAnimEncoder` in `libwmwebp`, `native/webp-jni`, wrapped by
+`AnimatedWebpEncoder` in `:core:content`), which every build carries in its
+base APK because it is about 300 KB. It stores each frame as the rectangle
+that changed since the one before, so a sticker whose text moves over a still
+picture costs little more than the picture: a two-second test sticker came
+out at 57 KB, against 425 KB as whole still frames, with WhatsApp's limit for
+animated stickers at 500 KB.
+`AnimatedWebpWriter`, which wraps whole frames that the platform encodes,
+remains the fallback for a build whose library failed to load. Lottie
+(airbnb) draws every animation by default. Imported sticker templates whose
+text layers use Skottie's own text extensions (`rs` resize to fit, `mf` and
+`xf` minimum and maximum size, `xl` maximum lines, `vj` vertical alignment)
+are drawn by Skia's Skottie instead: `libwmskottie` (`native/skottie-jni`,
+`SkottieNative` and `SkottieAnimation`) is a CPU-only Skia with HarfBuzz
+shaping, FreeType and the PNG, JPEG and WebP decoders, 4.6 MB on arm64, so
+it is the on-demand `skottie` gate rather than part of the base APK. Each
+library's README gives its pinned upstream, its build options and the
+desktop test it passed.
+
 ### Persistence
 
 - **Settings** use Preferences DataStore, exposed as a
@@ -310,7 +351,10 @@ user's:
   device-protected storage, rewritten on every change while unlocked and read
   (never as a source of truth) while locked. `SettingsBackup.SECRET_KEYS`, the
   API keys and tokens, is filtered out on the way in, since that storage is
-  not covered by the user's credential.
+  not covered by the user's credential. It is one JSON file
+  (`locked_settings.json`), shared by every `SettingsRepository` in the
+  process. At most one write waits at a time, and each one is streamed, so a
+  store holding megabytes of themes never has to fit in one string.
 - **Personal stores.** The learned lexicon, clipboard, snippets, emoji history
   and sticker packs are constructed with a null file, which every one of them
   already treats as "memory only, never persisted". A locked session learns
@@ -325,6 +369,20 @@ user's:
   theme images, contact and app-name suggestions, offline dictation, and the
   tools that fail the `isDirectBootSafeTool` test. Downstream code (toolbar,
   toolbox, shortcuts, renderer) needs no direct-boot awareness of its own.
+- **Key feedback.** The three synthesized key sounds are cached in
+  device-protected storage, so the chosen sound plays on the lock screen.
+  Installed sounds and packs live in `filesDir` and fall back to the system
+  click until the unlock. The sound and haptic calls run on their own thread
+  with nothing above it to catch a throw, so both are guarded there: a key
+  press that cannot sound must not end the keyboard, which before the first
+  unlock leaves a password nobody can type (#1509).
+- **Small state files.** Opening a credential-protected `SharedPreferences`
+  file before the first unlock throws, and anything the keyboard opens as it
+  comes up runs on the PIN screen too. Such files are either kept in
+  device-protected storage (when they hold nothing of the user's, like the
+  WM Chroma pick token) or read only once `userUnlocked` is true. A read
+  that missed this rule ended the keyboard on every show of the lock screen
+  after a restart in 0.6.8 (#1705).
 
 `ACTION_USER_UNLOCKED` arrives while the keyboard is often still on screen, so
 the service re-attaches the real stores, rebuilds the suggestion engine around
@@ -487,6 +545,15 @@ An entry has:
   of them (`npu-V79`).
 - `google`, `enabledBy`, `neverPackaged`: built on a Google SDK (left out of
   F-Droid's build), switched on by a flag, never packaged into an APK.
+- `googleLibrary`: Google's own library, which Privacy › Google libraries
+  switches off at its second level. Narrower than `google`, which also marks
+  libraries that are not Google's but that F-Droid's build leaves out (Vosk,
+  Kiwi).
+
+A library every build ships in its base APK (the text engines, liblouis,
+libwebp's encoder) goes in the table's `base` list instead, with the same
+`name`, `dir`, `fdroidBuild` and `keep` fields, so F-Droid builds it and R8
+keeps its JNI class.
 
 Then give the library a directory of its own (`src/<id>/jniLibs` in the core
 module that loads it) so that its Play split carries nothing else. A

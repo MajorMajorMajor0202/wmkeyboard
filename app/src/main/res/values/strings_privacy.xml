@@ -21,6 +21,8 @@
     <string name="privacy_handwriting_status_missing">Not downloaded</string>
     <!-- Same, with the size ML Kit lists for this particular language. -->
     <string name="privacy_handwriting_status_missing_sized">Not downloaded — <xliff:g id="size" example="24.6 MB">%1$s</xliff:g></string>
+    <!-- %1$s is the size of the newer model. A Download button is beside this line. -->
+    <string name="privacy_handwriting_status_newer_sized">In use. A better model is out: <xliff:g id="size" example="27.2 MB">%1$s</xliff:g></string>
     <string name="privacy_handwriting_status_preparing">Preparing…</string>
     <string name="privacy_handwriting_status_downloading"><xliff:g id="downloaded" example="8.4 MB">%1$s</xliff:g> downloaded</string>
     <string name="privacy_handwriting_status_downloading_of_total"><xliff:g id="downloaded" example="8.4 MB">%1$s</xliff:g> of <xliff:g id="total" example="24.6 MB">%2$s</xliff:g></string>
@@ -75,6 +77,10 @@
     <!-- ================================================================== -->
 
     <string name="privacy_learning_group_title">Learning on this device</string>
+    <string name="privacy_incognito_group_title">Incognito</string>
+    <string name="privacy_secure_window_title">Hide the keyboard from screenshots</string>
+    <string name="privacy_secure_window_subtitle">In password fields and while incognito</string>
+    <string name="privacy_secure_window_info">In a password field, and whenever incognito is on, the keyboard asks Android to keep it out of screenshots, screen recordings, screen sharing and the recent apps preview: those show black where the keyboard is. The app you are typing in decides for itself whether its own window is hidden. Turn this off if you need to record the keyboard in those fields.</string>
 
     <string name="privacy_learn_typing_title">Learn from typing</string>
     <string name="privacy_learn_typing_subtitle">The keyboard adjusts the suggestions to your typing. Nothing leaves your device</string>
@@ -122,12 +128,16 @@
     <!-- %1$d of %2$d: libraries on the phone, of all this build can use. -->
     <string name="privacy_native_import_subtitle">%1$d of %2$d on this phone. This is the offline build, so it cannot download them: get the files on another device and import them here, or install the standard build over this one</string>
     <string name="privacy_qualcomm_licence_title">Qualcomm NPU runtime</string>
+    <string name="privacy_qualcomm_licence_info">On-device AI can run on the phone\'s NPU, which is faster and uses less battery. That needs Qualcomm\'s QNN runtime, which Qualcomm gives out under its own licence. Turn this on to read the licence, accept it, and download the runtime from Maven Central. Until then, on-device AI runs without the NPU.</string>
     <string name="privacy_qualcomm_licence_accepted">Licence accepted. The NPU runtime downloads from Maven Central.</string>
     <string name="privacy_qualcomm_licence_not_accepted">Not accepted. On-device AI can\'t use the NPU.</string>
     <string name="privacy_qualcomm_licence_dialog_title">Qualcomm\'s licence</string>
     <string name="privacy_qualcomm_licence_dialog_body">To run AI on the NPU, the keyboard needs Qualcomm\'s QNN runtime for your phone\'s chip (about <xliff:g id="size" example="29 MB">%1$s</xliff:g>). The keyboard downloads it from Qualcomm\'s own package on Maven Central, so Qualcomm gives you these files under its AI Stack License, not WM Keyboard. The licence says that you must be 18 or older and that you accept its terms.</string>
     <string name="privacy_qualcomm_licence_accept">Accept and download</string>
     <string name="privacy_qualcomm_licence_view">View licence</string>
+    <string name="privacy_download_mirror_title">GitHub mirror</string>
+    <string name="privacy_download_mirror_hint">Where GitHub can\'t be reached, a GitHub proxy address, such as https://proxy.example/. Each GitHub download tries it first, then GitHub. Files with a published checksum are still checked. Empty: straight from GitHub.</string>
+    <string name="privacy_download_mirror_invalid">Not used: start the address with https://, and write {url} once at most</string>
     <string name="privacy_verify_checksums_title">Verify downloaded files</string>
     <string name="privacy_verify_checksums_subtitle">Check every download and import against its published checksum</string>
     <string name="privacy_verify_checksums_off_subtitle">Off: the keyboard uses files that fail their checksum. Turn this back on when you can.</string>
@@ -152,7 +162,7 @@
          the Data safety form and against the SDKs in the bundle, so the
          sentence names the exception rather than inviting the mismatch.
     -->
-    <string name="privacy_on_device_info">Typing works fully on this device. The word lists, prediction, autocorrect, transliteration and emoji search are part of the app, and none of them needs a network connection. The app collects nothing about you and has no analytics of its own. Handwriting, text scanning and QR scanning are built on Google\'s ML Kit, which reports its own diagnostics to Google while you use them. Only a tool uses the network, and only at the moment that you press it: translate, weather, web search, image search, GIFs, stickers, dictionary lookup and the AI tools. You can turn off each one of them on the Tools screen.</string>
+    <string name="privacy_on_device_info">Typing works fully on this device. The word lists, prediction, autocorrect, transliteration and emoji search are part of the app, and none of them needs a network connection. The app collects nothing about you and has no analytics of its own. Outside the F-Droid build, handwriting, text scanning and QR scanning use Google\'s ML Kit, with the reports it would send Google about its use cut out. Google libraries, below, can switch it and Google\'s other libraries off. Only a tool uses the network, and only at the moment that you press it: translate, weather, web search, image search, GIFs, stickers, dictionary lookup and the AI tools. You can turn off each one of them on the Tools screen.</string>
 
     <!-- ================================================================== -->
     <!-- App lock: a fingerprint in front of the settings the user picked.  -->
@@ -172,7 +182,7 @@
 
     <string name="privacy_lock_group_title">Lock</string>
     <string name="privacy_lock_title">App lock</string>
-    <string name="privacy_lock_subtitle">Ask for your fingerprint, a PIN, a password or a pattern before the screens and the delete buttons that you pick</string>
+    <string name="privacy_lock_subtitle">Ask for your fingerprint, a PIN, a password or a pattern before the screens, the delete buttons and the keyboard tools that you pick</string>
 
     <string name="privacy_lock_state_on">On</string>
     <string name="privacy_lock_state_off">Off</string>
@@ -180,11 +190,21 @@
 
     <string name="privacy_lock_enabled_title">Use the app lock</string>
     <string name="privacy_lock_enabled_subtitle">Turning this on and off also asks for a check</string>
-    <string name="privacy_lock_enabled_info">The keyboard asks for your fingerprint, or the PIN, password or pattern set on this screen, before it opens the screens that you tick below, and before it runs the delete buttons that you tick. It asks again before you can turn this setting off, so somebody holding your unlocked phone cannot simply switch it off.\n\nThis is a lock on the screens, not encryption. It does not change how anything is stored. A settings export, the Android backup, a computer with USB debugging on, and a rooted phone all still reach the same data, and the keyboard itself keeps working as before. What the lock stops is the case it is for: somebody who picks up your unlocked phone for half a minute.\n\nIf the lock uses your fingerprint and you remove every fingerprint and the screen lock from this phone, the lock stands aside and the screens open normally. There is then nothing to check against, and you must never be shut out of your own settings. A PIN, password or pattern set here never stands aside. If you forget it, Forgot? on its sheet lets this phone\'s own fingerprint or screen lock in instead.</string>
+    <string name="privacy_lock_enabled_info">The keyboard asks for your fingerprint, or the PIN, password or pattern set on this screen, before it opens the screens and the tools that you tick below, and before it runs the delete buttons that you tick. It asks again before you can turn this setting off, so somebody holding your unlocked phone cannot simply switch it off.\n\nThis is a lock on the screens and the tools, not encryption. It does not change how anything is stored. A settings export, the Android backup, a computer with USB debugging on, and a rooted phone all still reach the same data. Typing never asks for anything. What the lock stops is the case it is for: somebody who picks up your unlocked phone for half a minute.\n\nIf the lock uses your fingerprint and you remove every fingerprint and the screen lock from this phone, the lock stands aside and the screens open normally. There is then nothing to check against, and you must never be shut out of your own settings. A PIN, password or pattern set here never stands aside. If you forget it, Forgot? on its sheet lets this phone\'s own fingerprint or screen lock in instead.</string>
+
+    <!-- The list of the keyboard's own tools (clipboard, notes, files and so on) that ask for a check before they open. -->
+    <string name="privacy_lock_tools_title">Tools on the keyboard</string>
+    <string name="privacy_lock_tools_none">None locked</string>
+    <string name="privacy_lock_tools_off">Ask for a check before the clipboard, the notes or another tool opens. This needs the app lock: tap to turn it on</string>
+    <string name="privacy_lock_tools_unavailable">Ask for a check before the clipboard, the notes or another tool opens. Tap to add a fingerprint or a screen lock to this phone first, or pick a PIN, password or pattern above</string>
+    <string name="privacy_lock_tools_info">A tool that you tick asks for a check before it opens, wherever you open it from: the toolbar, the toolbox, a key, a swipe, a custom button, its floating box or its shortcut. The keyboard closes for the check, then comes back with the tool open. One check opens every locked tool until the keyboard closes. A floating box stays open until you close it or the screen goes off.\n\nWhile a tool is locked, nothing it holds shows outside it either: no copied text on the suggestion bar for the clipboard, no lines from your notes, no due task, no snippet offers. Pasting, and typing the trigger of a snippet, still work.</string>
 
     <string name="privacy_lock_group_content">Screens</string>
     <string name="privacy_lock_group_destructive">Delete and reset</string>
     <string name="privacy_lock_group_export">Data that leaves the app</string>
+
+    <!-- A target in the app lock's list of screens: every screen of the settings app, from the first one on. -->
+    <string name="privacy_lock_whole_app_title">The whole app</string>
 
     <string name="privacy_lock_kind_screen">Ask before this screen opens</string>
     <string name="privacy_lock_kind_action">Ask before this runs</string>
@@ -198,7 +218,7 @@
     <string name="privacy_lock_behaviour_group_title">How the lock behaves</string>
 
     <string name="privacy_lock_relock_title">Ask again</string>
-    <string name="privacy_lock_relock_info">One check opens every locked screen until this time is up. A delete button always asks again, however recently you answered, because that check is the last step before something goes away for good.</string>
+    <string name="privacy_lock_relock_info">One check opens every locked screen until this time is up. A tool on the keyboard goes by the keyboard instead, and is locked again when the keyboard closes. A delete button always asks again, however recently you answered, because that check is the last step before something goes away for good.</string>
     <string name="privacy_lock_relock_immediate">Every time</string>
     <string name="privacy_lock_relock_1min">After 1 minute</string>
     <string name="privacy_lock_relock_5min">After 5 minutes</string>
@@ -241,6 +261,7 @@
     <string name="privacy_lock_change_subtitle">Enter a new one twice. Only a scrambled copy is kept</string>
     <string name="privacy_lock_shortcut_title">Offer the fingerprint first</string>
     <string name="privacy_lock_shortcut_subtitle">Unlock with a finger, with the PIN, password or pattern one tap away</string>
+    <string name="privacy_lock_shortcut_info">The lock asks for a fingerprint first. The PIN, password or pattern is one tap away, for when the finger does not read.</string>
     <string name="privacy_lock_shortcut_unavailable">This phone has no fingerprint set up</string>
     <string name="privacy_lock_use_pin">Use PIN</string>
     <string name="privacy_lock_use_password">Use password</string>
@@ -264,7 +285,7 @@
     <string name="privacy_lock_setup_mismatch">The two did not match. Start again.</string>
     <string name="privacy_lock_pattern_description">Drag across the dots to join them</string>
 
-    <string name="privacy_lock_threat_info">The lock hides these screens inside this app. It does not encrypt them. A settings export, the Android backup, a computer with USB debugging on and a rooted phone all still read the same data.</string>
+    <string name="privacy_lock_threat_info">The lock hides these screens and tools. It does not encrypt what they hold. A settings export, the Android backup, a computer with USB debugging on and a rooted phone all still read the same data.</string>
 
     <!-- ================================================================== -->
     <!-- Permissions: every permission the app can hold, in one place.      -->
@@ -327,12 +348,18 @@
     <string name="privacy_permissions_full_screen_title">Full-screen notifications</string>
     <string name="privacy_permissions_full_screen_subtitle">A ringing clock alarm shows its screen over the lock screen</string>
 
+    <string name="privacy_permissions_one_entry_title">One accessibility entry</string>
+    <string name="privacy_permissions_one_entry_subtitle">List WM Keyboard once in Android\'s accessibility settings, instead of once per feature</string>
+    <string name="privacy_permissions_one_entry_info">The keyboard has five accessibility services: screen reader gestures, AI screen reading, split screen, system buttons and the touch mouse. Each one is separate so you can give it only the power it needs. With this on, Android lists one WM Keyboard service instead, and turning it on gives the keyboard all five powers at once. Each part still acts only when you use its feature.\n\nSwitching hides the old entries, so turn the new one on in Android\'s accessibility settings afterwards. With Write secure settings granted through Shizuku or root, the keyboard does that for you.</string>
+    <string name="privacy_permissions_one_entry_turn_on">Turn on the WM Keyboard entry in Android\'s accessibility settings</string>
     <string name="privacy_permissions_accessibility_title">Accessibility service</string>
     <string name="privacy_permissions_accessibility_subtitle">Keep the keyboard gestures while TalkBack is on</string>
     <string name="privacy_permissions_screen_content_title">Accessibility service for the AI button</string>
-    <string name="privacy_permissions_screen_content_subtitle">Let the floating AI button read the screen when you press it</string>
+    <string name="privacy_permissions_screen_content_subtitle">Let the floating AI button, AI reply and AI suggestions read the screen when you use them</string>
     <string name="privacy_permissions_system_buttons_title">Accessibility service for system buttons</string>
     <string name="privacy_permissions_system_buttons_subtitle">Let the Screenshot tool and the floating button press Android\'s system buttons</string>
+    <string name="privacy_permissions_touch_mouse_title">Accessibility service for the touch mouse</string>
+    <string name="privacy_permissions_touch_mouse_subtitle">Let the Trackpad tool\'s mouse mode click where its pointer is</string>
     <string name="privacy_permissions_do_not_disturb_title">Do Not Disturb access</string>
     <string name="privacy_permissions_do_not_disturb_subtitle">Let the floating button\'s Ringer mode action put the phone on silent</string>
     <string name="privacy_permissions_split_screen_title">Accessibility service for split screen</string>
@@ -354,4 +381,35 @@
     <!-- Caption at the end of the Permissions screen. -->
     <string name="privacy_permissions_footer_info">Android gives the permissions in the last group to every app at the install. An app cannot ask for them, and cannot give them back. You can take every other permission back at any time in the system settings. The feature that uses it then stops, and the rest of the keyboard keeps working.</string>
 
+    <!-- Privacy › Google libraries: GoogleLibrariesSettings.kt. -->
+    <string name="privacy_google_group_title">Google</string>
+    <string name="privacy_google_libraries_title">Google libraries</string>
+    <string name="privacy_google_libraries_no_analytics">No analytics</string>
+    <string name="privacy_google_libraries_off">Off</string>
+    <string name="privacy_google_libraries_no_analytics_subtitle">Google\'s libraries run, and tell Google nothing about how you use them</string>
+    <string name="privacy_google_libraries_off_subtitle">None of Google\'s libraries run. Free software does their work, as in the F-Droid build</string>
+    <string name="privacy_google_libraries_info">Outside the F-Droid build, some features run on Google\'s libraries: ML Kit for handwriting, text scanning, QR codes and on-device translation; LiteRT and LiteRT-LM for on-device AI, offline Whisper dictation and search by meaning; Gemini Nano; the Google Home APIs; Google\'s WebRTC for PairDrop; and Play services for the document scanner, the sticker background remover, Google Drive backups and Google Fonts.\n\nNo analytics, the default, keeps them and cuts out what they would tell Google about your use: ML Kit\'s usage reports, and the Firebase ID and settings requests of its translator. Their models still download from Google, and what Play services runs itself is out of the app\'s reach.\n\nOff keeps every one of them from running, and the free software of the F-Droid build stands in: PaddleOCR and Tesseract for text, zxing-cpp for QR codes, a built-in document scanner, Firefox\'s translation engine, zinnia and PaddleOCR for handwriting, whisper.cpp for dictation and llama.cpp for on-device AI. What has no stand-in is not offered. The Play Store build keeps the Play Store\'s own parts, which install and update the app.\n\nThe keyboard restarts when you change this.</string>
+    <string name="privacy_google_libraries_off_confirm_title">Switch off Google\'s libraries?</string>
+    <string name="privacy_google_libraries_off_confirm_body">The keyboard restarts and uses free software in their place.</string>
+    <string name="privacy_google_libraries_off_confirm_uses">These stop working or change:</string>
+    <string name="privacy_google_libraries_off_confirm_nothing">Nothing you have set up depends on them.</string>
+    <string name="privacy_google_libraries_checking">Checking what you have set up…</string>
+    <string name="privacy_google_libraries_on_confirm_title">Use Google\'s libraries again?</string>
+    <string name="privacy_google_libraries_on_confirm_body">The keyboard restarts, and the features built on them come back. What they would tell Google about your use stays cut out.</string>
+    <string name="privacy_google_libraries_restart">Restart</string>
+    <string name="privacy_google_libraries_save_failed">The change could not be saved. Try again.</string>
+    <string name="privacy_google_libraries_use_llm">On-device AI: the LiteRT models %1$s stop working. GGUF models keep working on llama.cpp.</string>
+    <string name="privacy_google_libraries_use_gemini_nano">On-device AI: Gemini Nano is no longer offered.</string>
+    <string name="privacy_google_libraries_use_whisper">Offline dictation: the LiteRT Whisper models %1$s stop working. whisper.cpp models keep working.</string>
+    <string name="privacy_google_libraries_use_semantic">Search by meaning stops working, and its model goes unused.</string>
+    <string name="privacy_google_libraries_use_translate">On-device translation: ML Kit\'s models for %1$s go unused. Firefox\'s engine translates instead, with models of its own.</string>
+    <string name="privacy_google_libraries_use_handwriting">Handwriting: ML Kit\'s models go unused. Chinese and Japanese write with zinnia and several other scripts with PaddleOCR, each a new download. Other languages lose handwriting.</string>
+    <string name="privacy_google_libraries_use_cutout">Sticker editor: the one-tap background remover goes away.</string>
+    <string name="privacy_google_libraries_use_ocr_engine">Text scan: the ML Kit engine you picked gives way to Auto, which reads with PaddleOCR and Tesseract and needs their language files.</string>
+    <string name="privacy_google_libraries_use_paddle">Text scan: PaddleOCR\'s files download again in the format the F-Droid build uses (%1$s).</string>
+    <string name="privacy_google_libraries_use_drive">Backups: Google Drive stops working as the destination.</string>
+    <string name="privacy_google_libraries_use_google_home">Smart home: Google Home stops working.</string>
+    <string name="privacy_google_libraries_use_pairdrop">Send files: PairDrop sends only through servers that relay files.</string>
+    <string name="privacy_google_libraries_use_fonts">Fonts: Google Fonts show in the system font instead.</string>
+    <string name="search_kw_privacy_google_libraries">ml kit mlkit litert tensorflow firebase play services gms analytics telemetry tracking foss free software degoogle</string>
 </resources>

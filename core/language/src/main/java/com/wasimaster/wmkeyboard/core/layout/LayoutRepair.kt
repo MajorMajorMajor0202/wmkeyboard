@@ -3,6 +3,8 @@ package com.wasimaster.wmkeyboard.core.layout
 import android.content.res.Resources
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.language.R
 
 /**
@@ -65,19 +67,19 @@ data class LayoutMessage(
         val a = args
         if (pluralsRes != 0) {
             return when (a.size) {
-                0 -> resources.getQuantityString(pluralsRes, quantity)
-                1 -> resources.getQuantityString(pluralsRes, quantity, a[0])
-                2 -> resources.getQuantityString(pluralsRes, quantity, a[0], a[1])
-                3 -> resources.getQuantityString(pluralsRes, quantity, a[0], a[1], a[2])
-                else -> resources.getQuantityString(pluralsRes, quantity, a[0], a[1], a[2], a[3])
+                0 -> resources.safeQuantityString(pluralsRes, quantity)
+                1 -> resources.safeQuantityString(pluralsRes, quantity, a[0])
+                2 -> resources.safeQuantityString(pluralsRes, quantity, a[0], a[1])
+                3 -> resources.safeQuantityString(pluralsRes, quantity, a[0], a[1], a[2])
+                else -> resources.safeQuantityString(pluralsRes, quantity, a[0], a[1], a[2], a[3])
             }
         }
         return when (a.size) {
             0 -> resources.getString(stringRes)
-            1 -> resources.getString(stringRes, a[0])
-            2 -> resources.getString(stringRes, a[0], a[1])
-            3 -> resources.getString(stringRes, a[0], a[1], a[2])
-            else -> resources.getString(stringRes, a[0], a[1], a[2], a[3])
+            1 -> resources.safeString(stringRes, a[0])
+            2 -> resources.safeString(stringRes, a[0], a[1])
+            3 -> resources.safeString(stringRes, a[0], a[1], a[2])
+            else -> resources.safeString(stringRes, a[0], a[1], a[2], a[3])
         }
     }
 }
@@ -493,7 +495,53 @@ private fun repairOneLayer(
     // left the row count untouched (it never reorders, only drops/adds). Drop
     // them otherwise rather than let them land on the wrong rows.
     val heights = layerSpec.rowHeights?.takeIf { rows.size == layerSpec.rows.size }
-    return layerSpec.copy(rows = rows, rowHeights = heights)
+    // Row pages are positional for the same reason, and a page's own keys get
+    // the key rules every row does.
+    val pages = layerSpec.rowPages?.let { entries ->
+        if (rows.size != layerSpec.rows.size) {
+            repairs += LayoutMessage(R.string.core_lang_repair_row_pages_dropped, args = listOf(key))
+            null
+        } else {
+            repairRowPages(key, entries, rows, repairs)
+        }
+    }
+    return layerSpec.copy(rows = rows, rowHeights = heights, rowPages = pages)
+}
+
+/**
+ * [entries] with nothing in them the keyboard could not draw: a row that is
+ * not there or holds a tall key, a page with neither keys nor a fill, a row
+ * with no page left, pages past [MaxRowPages]. Null when nothing is left.
+ */
+private fun repairRowPages(
+    layerKey: String,
+    entries: List<RowPages>,
+    rows: List<List<Key>>,
+    repairs: MutableList<LayoutMessage>,
+): List<RowPages>? {
+    var dropped = false
+    val seen = HashSet<Int>()
+    val kept = entries.mapNotNull { entry ->
+        if (rowTouchedBySpan(rows, entry.row) || !seen.add(entry.row)) {
+            dropped = true
+            return@mapNotNull null
+        }
+        val pages = entry.pages.mapNotNull { page ->
+            if (page.fill != null) return@mapNotNull page.copy(keys = emptyList())
+            val keys = page.keys.mapNotNull { it.repairKey(layerKey, repairs) }
+                .map { if (it.rowSpan > 1) it.copy(rowSpan = 1) else it }
+            if (keys.isEmpty()) {
+                dropped = true
+                null
+            } else {
+                page.copy(keys = keys, symbolSet = null)
+            }
+        }
+        if (pages.size > MaxRowPages) dropped = true
+        pages.take(MaxRowPages).takeIf { it.isNotEmpty() }?.let { entry.copy(pages = it) }
+    }
+    if (dropped) repairs += LayoutMessage(R.string.core_lang_repair_row_pages_dropped, args = listOf(layerKey))
+    return kept.takeIf { it.isNotEmpty() }
 }
 
 /**
@@ -572,7 +620,8 @@ fun LayoutSpec.repair(): RepairedLayout {
         }
     }
 
-    return RepairedLayout(copy(layers = layers), repairs)
+    val holds = addressHolds?.repaired { it.repairKey("addressHolds", repairs) }
+    return RepairedLayout(copy(layers = layers, addressHolds = holds).withRepairedSequenceRules(repairs), repairs)
 }
 
 /**
@@ -678,6 +727,9 @@ internal fun Key.repairKey(
     if (fixed.longPress.any { it.isEmpty() }) {
         fixed = fixed.copy(longPress = fixed.longPress.filter { it.isNotEmpty() })
     }
+    if (fixed.shiftLongPress.any { it.isEmpty() }) {
+        fixed = fixed.copy(shiftLongPress = fixed.shiftLongPress.filter { it.isNotEmpty() })
+    }
     // A key that stands for several letters has to type the first of them: the
     // decode reads the key sets alongside a composing buffer of one character
     // per keystroke, and an anchor from outside the set makes the two disagree
@@ -743,6 +795,20 @@ internal fun Key.repairKey(
     if (fixed.flickActions.values.any { !it.isUsable() || it.action == KeyAction.Text }) {
         fixed = fixed.copy(
             flickActions = fixed.flickActions.filterValues { it.isUsable() && it.action != KeyAction.Text },
+        )
+    }
+    // The same for what an arm's out-and-back runs (#1409): typing text there
+    // is what the arm's capital already does.
+    if (fixed.flickReturn.values.any { !it.isUsable() || it.action == KeyAction.Text }) {
+        fixed = fixed.copy(
+            flickReturn = fixed.flickReturn.filterValues { it.isUsable() && it.action != KeyAction.Text },
+        )
+    }
+    // A cycle on anything but a space key is a list nothing reads, and an
+    // empty entry would swallow the space it replaces.
+    if (fixed.spaceCycle.isNotEmpty() && (fixed.action != KeyAction.Space || fixed.spaceCycle.any { it.isEmpty() })) {
+        fixed = fixed.copy(
+            spaceCycle = if (fixed.action == KeyAction.Space) fixed.spaceCycle.filter { it.isNotEmpty() } else emptyList(),
         )
     }
     // Quietly again: a repeat on a key that cannot use one is not a broken

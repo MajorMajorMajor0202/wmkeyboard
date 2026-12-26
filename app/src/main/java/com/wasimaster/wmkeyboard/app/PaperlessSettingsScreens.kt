@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,13 +24,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.settings.PaperlessAfterScan
 import com.wasimaster.wmkeyboard.core.settings.PaperlessSettings
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.ime.paperless.PaperlessClient
 import com.wasimaster.wmkeyboard.ime.paperless.PaperlessLists
 import com.wasimaster.wmkeyboard.ime.paperless.PaperlessQueue
@@ -46,6 +49,8 @@ import com.wasimaster.wmkeyboard.common.R as CommonR
  */
 @Composable
 internal fun PaperlessSettingsGroup(repository: SettingsRepository, settings: LiveSettings) {
+    // A server, which the offline build can never reach.
+    if (OfflineBuild.isThisBuild) return
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val d = SettingsDefaults.scanner.paperless
@@ -69,14 +74,14 @@ internal fun PaperlessSettingsGroup(repository: SettingsRepository, settings: Li
                     onSuccess = { got ->
                         lists = got
                         PaperlessLists.remember(got)
-                        context.getString(R.string.paperless_check_ok, got.tags.size, got.correspondents.size, got.documentTypes.size)
+                        context.safeString(R.string.paperless_check_ok, got.tags.size, got.correspondents.size, got.documentTypes.size)
                     },
                     onFailure = { e ->
                         val failure = e as? PaperlessClient.Failure
                         if (failure?.refused == true) {
-                            context.getString(R.string.paperless_check_refused, failure.code)
+                            context.safeString(R.string.paperless_check_refused, failure.code)
                         } else {
-                            context.getString(R.string.paperless_check_failed, e.message ?: e.javaClass.simpleName)
+                            context.safeString(R.string.paperless_check_failed, e.message ?: e.javaClass.simpleName)
                         }
                     },
                 )
@@ -125,6 +130,7 @@ internal fun PaperlessSettingsGroup(repository: SettingsRepository, settings: Li
                     ),
                     selected = p.afterScan,
                     default = d.afterScan,
+                    info = stringResource(R.string.paperless_after_info),
                 ) { v -> update { it.copy(afterScan = v) } }
             }
             item {
@@ -135,9 +141,9 @@ internal fun PaperlessSettingsGroup(repository: SettingsRepository, settings: Li
                     subtitle = stringResource(R.string.paperless_tags_subtitle),
                     value = when {
                         p.tags.isEmpty() -> stringResource(R.string.paperless_none)
-                        known == null -> context.resources.getQuantityString(R.plurals.paperless_tags_count, p.tags.size, p.tags.size)
+                        known == null -> context.resources.safeQuantityString(R.plurals.paperless_tags_count, p.tags.size, p.tags.size)
                         else -> known.tags.filter { it.id in p.tags }.joinToString(", ") { it.name }
-                            .ifEmpty { context.resources.getQuantityString(R.plurals.paperless_tags_count, p.tags.size, p.tags.size) }
+                            .ifEmpty { context.resources.safeQuantityString(R.plurals.paperless_tags_count, p.tags.size, p.tags.size) }
                     },
                 ) { if (known != null) picking = true else check() }
                 if (picking && known != null) {
@@ -153,6 +159,7 @@ internal fun PaperlessSettingsGroup(repository: SettingsRepository, settings: Li
                             options = listOf(0 to stringResource(R.string.paperless_none)) + known.correspondents.map { it.id to it.name },
                             selected = p.correspondent.takeIf { id -> id == 0 || known.correspondents.any { it.id == id } } ?: 0,
                             default = 0,
+                            info = stringResource(R.string.paperless_correspondent_info),
                         ) { v -> update { it.copy(correspondent = v) } }
                     }
                 }
@@ -164,6 +171,7 @@ internal fun PaperlessSettingsGroup(repository: SettingsRepository, settings: Li
                             options = listOf(0 to stringResource(R.string.paperless_none)) + known.documentTypes.map { it.id to it.name },
                             selected = p.documentType.takeIf { id -> id == 0 || known.documentTypes.any { it.id == id } } ?: 0,
                             default = 0,
+                            info = stringResource(R.string.paperless_type_info),
                         ) { v -> update { it.copy(documentType = v) } }
                     }
                 }
@@ -174,6 +182,7 @@ internal fun PaperlessSettingsGroup(repository: SettingsRepository, settings: Li
                     stringResource(R.string.paperless_one_pdf_subtitle),
                     p.onePdf,
                     default = d.onePdf,
+                    info = stringResource(R.string.paperless_one_pdf_info),
                 ) { v -> update { it.copy(onePdf = v) } }
             }
             item {
@@ -182,6 +191,7 @@ internal fun PaperlessSettingsGroup(repository: SettingsRepository, settings: Li
                     stringResource(R.string.paperless_wifi_only_subtitle),
                     p.wifiOnly,
                     default = d.wifiOnly,
+                    info = stringResource(R.string.paperless_wifi_only_info),
                 ) { v -> update { it.copy(wifiOnly = v) } }
             }
         }
@@ -202,8 +212,8 @@ private fun PaperlessQueueRow() {
     ActionRow(
         R.string.paperless_queue_title,
         subtitle = buildString {
-            append(context.resources.getQuantityString(R.plurals.paperless_queue_waiting, waiting.size, waiting.size))
-            failed.firstOrNull()?.error?.let { append('\n').append(context.getString(R.string.paperless_queue_error, it)) }
+            append(context.resources.safeQuantityString(R.plurals.paperless_queue_waiting, waiting.size, waiting.size))
+            failed.firstOrNull()?.error?.let { append('\n').append(context.safeString(R.string.paperless_queue_error, it)) }
         },
         action = stringResource(R.string.paperless_queue_retry),
     ) {

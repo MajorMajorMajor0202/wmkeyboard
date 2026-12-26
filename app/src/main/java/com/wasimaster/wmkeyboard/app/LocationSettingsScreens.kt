@@ -1,8 +1,11 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import android.content.Intent
 import android.provider.Settings
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
@@ -99,6 +101,7 @@ internal fun LocationToolSettings(repository: SettingsRepository, settings: Live
                 options = formatOptions,
                 selected = settings.watch { it.location.format },
                 default = defaults.format,
+                info = stringResource(R.string.location_format_info),
             ) { scope.launch { repository.setLocationFormat(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -108,6 +111,7 @@ internal fun LocationToolSettings(repository: SettingsRepository, settings: Live
                 options = mapOptions,
                 selected = settings.watch { it.location.mapLink },
                 default = defaults.mapLink,
+                info = stringResource(R.string.location_map_link_info),
             ) { scope.launch { repository.setLocationMapLink(it) } }
         }
         item {
@@ -135,12 +139,14 @@ internal fun LocationToolSettings(repository: SettingsRepository, settings: Live
                 stringResource(R.string.location_locate_on_open_subtitle),
                 settings.watch { it.location.locateOnOpen },
                 default = defaults.locateOnOpen,
+                info = stringResource(R.string.location_locate_on_open_info),
             ) { scope.launch { repository.setLocationLocateOnOpen(it) } }
         }
         serverItems(repository, settings, endpoints = listOf(ServiceEndpoint.NOMINATIM), level = SettingLevel.ADVANCED)
     }
 
-    SettingsGroup(
+    // Map tiles come from a server, so the offline build has no use for one.
+    if (!OfflineBuild.isThisBuild) SettingsGroup(
         stringResource(R.string.location_tiles_group),
         info = stringResource(R.string.location_tiles_info),
         level = SettingLevel.ADVANCED,
@@ -235,7 +241,7 @@ internal fun LocationToolSettings(repository: SettingsRepository, settings: Live
                 adding = false
                 scope.launch {
                     repository.updateLocationPlaces { list ->
-                        val label = name.ifBlank { context.getString(R.string.location_place_default_name, list.size + 1) }
+                        val label = name.ifBlank { context.safeString(R.string.location_place_default_name, list.size + 1) }
                         (list + SavedPlace(SavedPlaces.newId(list), label, point)).takeLast(SavedPlaces.MAX)
                     }
                 }

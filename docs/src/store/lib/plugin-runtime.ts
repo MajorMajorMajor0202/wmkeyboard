@@ -307,6 +307,8 @@ export interface PluginIdentity {
 	id: string;
 	name: string;
 	version: string;
+	/** The manifest's entry file, as errors and tracebacks name it; the session says main.py without it. */
+	entry?: string;
 	storage: boolean;
 	reminders?: boolean;
 	/** The manifest's apiVersion: 5 loads the wm package, anything lower the API 4 globals. */
@@ -318,34 +320,90 @@ export interface PluginIdentity {
 	settings?: Record<string, unknown>;
 	/** API 5: the manifest's settings rows, which `plugin.settings.set` checks against. */
 	settingSpecs?: SettingSpec[];
+	/** API 5: the plugin's other modules, `{"helpers.py": source, "pkg/__init__.py": source}` (PythonSession `files`). */
+	files?: Record<string, string>;
+	/** API 5: the translations for the user's language, as `_()` reads them (PythonSession `strings`). */
+	strings?: Record<string, unknown>;
 }
 
 const isV5 = (plugin: PluginIdentity) => (plugin.apiVersion ?? 0) >= 5;
 
 type AbortWire = 'steps' | 'deadline' | 'cancelled' | 'recursion' | 'container' | 'string';
 
+/** One call of a traceback as the session writes it: no file for the modules that come with the keyboard. */
+interface WireFrame {
+	file: string | null;
+	line: number | null;
+	function: string;
+}
+
+interface WireError {
+	kind: 'compile' | 'runtime' | 'abort' | 'no_render' | 'no_transform' | 'no_preview' | 'internal';
+	message: string;
+	line: number | null;
+	abort: AbortWire | null;
+	exception: string | null;
+	/** The file [line] is in; null for the entry (older sessions) or a module that comes with the keyboard. */
+	file?: string | null;
+	/** Outermost call first, the one that raised last. */
+	traceback?: WireFrame[];
+}
+
+/** One call in one of the plugin's own files. */
+export interface TraceFrame {
+	file: string;
+	line: number | null;
+	function: string;
+}
+
+/** Where an error points: the file (null: the entry) and line, and the plugin's own calls that led there. */
+export interface ErrorPlace {
+	file: string | null;
+	line: number | null;
+	frames: TraceFrame[];
+}
+
+/**
+ * Where [error] points. A module that comes with the keyboard (requests'
+ * raise_for_status, json.loads) raising has no file and its line is that
+ * module's: the innermost call in one of the plugin's files is the line its
+ * author can change. Calls in those modules are left out of the frames.
+ */
+export function placeOf(error: Pick<WireError, 'file' | 'line' | 'traceback'>): ErrorPlace {
+	const frames = (error.traceback ?? []).filter((f): f is TraceFrame => f.file !== null);
+	const inner = frames[frames.length - 1];
+	// A native function (json.loads) raising leaves no line; the call to it has one.
+	if (error.file) return { file: error.file, line: error.line ?? (inner?.file === error.file ? inner.line : null), frames };
+	if (inner) return { file: inner.file, line: inner.line, frames };
+	// No frames at all: a session from before tracebacks, which only knew the entry.
+	return { file: null, line: error.traceback?.length ? null : error.line, frames };
+}
+
 interface WireResult {
 	ok: boolean;
 	ui?: { root: WireWidget[]; repairs: { code: RepairCode; arg: string | null }[] };
 	host?: HostMeta;
-	error?: { kind: 'compile' | 'runtime' | 'abort' | 'no_render' | 'no_transform' | 'internal'; message: string; line: number | null; abort: AbortWire | null; exception: string | null };
+	error?: WireError;
 	log: string[];
 	inputs: [string, string][];
 	remindersChanged: boolean;
-	phases: { phase: 'load' | 'event' | 'render' | 'action'; steps: number; stepsLimit: number; elapsedMicros: number; millisLimit: number }[];
+	phases: { phase: 'load' | 'event' | 'render' | 'action' | 'preview' | 'thumbnail'; steps: number; stepsLimit: number; elapsedMicros: number; millisLimit: number }[];
 }
 
-function configOf(plugin: PluginIdentity, storage: Record<string, string> | null): string {
+function configOf(plugin: PluginIdentity, storage: Record<string, string> | null, mode: 'panel' | 'action' = 'panel'): string {
 	const permissions = isV5(plugin) && plugin.permissions
 		? plugin.permissions
 		: [...(plugin.storage ? ['storage'] : []), ...(plugin.reminders ? ['reminders'] : [])];
 	const dark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
 	return JSON.stringify({
-		id: plugin.id, version: plugin.version, permissions, mode: 'panel', storage: storage ?? {},
+		id: plugin.id, version: plugin.version, permissions, mode, storage: storage ?? {},
 		...(plugin.apiVersion ? { apiVersion: plugin.apiVersion } : {}),
+		...(plugin.entry ? { entry: plugin.entry } : {}),
 		...(isV5(plugin) ? {
+			files: plugin.files ?? {},
 			settings: plugin.settings ?? {},
-			context: { locale: typeof navigator !== 'undefined' ? navigator.language : 'en', theme: dark ? 'dark' : 'light', surface: 'panel' },
+			strings: plugin.strings ?? {},
+			context: { locale: typeof navigator !== 'undefined' ? navigator.language : 'en', theme: dark ? 'dark' : 'light', surface: mode },
 		} : {}),
 	});
 }
@@ -360,6 +418,8 @@ export interface Failure {
 	kind: FailureKind;
 	text: string;
 	line: number | null;
+	/** The file [line] is in, as the session names it (`main.py`, `helpers.py`); null when it does not say. */
+	file: string | null;
 	phase: Phase;
 }
 
@@ -374,6 +434,10 @@ export interface ConsoleEntry {
 	message?: string;
 	/** The script's line (1-based) the entry points at. */
 	line?: number | null;
+	/** The file [line] is in (null or absent: the entry). */
+	file?: string | null;
+	/** An error's calls in the plugin's own files, outermost first. */
+	frames?: TraceFrame[];
 	failure?: FailureKind;
 	repair?: RepairCode;
 }
@@ -550,7 +614,7 @@ export class PluginPreviewSession {
 			// The module trapped: the session may be half way through a change, so it goes.
 			const name = (e as Error)?.constructor?.name ?? 'Error';
 			const message = (e as Error)?.message;
-			this.update({ failure: { kind: 'UNEXPECTED', text: message ? `${name}: ${message}` : name, line: null, phase }, busy: false });
+			this.update({ failure: { kind: 'UNEXPECTED', text: message ? `${name}: ${message}` : name, line: null, file: null, phase }, busy: false });
 			this.stopSession(session, S.stoppedUnexpected);
 			return;
 		}
@@ -581,7 +645,7 @@ export class PluginPreviewSession {
 		switch (error.kind) {
 			case 'compile':
 			case 'runtime':
-				this.scriptFailed(error.kind === 'compile' ? 'COMPILE' : 'RUNTIME', error.message, error.line, failedIn);
+				this.scriptFailed(error.kind === 'compile' ? 'COMPILE' : 'RUNTIME', error.message, placeOf(error), failedIn);
 				return;
 			case 'no_render':
 				this.append({ at: this.elapsed(), kind: 'ERROR', text: '', message: S.errorNoRender });
@@ -589,13 +653,14 @@ export class PluginPreviewSession {
 				return;
 			case 'abort': {
 				const [kind, message] = abortOf(error.abort);
-				this.update({ failure: { kind, text: error.message, line: error.line, phase: failedIn } });
+				const at = placeOf(error);
+				this.update({ failure: { kind, text: error.message, line: at.line, file: at.file, phase: failedIn } });
 				if (kind === 'CANCELLED') this.append({ at: this.elapsed(), kind: 'CANCELLED', text: '', failure: kind });
 				else this.stopSession(session, message);
 				return;
 			}
 			default:
-				this.update({ failure: { kind: 'UNEXPECTED', text: error.message, line: null, phase: failedIn } });
+				this.update({ failure: { kind: 'UNEXPECTED', text: error.message, line: null, file: null, phase: failedIn } });
 				this.stopSession(session, S.stoppedUnexpected);
 		}
 	}
@@ -630,10 +695,10 @@ export class PluginPreviewSession {
 		}
 	}
 
-	private scriptFailed(kind: FailureKind, message: string, line: number | null, phase: Phase) {
+	private scriptFailed(kind: FailureKind, message: string, at: ErrorPlace, phase: Phase) {
 		const text = message.substring(0, MAX_ERROR_TEXT);
-		this.append({ at: this.elapsed(), kind: 'ERROR', text, line, failure: kind });
-		this.update({ failure: { kind, text, line, phase }, status: 'FAILED' });
+		this.append({ at: this.elapsed(), kind: 'ERROR', text, line: at.line, file: at.file, frames: at.frames, failure: kind });
+		this.update({ failure: { kind, text, line: at.line, file: at.file, phase }, status: 'FAILED' });
 	}
 
 	/** Ends the session for a reason the user should see. */
@@ -672,6 +737,123 @@ export function renderOnce(plugin: PluginIdentity, script: string): RenderedUi |
 		return result.ok && result.ui ? uiOf(result.ui, isV5(plugin)) : null;
 	} catch {
 		return null;
+	} finally {
+		try {
+			py?.free();
+		} catch {
+			/* trapped */
+		}
+	}
+}
+
+/** What one call of a provider or a selection action came to. */
+export interface TryOutcome {
+	/** The reply as the script returned it: JSON in `{"value": …}` for a provider, the text for an action. */
+	value: string | null;
+	error: string | null;
+	line: number | null;
+	/** The file [line] is in; null for the entry. */
+	file: string | null;
+	log: string[];
+	millis: number;
+}
+
+/** What one file preview or thumbnail call came to. */
+export interface PreviewOutcome {
+	ui: RenderedUi | null;
+	/** A thumbnail's picture, as a `data:` address the page can show. */
+	picture: string | null;
+	error: string | null;
+	line: number | null;
+	/** The file [line] is in; null for the entry. */
+	file: string | null;
+	log: string[];
+	millis: number;
+}
+
+/**
+ * Runs a draft's `@plugin.preview(id)` (or `@plugin.thumbnail(id)`) on a file
+ * the page holds, as the file manager would (PluginPreviewRunner.kt): a fresh
+ * session, the first [maxBytes] of the file as its data, and `preview.read`
+ * answered from the rest.
+ */
+export function tryPreview(plugin: PluginIdentity, script: string, previewId: string, file: { name: string; mime: string; bytes: Uint8Array }, maxBytes: number, thumbnail: boolean, storage: Record<string, string> | null): PreviewOutcome {
+	const started = performance.now();
+	const log: string[] = [];
+	let py: PySession | null = null;
+	const done = (ui: RenderedUi | null, picture: string | null, error: string | null, at: ErrorPlace | null = null): PreviewOutcome => ({ ui, picture, error, line: at?.line ?? null, file: at?.file ?? null, log, millis: Math.round(performance.now() - started) });
+	try {
+		py = new PySession(configOf(plugin, storage, 'action'));
+		const base = makeBridge({ hosts: plugin.hosts ?? [], settings: plugin.settingSpecs ?? [], deliver: () => {}, log: (text) => log.push(text) });
+		py.setBridge((op: string, args: string) => {
+			if (op !== 'preview.read') return base(op, args);
+			const a = JSON.parse(args) as { offset?: number; length?: number };
+			const from = Math.max(0, Math.min(file.bytes.length, a.offset ?? 0));
+			const to = Math.min(file.bytes.length, from + Math.min(1 << 20, Math.max(0, a.length ?? 0)));
+			let bin = '';
+			for (const b of file.bytes.subarray(from, to)) bin += String.fromCharCode(b);
+			return JSON.stringify({ value: btoa(bin) });
+		});
+		const loaded = JSON.parse(py.load(script)) as WireResult;
+		log.push(...loaded.log);
+		if (loaded.error) return done(null, null, loaded.error.message || loaded.error.kind, placeOf(loaded.error));
+		const head = file.bytes.subarray(0, Math.min(file.bytes.length, maxBytes));
+		const dot = file.name.lastIndexOf('.');
+		const request = JSON.stringify({
+			id: previewId, name: file.name, extension: dot > 0 ? file.name.slice(dot + 1).toLowerCase() : '', mime: file.mime || null,
+			size: file.bytes.length, modified: null, truncated: file.bytes.length > head.length,
+		});
+		const raw = thumbnail ? py.thumbnail(request, head) : py.preview(request, head);
+		const result = JSON.parse(raw) as WireResult & { value?: string | null };
+		log.push(...result.log);
+		if (result.error) {
+			const message = result.error.kind === 'no_preview' ? `No @plugin.${thumbnail ? 'thumbnail' : 'preview'}("${previewId}") in the script.` : result.error.message || result.error.kind;
+			return done(null, null, message, placeOf(result.error));
+		}
+		if (thumbnail) return done(null, result.value ? `data:image/*;base64,${result.value}` : null, null);
+		return done(result.ui ? uiOf(result.ui, true) : null, null, null);
+	} catch (e) {
+		return done(null, null, String((e as Error)?.message ?? e));
+	} finally {
+		try {
+			py?.free();
+		} catch {
+			/* trapped */
+		}
+	}
+}
+
+/**
+ * Calls a draft's provider (`provider:<tool>/<id>`) or selection action once,
+ * as the keyboard would (PluginTryRunner.kt): a fresh session in action mode,
+ * the script loaded, [actionId] asked with [input], the session freed. `http`
+ * reaches the manifest's hosts for real; everything else gets the preview's
+ * pretend answers.
+ */
+export function tryOnce(plugin: PluginIdentity, script: string, actionId: string, input: string, storage: Record<string, string> | null): TryOutcome {
+	const started = performance.now();
+	const log: string[] = [];
+	let py: PySession | null = null;
+	const done = (value: string | null, error: string | null, at: ErrorPlace | null = null): TryOutcome => ({ value, error, line: at?.line ?? null, file: at?.file ?? null, log, millis: Math.round(performance.now() - started) });
+	try {
+		py = new PySession(configOf(plugin, storage, 'action'));
+		if (isV5(plugin)) {
+			py.setBridge(makeBridge({
+				hosts: plugin.hosts ?? [],
+				settings: plugin.settingSpecs ?? [],
+				deliver: () => {},
+				log: (text) => log.push(text),
+			}));
+		}
+		const loaded = JSON.parse(py.load(script)) as WireResult;
+		log.push(...loaded.log);
+		if (loaded.error) return done(null, loaded.error.message || loaded.error.kind, placeOf(loaded.error));
+		const result = JSON.parse(py.transform(input, actionId)) as WireResult & { value?: string | null };
+		log.push(...result.log);
+		if (result.error) return done(null, result.error.message || result.error.kind, placeOf(result.error));
+		return done(result.value ?? null, null);
+	} catch (e) {
+		return done(null, String((e as Error)?.message ?? e));
 	} finally {
 		try {
 			py?.free();

@@ -289,6 +289,70 @@ class SnippetMatcherTest {
     private fun expand(pattern: String, text: String, window: String): String? =
         index(snip(pattern, text)).matchPattern(window, atFieldStart = true)?.text
 
+    // ---- sums (#1550) ----
+
+    @Test
+    fun `a sum works a capture out and rounds to the places asked for`() {
+        val pattern = "^ate (\\d+(?:\\.\\d+)?) g of peanuts$"
+        val text = "{= 0.2365 * \$1 : 2} g Protein"
+        val peanuts = snip(pattern, text, words = 5)
+        fun ate(window: String) = index(peanuts).matchPattern(window, atFieldStart = true)?.text
+        assertEquals("23.65 g Protein", ate("ate 100 g of peanuts"))
+        assertEquals("29.56 g Protein", ate("ate 125 g of peanuts"))
+        assertEquals("35.48 g Protein", ate("ate 150 g of peanuts"))
+        // Places are kept, not trimmed.
+        assertEquals("47.30 g Protein", ate("ate 200 g of peanuts"))
+        assertEquals("2.96 g Protein", ate("ate 12.5 g of peanuts"))
+    }
+
+    @Test
+    fun `a sum without places uses the calculator's short form`() {
+        assertEquals("7.5", expand("^half (\\d+)$", "{= \$1 / 2}", "half 15"))
+        assertEquals("16", expand("^sum (\\d+) (\\d+)$", "{=(\$1 + \$2) * 2}", "sum 3 5"))
+        assertEquals("0", expand("^neg (\\d+)$", "{= -\$1 / 1000 : 0}", "neg 1"))
+    }
+
+    @Test
+    fun `a capture that is not a number leaves the sum as written`() {
+        assertEquals(
+            "{= 2 * abc}",
+            expand("^dbl (\\S+)$", "{= 2 * \$1}", "dbl abc"),
+        )
+        // A comma is read as a decimal mark.
+        assertEquals("25", expand("^dbl (\\S+)$", "{= 2 * \$1}", "dbl 12,5"))
+    }
+
+    @Test
+    fun `a sum that cannot be worked out stays as written`() {
+        assertEquals("{= 1 / 0}", SnippetStore.expand("{= 1 / 0}"))
+        assertEquals("{= 2 * : x}", SnippetStore.expand("{= 2 * : x}"))
+    }
+
+    @Test
+    fun `a sum needs no capture`() {
+        assertEquals("Total: 12.00", SnippetStore.expand("Total: {= 3 * 4 : 2}"))
+    }
+
+    @Test
+    fun `a dictated phrase matches a pattern whole, past the word cap and its full stop`() {
+        val peanuts = snip("^ate (\\d+(?:\\.\\d+)?) g of peanuts$", "{= 0.2365 * \$1 : 2} g Protein")
+        val index = index(peanuts)
+        // Three words by default: a typed window could not reach this far back.
+        assertNull(index.matchPattern("ate 125 g of peanuts", atFieldStart = true))
+        val hit = index.matchUtterance("Ate 125 g of peanuts.")!!
+        assertEquals("29.56 g Protein", hit.text)
+        assertEquals("Ate 125 g of peanuts.".length, hit.consumedChars)
+        assertEquals("Ate 125 g of peanuts.", hit.consumedText)
+        assertNull(index.matchUtterance("I ate 125 g of peanuts"))
+    }
+
+    @Test
+    fun `a panel tap leaves a blank where a sum needed a capture`() {
+        val blank = SnippetMatcher.blankTemplate("{= 0.2365 * \$1 : 2} g")
+        assertEquals(" g", blank.text)
+        assertEquals(0, blank.blankCaret)
+    }
+
     // ---- panel insertion ----
 
     @Test
@@ -321,8 +385,23 @@ class SnippetMatcherTest {
             SnippetMatcher.validate("^(a+)+$")?.fault,
         )
         assertNull(SnippetMatcher.validate("^hello (.+)$"))
-        // A quantified group whose body quantifies nothing is ordinary.
+        // A quantified group whose body quantifies nothing is ordinary, and the
+        // `?` that opens a non-capturing one is not a quantifier.
         assertNull(SnippetMatcher.validate("^(abc)+$"))
+        assertNull(SnippetMatcher.validate("^(?:abc)+$"))
+        assertEquals(SnippetMatcher.Fault.TOO_COMPLEX, SnippetMatcher.validate("x{0,250}".repeat(25))?.fault)
+    }
+
+    @Test
+    fun `an optional group may hold a repeat, and a repeated one still may not`() {
+        // The decimals of a number, as the sums in the docs write them (#1550).
+        assertNull(SnippetMatcher.validate("^ate (\\d+(?:\\.\\d+)?) g of peanuts$"))
+        assertNull(SnippetMatcher.validate("^tip (\\d+(?:\\.\\d+)?)$"))
+        assertNull(SnippetMatcher.validate("^(a+)?$"))
+        val refused = listOf("(a+)+", "(a+)*", "(a+){2,}", "((a+)?)+", "(?:(?:a+)?b?)*", "(a?)+", "(?:a+)+")
+        for (pattern in refused) {
+            assertEquals(pattern, SnippetMatcher.Fault.NESTED_QUANTIFIER, SnippetMatcher.validate("^$pattern$")?.fault)
+        }
     }
 
     @Test
@@ -334,21 +413,53 @@ class SnippetMatcherTest {
     }
 
     @Test(timeout = 5_000)
-    fun `a pattern that backtracks too much is stopped for good`() {
-        // A chain of optional letters followed by a run that cannot be there:
-        // exponential, and it holds no quantified group, so validate has
-        // nothing to object to. That is the point of the step budget — the
-        // screen catches the shapes it knows, and the budget catches the rest.
-        val source = "^" + "a?".repeat(16) + "a{16}b$"
-        assertNull(SnippetMatcher.validate(source))
-        val runaway = SnippetIndex.of(
-            listOf(Snippet(id = 7, label = "s", text = "x", triggerPattern = source)),
+    fun `a pattern with a huge number of ways through it still runs`() {
+        // Each of these took more than ten seconds in ICU, Android's engine.
+        val slow = listOf(
+            "^" + "a?".repeat(30) + "a{30}b$" to "a".repeat(30),
+            "^(a|a)*b$" to "a".repeat(SnippetMatcher.MAX_WINDOW),
+            "^" + "\\w*".repeat(6) + "!$" to "a".repeat(SnippetMatcher.MAX_WINDOW),
         )
-        val window = "a".repeat(16)
-        assertNull(runaway.matchPattern(window, atFieldStart = true))
-        assertEquals(setOf(7L), runaway.stopped())
+        for ((source, window) in slow) {
+            assertNull(source, SnippetMatcher.validate(source))
+            val index = index(Snippet(id = 7, label = "s", text = "x", triggerPattern = source))
+            assertNull(source, index.matchPattern(window, atFieldStart = true))
+            assertTrue(source, index.stopped().isEmpty())
+        }
+        // And it finds the match that the slow search is for.
+        assertEquals("x", index(snip("^(a|a)*b$", "x")).matchPattern("a".repeat(99) + "b", atFieldStart = true)?.text)
+    }
+
+    /** Starts every lookahead afresh at every place: one of the few things that still costs a lot. */
+    private val runaway = "^" + ".*(?!.*x)".repeat(10) + "z$"
+
+    @Test(timeout = 5_000)
+    fun `a pattern that takes too many steps is stopped for good`() {
+        assertNull(SnippetMatcher.validate(runaway))
+        val index = index(Snippet(id = 7, label = "s", text = "x", triggerPattern = runaway))
+        val window = "a".repeat(SnippetMatcher.MAX_WINDOW)
+        assertNull(index.matchPattern(window, atFieldStart = true))
+        assertEquals(setOf(7L), index.stopped())
         // Stopped means stopped: the second call does not run it again.
-        assertNull(runaway.matchPattern(window, atFieldStart = true))
+        assertNull(index.matchPattern(window, atFieldStart = true))
+    }
+
+    @Test(timeout = 5_000)
+    fun `one search only does so much for all the patterns together`() {
+        val many = (1..10L).map { Snippet(id = it, label = "s$it", text = "x", triggerPattern = runaway) }
+        val index = SnippetIndex.of(many)
+        assertNull(index.matchPattern("a".repeat(SnippetMatcher.MAX_WINDOW), atFieldStart = true))
+        // Two whole budgets fit in a search, so it ended before the other eight ran.
+        assertEquals(setOf(1L, 2L), index.stopped())
+    }
+
+    @Test
+    fun `the sum in the docs still matches`() {
+        // #1550, the pattern as the snippets page writes it.
+        val ate = index(snip("^ate (\\d+(?:\\.\\d+)?) g of peanuts$", "[\$1]", words = 5))
+        assertEquals("[125.5]", ate.matchPattern("ate 125.5 g of peanuts", atFieldStart = true)?.text)
+        assertEquals("[125]", ate.matchPattern("Ate 125 g of peanuts", atFieldStart = true)?.text)
+        assertNull(ate.matchPattern("ate 125. g of peanuts", atFieldStart = true))
     }
 
     @Test

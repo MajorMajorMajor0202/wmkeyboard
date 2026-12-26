@@ -67,6 +67,9 @@
 //!   aarch64 NEON version picked at run time, with the parity tests between
 //!   them.
 //!
+//! - [`stem`]: light suffix-stripping stemmers for twenty-one languages,
+//!   which the keyboard's text searches match word forms with.
+//!
 //! Still Kotlin: Avro's dictionary walk, the phonetic strips, touch scoring
 //! and glide.
 //!
@@ -115,6 +118,7 @@ pub mod malayalam;
 pub mod marathi;
 pub mod odia;
 pub mod minor_phonetic;
+pub mod nepali;
 pub mod persian;
 pub mod phonetic_index;
 pub mod phonetic_key_map;
@@ -123,9 +127,11 @@ pub mod proximity;
 pub mod punct;
 pub mod punjabi;
 pub mod rerank;
+pub mod sanskrit;
 pub mod segment;
 pub mod sexp;
 pub mod sort;
+pub mod stem;
 pub mod strict_math;
 pub mod tamil;
 pub mod telugu;
@@ -134,6 +140,7 @@ pub mod urdu;
 pub mod urdu_index;
 pub mod urdu_romanizer;
 pub mod user_lexicon;
+mod vocab;
 pub mod wmdict;
 pub mod word_key;
 pub mod wmng;

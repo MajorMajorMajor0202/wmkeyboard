@@ -19,12 +19,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.script.LanguageRegistry
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 
 /** The route of a language's [LayoutGalleryScreen]. */
 internal fun layoutGalleryRoute(langId: String): String = "language/$langId/layouts"
@@ -56,7 +56,9 @@ internal fun LayoutGalleryScreen(
     val lang = LanguageRegistry.byId(langId)
     val toggle = rememberLayoutToggle(settings, repository, scope) {}
     val overflow = settings.watch { overflowLayoutIds(lang, it) }
-    val listed = settings.watch { shelfLayoutIds(lang, it, overflow) }
+    // In the row's order, on layouts first (#1517), so each card lands where
+    // the reader saw it leave.
+    val listed = rememberOnFirst(settings.watch { shelfLayoutIds(lang, it, overflow) }, settings)
     val names = rememberLayoutNames(listed, settings)
 
     WmLazyScreen(

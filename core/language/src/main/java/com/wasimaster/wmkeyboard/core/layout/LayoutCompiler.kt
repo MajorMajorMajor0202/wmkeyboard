@@ -49,7 +49,12 @@ fun LayoutSpec.compile(
     }
     val built = KeyboardLayout(
         name = "$id/${layer.key}",
-        borrowedSymbols = own == null && layer == LayoutLayer.SYMBOLS,
+        // QWERTY carries the shared page as a layer of its own, being the
+        // default every other layout borrows from; that page is still the
+        // shared one, so it takes the region's currency too (UK English
+        // showed $ on ?123 while d held £ first).
+        borrowedSymbols = layer == LayoutLayer.SYMBOLS &&
+            (own == null || own == BuiltInLayouts.default.layer(LayoutLayer.SYMBOLS)),
         // The spacebar absorbs whatever the bottom row is short of the grid, so
         // a board whose letters are eleven or twelve columns wide does not draw
         // its `?123` and Enter floating in from the edges. Done here rather than
@@ -73,11 +78,16 @@ fun LayoutSpec.compile(
         bottomRowAsLaidOut = resolved.bottomRowAsLaidOut,
         themeId = resolved.themeId ?: themeId,
         flickHints = resolved.flickHints,
+        shiftCornerHintMode = resolved.shiftCornerHintMode ?: shiftCornerHintMode,
+        cornerHints = resolved.cornerHints ?: cornerHints,
+        cornerHintSource = resolved.cornerHintSource ?: cornerHintSource,
         keymanFrames = resolved.keymanFrames.orEmpty(),
         direct = resolved.direct,
         digitPad = layer == LayoutLayer.SYMBOLS && carriesDigitPad(rows),
         // Only a grid this layout wrote: a borrowed page keeps its rows.
         hex = own != null && drawsHex(own),
+        // A honeycomb's rows interlock, so none of them can change pages alone.
+        rowPages = if (own != null && !drawsHex(own)) own.pagesByRow() else emptyMap(),
     )
     compileCache[cacheKey] = this to built
     built
@@ -104,9 +114,13 @@ fun LayoutSpec.compileNamed(name: String): KeyboardLayout? = synchronized(namedC
         bottomRowAsLaidOut = resolved.bottomRowAsLaidOut,
         themeId = resolved.themeId ?: themeId,
         flickHints = resolved.flickHints,
+        shiftCornerHintMode = resolved.shiftCornerHintMode ?: shiftCornerHintMode,
+        cornerHints = resolved.cornerHints ?: cornerHints,
+        cornerHintSource = resolved.cornerHintSource ?: cornerHintSource,
         keymanFrames = resolved.keymanFrames.orEmpty(),
         direct = resolved.direct,
         hex = drawsHex(resolved),
+        rowPages = if (drawsHex(resolved)) emptyMap() else resolved.pagesByRow(),
     )
     namedCompileCache[cacheKey] = this to built
     built

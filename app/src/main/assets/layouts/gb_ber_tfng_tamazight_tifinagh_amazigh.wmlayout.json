@@ -3,7 +3,7 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_ber_tfng_tamazight_tifinagh_amazigh",
-    "name": "Tamazight Tifinagh (Tifinagh) Tamazight No Shift (Gboard)",
+    "name": "Tamazight (Tifinagh) No Shift (Gboard)",
     "langId": "ber-Tfng",
     "version": 1,
     "layers": {
@@ -626,10 +626,11 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
               "longPress": [
-                "!",
-                "?"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Comma"
             },
@@ -647,14 +648,11 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Period"
             },

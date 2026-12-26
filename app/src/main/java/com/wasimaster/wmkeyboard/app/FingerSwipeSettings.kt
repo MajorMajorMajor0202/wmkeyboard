@@ -10,8 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.layout.FingerSwipe
 import com.wasimaster.wmkeyboard.core.layout.KeyAction
@@ -94,7 +94,7 @@ internal fun FingerSwipeSettings(
                 ) { picking = swipe }
             }
         }
-        item(visible = on && bound.isNotEmpty()) {
+        item(visible = on && bound.isNotEmpty(), waitsOnSetting = false) {
             NavRow(
                 R.string.typing_finger_swipes_reset_title,
                 stringResource(R.string.typing_finger_swipes_reset_subtitle),
@@ -134,6 +134,10 @@ internal fun KeyBindingPicker(
 ) {
     // The action picked, while its follow-up is open.
     var followUp by remember { mutableStateOf<KeyAction?>(null) }
+    val toolStep = rememberKeyToolStep()
+    fun bindTool(tool: ToolbarTool) = toolStep.finish(tool, current?.action) { action, _ ->
+        onBind(KeyAlternate(action))
+    }
     when (val action = followUp) {
         null -> KeyActionPickerDialog(
             current = current?.action ?: KeyAction.None,
@@ -145,14 +149,24 @@ internal fun KeyBindingPicker(
                     picked is KeyAction.SwitchInputMethod || picked is KeyAction.Broadcast
                 if (needsMore) followUp = picked else onBind(KeyAlternate(picked))
             },
+            // "Hide keyboard" is a tool, so searching for it found nothing
+            // until the search reached past "Open a tool", as it does for keys.
+            onPickTool = ::bindTool,
+            // The operations behind "Text editing action" and the custom
+            // buttons behind "Open a tool" too (#665, #1300).
+            onPickEdit = { op -> onBind(KeyAlternate(KeyAction.Edit(op))) },
+            onPickCustom = { id -> onBind(KeyAlternate(KeyAction.Tool(custom = id))) },
             onDismiss = onDismiss,
         )
         is KeyAction.Tool -> ToolPickerDialog(
             title = stringResource(R.string.layout_editor_tool_picker_title),
-            current = (current?.action as? KeyAction.Tool)?.tool,
+            current = (current?.action as? KeyAction.Tool)?.takeIf { it.custom == null }?.tool,
             options = ToolbarTool.entries.filter(::isSupportedTool),
             onDismiss = onDismiss,
-            onPick = { picked -> if (picked != null) onBind(KeyAlternate(KeyAction.Tool(picked))) else onDismiss() },
+            onPick = { picked -> if (picked != null) bindTool(picked) else onDismiss() },
+            // A swipe that runs one of the user's custom buttons (#1300).
+            customCurrent = (current?.action as? KeyAction.Tool)?.custom,
+            onPickCustom = { id -> onBind(KeyAlternate(KeyAction.Tool(custom = id))) },
         )
         is KeyAction.Edit -> TextEditActionPickerDialog(
             current = (current?.action as? KeyAction.Edit)?.op,
@@ -183,11 +197,10 @@ internal fun KeyBindingPicker(
             onDismiss = onDismiss,
             onPick = { id, name -> onBind(KeyAlternate(KeyAction.SwitchInputMethod(id), label = name)) },
         )
-        is KeyAction.Broadcast -> FingerSwipeTextDialog(
-            title = stringResource(R.string.typing_finger_swipe_broadcast_title),
-            initial = (current?.action as? KeyAction.Broadcast)?.action.orEmpty(),
+        is KeyAction.Broadcast -> BroadcastDialog(
+            initial = current?.action as? KeyAction.Broadcast,
             onDismiss = onDismiss,
-            onDone = { text -> onBind(KeyAlternate(KeyAction.Broadcast(text))) },
+            onDone = { broadcast -> onBind(KeyAlternate(broadcast)) },
         )
         else -> FingerSwipeTextDialog(
             title = stringResource(R.string.typing_finger_swipe_text_title),
@@ -218,7 +231,7 @@ private fun directionLabel(direction: SwipeDirection): Int = when (direction) {
     SwipeDirection.RIGHT -> R.string.typing_finger_swipe_right
 }
 
-/** One line of text for a swipe that types it, or the action a broadcast sends. */
+/** One line of text for a swipe that types it. A broadcast has [BroadcastDialog]. */
 @Composable
 internal fun FingerSwipeTextDialog(
     title: String,

@@ -27,12 +27,30 @@ data class ClockConfig(
     val sortZonesByTime: Boolean = false,
     /** The world clocks two to a row, smaller, rather than one card each (#970). */
     val zonesGrid: Boolean = false,
+    /** An [InsertFormat] by its id, or one of [customFormats] as it is written. */
     val insertFormat: String = InsertFormat.TIME_PLACE.id,
+    /** The user's own formats, as [ClockTemplate] reads them. */
+    val customFormats: List<String> = emptyList(),
+    /** What Insert all clocks and the planner write for each place; empty writes the one line. */
+    val allClocksFormat: String = "",
+    /** Those two end with how far off the moment is. */
+    val allClocksRelative: Boolean = false,
     /** The [DiscordStyle.code] the Discord format types. */
     val discordStyle: String = "F",
+    /**
+     * Dates and times the clock types write their digits 0-9 whatever the
+     * language (#1852): an Arabic date with 15, not ١٥.
+     */
+    val westernDigits: Boolean = false,
     val workStartMinutes: Int = 9 * 60,
     val workEndMinutes: Int = 17 * 60,
     val snoozeMinutes: Int = 10,
+    /**
+     * Minutes the ring screen last snoozed an alarm for, where its stepper
+     * starts the next time (#1703). 0 starts it at [snoozeMinutes]; changing
+     * that setting clears this, so the setting is what the next ring offers.
+     */
+    val lastRingSnoozeMinutes: Int = 0,
     val fadeInSeconds: Int = 20,
     val autoSilenceMinutes: Int = 10,
     /**
@@ -44,7 +62,8 @@ data class ClockConfig(
     val autoSnoozes: Int = 0,
     /**
      * Minutes before an alarm a notice says it is coming, with a button that
-     * skips it (#970). 0, the default, posts none.
+     * skips it (#970). 0, the default, posts none; [UPCOMING_ALWAYS] keeps the
+     * next alarm in the shade from the moment it is set, as alarm apps do.
      */
     val upcomingNoticeMinutes: Int = 0,
     /** A notice in the shade while an alarm is snoozed, with a button that ends the snooze (#970). */
@@ -66,13 +85,45 @@ data class ClockConfig(
     /** The phone's own zone and UTC, held ahead of the cities (#970). */
     val pinLocalZone: Boolean = false,
     val pinUtc: Boolean = false,
+    /** The panel sets a timer on drums, as it does an alarm, rather than on number keys (#1571). */
+    val timerWheel: Boolean = false,
     /** The panel tab last open, by [ClockTab.id]. */
     val lastTab: String = "clocks",
 ) {
     companion object {
         /** [autoSnoozes] for an alarm that snoozes itself until someone answers it (#970). */
         const val SNOOZE_UNTIL_ANSWERED = Int.MAX_VALUE
+
+        /**
+         * [upcomingNoticeMinutes] for a notice that is always there (#970): the
+         * alarm that rings next, however far off, so a set alarm is never a
+         * surprise. Negative so no reading of it as minutes can mean anything.
+         */
+        const val UPCOMING_ALWAYS = -1
+
+        /** The most formats of their own a person keeps. */
+        const val MAX_CUSTOM_FORMATS = 20
     }
+
+    /**
+     * [old] among [customFormats] rewritten as [new], or dropped when that is
+     * null, and whatever was using it with it. A null [old] adds [new].
+     */
+    fun withCustomFormat(old: String?, new: String?): ClockConfig {
+        val list = customFormats.toMutableList()
+        val index = if (old == null) -1 else list.indexOf(old)
+        when {
+            index >= 0 && new != null -> list[index] = new
+            index >= 0 -> list.removeAt(index)
+            new != null && list.size < MAX_CUSTOM_FORMATS -> list.add(new)
+        }
+        return copy(
+            customFormats = list.distinct(),
+            insertFormat = if (old != null && insertFormat == old) new ?: InsertFormat.TIME_PLACE.id else insertFormat,
+            allClocksFormat = if (old != null && allClocksFormat == old) new.orEmpty() else allClocksFormat,
+        )
+    }
+
     val pomodoro: PomodoroPlan
         get() = PomodoroPlan(focusMinutes, shortBreakMinutes, longBreakMinutes, longBreakEvery)
 

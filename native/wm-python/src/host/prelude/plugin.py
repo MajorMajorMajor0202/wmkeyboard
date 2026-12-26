@@ -14,6 +14,14 @@ tell the keyboard what it offers.
     @plugin.action("shout", name="Shout")
     def shout(text):
         return text.upper()
+
+    @plugin.provider("search", "ddg")
+    def ddg(request):
+        return [{"title": "...", "url": "...", "snippet": "..."}]
+
+    @plugin.preview("csv")
+    def show(file):
+        return ui.table(formats.csv(file.text()))
 """
 
 import json
@@ -35,6 +43,9 @@ _close_hooks = []
 _timers = {}
 _actions = {}
 _keywords = {}
+_providers = {}
+_previews = {}
+_thumbnails = {}
 _commands = {}
 _setting_hooks = {}
 _states = []
@@ -237,6 +248,43 @@ def action(id, name=None, icon=None):
     replaces it (None leaves it). The manifest lists the same id."""
     def wrap(fn):
         _actions[id] = fn
+        return fn
+    return wrap
+
+
+def provider(tool, id=None):
+    """Answers for one of the keyboard's provider lists: "search",
+    "translate", "dictionary" and the rest. [fn] receives the request as a
+    dict and returns the reply as dicts, lists, strings and numbers, in the
+    shape the tool's guide gives. The manifest's `providers` lists the same
+    tool and id; [id] defaults to the tool's name."""
+    key = str(tool) + "/" + str(id or tool)
+
+    def wrap(fn):
+        _providers[key] = fn
+        return fn
+    return wrap
+
+
+def preview(id):
+    """Draws a file in the keyboard's file manager. [fn] receives a
+    wm.preview.PreviewFile and returns widgets, as render() does; nothing
+    it draws can be clicked. The manifest's `previews` lists the same id with
+    the extensions and MIME types it reads, and the plugin needs the
+    `previews` permission."""
+    def wrap(fn):
+        _previews[str(id)] = fn
+        return fn
+    return wrap
+
+
+def thumbnail(id):
+    """The picture the file manager's grid shows for a file the manifest's
+    preview [id] reads (with "thumbnails": true). [fn] receives the same
+    PreviewFile and returns PNG, JPEG or WebP bytes, or None for the plain
+    icon."""
+    def wrap(fn):
+        _thumbnails[str(id)] = fn
         return fn
     return wrap
 

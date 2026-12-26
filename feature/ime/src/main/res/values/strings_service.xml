@@ -41,6 +41,8 @@
     <string name="ime_translate_server_label">Your server</string>
     <string name="ime_translate_offline_standin_label">On device, offline</string>
     <string name="ime_offline_fallback_toast">No connection. The on-device model answers instead.</string>
+    <!-- Voice typing, with Stay on the phone in incognito on and incognito running. -->
+    <string name="ime_voice_incognito_fallback_toast">Incognito is on. Voice typing stays on the phone.</string>
     <string name="ime_grammar_unavailable_info">This build of the app does not include the grammar engine. The file <xliff:g id="library_file" example="libharper_jni.so">libharper_jni.so</xliff:g> is missing.</string>
     <string name="ime_grammar_module_installing_info">The grammar checker is an extra part of the keyboard, and it is downloading…</string>
     <string name="ime_grammar_module_failed_info">The grammar checker did not download. Check the connection, then open this panel again.</string>
@@ -58,6 +60,8 @@
     <string name="ime_symbols_unicode_search_hint">A name or a code: arrow, U+2192</string>
     <string name="ime_symbols_unicode_search_close">Close search</string>
     <string name="ime_ai_model_label">Model:</string>
+    <!-- AI panel: the row that picks the language the Translate action writes in. -->
+    <string name="ime_ai_translate_to_label">Translate into:</string>
     <string name="ime_ai_setup_body">Set up an AI provider in the settings of the tool to use AI.</string>
     <string name="ime_ai_setup_local_body">Set up an AI provider, or download a model to your device. Both are in the settings of the tool.</string>
     <string name="ime_ai_need_model_body">To use AI on your device, download a model in the settings of the tool first.</string>
@@ -85,11 +89,22 @@
     <string name="ime_ai_open_settings_action">Open settings</string>
     <string name="ime_ai_download_model_action">Download a model</string>
     <string name="ime_ai_run_action">Run</string>
+    <!-- Chip shown after an AI result replaced the user's text. Puts the user's own text back. -->
+    <string name="ime_ai_undo_rewrite">Undo rewrite</string>
+    <!-- Chip next to Run that opens a list of the instructions typed before. -->
+    <string name="ime_ai_recent_action">Recent</string>
+    <!-- Chip shown while that list is open: empties it. -->
+    <string name="ime_ai_recent_clear">Clear list</string>
+    <!-- Read out for the cross on one line of that list. -->
+    <string name="ime_ai_recent_forget">Remove from the list</string>
     <string name="ime_ai_report_action">Report</string>
     <!-- Checkbox that takes the markdown marks out of the result. -->
     <string name="ime_ai_strip_markdown_label">Delete markdown</string>
     <!-- Shown with a result that the model stopped in the middle, because it
          used all of the tokens that it was given. -->
+    <!-- Shown under a result from the model on the phone that is exactly the
+         text it was given. Small models often miss mistakes. -->
+    <string name="ime_ai_on_device_unchanged">The model on your phone changed nothing. A small model can miss mistakes, so try a bigger one if you expected a change.</string>
     <string name="ime_ai_truncated_notice">The model stopped early. Increase “Maximum response length” in the settings of the tool.</string>
 
     <!-- AI panel: the two views of a result. -->
@@ -135,6 +150,8 @@
     <string name="ime_ai_progress_detail">%1$s · %2$s</string>
 
     <!-- AI panel: what the keyboard says when a request cannot run. -->
+    <!-- Over the AI tool's hold menu of actions (#1890). -->
+    <string name="ime_ai_hold_menu_title">Run an AI action</string>
     <string name="ime_ai_error_no_text">There is nothing to work on. Type some text first.</string>
     <string name="ime_ai_error_empty_result">The model returned nothing.</string>
     <!-- The keyboard stayed closed while the on-device or online model was still answering, so the answer was stopped to save battery. -->
@@ -142,6 +159,7 @@
     <!-- Data saver held an AI request back. Retry is the panel's own action, and it means yes. -->
     <string name="ime_ai_error_metered_ask">Data saver is on. Retry to send this over mobile data.</string>
     <string name="ime_ai_error_metered_blocked">AI is turned off while you are on mobile data. You can change this in Settings, under Data saver.</string>
+    <string name="ime_voice_gemini_needs_key">Gemini voice typing needs a Gemini API key. Add one to its row on the voice list, or to Gemini on the AI list.</string>
     <string name="ime_voice_server_metered_ask">Data saver is on. Press the microphone again to send your voice over mobile data.</string>
     <string name="ime_voice_server_metered_blocked">The transcription server is turned off while you are on mobile data. You can change this in Settings, under Data saver.</string>
     <string name="ime_ai_error_only_reasoning">The model used the whole response to reason. Try again, or turn on “Show reasoning” in the settings.</string>
@@ -164,6 +182,11 @@
     <!-- Handwriting on the keys, from the keyboard service. -->
     <string name="ime_service_handwriting_need_model_toast">Download a handwriting model to write on the keyboard. The download is in Settings, under Handwriting.</string>
     <string name="ime_service_handwriting_download_error">The download did not work. Check your connection and try again.</string>
+    <!-- The model is on the phone, but the recogniser failed to read the ink (it did not start, or a library would not load). -->
+    <string name="ime_service_handwriting_recognize_error">The handwriting recogniser did not start on this phone. Try again.</string>
+
+    <!-- Said once per layout, when a layout that keeps its own bottom row (a Japanese flick pad, a row edited in the layout editor) first shows its 🌐 key as the emoji key. %1$s is the layout's name. The quoted setting is "Emoji key instead of 🌐" under Layout & size > Bottom row keys. -->
+    <string name="ime_service_globe_opens_emoji_toast">On %1$s, the 🌐 key now opens emoji, as on your other layouts. To keep the 🌐 key, turn off “Emoji key instead of 🌐” in Layout &amp; size › Bottom row keys.</string>
 
     <!-- Toolbar switches: what the keyboard says after a tap. -->
     <string name="ime_service_incognito_field_toast">This field is always incognito</string>
@@ -194,6 +217,11 @@
     <string name="ime_service_zawgyi_off_toast">Burmese is written as Unicode</string>
     <string name="ime_service_traditional_on_toast">Chinese is written in Traditional characters (繁體)</string>
     <string name="ime_service_traditional_off_toast">Chinese is written in Simplified characters (简体)</string>
+    <!-- Dictation last resorts, on the voice panel under an error when the phone's recognizer would not start. %1$s is another keyboard's name, such as Gboard. -->
+    <string name="ime_voice_last_resort_keyboard">Use %1$s voice typing</string>
+    <string name="ime_voice_last_resort_window">Open the phone\'s voice window</string>
+    <string name="ime_service_kyujitai_on_toast">Japanese is written in the old character forms (舊字體)</string>
+    <string name="ime_service_kyujitai_off_toast">Japanese is written in the new character forms (新字体)</string>
     <string name="ime_zawgyi_field_toast">Writing Zawgyi in this text box</string>
     <string name="ime_zawgyi_paste_moved_toast">The pasted text is no longer before the cursor, so it was left as it is</string>
     <string name="ime_service_selection_actions_on_toast">Selection actions are on</string>
@@ -243,9 +271,22 @@
     <string name="ime_service_sticker_saved_toast">Saved to your stickers</string>
     <string name="ime_service_gif_favourite_added_toast">Added to favourites</string>
     <string name="ime_service_gif_favourite_removed_toast">Removed from favourites</string>
+    <!-- The offline GIF pack that GIFs saved from the GIF panel go into. -->
+    <string name="ime_service_gif_offline_pack_name">Saved GIFs</string>
+    <string name="ime_service_gif_offline_added_toast">Added to offline GIFs</string>
+    <!-- Saved, but the user has the offline GIFs turned off in the GIF tool's provider list. -->
+    <string name="ime_service_gif_offline_added_hidden_toast">Added to offline GIFs. To see them, turn on Offline GIF packs in the GIF providers.</string>
+    <string name="ime_service_gif_offline_already_toast">This GIF is already in offline GIFs</string>
+    <string name="ime_service_gif_offline_removed_toast">Removed from offline GIFs</string>
+    <string name="ime_service_gif_offline_remove_failed_toast">The keyboard cannot remove this GIF</string>
+    <string name="ime_service_gif_offline_no_space_toast">Not enough free space to add this GIF to offline GIFs</string>
+    <!-- The file that came back is not a GIF or a WebP picture. -->
+    <string name="ime_service_gif_offline_not_gif_toast">This file is not a GIF, so it cannot be added</string>
+    <string name="ime_service_gif_offline_failed_toast">The keyboard cannot add this GIF. Check your connection, then try again.</string>
     <string name="ime_service_sticker_pack_full_toast">That pack is full</string>
     <string name="ime_service_sticker_pack_missing_toast">That pack is gone</string>
     <string name="ime_service_sticker_save_error_toast">The keyboard cannot save that sticker</string>
+    <string name="ime_service_sticker_save_not_allowed_toast">KLIPY and GIPHY stickers can\'t be saved to your packs. Their rules don\'t allow apps to keep copies.</string>
     <string name="ime_service_sticker_missing_toast">The file of that sticker is gone</string>
     <string name="ime_service_media_fetch_error">The keyboard cannot get results</string>
     <string name="ime_service_media_download_error_toast">The download did not work. Check your connection.</string>
@@ -259,6 +300,7 @@
     <!-- GIF is an image format. Keep it as it is. The keyboard shows this
          while it changes an animated sticker to a GIF file. It does that for
          an app that does not play an animated sticker as it is. -->
+    <string name="ime_service_converting_to_sticker_toast">The keyboard makes this into a sticker WhatsApp can take…</string>
     <string name="ime_service_converting_to_gif_toast">The keyboard sends this animated sticker as a GIF, so that it moves in this app…</string>
     <string name="ime_service_image_not_accepted_toast">This app does not accept images here. The keyboard copied the image. Paste it instead.</string>
     <string name="ime_service_folder_insert_toast">The keyboard cannot insert a folder. It typed the name and copied the folder for you to paste.</string>
@@ -282,6 +324,27 @@
     <string name="ime_ai_button_label">Ask AI about this screen</string>
     <string name="ime_floating_menu_label">Quick menu</string>
     <string name="ime_floating_lookup_label">Look up a word</string>
+    <string name="ime_floating_translate_screen_label">Translate the screen</string>
+    <!-- Translate the screen (#1592): the bar over the app, and the translations over its text. -->
+    <string name="ime_screen_translate_reading">Reading the screen…</string>
+    <string name="ime_screen_translate_working">Translating…</string>
+    <string name="ime_screen_translate_nothing">There is no text here that the keyboard can read. Games, pictures, video and apps that hide their text cannot be translated.</string>
+    <!-- %1$s is the language the Translate tool translates into. -->
+    <string name="ime_screen_translate_same">There is nothing here to translate into %1$s</string>
+    <string name="ime_screen_translate_partly">Some of the text was not translated</string>
+    <string name="ime_screen_translate_models">The translator on this phone needs a download for this text. Open the Translate settings to get it.</string>
+    <string name="ime_screen_translate_settings">Open the Translate settings</string>
+    <string name="ime_screen_translate_original">Show the original</string>
+    <string name="ime_screen_translate_show">Show the translation</string>
+    <string name="ime_screen_translate_copy">Copy the translation</string>
+    <!-- The language chip on the Translate the screen bar. %1$s is the language it translates into. -->
+    <string name="ime_screen_translate_language_desc">Translating into %1$s. Tap to pick another language</string>
+    <string name="ime_screen_translate_language_title">Translate into</string>
+    <!-- What a tap, and a press and hold, on one translation do, for a screen reader. -->
+    <string name="ime_screen_translate_whole">Show all of it</string>
+    <string name="ime_screen_translate_with_original">Show it with the original</string>
+    <string name="ime_screen_translate_unavailable">This version of WM Keyboard cannot read the screen</string>
+    <string name="ime_floating_write_clip_label">Write a clip</string>
     <string name="ime_floating_pick_hint">Tap a word to look it up</string>
     <string name="ime_floating_pick_nothing">There is no text there to look up</string>
     <string name="ime_screenshot_failed">Android did not take the screenshot</string>
@@ -291,7 +354,21 @@
     <string name="ime_floating_dismiss_target">Drop here to hide the button</string>
     <string name="ime_floating_menu_empty">The quick menu is empty. Add actions to it in the floating button settings.</string>
     <string name="ime_floating_button_hidden_toast">Floating button hidden until the keyboard next opens</string>
+    <!-- The button while another keyboard is in use (Stay with other keyboards). -->
+    <string name="ime_floating_away_hidden">Floating button hidden until you switch keyboards again</string>
+    <string name="ime_floating_away_failed">Android did not switch to WM Keyboard. Pick it in Android\'s keyboard list and try again.</string>
     <string name="ime_floating_button_hidden_open_toast">Floating button hidden until the keyboard closes</string>
+    <!-- Dropping on the cross set to a time (Telegram 17339). -->
+    <plurals name="ime_floating_button_hidden_seconds_toast">
+        <item quantity="one">Floating button hidden for %1$d second</item>
+        <item quantity="other">Floating button hidden for %1$d seconds</item>
+    </plurals>
+    <plurals name="ime_floating_button_hidden_minutes_toast">
+        <item quantity="one">Floating button hidden for %1$d minute</item>
+        <item quantity="other">Floating button hidden for %1$d minutes</item>
+    </plurals>
+    <!-- Dropping on the cross set to Turn it off. -->
+    <string name="ime_floating_button_off_toast">Floating button turned off. Turn it back on in the keyboard\'s settings, under Floating button</string>
     <!-- A slot that opens an app (#922), named here only when the app is gone. -->
     <string name="ime_floating_app_label">Open an app</string>
     <string name="ime_floating_app_missing">That app is no longer installed</string>
@@ -302,6 +379,9 @@
     <string name="ime_floating_system_app_drawer">App drawer</string>
     <string name="ime_floating_system_notifications">Notifications</string>
     <string name="ime_floating_system_quick_settings">Quick settings</string>
+    <string name="ime_floating_system_home">Home</string>
+    <string name="ime_floating_system_lock_screen">Lock screen</string>
+    <string name="ime_floating_system_power_dialog">Power menu</string>
     <string name="ime_floating_system_failed">Android did not press that button</string>
     <!-- The floating button's phone controls (#1326). -->
     <string name="ime_floating_device_ringer">Ringer mode</string>
@@ -319,8 +399,14 @@
     <string name="ime_floating_device_bluetooth_desc">Turns Bluetooth on or off</string>
     <string name="ime_floating_device_bluetooth_page_desc">Opens Android\'s Bluetooth page</string>
     <string name="ime_floating_device_hotspot_desc">Opens Android\'s hotspot page</string>
+    <string name="ime_floating_device_play_pause">Play or pause</string>
+    <string name="ime_floating_device_previous_track">Previous track</string>
+    <string name="ime_floating_device_next_track">Next track</string>
+    <string name="ime_floating_device_play_pause_desc">Plays or pauses the music or video that is playing, or last played</string>
+    <string name="ime_floating_device_previous_track_desc">Goes back a track in the music that is playing</string>
+    <string name="ime_floating_device_next_track_desc">Skips to the next track in the music that is playing</string>
     <!-- After a page or panel description above, in builds with Shizuku or root support. -->
-    <string name="ime_floating_device_shell_hint">%1$s. With Shizuku or root allowed, it switches it itself</string>
+    <string name="ime_floating_device_shell_hint">%1$s. Allow the keyboard in Shizuku, or turn on Use root, and it switches it itself</string>
     <!-- Toasts: "Wi-Fi on", "Bluetooth off". %1$s is the control's name above. -->
     <string name="ime_floating_device_on">%1$s on</string>
     <string name="ime_floating_device_off">%1$s off</string>
@@ -333,10 +419,25 @@
     <string name="ime_applet_open_in_keyboard">Open in the keyboard</string>
     <string name="ime_applet_pop_out">Open in a floating box</string>
     <string name="ime_applet_resize">Drag to resize</string>
+    <string name="ime_applet_roll_up">Roll up to the title bar</string>
+    <string name="ime_applet_roll_down">Roll back down</string>
+    <string name="ime_applet_see_through">See through: taps reach the app under the box</string>
+    <string name="ime_applet_solid">Make <xliff:g id="tool" example="Notes">%1$s</xliff:g> solid again</string>
     <string name="ime_applet_tuck">Tuck into the edge</string>
     <!-- The tab a floating box leaves on the screen's edge. %1$s is the tool's name, for example Calculator. -->
     <string name="ime_applet_untuck">Bring back <xliff:g id="tool" example="Calculator">%1$s</xliff:g></string>
     <string name="ime_applet_copied">Copied</string>
+    <!-- A key, paste or dictated phrase that does not fit a text box of the keyboard's own. %1$d is how many characters the box can have. -->
+    <string name="ime_capture_full_toast">There\'s no room for that. This box holds <xliff:g id="limit" example="20,000">%1$,d</xliff:g> characters, so nothing was changed.</string>
+    <!-- An edited or combined clip is longer than the clipboard history keeps. Longest clip kept is the name of a setting. -->
+    <string name="ime_clip_too_long_toast">This is longer than the <xliff:g id="limit" example="4,000">%1$,d</xliff:g> characters the clipboard keeps in one clip, so nothing was saved. You can shorten it, or check Longest clip kept in the Clipboard settings.</string>
+    <!-- The keyboard could not send the text to the app. -->
+    <string name="ime_paste_failed_toast">This text couldn\'t be sent to the app, so nothing was pasted. It may be too long to paste in one go.</string>
+    <!-- A Copy, a Cut, or a note made from the field's text, in an app that is too slow to answer the keyboard. -->
+    <string name="ime_field_busy_toast">This app isn\'t answering the keyboard, so nothing was done. Try again in a moment.</string>
+    <!-- While the keyboard keeps its copies private. The app's own Copy puts the text on Android's clipboard. -->
+    <string name="ime_private_copy_part">The keyboard can\'t be sure it has all of the text, so nothing was copied or cut. The app\'s own Copy can still copy it, but to Android\'s clipboard.</string>
+    <string name="ime_private_copy_unreadable">This app doesn\'t let the keyboard read what\'s selected, so nothing was copied. Turn off Keep the keyboard\'s copies private to copy here.</string>
     <string name="ime_floating_pair_name">%1$s + %2$s</string>
     <string name="ime_floating_pair_missing">One of the two apps is no longer installed</string>
     <!-- A slot that opens a ring of its own (#923), named here only when it has no name. -->
@@ -352,16 +453,27 @@
 
     <!-- What holding a greyed-out button on the keyboard says: why it cannot
          be pressed yet. Short sentences, read in a small bubble. -->
+    <string name="ime_disabled_no_more_words">The strip already has every word there is for this.</string>
     <string name="ime_disabled_translate_nothing">Nothing is translated yet. Type or paste the text to translate first.</string>
     <string name="ime_disabled_translate_empty_box">The box is empty, or its translation is still on its way.</string>
     <string name="ime_disabled_translate_same_language">The text is already in the language you translate to.</string>
     <string name="ime_disabled_media_app_blocks">The app that is playing does not allow this.</string>
+    <string name="ime_disabled_media_seek">The app that is playing does not let other apps move to a point in this track.</string>
+    <!-- KDE Connect panel: why a way to reach the computer is greyed out. "KDE Connect" and the plugin names are as KDE Connect's own settings show them. -->
+    <string name="ime_disabled_kde_keys">The computer does not take typing from the phone right now. Turn on Remote keyboard in KDE Connect on the computer.</string>
+    <string name="ime_disabled_kde_clipboard">The computer does not take the clipboard. Turn on Clipboard sync in KDE Connect on the computer.</string>
+    <string name="ime_disabled_kde_share">The computer does not take text or files. Turn on Share and receive in KDE Connect on the computer.</string>
     <string name="ime_disabled_voice_undo">Nothing to undo yet. Undo takes back the last phrase you spoke.</string>
     <string name="ime_disabled_correction_invalid">Type a different word to correct to. The word being corrected needs at least 3 letters, and the fix can be one word, or two for a missed space.</string>
     <string name="ime_word_correct_saved">\"<xliff:g id="typed" example="kagay">%1$s</xliff:g>\" will be corrected to \"<xliff:g id="fixed" example="lagay">%2$s</xliff:g>\"</string>
     <string name="ime_disabled_spell_unchanged">Change the spelling first. An empty or unchanged spelling has nothing to apply.</string>
     <string name="ime_disabled_clip_tidy">Select a text clip first. Tidy works on text, not on images.</string>
     <string name="ime_disabled_clip_combine">Select two or more text clips to combine them.</string>
+    <string name="ime_disabled_clip_ask_ai">Select a text clip first. Ask AI sends text, and not clips marked sensitive.</string>
+    <string name="ime_disabled_clip_share">Select a text clip or a picture to share it. Clips marked sensitive are not shared.</string>
     <string name="ime_service_privacy_shade_floating_toast">The privacy shade works with the docked keyboard. Dock the keyboard first.</string>
     <string name="ime_privacy_shade_hint">Drag the handle up to see the last lines</string>
+    <string name="ime_two_thumb_retype_refused">Couldn\'t retype: the word before the caret couldn\'t be read back, so Backspace deleted a character</string>
+    <string name="ime_retype_last_finished_unavailable">Can\'t find the last finished word right before this one. Move the cursor to the end of the word to retype it.</string>
+    <string name="ime_two_thumb_undo_changed">The word changed after it was typed, so Backspace deleted a character instead of undoing a gesture</string>
 </resources>

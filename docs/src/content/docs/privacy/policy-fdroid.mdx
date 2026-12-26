@@ -6,7 +6,7 @@ sidebar:
   order: 9
 ---
 
-**Effective 12 November 2026.** This policy covers the WM Keyboard Android app
+**Effective 29 November 2026.** This policy covers the WM Keyboard Android app
 (`com.wasimaster.wmkeyboard`) as built and distributed by F-Droid, and this
 documentation site. WM Keyboard is written and published by Wasi Master, an
 individual developer.
@@ -34,9 +34,10 @@ tracking, no analytics, no crash reporting, and no server belonging to this
 project that the app sends anything to. What you type is processed on your
 device and stays there.
 
-In this build there is no caveat to that. The other builds have to disclose
-Google's ML Kit reporting its own diagnostics; this build does not contain
-ML Kit, so there is nothing of that kind to disclose. The one Google-adjacent
+In this build there is no caveat to that. The other builds carry Google's ML
+Kit and have to disclose what still reaches Google through it with its usage
+reports switched off; this build does not contain ML Kit, so there is nothing
+of that kind to disclose. The one Google-adjacent
 code path that survives is downloadable fonts, and it is inert on a device
 without Google Play services. See [What this build does not
 contain](#what-this-build-does-not-contain) below for the exact list.
@@ -53,18 +54,19 @@ and the source it builds from.
 
 | Absent | What it would have done | What you lose |
 |---|---|---|
-| **Google ML Kit** | reports device and app information, a per-install identifier, and timing and error data to Google whenever one of its features runs | handwriting input, OCR, QR and barcode scanning, document scanning, sticker background removal |
+| **Google ML Kit** | downloads its models from Google and runs some of its parts from Google Play services. The other builds cut out its usage reports and its translator's requests to Firebase, and can switch it off entirely under Privacy › Google libraries | Google's readers. Handwriting, text scan, QR scanning and document scanning run on open-source engines here instead, and handwriting and text scan read fewer scripts (see [Which build you have](/start/editions/)). The one-tap sticker background remover is gone |
 | **Google Play in-app updates** | asks the Play Store whether a newer version exists | nothing: F-Droid's own client handles updates |
-| **The self-updater** | downloads an APK from the project's GitHub releases and installs it | nothing, and it could not have worked here anyway: F-Droid signs its builds with its own key, so an APK from GitHub cannot install over an F-Droid install. This build has no `REQUEST_INSTALL_PACKAGES` permission and no installer code. What it has instead is a check that asks F-Droid, described below |
+| **The self-updater** | downloads an APK from the project's GitHub releases and installs it | nothing: F-Droid's own client installs updates. This build has no `REQUEST_INSTALL_PACKAGES` permission and no installer code. What it has instead is a check that asks F-Droid, described below |
 | **Play Feature Delivery** | downloads a feature's native library as a separate module | nothing: this edition downloads those libraries itself, after you agree to it (see below) |
-| **Google Play services auth** | gets an OAuth token for Google Drive | Drive as a backup destination. Local storage, WebDAV, an S3-compatible bucket, an SFTP, SMB, NFS or FTP server, a Synology or QNAP NAS, a Git repository, a mail account, Dropbox, OneDrive, Box, pCloud, MEGA, iCloud Drive and Proton Drive all still work |
+| **Google Play services auth** | gets an OAuth token for Google Drive | Drive as a backup destination. Local storage, WebDAV, an S3-compatible bucket, an SFTP, SMB, NFS or FTP server, a Synology or QNAP NAS, a Git repository, a mail account, pCloud, MEGA, iCloud Drive and Proton Drive all still work. Dropbox, OneDrive and Box are missing too, because this build carries none of the project's sign-in client IDs |
 | **LiteRT-LM** | runs a language model on the device | the LiteRT-LM models (`.litertlm` and `.task` files). GGUF models still run on the device through llama.cpp, which this edition builds from source, and cloud AI providers still work with your own key |
 | **Qualcomm QNN runtime** | runs an on-device AI model on a Snapdragon phone's NPU, under Qualcomm's own licence | the **NPU** choice under Compute, which this edition could not use anyway without LiteRT-LM |
 | **LiteRT Whisper models** | offline dictation on Google's LiteRT | the older LiteRT Whisper models. Offline Whisper on whisper.cpp and the other offline voice engines still work |
 
 The native libraries for offline voice typing (whisper.cpp, ExecuTorch and
 sherpa-onnx), for grammar and spell checking (Harper and Hunspell), for the
-RIME engine for Chinese (librime), the Mozc engine for Japanese (Mozc),
+RIME engine for Chinese (librime), the Mozc engine for Japanese (Mozc), the
+Chewing engine for Zhuyin (libchewing),
 on-device translation (Bergamot), neural phonetic suggestions (IndicXlit) and
 GGUF models for on-device AI (llama.cpp) are built from source with the rest of
 this edition, but they are not in the APK. The keyboard downloads one the first time
@@ -119,11 +121,14 @@ builds minus the rows that need code this build does not have.
 | Tool | What it sends | To |
 |---|---|---|
 | Translate | the text in the panel | Google Translate's public endpoint, or Google Cloud Translation with your own key |
-| Web and image search | your query | Brave Search, Tavily if you add a Tavily key, or Mwmbl if you add it |
+| Translate the screen, on the floating button | the text on screen each time you press it, without password fields or anything typed into a text field. It isn't shown to you first. Nothing, with an on-device translator | the online services in your Translate list |
+| Web and image search | your query | Brave Search, Tavily if you add a Tavily key, Mwmbl, Wiby, Marginalia Search or Wikipedia if you add them, and, through Built-in search (on by default, last in the list), Mwmbl, Marginalia Search, Wikipedia and Wiby at once, and for pictures Wikimedia Commons, or Openverse when Commons doesn't answer |
+| Browser, only for the pages you open in it | what any web browser sends: the address you open, the words you search for, and what you type into the page. Its cookies and history stay on your phone, and Clear browsing data deletes them | the sites you open and the servers their pages load from. Depending on the phone's WebView, Google Safe Browsing may be asked about part of a scrambled form of an address |
 | GIF and sticker search | your query | KLIPY, GIPHY |
 | Dictionary | one word | `kaikki.org`, `en.wiktionary.org`, `api.dictionaryapi.dev`, `api.urbandictionary.com` if you turn it on, in the order you set |
 | Synonyms, from the word menu | one word | `api.datamuse.com`, `kaikki.org`, `api.dictionaryapi.dev`, in the order you set |
-| Encyclopedia | your query | Wikipedia |
+| Encyclopedia | your query. Nothing, when it is searched for in your offline files | Wikipedia |
+| On this day in the calendar, off by default | the date you open and the language | Wikipedia |
 | Weather | a location you entered; with **Weather on events** on, the places of your calendar events | Open-Meteo |
 | Currency and crypto rates | nothing identifying | currency-api (`cdn.jsdelivr.net`) and Frankfurter, or ExchangeRate-API, Coinbase or CoinGecko if you pick one |
 | Photo backgrounds | your search terms | Unsplash, Pexels |

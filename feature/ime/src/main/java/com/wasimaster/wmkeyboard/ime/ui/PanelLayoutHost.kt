@@ -1,13 +1,45 @@
 package com.wasimaster.wmkeyboard.ime.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.wasimaster.wmkeyboard.core.icons.symbols.filled.PushPin
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PushPin
+import com.wasimaster.wmkeyboard.core.settings.ClipHeaderItem
+import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
+import com.wasimaster.wmkeyboard.core.settings.usableTools
+import com.wasimaster.wmkeyboard.core.theme.FrostSurface
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
@@ -17,7 +49,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import com.wasimaster.wmkeyboard.core.icons.IconSlots
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -30,14 +61,18 @@ import com.wasimaster.wmkeyboard.core.layout.LayerSpec
 import com.wasimaster.wmkeyboard.core.layout.PanelFieldKind
 import com.wasimaster.wmkeyboard.core.layout.PanelKind
 import com.wasimaster.wmkeyboard.core.layout.PanelLayoutSpec
+import com.wasimaster.wmkeyboard.core.settings.DigitShuffle
 import com.wasimaster.wmkeyboard.core.settings.ClipPanelExtraHeightRange
 import com.wasimaster.wmkeyboard.core.settings.EmojiBarMode
 import com.wasimaster.wmkeyboard.core.settings.MediaPanelExtraHeightRange
+import com.wasimaster.wmkeyboard.core.settings.PanelHeightKind
 import com.wasimaster.wmkeyboard.core.settings.TextEditAction
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
 import com.wasimaster.wmkeyboard.ime.layoutKind
 import com.wasimaster.wmkeyboard.ime.R
+import com.wasimaster.wmkeyboard.ime.ui.kit.LocalPanelHeader
 
 /**
  * The panels that are layouts now (issue #63), each hosted here: the grid the
@@ -76,10 +111,26 @@ internal class TrackpadFieldCallbacks(
     private val onKey: (Key) -> Unit,
     val onSelectionHold: (Boolean) -> Unit,
     val onCaretDrag: (Boolean) -> Unit = {},
+    /** Mouse mode (#1411): the pointer and the switch between the two modes. */
+    val mouse: TrackpadMouseSeam = TrackpadMouseSeam(),
 ) {
     fun onEdit(op: TextEditAction) = onKey(Key("", action = KeyAction.Edit(op)))
     fun onSpace() = onKey(Key(" ", action = KeyAction.Space))
 }
+
+/**
+ * The Trackpad tool's mouse mode (#1411), from the service: the pointer the
+ * surface drives, the mode switch (stored, so the panel opens in the mode it
+ * was left in) and the way to the touch mouse service's disclosure when no
+ * door is open for clicks. Rides [ToolHoldCallbacks] for the reason
+ * [CaretMagnifierSeam] does.
+ */
+@Immutable
+class TrackpadMouseSeam(
+    val pointer: com.wasimaster.wmkeyboard.ime.pointer.PointerController? = null,
+    val onMode: (Boolean) -> Unit = {},
+    val onSetup: () -> Unit = {},
+)
 
 /**
  * The layout the keyboard draws for [kind]: the typing layout's own grid when
@@ -100,7 +151,14 @@ internal fun KeyboardUiState.panelLayout(kind: PanelKind): PanelLayoutSpec {
         layouts.number?.let { number ->
             return PanelLayoutSpec(
                 PanelKind.NUMPAD,
-                LayerSpec(rows = number.rows, rowHeights = number.rowHeights, flickHints = number.flickHints),
+                LayerSpec(
+                    rows = number.rows,
+                    rowHeights = number.rowHeights,
+                    flickHints = number.flickHints,
+                    shiftCornerHintMode = number.shiftCornerHintMode,
+                    cornerHints = number.cornerHints,
+                    cornerHintSource = number.cornerHintSource,
+                ),
                 appearance = number.appearance,
             )
         }
@@ -114,9 +172,6 @@ internal fun KeyboardUiState.panelLayout(kind: PanelKind): PanelLayoutSpec {
     if (kind == PanelKind.GIF || kind == PanelKind.STICKER || kind == PanelKind.EMOJI_MIX) {
         return mediaPanelLayout(kind, panelLayout(PanelKind.EMOJI), mediaSwitcherPlacement(settings))
     }
-    // The shipped clipboard with the abc / space / enter row its setting adds
-    // (#615), the way the emoji panel takes its switch placement.
-    if (kind == PanelKind.CLIPBOARD) return BuiltInPanelLayouts.clipboard(keyRow = settings.clipboard.keyRow)
     return shared ?: BuiltInPanelLayouts.default(kind)
 }
 
@@ -172,12 +227,20 @@ private fun List<List<Key>>.positionOf(action: KeyAction): Pair<Int, Int>? {
  * that layer's and stops at its edge (issue #196). That is the rule the
  * editor's panel tab previews with, and the keyboard has to agree with it.
  *
+ * A tool's panel that is no layout (the calculator, the unit converter, the
+ * toolbox and the rest) follows the same rule while it covers the keys: it
+ * is drawn in the layout's theme, not the letters layer's (#1742). Only with
+ * the typing rows still under it, which are the layer's, does the layer's
+ * theme stay.
+ *
  * [layout] is the typing grid when the caller already has it built; without
  * it the grid is built here.
  */
 internal fun screenThemeId(state: KeyboardUiState, layout: KeyboardLayout? = null): String? {
-    val panelKind = state.panel.layoutKind ?: return (layout ?: currentLayout(state)).themeId
-    return state.panelLayout(panelKind).grid.themeId ?: state.layouts.themeId
+    val panelKind = state.panel.layoutKind
+    if (panelKind != null) return state.panelLayout(panelKind).grid.themeId ?: state.layouts.themeId
+    if (state.panel != PanelMode.NONE && !keyRowsUnderPanel(state)) return state.layouts.themeId
+    return (layout ?: currentLayout(state)).themeId
 }
 
 /**
@@ -205,6 +268,22 @@ private fun PanelLayoutSpec.withoutLeadingRow(): PanelLayoutSpec = copy(
 /** The emoji components a full-bleed header can carry. */
 private val EmojiHeaderFields =
     setOf(PanelFieldKind.EMOJI_TABS, PanelFieldKind.EMOJI_SEARCH, PanelFieldKind.MEDIA_TABS)
+
+/**
+ * The sides of a component in the emoji panel's header. The search box starts
+ * and ends where every header's does, so it stays put on the way to the GIFs
+ * and stickers, whose header is the same box (#1634). The tabs keep the two dp
+ * they have between them: they draw no edge for a header's gap to line up.
+ */
+@Composable
+private fun Modifier.emojiHeaderCell(kind: PanelFieldKind, first: Boolean, last: Boolean): Modifier {
+    val header = LocalPanelHeader.current
+    val box = kind == PanelFieldKind.EMOJI_SEARCH
+    return padding(
+        start = if (box && first) header.lead else 2.dp,
+        end = if (box && last) header.gap else 2.dp,
+    )
+}
 
 /** The clipboard components a full-bleed header can carry. */
 private val ClipboardHeaderFields = setOf(PanelFieldKind.CLIPBOARD_SEARCH, PanelFieldKind.CLIPBOARD_VIEW)
@@ -252,9 +331,9 @@ private fun EmojiPanelPage(
 ) {
     if (search && state.kaomojiText != null) {
         val kaomoji by callbacks.emoji.kaomoji.state.collectAsState()
-        KaomojiTypingPanel(state, kaomoji, callbacks.emoji.kaomoji, onClose)
+        KaomojiTypingPanel(state, kaomoji, callbacks, onClose)
     } else if (search) {
-        EmojiSearchPanel(state, session, callbacks.emoji, onClose)
+        EmojiSearchPanel(state, session, callbacks, onClose)
     } else {
         val spec = state.panelLayout(PanelKind.EMOJI)
         val fields: @Composable (PanelFieldKind) -> Unit = { kind ->
@@ -267,6 +346,27 @@ private fun EmojiPanelPage(
             }
         }
         if (state.settings.emojiFullBleed) {
+            // The same height bar as the GIF and sticker panels, over the same
+            // shared setting. Without one of its own the panel got the bar
+            // every full-bleed tool shares, which moves a different setting
+            // and adds to this one: dragging it left the emoji taller or
+            // shorter than the GIFs beside it (Telegram 10316).
+            val setting = panelExtraHeight(state, PanelHeightKind.MEDIA, state.settings.emoji.panelExtraHeightDp)
+            val resize = rememberClipPanelResize(setting)
+            val base = keyRowsHeight(state) + fullBleedHiddenRows(state, macroRowAtPanelOpen(state))
+            val maxPanel = toolPanelHeight(state, wanted = base + MediaPanelExtraHeightRange.last.dp, floor = base)
+            val maxExtra = (maxPanel - base).coerceAtLeast(0.dp)
+            val extra = resize.shownDp(setting).dp.coerceIn(0.dp, maxExtra)
+            val maxPanelPx = with(LocalDensity.current) { maxPanel.roundToPx() }
+            SideEffect { resize.maxPanelPx = maxPanelPx }
+            val probe = remember(resize) { Modifier.clipPanelHeightProbe(resize) }
+            val barDescription = stringResource(R.string.ime_media_height_desc)
+            val bar: @Composable () -> Unit = {
+                ClipPanelHeightBar(resize, extra, maxExtra, callbacks.onMediaPanelHeight, barDescription)
+            }
+            // A handle of any kind keeps the shared full-bleed bar away; where
+            // the screen leaves no room to grow it is an empty one.
+            val handle: @Composable () -> Unit = if (maxExtra >= 1.dp) bar else ({})
             // Full-bleed spends the reclaimed toolbar row on the panel's own
             // strip, as it always has: a first row made only of the tabs and the
             // search pill moves up into the header beside the back button, and
@@ -275,30 +375,37 @@ private fun EmojiPanelPage(
             val strip = spec.leadingStrip()
             if (strip != null) {
                 val rest = spec.withoutLeadingRow()
-                FullBleedTool(
-                    state, title = "", onClose = onClose,
-                    extraHeight = mediaPanelExtraHeight(state),
-                    headerActions = {
-                        for (key in strip) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(key.width)
-                                    .fillMaxHeight()
-                                    .padding(horizontal = 2.dp),
-                            ) { fields((key.action as KeyAction.Field).kind) }
-                        }
-                    },
-                ) {
-                    PanelLayoutGrid(state, rest, callbacks, onClose, fields, Modifier.fillMaxSize())
+                Box(modifier = probe) {
+                    FullBleedTool(
+                        state, title = "", onClose = onClose,
+                        extraHeight = extra,
+                        topHandle = handle,
+                        headerActions = {
+                            strip.forEachIndexed { index, key ->
+                                val kind = (key.action as KeyAction.Field).kind
+                                Box(
+                                    modifier = Modifier
+                                        .weight(key.width)
+                                        .fillMaxHeight()
+                                        .emojiHeaderCell(kind, first = index == 0, last = index == strip.lastIndex),
+                                ) { fields(kind) }
+                            }
+                        },
+                    ) {
+                        PanelLayoutGrid(state, rest, callbacks, onClose, fields, Modifier.fillMaxSize())
+                    }
                 }
             } else {
-                FullBleedTool(
-                    state,
-                    stringResource(R.string.ime_tool_emoji),
-                    onClose = onClose,
-                    extraHeight = mediaPanelExtraHeight(state),
-                ) {
-                    PanelLayoutGrid(state, spec, callbacks, onClose, fields, Modifier.fillMaxSize())
+                Box(modifier = probe) {
+                    FullBleedTool(
+                        state,
+                        stringResource(R.string.ime_tool_emoji),
+                        onClose = onClose,
+                        extraHeight = extra,
+                        topHandle = handle,
+                    ) {
+                        PanelLayoutGrid(state, spec, callbacks, onClose, fields, Modifier.fillMaxSize())
+                    }
                 }
             }
         } else {
@@ -309,7 +416,7 @@ private fun EmojiPanelPage(
             // The height bar the GIF and sticker panels carry, over the same
             // shared setting: without it, a panel grown from the GIFs could
             // not be made shorter again from the emoji (Telegram 5530).
-            val setting = state.settings.emoji.panelExtraHeightDp
+            val setting = panelExtraHeight(state, PanelHeightKind.MEDIA, state.settings.emoji.panelExtraHeightDp)
             val resize = rememberClipPanelResize(setting)
             val base = keyRowsHeight(state) + barCompensation
             val maxPanel = toolPanelHeight(state, wanted = base + MediaPanelExtraHeightRange.last.dp, floor = base)
@@ -403,11 +510,17 @@ private fun ClipboardSearchPage(
     // row is hidden too (see KeyboardBody), so the panel absorbs its
     // height the way the emoji panel's search mode does, less the row the
     // query's own suggestion strip takes below the panel (#161).
-    val size = panelOverKeysSize(
-        state,
-        wanted = ClipboardSearchHeight + topBarHeight(state.settings) - captureStripHeight(state),
-        floor = FullBleedHeaderHeight,
-    )
+    // Stacked over the keys (#414) the history was already this short panel
+    // with the keys under it, and the search keeps its height (#612): less
+    // the query's strip, as the stacked history's own sizing does, and less
+    // the rows the search leaves on screen that the stacked panel hid. It took
+    // the search's own height before, and the keyboard shrank on the tap.
+    val wanted = if (clipboardStacked(state)) {
+        ClipStackedHeight - captureStripHeight(state) - clipboardSearchKeptRows(state)
+    } else {
+        ClipboardSearchHeight + topBarHeight(state.settings) - captureStripHeight(state)
+    }
+    val size = panelOverKeysSize(state, wanted = wanted, floor = FullBleedHeaderHeight)
     Column(modifier = size.probe.fillMaxWidth().height(size.height)) {
         size.bar?.invoke()
         ClipboardSearchPanel(
@@ -428,13 +541,47 @@ private fun ClipboardHistoryPage(
     // Stacked over the keys (#414): a short panel, the keys under it, and the
     // height bar of every panel over the keys rather than the clipboard's own.
     val stacked = clipboardStacked(state)
-    // The key row setting's abc / space / enter stand down while stacked: the
-    // real keys are right under the panel, and the row was history's room.
-    val spec = state.panelLayout(PanelKind.CLIPBOARD).let { spec ->
-        if (stacked && spec == BuiltInPanelLayouts.clipboard(keyRow = true)) BuiltInPanelLayouts.CLIPBOARD else spec
+    // The key row setting's abc / space / enter go under the layout, the
+    // shipped one or the user's own. They stand down while stacked: the real
+    // keys are right under the panel, and the row was history's room.
+    val laidOut = state.panelLayout(PanelKind.CLIPBOARD)
+    val keyRow = state.settings.clipboard.keyRow && !stacked
+    val spec = remember(laidOut, keyRow) {
+        if (keyRow) BuiltInPanelLayouts.withClipboardKeyRow(laidOut) else laidOut
+    }
+    val keysToggle: @Composable () -> Unit = {
+        ToolCircle(
+            slot = IconSlots.KEY_INPUT_METHOD_PICKER,
+            description = stringResource(
+                if (stacked) R.string.ime_clipboard_keys_hide_desc else R.string.ime_clipboard_keys_show_desc,
+            ),
+            active = stacked,
+            onClick = callbacks.clipboard.actions.onKeysToggle,
+            modifier = Modifier.padding(start = 2.dp),
+        )
+    }
+    // The search and the view switch put in the layout's last row, for the
+    // thumb (#414): the keyboard button goes down there with them, at the
+    // search's end, rather than staying alone in the header.
+    val lastRow = laidOut.grid.rows.lastOrNull().orEmpty()
+    val searchCell = lastRow.any { (it.action as? KeyAction.Field)?.kind == PanelFieldKind.CLIPBOARD_SEARCH }
+    val viewCell = lastRow.any { (it.action as? KeyAction.Field)?.kind == PanelFieldKind.CLIPBOARD_VIEW }
+    val keysBelow = state.settings.clipboard.fullBleed && laidOut.grid.rows.size >= 2 && (searchCell || viewCell)
+    val keysIn = when {
+        !keysBelow -> null
+        searchCell && clipSearchCellParts(session).isNotEmpty() -> PanelFieldKind.CLIPBOARD_SEARCH
+        viewCell && state.clipboardItems.isNotEmpty() -> PanelFieldKind.CLIPBOARD_VIEW
+        else -> null
     }
     val fields: @Composable (PanelFieldKind) -> Unit = { kind ->
-        ClipboardField(kind, state, session, callbacks.clipboard)
+        if (kind == keysIn) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).fillMaxHeight()) { ClipboardField(kind, state, session, callbacks.clipboard) }
+                keysToggle()
+            }
+        } else {
+            ClipboardField(kind, state, session, callbacks.clipboard)
+        }
     }
     // The strips only exist when they have something to show, as before: a
     // row holding nothing but an empty strip takes no height.
@@ -450,11 +597,13 @@ private fun ClipboardHistoryPage(
     // The height bar (#414): the panel opens this much taller than the
     // keyboard, up to what the screen can give it, and the bar on top drags it.
     val clipboard = state.settings.clipboard
-    val resize = rememberClipPanelResize(clipboard.panelExtraHeightDp)
+    // The clipboard's own height, or the clipboard tool's with heights per tool (#1381).
+    val clipExtra = panelExtraHeight(state, PanelHeightKind.CLIPBOARD, clipboard.panelExtraHeightDp)
+    val resize = rememberClipPanelResize(clipExtra)
     val base = if (clipboard.fullBleed) keyRowsHeight(state) + fullBleedHiddenRows(state, macroRowAtPanelOpen(state)) else keyRowsHeight(state)
     val maxPanel = toolPanelHeight(state, wanted = base + ClipPanelExtraHeightRange.last.dp, floor = base)
     val maxExtra = (maxPanel - base).coerceAtLeast(0.dp)
-    val extra = resize.shownDp(clipboard.panelExtraHeightDp).dp.coerceIn(0.dp, maxExtra)
+    val extra = resize.shownDp(clipExtra).dp.coerceIn(0.dp, maxExtra)
     val maxPanelPx = with(LocalDensity.current) { maxPanel.roundToPx() }
     SideEffect { resize.maxPanelPx = maxPanelPx }
     val probe = remember(resize) { Modifier.clipPanelHeightProbe(resize) }
@@ -462,18 +611,10 @@ private fun ClipboardHistoryPage(
     val bar: (@Composable () -> Unit)? = if (maxExtra < 1.dp) null else {
         { ClipPanelHeightBar(resize, extra, maxExtra, callbacks.clipboard.actions.onPanelHeight) }
     }
-    val keysToggle: @Composable () -> Unit = {
-        ToolCircle(
-            slot = IconSlots.KEY_INPUT_METHOD_PICKER,
-            description = stringResource(
-                if (stacked) R.string.ime_clipboard_keys_hide_desc else R.string.ime_clipboard_keys_show_desc,
-            ),
-            active = stacked,
-            onClick = callbacks.clipboard.actions.onKeysToggle,
-            modifier = Modifier.padding(start = 2.dp),
-        )
-    }
-    if (clipboard.fullBleed) {
+    if (clipboard.fullBleed) CompositionLocalProvider(
+        // The tabs' switch in the header (#1929) takes the place of their row.
+        LocalClipHeaderTabs provides clipTabsInHeader(state),
+    ) {
         // Full-bleed: the toolbar row becomes the back header and the
         // reclaimed rows go to the history. A first row of nothing but the
         // search pill and the view switch moves up into that header, as the
@@ -502,10 +643,17 @@ private fun ClipboardHistoryPage(
                                 // and so is the clear button with the pill hidden.
                                 val cell = when {
                                     kind != PanelFieldKind.CLIPBOARD_SEARCH -> Modifier.width(HeaderToggleWidth)
-                                    session.showSearch -> Modifier.weight(key.width)
+                                    // The clipboard switcher (#1542) needs room for a name.
+                                    session.showSearch || session.shelfChoices.isNotEmpty() -> Modifier.weight(key.width)
                                     // The bin and the fragments button with no
-                                    // pill: a square for each (#612).
-                                    else -> Modifier.width(HeaderToggleWidth * clipSearchCellParts(session).size)
+                                    // pill: a square for each (#612), and room for
+                                    // the count drawn before them. Without that
+                                    // room the count took it from the squares,
+                                    // and the bin shrank to a dot (#1771).
+                                    else -> Modifier.width(
+                                        HeaderToggleWidth * clipSearchCellParts(session).size +
+                                            if (clipCountShown(state, session)) clipCountWidth(session.shownItems.size) else 0.dp,
+                                    )
                                 }
                                 Box(
                                     modifier = cell
@@ -517,7 +665,8 @@ private fun ClipboardHistoryPage(
                                 ) { fields(kind) }
                             }
                         }
-                        keysToggle()
+                        ClipHeaderItems(state, session, callbacks, onClose)
+                        if (keysIn == null) keysToggle()
                     },
                 ) {
                     PanelLayoutGrid(
@@ -535,7 +684,10 @@ private fun ClipboardHistoryPage(
                     compact = stacked,
                     compactHeight = ClipStackedHeight,
                     topHandle = if (stacked) null else bar,
-                    headerActions = { keysToggle() },
+                    headerActions = {
+                        ClipHeaderItems(state, session, callbacks, onClose)
+                        if (keysIn == null) keysToggle()
+                    },
                 ) {
                     PanelLayoutGrid(state, spec, callbacks, onClose, fields, Modifier.fillMaxSize(), collapsed)
                 }
@@ -562,6 +714,163 @@ private fun ClipboardHistoryPage(
  */
 private val ClipStackedHeight = 220.dp
 
+/**
+ * The buttons the user put in the clipboard's header (#1929), after the
+ * search and before the keys button: the Unpinned and Pinned switch, which
+ * stands in for the tabs' row while the tabs are on, abc back to the letters,
+ * Enter, Backspace, and Snippets while that tool is on. With them up here the
+ * bottom key row and the tabs' row can give their room to the history.
+ */
+@Composable
+private fun ClipHeaderItems(
+    state: KeyboardUiState,
+    session: ClipboardPanelSession,
+    callbacks: PanelLayoutCallbacks,
+    onClose: () -> Unit,
+) {
+    val items = state.settings.clipboard.headerItems
+    if (items.isEmpty()) return
+    for (item in ClipHeaderItem.entries) {
+        if (item !in items) continue
+        when (item) {
+            ClipHeaderItem.TABS -> if (session.tabbed) {
+                val pinned = session.tab.value == ClipTab.PINNED
+                ClipHeaderButton(
+                    description = stringResource(
+                        if (pinned) R.string.ime_clip_header_show_unpinned_desc else R.string.ime_clip_header_show_pinned_desc,
+                    ),
+                    active = pinned,
+                    onClick = { session.tab.value = if (pinned) ClipTab.UNPINNED else ClipTab.PINNED },
+                ) { tint ->
+                    Icon(
+                        if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            ClipHeaderItem.LETTERS -> ClipHeaderButton(
+                description = stringResource(R.string.ime_clip_header_letters_desc),
+                onClick = onClose,
+            ) { tint ->
+                Text(
+                    ClipHeaderLettersLabel,
+                    color = tint,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+            ClipHeaderItem.ENTER -> ToolCircle(
+                slot = IconSlots.KEY_ENTER,
+                description = stringResource(R.string.ime_clip_header_enter_desc),
+                active = false,
+                onClick = { callbacks.onKey(Key("", action = KeyAction.Enter)) },
+                modifier = Modifier.padding(start = 2.dp),
+            )
+            ClipHeaderItem.BACKSPACE -> ClipHeaderBackspace { callbacks.onKey(Key("", action = KeyAction.Delete)) }
+            ClipHeaderItem.SNIPPETS -> if (ToolbarTool.SNIPPETS in usableTools(state.settings)) {
+                ToolCircle(
+                    slot = IconSlots.forTool(ToolbarTool.SNIPPETS),
+                    description = stringResource(R.string.ime_tool_snippets),
+                    active = false,
+                    onClick = { callbacks.onPanelChange(PanelMode.SNIPPETS) },
+                    modifier = Modifier.padding(start = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+/** The abc button's face (#1929), the key row's own word for the letters. */
+private const val ClipHeaderLettersLabel = "ABC"
+
+/**
+ * A header button whose face is not an icon slot (#1929): the tabs' pin and
+ * the letters' word. Drawn as [ToolCircle] draws its bare icon, so it sits
+ * among the header's circles as one of them.
+ */
+@Composable
+private fun ClipHeaderButton(
+    description: String,
+    onClick: () -> Unit,
+    active: Boolean = false,
+    face: @Composable (Color) -> Unit,
+) {
+    val kb = LocalKbTheme.current
+    val shape = kb.toolShape()
+    val background = when {
+        active -> kb.toolCircleActive
+        kb.toolRadiusDp > 0 -> kb.toolCircle
+        else -> Color.Transparent
+    }
+    val edge = kb.toolBorder
+    val border = if (edge != null && kb.toolBorderWidthDp > 0f) Modifier.border(kb.toolBorderWidthDp.dp, edge, shape) else Modifier
+    Box(
+        modifier = Modifier
+            .padding(start = 2.dp)
+            .size(38.dp)
+            .clip(shape)
+            .then(if (kb.toolRadiusDp > 0) Modifier.frostGlass(kb, shape, FrostSurface.TOOLS) else Modifier)
+            .background(background, shape)
+            .then(border)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        face(if (active) kb.toolCircleActiveIcon else kb.toolbarIcon)
+    }
+}
+
+/**
+ * Backspace in the clipboard's header (#1929): once on the press, then again
+ * and again while it is held, as the key does.
+ */
+@Composable
+private fun ClipHeaderBackspace(onDelete: () -> Unit) {
+    val delete by rememberUpdatedState(onDelete)
+    val description = stringResource(R.string.ime_clip_header_backspace_desc)
+    Box(
+        modifier = Modifier
+            .padding(start = 2.dp)
+            .clearAndSetSemantics {
+                contentDescription = description
+                role = Role.Button
+                onClick { delete(); true }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown().consume()
+                    delete()
+                    var wait = ClipHeaderRepeatDelayMs
+                    while (true) {
+                        // Null while the finger is still down when the time is up.
+                        val ended = withTimeoutOrNull(wait) {
+                            waitForUpOrCancellation()?.consume()
+                            true
+                        }
+                        if (ended != null) break
+                        delete()
+                        wait = ClipHeaderRepeatEveryMs
+                    }
+                }
+            },
+    ) {
+        ToolCircle(
+            slot = IconSlots.KEY_BACKSPACE,
+            description = description,
+            active = false,
+            interactive = false,
+            onClick = {},
+        )
+    }
+}
+
+/** How long Backspace in the header waits before it repeats, and how often it then deletes. */
+private const val ClipHeaderRepeatDelayMs = 400L
+private const val ClipHeaderRepeatEveryMs = 50L
+
 /** The text-editing pad: keys only, filling the key area. */
 @Composable
 internal fun TextEditPanelHost(state: KeyboardUiState, callbacks: PanelLayoutCallbacks) {
@@ -587,18 +896,39 @@ internal fun TextEditPanelHost(state: KeyboardUiState, callbacks: PanelLayoutCal
 @Composable
 internal fun NumpadPanelHost(state: KeyboardUiState, callbacks: PanelLayoutCallbacks) {
     val onClose = { callbacks.onPanelChange(PanelMode.NUMPAD) }
+    val spec = state.panelLayout(PanelKind.NUMPAD)
+    // The shipped pad is five columns: across a tablet, or a phone on its
+    // side, each key came out several times a letter's width (#1765). Held to
+    // a phone's width there, in the middle. A pad the user laid out keeps the
+    // whole width, since it may have the columns to use it.
+    val shipped = spec == BuiltInPanelLayouts.numpad(calculator = state.settings.numpadCalculatorLayout)
+    // The digits in the order Shuffle the digits drew (#1927), on any pad
+    // drawn here, the user's own included.
+    val drawn = if (state.digitShuffleSeed != 0 && state.settings.numpadDigitShuffle != DigitShuffle.OFF) {
+        spec.copy(grid = spec.grid.copy(rows = shuffleDigitKeys(spec.grid.rows, state.digitShuffleSeed)))
+    } else {
+        spec
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(keyRowsHeight(state)),
+        contentAlignment = Alignment.Center,
     ) {
         PanelLayoutGrid(
-            state, state.panelLayout(PanelKind.NUMPAD), callbacks, onClose,
+            state, drawn, callbacks, onClose,
             fields = { _ -> },
-            modifier = Modifier.fillMaxSize(),
+            modifier = if (shipped) {
+                Modifier.fillMaxHeight().widthIn(max = ShippedNumpadMaxWidth).fillMaxWidth()
+            } else {
+                Modifier.fillMaxSize()
+            },
         )
     }
 }
+
+/** The widest the shipped Numpad is drawn: about a large phone held upright. */
+private val ShippedNumpadMaxWidth = 480.dp
 
 /**
  * The trackpad panel (issue #39): the pointing surface over whatever keys the
@@ -663,7 +993,7 @@ internal fun HandwritingPanelHost(
  * itself; [mediaPanelHeight] does that for the others.
  */
 internal fun mediaPanelExtraHeight(state: KeyboardUiState): Dp =
-    state.settings.emoji.panelExtraHeightDp.coerceAtLeast(0).dp
+    panelExtraHeight(state, PanelHeightKind.MEDIA, state.settings.emoji.panelExtraHeightDp).coerceAtLeast(0).dp
 
 /**
  * The height of an emoji, GIF or sticker panel that is not full-bleed: the

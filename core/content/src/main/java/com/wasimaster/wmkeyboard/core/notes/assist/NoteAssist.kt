@@ -33,6 +33,21 @@ object NoteAssistPrompts {
     /** The longest summary kept, in characters. */
     const val MAX_SUMMARY_CHARS = 900
 
+    /**
+     * A note needs this many words before Summarise is offered by hand
+     * (#1453); the automatic summary waits for the setting's length.
+     */
+    const val MIN_ON_DEMAND_SUMMARY_WORDS = 40
+
+    /** A note needs this many words before Organise is offered: a line or two has nothing to arrange. */
+    const val MIN_ORGANISE_WORDS = 15
+
+    /**
+     * The share of a note's letters and digits a rewrite must keep to be
+     * shown at all: less, and the model dropped part of the note.
+     */
+    const val MIN_ORGANISE_KEPT = 0.7
+
     /** The summary-length choices the settings offer, in words of the note. */
     val SUMMARY_WORD_CHOICES: List<Int> = listOf(150, 250, 400, 800)
 
@@ -50,6 +65,14 @@ object NoteAssistPrompts {
             "plain sentences, or up to five short '- ' bullet lines when the note is a list of separate points. " +
             "Keep every name, date, amount and deadline exactly as written. Add nothing the note does not say. " +
             "No heading, no preamble such as 'This note'. $GUARD"
+
+    fun organiseSystem(): String =
+        "You tidy a personal note for its owner so it is quick to read, without changing what it says. " +
+            "Answer with the whole note rewritten in Markdown: the most important point or the next thing to do first, " +
+            "related lines gathered under short '## ' headings, separate points as '- ' bullet lines, steps as a numbered list, " +
+            "open tasks as '- [ ] ' lines. Keep every fact, name, date, time, amount, number, link and task exactly as written, " +
+            "and keep the owner's own words wherever you can. Add nothing the note does not say and leave nothing out. " +
+            "No preamble, no closing remark, no code fence. $GUARD"
 
     fun deckSystem(): String =
         "You turn a study note into flashcards. Answer with one card per line in the form " +
@@ -104,8 +127,32 @@ object NoteAssistPrompts {
         return (if (end > MAX_SUMMARY_CHARS / 2) cut.substring(0, end + 1) else cut).trim() + "…"
     }
 
+    /**
+     * The rewritten note in [answer], or null when it is not worth showing
+     * (#1453): thinking and a wrapping code fence stripped, runs of blank
+     * lines closed up, and nothing that kept less than [MIN_ORGANISE_KEPT] of
+     * [body]'s letters and digits, or that is [body] again.
+     */
+    fun cleanOrganised(answer: String, body: String): String? {
+        var text = AiThinking.stripped(answer).trim()
+        FENCE.matchEntire(text)?.let { text = it.groupValues[1].trim() }
+        text = text.lines().joinToString("\n") { it.trimEnd() }.replace(BLANK_RUN, "\n\n").trim()
+        if (text.isEmpty() || text == body.trim()) return null
+        val before = body.count(Char::isLetterOrDigit)
+        val after = text.count(Char::isLetterOrDigit)
+        if (before > 0 && after < before * MIN_ORGANISE_KEPT) return null
+        return text
+    }
+
+    // Built on first use: each compiled Regex holds native ICU sets for the
+    // life of the process, about 19 KB across this file's patterns.
+    /** A whole answer inside one ``` fence, with or without a language. */
+    private val FENCE by lazy { Regex("""^```[\w-]*\n([\s\S]*?)\n?```$""") }
+
+    private val BLANK_RUN by lazy { Regex("""\n{3,}""") }
+
     /** "Title:", "Heading -", "Summary:" and their kin at the very start of an answer. */
-    private val LABEL = Regex("""^\s*(?:\*\*)?(?:title|heading|summary|tl;?dr)(?:\*\*)?\s*[:\-–—]\s*""", RegexOption.IGNORE_CASE)
+    private val LABEL by lazy { Regex("""^\s*(?:\*\*)?(?:title|heading|summary|tl;?dr)(?:\*\*)?\s*[:\-–—]\s*""", RegexOption.IGNORE_CASE) }
 }
 
 /**
@@ -117,13 +164,44 @@ object NoteAssistRules {
 
     fun wordCount(body: String): Int = body.split(WHITESPACE).count { it.isNotEmpty() }
 
+    /**
+     * Whether [body] holds at least [count] words, as [wordCount] counts
+     * them, read only as far as the last one needed (#1466). The assistant
+     * asks this on the main thread as a note opens; splitting a long note
+     * into all of its words for a yes or no cost a list the size of the note.
+     */
+    fun hasWords(body: String, count: Int): Boolean {
+        if (count <= 0) return true
+        var words = 0
+        var inWord = false
+        for (c in body) {
+            // The characters `\s` matches, which is what [wordCount] splits on.
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r') {
+                inWord = false
+            } else if (!inWord) {
+                inWord = true
+                if (++words >= count) return true
+            }
+        }
+        return false
+    }
+
     /** A heading is worth suggesting: no title of its own, and enough words to say what it is. */
     fun wantsHeading(note: Note): Boolean =
-        !note.locked && !note.inTrash && note.title.isBlank() && wordCount(note.body) >= NoteAssistPrompts.MIN_HEADING_WORDS
+        !note.locked && !note.inTrash && note.title.isBlank() && hasWords(note.body, NoteAssistPrompts.MIN_HEADING_WORDS)
+
+    /**
+     * Organise can be offered for [note] (#1453): readable, long enough to
+     * have something to arrange, and short enough for the model to read whole,
+     * since a rewrite of a cut-off note would lose its end.
+     */
+    fun canOrganise(note: Note): Boolean =
+        readable(note) && note.body.length <= NoteAssistPrompts.MAX_INPUT_CHARS &&
+            hasWords(note.body, NoteAssistPrompts.MIN_ORGANISE_WORDS)
 
     /** The note is long enough, by [threshold] words, to want a summary at its top. */
     fun wantsSummary(note: Note, threshold: Int): Boolean =
-        !note.locked && !note.inTrash && wordCount(note.body) >= threshold
+        !note.locked && !note.inTrash && hasWords(note.body, threshold)
 
     /** Whether the assistant may read [note] at all. */
     fun readable(note: Note): Boolean = !note.locked && !note.inTrash
@@ -133,14 +211,32 @@ object NoteAssistRules {
      * changes and no longer: FNV-1a over the title and the body.
      */
     fun stamp(title: String, body: String): Long {
+        // Opening a note asks for the same stamps several times over (the
+        // heading's, the summary's, whether the heading was dismissed), each a
+        // pass over the whole body on the main thread (#1466). The same two
+        // strings, by identity, have the same stamp.
+        synchronized(stamps) {
+            stamps.firstOrNull { it.title === title && it.body === body }?.let { return it.stamp }
+        }
         var hash = FNV_OFFSET
         for (c in title) hash = (hash xor c.code.toLong()) * FNV_PRIME
         hash = (hash xor 0x1FL) * FNV_PRIME
         for (c in body) hash = (hash xor c.code.toLong()) * FNV_PRIME
+        synchronized(stamps) {
+            stamps.addFirst(Stamped(title, body, hash))
+            while (stamps.size > STAMPS_KEPT) stamps.removeLast()
+        }
         return hash
     }
 
-    private val WHITESPACE = Regex("""\s+""")
+    private class Stamped(val title: String, val body: String, val stamp: Long)
+
+    /** The last few stamps worked out, newest first; see [stamp]. */
+    private val stamps = ArrayDeque<Stamped>()
+
+    private const val STAMPS_KEPT = 4
+
+    private val WHITESPACE by lazy { Regex("""\s+""") }
     private const val FNV_OFFSET = -0x340d631b7bdddcdbL
     private const val FNV_PRIME = 0x100000001b3L
 }

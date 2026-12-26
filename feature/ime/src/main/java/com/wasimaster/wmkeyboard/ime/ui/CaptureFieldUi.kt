@@ -13,12 +13,14 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.Input
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SwapVert
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.CaptureSelectionAction
+import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.R
 
 /**
@@ -55,11 +57,34 @@ data class CaptureCaretHandle(
     val toApp: Boolean = false,
     /** The focus switch itself, or null where the field cannot let go of the keys. */
     val onFocusSwitch: (() -> Unit)? = null,
+    /** The field's keys were put down (#961): a tap on it brings them back. */
+    val keysDown: Boolean = false,
 ) {
     val selectionStart: Int get() = minOf(at, anchor)
     val selectionEnd: Int get() = maxOf(at, anchor)
     val hasSelection: Boolean get() = at != anchor
+
+    /**
+     * A tap on the field while it is empty. There is only one place for the
+     * caret, so all it can do is bring back keys that were put down (#1637).
+     */
+    fun tapEmpty() {
+        if (keysDown) onCaretTap(0)
+    }
 }
+
+/** The handle of the field [state] says has the keys, under the keyboard's own panels. */
+internal fun captureCaretHandle(state: KeyboardUiState, capture: CaptureCallbacks) = CaptureCaretHandle(
+    state.captureCaretIndex(),
+    capture.onCaretTap,
+    anchor = state.captureAnchorIndex(),
+    onSelect = capture.onSelect,
+    onSelectionAction = capture.onSelectionAction,
+    // The focus switch (#665), on every field that can let go of the keys.
+    toApp = state.captureHandedToApp,
+    onFocusSwitch = capture.onFocusSwitch.takeIf { state.panelFieldTarget()?.handsKeysToApp == true },
+    keysDown = state.captureKeysLowered,
+)
 
 /** The default: no field has the keys, so no caret and nothing to tap. */
 val LocalCaptureCaret = compositionLocalOf { CaptureCaretHandle(0, {}) }
@@ -89,6 +114,8 @@ data class CaptureCallbacks(
      * chat's composer is one of the keyboard's own fields.
      */
     val onAiChat: (com.wasimaster.wmkeyboard.ime.AiChatAction) -> Unit = {},
+    /** The AI panel's own controls around its instruction box (#1758), for the same reason. */
+    val onAiPanel: (com.wasimaster.wmkeyboard.ime.AiPanelAction) -> Unit = {},
     /**
      * The KDE Connect panel (#285), here for the same reason: its "type on the
      * computer" line and its address box are keyboard-owned fields. Three
@@ -108,6 +135,12 @@ data class CaptureCallbacks(
     val onFocusSwitch: () -> Unit = {},
     /** The button at the end of the field's strip: its key rows go down to show the panel (#961). */
     val onKeysLower: () -> Unit = {},
+    /** The clip row's tick (true, keep the clip) or its ✕ (false) (#1339). */
+    val onClipWrite: (Boolean) -> Unit = {},
+    /** A snippet picked off the row the field's Snippets button opens (#1847). */
+    val onSnippet: (com.wasimaster.wmkeyboard.core.snippets.Snippet) -> Unit = {},
+    /** One of the buttons kept beside the suggestions, pressed on the field's strip (#1847). */
+    val onTool: (com.wasimaster.wmkeyboard.core.settings.ToolbarTool) -> Unit = {},
 )
 
 /**
@@ -119,10 +152,15 @@ data class CaptureCallbacks(
  * Filled while the keys go to the app, so a glance at the tool says which
  * field is taking them; the tool's field also loses its caret and dims.
  * Drawn by [SearchQueryText] and [ClipEditText] for the field that has the
- * keys, so a panel gets it by drawing its field, not by placing it.
+ * keys, so a panel gets it by drawing its field, not by placing it. In a text
+ * box [side] is what fits it, since the box doesn't grow for it (#1655).
  */
 @Composable
-internal fun FieldFocusSwitch(handle: CaptureCaretHandle, modifier: Modifier = Modifier) {
+internal fun FieldFocusSwitch(
+    handle: CaptureCaretHandle,
+    modifier: Modifier = Modifier,
+    side: Dp = LocalKbTheme.current.fieldButtonDp.dp,
+) {
     val onSwitch = handle.onFocusSwitch ?: return
     val kb = LocalKbTheme.current
     val description = stringResource(
@@ -132,7 +170,7 @@ internal fun FieldFocusSwitch(handle: CaptureCaretHandle, modifier: Modifier = M
         contentAlignment = Alignment.Center,
         modifier = modifier
             .padding(start = 4.dp)
-            .size(28.dp)
+            .size(side)
             .clip(CircleShape)
             .frostGlass(kb, CircleShape, FrostSurface.CHIPS)
             .background(if (handle.toApp) kb.chipActive else kb.chip)
@@ -143,10 +181,16 @@ internal fun FieldFocusSwitch(handle: CaptureCaretHandle, modifier: Modifier = M
             if (handle.toApp) Icons.AutoMirrored.Outlined.Input else Icons.Outlined.SwapVert,
             contentDescription = description,
             tint = if (handle.toApp) kb.chipActiveText else kb.chipText,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(fieldButtonIcon(side)),
         )
     }
 }
+
+/**
+ * The glyph inside one of a field's small buttons (#1153), in the proportion
+ * the 28 dp buttons were drawn at: 16 dp in 28.
+ */
+internal fun fieldButtonIcon(side: Dp): Dp = side * 4 / 7
 
 /** How much a tool field fades while its keys go to the app's field (#665). */
 internal const val FieldToAppAlpha = 0.5f

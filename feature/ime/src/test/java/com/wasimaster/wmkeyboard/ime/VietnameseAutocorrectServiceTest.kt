@@ -3,6 +3,7 @@ package com.wasimaster.wmkeyboard.ime
 import com.wasimaster.wmkeyboard.core.input.composer.composerFor
 import com.wasimaster.wmkeyboard.core.layout.Key
 import com.wasimaster.wmkeyboard.core.layout.KeyAction
+import com.wasimaster.wmkeyboard.core.prediction.CorrectionMemory
 import com.wasimaster.wmkeyboard.core.prediction.SuggestionEngine
 import com.wasimaster.wmkeyboard.core.prediction.Trie
 import com.wasimaster.wmkeyboard.core.prediction.UserLexicon
@@ -54,12 +55,13 @@ class VietnameseAutocorrectServiceTest {
      * that guessed anyway would be the worst possible failure — there is
      * nothing to guess from, so anything it produced would be invented.
      */
-    private fun viEngine(withWords: Boolean = true) = SuggestionEngine(
+    private fun viEngine(withWords: Boolean, extra: List<String>) = SuggestionEngine(
         if (withWords) {
             Trie().apply {
                 insert("tiếng", 9000)
                 insert("nghiêng", 6000)
                 insert("nguyễn", 7000)
+                for (word in extra) insert(word, 8000)
             }
         } else {
             Trie()
@@ -81,12 +83,14 @@ class VietnameseAutocorrectServiceTest {
         editor: RecordingEditor,
         withWords: Boolean = true,
         restoreMarks: Boolean = true,
+        extra: List<String> = emptyList(),
+        composer: ComposerType = ComposerType.TELEX,
     ): GlideKeyboard {
         val service = GlideKeyboard(editor)
         plantPersonalStores(service)
         val engine = WMKeyboardService::class.java.getDeclaredField("suggestionEngine")
         engine.isAccessible = true
-        engine.set(service, viEngine(withWords))
+        engine.set(service, viEngine(withWords, extra))
         val latin = ScriptRegistry[ScriptId.LATIN]
         seedState(
             service,
@@ -102,10 +106,32 @@ class VietnameseAutocorrectServiceTest {
             ).copy(
                 language = LanguageRegistry.byId("vi"),
                 script = latin,
-                composer = composerFor(latin, ComposerType.TELEX),
+                composer = composerFor(latin, composer),
             ),
         )
         return service
+    }
+
+    /** Teaches [service] that [typed], as the field shows it, is to be [fixed]. */
+    private fun teach(service: GlideKeyboard, typed: String, fixed: String) {
+        val engine = WMKeyboardService::class.java.getDeclaredField("suggestionEngine")
+        engine.isAccessible = true
+        (engine.get(service) as SuggestionEngine).correctionMemory.setPair(typed, fixed, CorrectionMemory.APPLY_AT)
+    }
+
+    /**
+     * Waits for what a space will make of [keys] to be worked out ahead of it.
+     * A space that finds nothing ready decides for itself, so a test of the
+     * answer worked out ahead has to know that it was.
+     */
+    private fun awaitResolution(service: GlideKeyboard, keys: String) {
+        val ahead = WMKeyboardService::class.java.getDeclaredField("commitResolution")
+        ahead.isAccessible = true
+        fun resolvedKeys(): Any? = ahead.get(service)?.let { resolution ->
+            resolution.javaClass.getDeclaredField("typed").also { it.isAccessible = true }.get(resolution)
+        }
+        settle { resolvedKeys() == keys }
+        assertEquals("nothing was worked out ahead of the space", keys, resolvedKeys())
     }
 
     private fun type(service: GlideKeyboard, keys: String) {
@@ -227,15 +253,126 @@ class VietnameseAutocorrectServiceTest {
      * the list was ever asked.
      */
     @Test
-    fun `with restore marks off the composed word lands untouched`() {
+    fun `with restore marks off a word typed without marks lands untouched`() {
         val editor = RecordingEditor()
         val service = keyboardOn(editor, restoreMarks = false)
 
         type(service, "tieng")
         space(service)
+        type(service, "nguyeen")
+        space(service)
+
+        assertEquals("tieng nguyên ", editor.text.toString())
+    }
+
+    /**
+     * Pressing a mark's key again takes the mark off on purpose, so the list
+     * does not put it back however sure it is: `theme` is `thêm`, and one
+     * more `e` makes it theme.
+     */
+    @Test
+    fun `a mark the user took back is not restored`() {
+        val editor = RecordingEditor()
+        val service = keyboardOn(editor, extra = listOf("thêm"))
+
+        type(service, "themee")
+        assertEquals("theme", service.uiState.value.composingPreview)
+        space(service)
+
+        assertEquals("theme ", editor.text.toString())
+    }
+
+    /**
+     * A marked word that no syllable is spelled like is a slip, not a choice.
+     * Putting it right adds no mark anybody left out, so it needs autocorrect
+     * and the list, and not Restore marks. `ngiêng` is one as well, which is
+     * the one word this used to leave alone.
+     */
+    @Test
+    fun `a slip is corrected with restore marks off`() {
+        val editor = RecordingEditor()
+        val service = keyboardOn(editor, restoreMarks = false, extra = listOf("ông", "cùng"))
+
+        type(service, "oonh")
+        assertEquals("ônh", service.uiState.value.composingPreview)
+        space(service)
+        type(service, "cufnh")
+        space(service)
         type(service, "ngieeng")
         space(service)
 
-        assertEquals("tieng ngiêng ", editor.text.toString())
+        assertEquals("ông cùng nghiêng ", editor.text.toString())
+
+        backspace(service)
+        assertEquals("ông cùng ngiêng ", editor.text.toString())
+    }
+
+    @Test
+    fun `a slip typed with VNI digits is corrected too`() {
+        val editor = RecordingEditor()
+        val service = keyboardOn(
+            editor, restoreMarks = false, extra = listOf("ông"), composer = ComposerType.VNI,
+        )
+
+        type(service, "o6nh")
+        assertEquals("ônh", service.uiState.value.composingPreview)
+        space(service)
+
+        assertEquals("ông ", editor.text.toString())
+    }
+
+    /**
+     * Only a slip. `fair` composes to `fải`, whose onset is no Vietnamese one:
+     * teen-code or English, and phải being in the list says nothing about it.
+     * A syllable the list has never heard of (`mèo`) is a word, and an
+     * abbreviation has no vowel to be one.
+     */
+    @Test
+    fun `what is no slip lands as typed with restore marks off`() {
+        val editor = RecordingEditor()
+        val service = keyboardOn(editor, restoreMarks = false, extra = listOf("phải", "tải", "méo", "đi"))
+
+        for (word in listOf("fair", "meof", "ddc")) {
+            type(service, word)
+            space(service)
+        }
+
+        assertEquals("fải mèo đc ", editor.text.toString())
+    }
+
+    /**
+     * A fix may spell the very keys that were typed: `test` composes to `tét`,
+     * and "test" is what somebody who writes English too will have taught for
+     * it. It changes the word in the field, whatever the buffer holds, so it
+     * is made, and the undo puts the composed word back (#1334).
+     */
+    @Test
+    fun `a taught fix that spells the typed keys is made from the answer worked out ahead`() {
+        for (restoreMarks in listOf(false, true)) {
+            val editor = RecordingEditor()
+            val service = keyboardOn(editor, restoreMarks = restoreMarks)
+            teach(service, "tét", "test")
+
+            type(service, "test")
+            assertEquals("tét", service.uiState.value.composingPreview)
+            awaitResolution(service, "test")
+            space(service)
+            assertEquals("restore marks: $restoreMarks", "test ", editor.text.toString())
+
+            backspace(service)
+            assertEquals("restore marks: $restoreMarks", "tét ", editor.text.toString())
+        }
+    }
+
+    /** The tail of a word already in the field is no word to correct. */
+    @Test
+    fun `a slip glued to a word in the field lands as typed`() {
+        val editor = RecordingEditor(initial = "abc")
+        val service = keyboardOn(editor, restoreMarks = false, extra = listOf("ông"))
+
+        type(service, "oonh")
+        space(service)
+
+        assertEquals("abcônh ", editor.text.toString())
     }
 }

@@ -85,16 +85,16 @@
     <string name="keypress_popup_window_band_subtitle">Keep a clear band above the top row for its bubbles</string>
     <string name="keypress_popup_window_band_info">The keyboard keeps a clear band above its top row, so the bubble of a top-row key shows in full over the app. Apps still fill the screen down to the keys.\n\nSome phones move an app in a floating window clear of that band as well, and squash the window against the top of the screen. Turn this off if that happens. The bubble of a top-row key then stays inside the keyboard, over the key itself.</string>
 
-    <string name="keypress_popup_min_duration_title">Minimum popup duration</string>
+    <string name="keypress_popup_min_duration_title">Minimum preview duration</string>
     <string name="keypress_popup_min_duration_subtitle">How long the bubble stays visible after a quick press</string>
     <string name="keypress_popup_min_duration_info">On a quick press the keyboard releases the key almost at once, so the bubble can be a flicker that you cannot see. The bubble stays after the release until it has been visible for this time. A value of 0 hides it the moment that you lift your finger.</string>
 
-    <string name="keypress_popup_max_duration_title">Maximum popup duration</string>
+    <string name="keypress_popup_max_duration_title">Maximum preview duration</string>
     <string name="keypress_popup_max_duration_subtitle">A limit that hides a bubble left on screen by lag</string>
     <string name="keypress_popup_max_duration_info">The bubble normally disappears when you lift your finger. If the keyboard lags, most often as it inserts a new line, it can miss the release and the bubble stays on screen.\n\nThis is the hard limit on the life of the bubble, measured from the press. After this time the bubble always hides.\n\nUnlike the minimum, this is not about feel. It exists only to recover from a lost release, so keep it high unless you still see a bubble that stays.</string>
 
-    <string name="keypress_popup_on_key_title">Popup on key</string>
-    <string name="keypress_popup_on_key_subtitle">Grow the bubble upward from the pressed key itself</string>
+    <string name="keypress_popup_on_key_title">Popup grows out of the key</string>
+    <string name="keypress_popup_on_key_subtitle">The bubble rises from the key you press. Off, it floats above your finger</string>
     <string name="keypress_popup_on_key_info">On: the bubble sits on the key that you press and stretches upward. It is as wide as the key, with a large character near its top. This is the look of a stock keyboard.\n\nOff: a small bubble floats above your fingertip, with a gap.</string>
 
     <string name="keypress_popup_font_size_title">Popup font size</string>
@@ -103,13 +103,13 @@
 
     <string name="keypress_popup_height_title">Popup height</string>
     <string name="keypress_popup_height_subtitle">Height of the key preview bubble</string>
-    <!-- "Popup on key" is the title of the setting keypress_popup_on_key_title. -->
-    <string name="keypress_popup_height_info">This is the height of the character bubble. With \"Popup on key\" turned on, the keyboard measures it from the bottom of the key that you press. A bubble taller than the key goes above it and stays visible past your finger.\n\nEach of the two bubble styles keeps its own height, because a floating bubble starts above the key and needs less of it. Turn \"Popup on key\" on or off, and this slider shows the height of that style.</string>
+    <!-- "Popup grows out of the key" is the title of the setting keypress_popup_on_key_title. -->
+    <string name="keypress_popup_height_info">This is the height of the character bubble. With \"Popup grows out of the key\" turned on, the keyboard measures it from the bottom of the key that you press. A bubble taller than the key goes above it and stays visible past your finger.\n\nEach of the two bubble styles keeps its own height, because a floating bubble starts above the key and needs less of it. Turn \"Popup grows out of the key\" on or off, and this slider shows the height of that style.</string>
 
-    <string name="keypress_popup_offset_y_title">Popup distance above key</string>
-    <string name="keypress_popup_offset_y_subtitle">How far the floating bubble sits above the key</string>
-    <!-- "Popup on key" is the title of the setting keypress_popup_on_key_title. -->
-    <string name="keypress_popup_offset_y_info">The floating bubble sits above the key that you press. If your finger covers it, raise this distance until you can read it.\n\nThis applies only while \"Popup on key\" is off. The on-key bubble grows out of the key itself, so it has no distance to set. Use \"Popup height\" for that style.</string>
+    <string name="keypress_popup_offset_y_title">Preview distance above key</string>
+    <string name="keypress_popup_offset_y_subtitle">How far the floating preview bubble sits above the key</string>
+    <!-- "Popup grows out of the key" is the title of the setting keypress_popup_on_key_title. -->
+    <string name="keypress_popup_offset_y_info">The floating bubble sits above the key that you press. If your finger covers it, raise this distance until you can read it.\n\nThis applies only while \"Popup grows out of the key\" is off. The on-key bubble grows out of the key itself, so it has no distance to set. Use \"Popup height\" for that style.\n\nThe popup that a press and hold opens has its own distance, under Alternate keys.</string>
 
     <string name="keypress_popup_offset_x_title">Popup sideways shift</string>
     <string name="keypress_popup_offset_x_subtitle">Move the floating bubble left or right of the key</string>
@@ -131,6 +131,10 @@
     <string name="keypress_popup_radius_subtitle">How round the corners of a popup are</string>
     <string name="keypress_popup_radius_info">This is the corner radius of every popup. A value of 0 gives square corners. A high value makes the corners fully round.\n\nOnly the rounded and the cut popup shapes use this value. A theme can carry its own radius, and it wins over this setting.</string>
 
+    <string name="keypress_alternates_tiles_title">Alternates as separate keys</string>
+    <string name="keypress_alternates_tiles_subtitle">Show each press-and-hold alternate as a key of its own</string>
+    <string name="keypress_alternates_tiles_info">Off: the alternates that open when you hold a key share one bubble.\n\nOn: there is no bubble. Each alternate gets its own small key with a gap around it, in the popup colour, popup shape, border and key material of your theme. The one under your finger lights up.\n\nThis changes only the look. Each alternate still reaches as far as it does in the bubble, so sliding and lifting pick the same alternate either way.</string>
+
     <string name="keypress_preview_width_title">Preview bubble width</string>
     <string name="keypress_preview_width_subtitle">How wide the character bubble is, against its usual width</string>
     <string name="keypress_preview_width_info">At ×1.00 the bubble is as wide as it has always been: a little wider than the key when it covers the key, and just wide enough for the character when it floats. A larger value makes it wider, in proportion to the key. A smaller value makes it narrower and takes away the space on each side of the character first.</string>
@@ -143,11 +147,15 @@
     <string name="keypress_pop_text_title">Pop text</string>
     <string name="keypress_pop_text_subtitle">Typed text floats up from the keys and fades</string>
     <string name="keypress_pop_text_still_subtitle">Off while Reduce motion or power saving stills animations</string>
-    <string name="keypress_pop_text_info">A small decoration: what you type floats up out of the keyboard and fades away. With "Corrections", a word that autocorrect changed floats up from the space bar. With "Words", every word you finish does. With "Every key", each character also floats up from the key you pressed.\n\nIt never shows while Reduce motion is on, or while power saving stops animations.</string>
+    <string name="keypress_pop_text_info">A small decoration: what you type floats up out of the keyboard and fades away. With \"Corrections\", a word that autocorrect changed floats up from the space bar. With \"Words\", every word you finish does. With \"Keys only\", each character floats up from the key you pressed and finished words don\'t. With \"Every key\", each character floats up from its key and every finished word from the space bar.\n\nIt never shows while Reduce motion is on, or while power saving stops animations.</string>
     <string name="keypress_pop_text_never">Never</string>
     <string name="keypress_pop_text_corrections">Corrections</string>
     <string name="keypress_pop_text_words">Words</string>
+    <string name="keypress_pop_text_keys">Keys only</string>
     <string name="keypress_pop_text_every_key">Every key</string>
+    <string name="keypress_pop_text_copies_title">Copies per key press</string>
+    <string name="keypress_pop_text_copies_subtitle">How many times each character floats up, one after another</string>
+    <string name="keypress_pop_text_copies_info">With more than one, a single press sends up that many copies of its character, one shortly after another, as if you had pressed the key several times. It still types only once. Words from the space bar always float up once.</string>
 
     <!-- Key press settings screen, "Alternate keys" group. These size and arrange the
          press and hold popup, which is a different popup from the preview bubble above. -->
@@ -157,6 +165,9 @@
     <string name="keypress_alternates_size_subtitle">Text size in the press and hold popup</string>
     <string name="keypress_alternates_size_info">This multiplies the size of the characters in the popup that opens when you press and hold a key. It reaches further than the popup font size above, because the popup of alternates grows to fit whatever you put in it.\n\nThe preview bubble keeps its own size, so a large value here does not push the character out of the bubble.</string>
 
+    <string name="keypress_alternates_gap_title">Popup distance above key</string>
+    <string name="keypress_alternates_gap_subtitle">How far the popup that a press and hold opens sits above the key</string>
+    <string name="keypress_alternates_gap_info">The popup with a key\'s alternates sits this far above the key that you hold, and so does the language list from the space bar. Raise it if your finger covers the popup. Near the top of the keyboard the popup stops at the edge of the screen.\n\nThe preview bubble that shows while you tap has its own distance, under Key popup.</string>
     <string name="keypress_alternates_padding_title">Alternate key spacing</string>
     <string name="keypress_alternates_padding_subtitle">Room around each character in the popup</string>
     <string name="keypress_alternates_padding_info">This is the space around each alternate. It sets the gap between them and the size of the area that you can tap, so raise it if you hit the wrong character.\n\nA higher value makes the popup wider, and a wide popup wraps onto more rows.</string>
@@ -178,6 +189,9 @@
     <string name="keypress_alternates_centred_subtitle">Put the other alternates on both sides of the first</string>
     <string name="keypress_alternates_centred_info">The first alternate always opens right over the key that you hold.\n\nOn: the others go on both sides of it, one to the right, one to the left, and so on outward, so a slide either way reaches the next one. A key near the edge of the screen has no room on one side, so its popup runs away from the edge instead.\n\nOff: the others follow the first in reading order, all to one side of it.</string>
 
+    <string name="keypress_alternates_by_use_title">Most used first</string>
+    <string name="keypress_alternates_by_use_subtitle">A key\'s hold lists the characters you pick most at the front</string>
+    <string name="keypress_alternates_by_use_info">Off by default. On, the keyboard counts what you pick from a key\'s hold and lists the most picked first, so a plain hold and release types the one you use most. Characters you have never picked stay in the order the layout and the order setting above give them.\n\nThe counts stay on this phone. Turning this off forgets them, so turning it back on starts from the layout\'s order.</string>
     <string name="keypress_remember_punctuation_title">Remember the punctuation key\'s pick</string>
     <string name="keypress_remember_punctuation_subtitle">The comma and full stop keys type what you last picked from them</string>
     <string name="keypress_remember_punctuation_info">For the two punctuation keys beside the spacebar on the letters page.\n\nPick ? from the comma\'s popup and the key becomes a ? key: a tap types ?, and , moves to the front of its popup. It stays that way until you pick something else, and picking , puts the key back as it was.\n\nOnly single marks are remembered, so a domain ending such as .com is not. In an email or web address field the keys stay as that field needs them. Turning this off forgets every pick.</string>
@@ -217,16 +231,30 @@
     <string name="keypress_hold_words_title">Holding delete clears words</string>
     <string name="keypress_hold_words_subtitle">A held delete key takes whole words, not letters</string>
     <string name="keypress_hold_words_info">Hold delete and, once it starts to repeat, it takes one whole word at a time instead of one letter. A single press still deletes one letter, so nothing you do quickly changes.\n\nThis works on the forward delete key as well. Each key clears the way it points: backspace takes the words before the cursor, and forward delete takes the words after it.\n\nWord clearing has its own speed, below, because it is much faster than letter clearing.</string>
+    <string name="keypress_letters_first_title">Letters before words</string>
+    <string name="keypress_letters_first_subtitle">How long a held delete key takes letters before it takes words</string>
+    <string name="keypress_letters_first_info">With a time set, a held delete key takes one letter at a time, at the delete repeat interval, then changes to whole words. A short hold is then for small fixes and a longer one clears a lot of text.\n\nThe time starts when the key starts to repeat. At 0 ms the key takes whole words from its first repeat. It starts at 0 ms.</string>
     <string name="keypress_word_stops_punctuation_title">Words stop at punctuation</string>
     <string name="keypress_word_stops_punctuation_subtitle">A word delete stops at a dot, a slash or another mark</string>
     <string name="keypress_word_stops_punctuation_info">This is for each delete that takes whole words: the held delete key, and the backspace swipe when it takes words.\n\nOn, \"wmkeyboard.pages.dev\" goes in steps: \"dev\", then \".\", then \"pages\". Off, all of it goes in one step, up to the last space.</string>
     <string name="keypress_word_stops_capitals_title">Words stop at capitals</string>
     <string name="keypress_word_stops_capitals_subtitle">\"GrapheneOS\" goes as \"OS\", then \"Graphene\"</string>
+    <string name="keypress_word_stops_capitals_info">When backspace deletes word by word, a capital letter inside a word starts a new part. GrapheneOS is deleted as OS first, then Graphene. This helps with names of this kind and with code. This setting is off by default.</string>
     <string name="keypress_word_stops_digits_title">Words stop at numbers</string>
     <string name="keypress_word_stops_digits_subtitle">\"word1\" goes as \"1\", then \"word\"</string>
+    <string name="keypress_word_whole_addresses_title">Addresses go in one step</string>
+    <string name="keypress_word_whole_addresses_subtitle">A web or email address goes whole, marks and all</string>
+    <string name="keypress_word_whole_addresses_info">On, a web or email address such as wmkeyboard.pages.dev/typing/ or test@pm.me counts as one word, so a word-delete key or one step of a swipe takes all of it.\n\nOff, the word stops above apply inside an address too, stopping at dots, slashes and the other marks.\n\nA held delete key always stops inside an address, whatever this says: its steps come on a timer, and one that took the address whole emptied a browser\'s address bar before you could lift.</string>
+    <string name="keypress_word_stops_digits_info">When backspace deletes word by word, a change between letters and digits starts a new part. word1 is deleted as 1 first, then word. This setting is off by default.</string>
 
     <string name="keypress_word_delete_repeat_title">Word delete interval</string>
     <string name="keypress_word_delete_repeat_subtitle">How fast a held delete key clears words</string>
+    <string name="keypress_delete_speed_up_title">Speed up a held delete</string>
+    <string name="keypress_delete_speed_up_subtitle">A held delete key goes faster the longer you hold it</string>
+    <string name="keypress_delete_speed_up_info">With a speed set, a held delete key starts at its normal interval and gets faster over the first two seconds of the hold, until it repeats this many times as often. That goes for letters and for whole words. A short hold to fix a typo is hardly changed. It is off by default, so the pace stays the same however long you hold.</string>
+    <string name="keypress_delete_speed_up_off">Off</string>
+    <!-- %1$d is how many times faster, for example 3. The × is the multiplication sign. -->
+    <string name="keypress_delete_speed_up_value">%1$d×</string>
     <string name="keypress_word_delete_repeat_info">While you hold delete and it clears words, it takes one word at this interval. It is slower than the letter interval above on purpose, because one word is a much bigger step. Lower values clear faster.</string>
 
     <string name="keypress_space_repeat_title">Space repeat interval</string>
@@ -238,6 +266,7 @@
     <string name="keypress_custom_repeat_info">This is the speed of the keys you turned Repeat while held on for in the key layout editor, such as a row of arrow keys. Delete and space keep their own speeds above. Lower values repeat faster.</string>
     <string name="keypress_flicks_repeat_title">Hold a flick to repeat it</string>
     <string name="keypress_flicks_repeat_subtitle">A letter flicked out and held there types again and again until you lift, at the repeating key interval</string>
+    <string name="keypress_flicks_repeat_info">After you flick a key to type one of its side letters, keep your finger there. The letter then types again and again until you lift, at the speed of a repeating key. This setting is off by default.</string>
 
     <string name="keypress_caps_lock_title">Caps lock double press</string>
     <string name="keypress_caps_lock_subtitle">How fast a second press of shift turns on caps lock</string>
@@ -249,8 +278,28 @@
 
     <string name="keypress_long_press_hints_title">Press and hold hints</string>
     <string name="keypress_long_press_hints_subtitle">Show the alternate character of each key in its corner</string>
-    <string name="keypress_long_press_hints_info">A small label in the top right corner of each key shows its first press and hold character. This is the digit, symbol or accent at the start of the popup. Keys that run a clipboard shortcut below show no hint.</string>
+    <string name="keypress_long_press_hints_info">A small label in the top right corner of each key shows its first press and hold character. This is the digit, symbol or accent at the start of the popup. Keys that run a clipboard shortcut below show no hint.\n\nThe Enter key\'s corner glyph follows this too. In a chat or search field it shows the line break or the app\'s action, whichever the key is not doing, so turning this off also clears that corner.</string>
 
+
+    <!-- Where the small character in a key's corner comes from. -->
+    <string name="keypress_hint_source_title">Corner hint source</string>
+    <string name="keypress_hint_source_subtitle">Which character the corner of a key shows: the first one under a press and hold, or the one Shift types</string>
+    <string name="keypress_hint_source_info">On layouts such as Thai, Lao and Arabic, Shift puts another letter on most keys. Pick Shift to see those letters in the corners without pressing it.\n\nShift characters are drawn even while Press and hold hints is off, and so is a hint a layout wrote itself. With Press and hold hints on, a key whose Shift only makes a capital letter keeps its press and hold character.\n\nA swipe down for the corner hint types what the corner shows. A layout, or one key of it, can have its own answer in the layout editor.</string>
+    <string name="keypress_hint_source_hold">Press and hold</string>
+    <string name="keypress_hint_source_hold_desc">The first character in the key\'s popup</string>
+    <string name="keypress_hint_source_shift">Shift</string>
+    <string name="keypress_hint_source_shift_desc">The character the key types with Shift on</string>
+
+    <!-- What a key's corner hint does while Shift is on and the key itself shows the same character. -->
+    <string name="keypress_shift_hints_title">Repeated hint with Shift on</string>
+    <string name="keypress_shift_hints_subtitle">What the corner shows when Shift puts the same character on the key</string>
+    <string name="keypress_shift_hints_info">On many layouts a press and hold starts with the character a key types with Shift, so its corner shows it. With Shift on, the key itself shows that character too.\n\nHide it, the default, leaves the corner empty until Shift goes off. Show the next one puts the next press and hold character there, and the corner is empty when there is no other; a flick for the corner hint then types what the corner shows, but a plain press and hold still types the first one. Keep it leaves the hint where it is.\n\nHints that differ from the character on the key do not change. A layout can have its own choice, which wins over this one.</string>
+    <string name="keypress_shift_hints_hide">Hide it</string>
+    <string name="keypress_shift_hints_hide_desc">The corner is empty until Shift goes off</string>
+    <string name="keypress_shift_hints_next">Show the next one</string>
+    <string name="keypress_shift_hints_next_desc">The next press and hold character, or nothing when there is no other</string>
+    <string name="keypress_shift_hints_keep">Keep it</string>
+    <string name="keypress_shift_hints_keep_desc">The character shows twice on the key</string>
 
     <string name="keypress_all_accents_title">All accents on press and hold</string>
     <string name="keypress_all_accents_subtitle">Fill the popup of every letter with its full set of accents</string>
@@ -263,7 +312,8 @@
     <string name="keypress_top_row_holds_auto">Auto</string>
     <string name="keypress_hold_symbols_title">Your hold symbols</string>
     <string name="keypress_hold_symbols_subtitle">Pick the symbol each letter holds, on every layout</string>
-    <string name="keypress_hold_symbols_info">Type a symbol under a letter and a press and hold on that letter offers it first, on every layout, in place of the symbol or digit the layout puts there; the corner hint shows it too. Several symbols split by spaces fill the popup in that order. Leave a box empty to keep the layout\'s own. SwiftKey, Gboard and Samsung fill in the set each of those keyboards uses.</string>
+    <string name="keypress_hold_symbols_info">Type a symbol under a letter and a press and hold on that letter offers it first, on every layout, in place of the symbol or digit the layout puts there; the corner hint shows it too. Several symbols split by spaces fill the popup in that order. Leave a box empty to keep the layout\'s own. The boxes stand in the order of the layout you type on. SwiftKey, Gboard and Samsung fill in the set each of those keyboards uses, each symbol in the same place on the keyboard as on theirs.</string>
+    <string name="keypress_hold_symbols_others">Letters of other layouts</string>
     <string name="keypress_hold_symbols_swiftkey">SwiftKey</string>
     <string name="keypress_hold_symbols_gboard">Gboard</string>
     <string name="keypress_hold_symbols_samsung">Samsung</string>
@@ -271,7 +321,7 @@
     <string name="keypress_hold_symbols_digits">Number row</string>
     <string name="keypress_hold_symbols_digits_info">What each digit holds, on the number row or a layout\'s own row of digits, in place of its own popup. Gboard and Samsung fill these in; SwiftKey leaves the digits as they are.</string>
     <string name="keypress_hold_symbols_number_row">Under a number row</string>
-    <string name="keypress_hold_symbols_number_row_info">What q to p hold while a row of digits sits above them, the number row or one the layout draws itself. A box left empty keeps that letter\'s box from the rows above. Gboard fills these in; SwiftKey keeps its digits there and Samsung has none to trade.</string>
+    <string name="keypress_hold_symbols_number_row_info">What the top row of letters holds while a row of digits sits above them, the number row or one the layout draws itself. A box left empty keeps that letter\'s box from the rows above. Gboard fills these in; SwiftKey keeps its digits there and Samsung has none to trade.</string>
     <string name="keypress_top_row_holds_digits">Digits</string>
     <string name="keypress_top_row_holds_symbols">Symbols</string>
     <string name="keypress_top_row_holds_none">None</string>
@@ -284,6 +334,10 @@
     <string name="keypress_native_letters_title">Your language\'s letters first</string>
     <string name="keypress_native_letters_subtitle">Put letters such as ü ahead of the number in the popup</string>
     <string name="keypress_native_letters_info">Most letter keys start their press and hold popup with a number or a symbol, such as 7 on u. With this on, the letters of the language you are typing move in front of it. In German, a hold on u then types ü, and ü is the small character in the corner of the key. The number stays in the popup, right after them.\n\nThe keyboard knows which letters belong to each language, so accents that your language does not use stay where they were. English uses no accented letters, so its keys do not change. A key whose popup you wrote yourself in the layout editor keeps the order you wrote. This setting is on by default.</string>
+
+    <string name="keypress_other_languages_letters_title">Letters from your other languages</string>
+    <string name="keypress_other_languages_letters_subtitle">Add ç, ğ and the like from the languages you have enabled</string>
+    <string name="keypress_other_languages_letters_info">With this on, the letters of every other language you have enabled are added to the press and hold popups of the layout you are typing on. Enable French and Turkish next to English, and a hold on c on the English keyboard offers ç, and a hold on g offers ğ, without switching layouts.\n\nThe letters are added at the end of the popup, after the letters of the language you are typing, so the first character and the small hint in the corner of the key stay the same. Only letters the popup does not already have are added. It applies to keyboards in Latin letters, and only to languages that write in Latin letters. This setting is on by default. To add every accent instead, use All accents on press and hold.</string>
 
     <string name="keypress_shifted_popup_title">Shifted letter on press and hold</string>
     <string name="keypress_shifted_popup_subtitle">Add what each key types under shift to its popup</string>

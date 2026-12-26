@@ -56,6 +56,21 @@ class VoiceInputEngine(private val context: Context) {
 
         /** Terminal: the recognizer is already released when this fires. */
         fun onError(kind: ErrorKind)
+
+        /**
+         * One finished phrase of a segmented session (#1507): final, as
+         * [onFinal]'s text is, but the session goes on listening, and the
+         * partials after it are the next phrase's alone. Sent only when
+         * [start] asked for segments and the recognizer agreed.
+         */
+        fun onSegment(text: String) {}
+
+        /**
+         * Terminal: a segmented session ended after delivering its phrases
+         * through [onSegment], with nothing left over to deliver. The
+         * recognizer is already released when this fires.
+         */
+        fun onSegmentsEnd() {}
     }
 
     private var recognizer: SpeechRecognizer? = null
@@ -72,6 +87,17 @@ class VoiceInputEngine(private val context: Context) {
      * not pay for the same failure before every phrase.
      */
     private val deaf = mutableSetOf<Pair<VoiceRoute, String>>()
+
+    /**
+     * Language tag asked for → the tag the on-device recognizer has that
+     * language installed under, when the two differ only in region: Spanish
+     * is asked for as es-ES, and a phone in Latin America has es-US. Learned
+     * by [checkOnDeviceModel], which already counts such a model as
+     * installed; without this the on-device recognizer was then asked for a
+     * region it did not have, and offline dictation failed in a language
+     * whose model was on the phone. Only the on-device route uses it.
+     */
+    private val onDeviceTags = mutableMapOf<String, String>()
 
     /**
      * The recognizer's own number for the error the listener was last told of
@@ -160,6 +186,13 @@ class VoiceInputEngine(private val context: Context) {
      * a switch mid-phrase; [languageTag] stays the one it starts in. Earlier
      * versions, and recognizers that ignore the extras, hear [languageTag]
      * alone.
+     *
+     * [segmented] asks for one session that hears phrase after phrase
+     * (#1507, Android 13+): each one comes to [Listener.onSegment] as it is
+     * settled and the session ends with [Listener.onSegmentsEnd] after a
+     * long silence, instead of every pause closing the microphone and losing
+     * the words said while the next session opens. A recognizer that does not
+     * do segments answers in [Listener.onFinal] as it always has.
      */
     fun start(
         languageTag: String,
@@ -169,6 +202,7 @@ class VoiceInputEngine(private val context: Context) {
         bias: VoiceBiasRequest = VoiceBiasRequest.NONE,
         alsoListenFor: List<String> = emptyList(),
         maskOffensive: Boolean = false,
+        segmented: Boolean = false,
     ) {
         cancel()
         lastErrorCode = 0
@@ -181,10 +215,17 @@ class VoiceInputEngine(private val context: Context) {
         // Every one of them deaf to this language leaves nothing, and then
         // they are all asked again: the user may have put that right since.
         val routes = all.filterNot { (it to languageTag) in deaf }.ifEmpty { all }
-        listen(Request(languageTag, listener, formatting, bias, alsoListenFor, maskOffensive), routes, 0, emptyList())
+        listen(
+            Request(languageTag, listener, formatting, bias, alsoListenFor, maskOffensive, segmented),
+            routes, 0, emptyList(),
+        )
     }
 
-    /** What [start] was asked for, carried from one recognizer to the next. */
+    /**
+     * What [start] was asked for, carried from one recognizer to the next.
+     * [bare] is the second pass [VoiceRoutes.retriesBare] allows: the
+     * language alone, no extras, segments included.
+     */
     private class Request(
         val languageTag: String,
         val listener: Listener,
@@ -192,7 +233,12 @@ class VoiceInputEngine(private val context: Context) {
         val bias: VoiceBiasRequest,
         val alsoListenFor: List<String>,
         val maskOffensive: Boolean,
-    )
+        val segmented: Boolean,
+        val bare: Boolean = false,
+    ) {
+        fun bare(): Request =
+            Request(languageTag, listener, false, VoiceBiasRequest.NONE, emptyList(), maskOffensive, segmented = false, bare = true)
+    }
 
     private fun open(route: VoiceRoute): SpeechRecognizer = when (route) {
         VoiceRoute.OnDevice ->
@@ -233,6 +279,10 @@ class VoiceInputEngine(private val context: Context) {
         // The newest partial, which stands in for the result of a recognizer
         // that never sends one.
         var lastPartial = ""
+        // Phrases a segmented session has delivered (#1507). A session that
+        // has sent any ends without an error even when nothing is left over:
+        // its words are already in the field.
+        var segments = 0
         // Every recognizer is trusted to end a session in onResults or
         // onError. Transcribro (a Whisper recognition service people install
         // where there is no Google) ends one on its own pause detection with
@@ -248,7 +298,11 @@ class VoiceInputEngine(private val context: Context) {
             val check = Runnable {
                 if (recognizer === session) {
                     cancel()
-                    if (lastPartial.isBlank()) report(listener, VoiceRoutes.ERROR_NO_MATCH) else listener.onFinal(lastPartial)
+                    when {
+                        lastPartial.isNotBlank() -> listener.onFinal(lastPartial)
+                        segments > 0 -> listener.onSegmentsEnd()
+                        else -> report(listener, VoiceRoutes.ERROR_NO_MATCH)
+                    }
                 }
             }
             resultCheck = check
@@ -271,7 +325,7 @@ class VoiceInputEngine(private val context: Context) {
             stallCheck = check
             main.postDelayed(check, STALL_MS)
         }
-        session.setRecognitionListener(object : RecognitionListener {
+        val events = object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = listener.onListening()
 
             override fun onBeginningOfSpeech() {}
@@ -294,6 +348,13 @@ class VoiceInputEngine(private val context: Context) {
                 // the first report has already moved the phrase on.
                 if (recognizer !== session) return
                 val kind = errorKind(error)
+                // A segmented session that has delivered phrases and then
+                // timed out on silence has simply ended: what it heard is in.
+                if (segments > 0 && kind == ErrorKind.NO_SPEECH) {
+                    release(session)
+                    if (lastPartial.isNotBlank()) listener.onFinal(lastPartial) else listener.onSegmentsEnd()
+                    return
+                }
                 // Ended before the stall check ran: the same stall.
                 val stall = onDevice && !heard && kind == ErrorKind.NO_SPEECH
                 if (stall || kind == ErrorKind.LANGUAGE) deaf += route to ask.languageTag
@@ -308,9 +369,16 @@ class VoiceInputEngine(private val context: Context) {
                     return
                 }
                 release(session)
+                val failures = failed + VoiceRoutes.Failure(route, error)
+                // Every one refused to start: once more from the first, with
+                // the language alone, for recognizers that refuse extras.
+                if (neverStarted && !finishing && VoiceRoutes.retriesBare(failures, ask.bare)) {
+                    listen(ask.bare(), routes, 0, failures)
+                    return
+                }
                 // The last of several that could not start: say the most
                 // useful of their reasons.
-                val told = if (neverStarted) VoiceRoutes.toTell(failed + VoiceRoutes.Failure(route, error)).code else error
+                val told = if (neverStarted) VoiceRoutes.toTell(failures).code else error
                 report(listener, told)
             }
 
@@ -327,7 +395,42 @@ class VoiceInputEngine(private val context: Context) {
                     return
                 }
                 release(session)
-                if (text.isBlank()) report(listener, VoiceRoutes.ERROR_NO_MATCH) else listener.onFinal(text)
+                when {
+                    text.isNotBlank() -> listener.onFinal(text)
+                    // A segmented session closing with an empty result: its
+                    // phrases came as segments.
+                    segments > 0 -> listener.onSegmentsEnd()
+                    else -> report(listener, VoiceRoutes.ERROR_NO_MATCH)
+                }
+            }
+
+            override fun onSegmentResults(segmentResults: Bundle) {
+                if (recognizer !== session) return
+                val text = segmentResults
+                    .getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    .orEmpty()
+                heard = true
+                // The partials so far were this phrase's; the next ones start
+                // the next phrase, and must not stand in for its result.
+                lastPartial = ""
+                // Still going: a wait for the result started by an end of
+                // speech starts over from this phrase.
+                if (resultCheck != null) waitForResult(RESULT_MS)
+                if (text.isNotBlank()) {
+                    segments++
+                    listener.onSegment(text)
+                }
+            }
+
+            override fun onEndOfSegmentedSession() {
+                if (recognizer !== session) return
+                release(session)
+                when {
+                    lastPartial.isNotBlank() -> listener.onFinal(lastPartial)
+                    segments > 0 -> listener.onSegmentsEnd()
+                    else -> report(listener, VoiceRoutes.ERROR_NO_MATCH)
+                }
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
@@ -345,9 +448,34 @@ class VoiceInputEngine(private val context: Context) {
             }
 
             override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-        session.startListening(recognizerIntent(ask.languageTag, ask.formatting, ask.bias, ask.alsoListenFor, ask.maskOffensive))
+        }
+        session.setRecognitionListener(events)
+        // The on-device recognizer is asked for the region it has the
+        // language installed under; every other route gets the tag as asked.
+        val tag = if (onDevice) onDeviceTags[ask.languageTag] ?: ask.languageTag else ask.languageTag
+        val intent = if (ask.bare) {
+            bareRecognizerIntent(tag)
+        } else {
+            recognizerIntent(tag, ask.formatting, ask.bias, ask.alsoListenFor, ask.maskOffensive, ask.segmented)
+        }
+        try {
+            session.startListening(intent)
+        } catch (_: SecurityException) {
+            // A recognition service may be closed to other apps, and Android
+            // throws that here rather than reporting it. Posted, as a reported
+            // error would be, so the caller has its session before it hears.
+            main.post { events.onError(VoiceRoutes.ERROR_INSUFFICIENT_PERMISSIONS) }
+        }
     }
+
+    /** The request with nothing but what every recognizer knows: free-form, the language, partials. */
+    private fun bareRecognizerIntent(languageTag: String): Intent =
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        }
 
     private fun recognizerIntent(
         languageTag: String,
@@ -355,6 +483,7 @@ class VoiceInputEngine(private val context: Context) {
         bias: VoiceBiasRequest = VoiceBiasRequest.NONE,
         alsoListenFor: List<String> = emptyList(),
         maskOffensive: Boolean = false,
+        segmented: Boolean = false,
     ): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(
@@ -400,6 +529,18 @@ class VoiceInputEngine(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
                 putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, allowed)
             }
+            // One session for a whole dictation (#1507): phrases come as
+            // segments, and only a long silence ends it. The extra named as
+            // the segment type has to be in the intent too. A recognizer that
+            // does no segments may still take the silence length, and then
+            // only waits longer before it ends the phrase.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && segmented) {
+                putExtra(
+                    RecognizerIntent.EXTRA_SEGMENTED_SESSION,
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                )
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SEGMENTED_SILENCE_MS)
+            }
         }
 
     // ---- on-device model management (API 33+) ----
@@ -442,6 +583,18 @@ class VoiceInputEngine(private val context: Context) {
             object : RecognitionSupportCallback {
                 override fun onSupportResult(recognitionSupport: RecognitionSupport) {
                     checker.destroy()
+                    // Installed under another region only: ask for that
+                    // region from now on, and give the on-device recognizer
+                    // back a language it was written off for after being
+                    // asked for the region it did not have.
+                    val installed = recognitionSupport.installedOnDeviceLanguages.matchTag(languageTag)
+                    if (installed != null && !installed.equals(languageTag, ignoreCase = true)) {
+                        if (onDeviceTags.put(languageTag, installed) != installed) {
+                            deaf -= VoiceRoute.OnDevice to languageTag
+                        }
+                    } else {
+                        onDeviceTags -= languageTag
+                    }
                     onResult(
                         when {
                             recognitionSupport.installedOnDeviceLanguages
@@ -511,12 +664,17 @@ class VoiceInputEngine(private val context: Context) {
     }
 
     /** Locale-tag membership, tolerating region differences (bn ~ bn-BD). */
-    private fun List<String>.containsTag(tag: String): Boolean {
+    private fun List<String>.containsTag(tag: String): Boolean = matchTag(tag) != null
+
+    /**
+     * The listed tag for [tag]'s language: [tag] itself when it is listed,
+     * else the first one of the same language in another region (es-US for
+     * es-ES), else null.
+     */
+    private fun List<String>.matchTag(tag: String): String? {
+        firstOrNull { it.equals(tag, ignoreCase = true) }?.let { return it }
         val language = tag.substringBefore('-')
-        return any {
-            it.equals(tag, ignoreCase = true) ||
-                it.substringBefore('-').equals(language, ignoreCase = true)
-        }
+        return firstOrNull { it.substringBefore('-').equals(language, ignoreCase = true) }
     }
 
     /** Stop capturing and let the recognizer deliver its final result. */
@@ -564,6 +722,12 @@ class VoiceInputEngine(private val context: Context) {
          * the words are known, only the recognizer's result is missing.
          */
         const val RESULT_AFTER_PARTIAL_MS = 3_000L
+
+        /**
+         * The silence that ends a segmented session (#1507). Pauses shorter
+         * than this only close a phrase; the recognizer decides where.
+         */
+        const val SEGMENTED_SILENCE_MS = 5_000L
     }
 
     private fun errorKind(code: Int): ErrorKind = when (code) {

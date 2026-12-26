@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">तुमचे शोधलेले</string>
+    <string name="core_content_clip_entity_custom_tag">जुळणी</string>
     <string name="core_content_clip_entity_email_label">ईमेल पत्ता</string>
     <string name="core_content_clip_entity_email_tag">ईमेल</string>
     <string name="core_content_clip_entity_otp_label">वन-टाइम कोड</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">मोनो</string>
     <string name="core_content_selection_macro_chat_strike">स्ट्राइक</string>
     <string name="core_content_selection_macro_colour">रंग</string>
+    <string name="core_content_selection_macro_convert_script">लिपी रूपांतरित करा</string>
     <string name="core_content_selection_macro_copy">कॉपी करा</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">अंक</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">शेअर करा</string>
     <string name="core_content_selection_macro_sms">संदेश</string>
     <string name="core_content_selection_macro_snippet">स्निपेट</string>
+    <string name="core_content_selection_macro_stats">संख्या</string>
     <string name="core_content_selection_macro_strip_trackers">ट्रॅकर्स काढा</string>
     <string name="core_content_selection_macro_switch_script">लिपि बदला</string>
     <string name="core_content_selection_macro_time_zones">झोन</string>
@@ -207,7 +213,7 @@
         <item quantity="one">ॲपने %1$d ट्रिगर काढला आहे ज्यावर कीबोर्ड लक्ष ठेवू शकत नाही. त्याचे स्निपेट लिस्टमध्येच राहील.</item>
         <item quantity="other">ॲपने %1$d ट्रिगर्स काढले आहेत ज्यावर कीबोर्ड लक्ष ठेवू शकत नाही. त्यांची स्निपेट्स लिस्टमध्येच राहतील.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">=== ने सुरू होते पण संपूर्ण === ट्रिगर === ओळ नाही. मजकुराची ओळ === ने सुरू करण्यासाठी, त्याऐवजी \=== लिहा</string>
+    <string name="core_content_snippet_text_bad_header">=== ने सुरू होते पण संपूर्ण === ट्रिगर === ओळ नाही. मजकुराची ओळ === ने सुरू करण्यासाठी, त्याऐवजी \\=== लिहा</string>
     <string name="core_content_snippet_text_bad_pattern">हा पॅटर्न वापरता येत नाही: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s %2$s असू शकत नाही</string>
     <string name="core_content_snippet_text_before_header">पहिल्या === ट्रिगर === ओळीपूर्वीचा मजकूर. एकाने ब्लॉक सुरू करा किंवा ओळ # ने सुरू करा</string>
@@ -220,7 +226,7 @@
     <string name="core_content_snippet_text_skipped_line">ओळ %1$d वरील स्निपेट वगळले, ज्यामध्ये चूक आहे</string>
     <string name="core_content_snippet_text_unknown_link">\@link चे नाव %1$s आहे, आणि येथे कोणत्याही स्निपेटमध्ये तो ट्रिगर नाही</string>
     <string name="core_content_snippet_text_unknown_picture">%1$s नावाची @picture, जी कोणतीही स्निपेट वापरत नाही. स्निपेटच्या स्वतःच्या एडिटरमध्ये चित्रे जोडा</string>
-    <string name="core_content_snippet_text_unknown_setting">कीबोर्डला %1$s सेटिंग माहित नाही. @ ने स्निपेटचा मजकूर सुरू करण्यासाठी, त्याऐवजी \@ लिहा</string>
+    <string name="core_content_snippet_text_unknown_setting">कीबोर्डला %1$s सेटिंग माहित नाही. @ ने स्निपेटचा मजकूर सुरू करण्यासाठी, त्याऐवजी \\@ लिहा</string>
     <string name="core_content_snippet_var_app_info">तुम्ही ज्या ॲपमध्ये टाईप करत आहात त्याचे नाव</string>
     <string name="core_content_snippet_var_battery_info">बॅटरी चार्ज, उदाहरणार्थ 85%</string>
     <string name="core_content_snippet_var_clip_info">क्लिपबोर्डवरील सर्वात नवीन एन्ट्री</string>
@@ -256,6 +262,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">ॲपने एक स्टिकर काढून टाकले आहे. स्टिकरच्या नावात कोणतीही प्रतिमा फाईल नाही.</string>
     <string name="core_content_sticker_repair_none_listed">पॅक फाईलमध्ये कोणतेही स्टिकर्स सूचीबद्ध नाहीत.</string>
+    <string name="core_content_sticker_repair_not_downloaded">अ‍ॅप ने \"%1$s\" काढून टाकले आहे. ते डाउनलोड केले जाऊ शकले नाही.</string>
     <string name="core_content_sticker_repair_not_saved">ॲपने \"%1$s\" काढून टाकले. ॲप ते सेव्ह करू शकत नाही.</string>
     <string name="core_content_todo_reminder_done">पूर्ण झाले</string>
     <string name="core_content_todo_reminder_title">करावयाची कामे</string>

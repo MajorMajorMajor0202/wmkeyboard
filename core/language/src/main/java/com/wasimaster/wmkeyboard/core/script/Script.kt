@@ -200,6 +200,15 @@ enum class ScriptId {
      * is why its default face is fetched (see `KeyboardFonts`).
      */
     PIQAD,
+
+    /**
+     * Sutton SignWriting (U+1D800..1DAAF), the notation sign languages are
+     * written in: hand shapes, movements, faces and body positions, with
+     * combining marks for features of the face and for a symbol's fill and
+     * rotation. Uncased, no composer. Like [PIQAD], its face is fetched, since
+     * phones don't carry one.
+     */
+    SIGNWRITING,
 }
 
 /** Which way the script runs. Drives the suggestion strip's layout direction. */
@@ -241,6 +250,9 @@ enum class ComposerType {
 
     /** Chinese: 九宫格 pinyin typed as ambiguous 9-key digit runs (64 → ni). */
     T9_PINYIN,
+
+    /** Chinese: pinyin on keys of two letters (14键), each press being either. */
+    COMPACT_PINYIN,
 
     /** Chinese: 注音 bopomofo symbols with tone marks, Taiwan's standard method. */
     ZHUYIN,
@@ -364,6 +376,19 @@ data class ScriptDef(
      */
     val questionMark: String = "?",
     /**
+     * ASCII marks this script writes with marks of its own, keyed by the ASCII
+     * one: every key that would type the key types the value instead, on the
+     * letters page and the symbols pages, with the ASCII mark leading the
+     * hold. [questionMark] is the same rule for "?", kept apart because a
+     * letters grid lifts it onto the period key as well.
+     *
+     * Issue #1558: an Arabic-script symbols page typed `,` and `;` where
+     * Persian, Arabic and Urdu write ، and ؛ (Gboard's pages type them). A
+     * number pad and the address and email fields keep ASCII, being where
+     * numbers and addresses are typed.
+     */
+    val punctuationSwaps: Map<String, String> = emptyMap(),
+    /**
      * Marks appended to the letters page's period key popup, after whatever
      * the layout put there itself.
      *
@@ -440,6 +465,15 @@ object ScriptRegistry {
             unicodeRange = 0x0600..0x06FF,
             // Persian, Urdu, Pashto, Sorani, Sindhi and Arabic alike.
             questionMark = "؟",
+            punctuationSwaps = mapOf("," to "،", ";" to "؛"),
+            // Guillemets on the quote key, tatweel on the hyphen and the rial
+            // sign on the dollar (#1558): Gboard's Persian symbols page has
+            // all three, and no key of the shared grid types them.
+            punctuationAlternates = mapOf(
+                "\"" to listOf("«", "»"),
+                "-" to listOf("ـ"),
+                "$" to listOf("﷼"),
+            ),
             // Fatha, damma, kasra, sukun, shadda, the three tanwin, then the
             // rarer marks: dagger alef, maddah, hamza above and below, and
             // the subscript alef Urdu writes. FlorisBoard's Persian set.
@@ -1701,6 +1735,17 @@ object ScriptRegistry {
             unicodeRange = 0xF8D0..0xF8FF,
             // The registry's pIqaD full stop, which the layout's period key types.
             fullStop = "\uF8FE",
+        ),
+        // SignWriting commits each symbol, fill and rotation as its own
+        // character, 1:1. [ScriptDef.fullStop] holds one UTF-16 unit and
+        // SignWriting's, U+1DA88, is two, so the layout's period key types it.
+        ScriptDef(
+            id = ScriptId.SIGNWRITING,
+            direction = TextDirection.LTR,
+            hasLetterCase = false,
+            composer = ComposerType.NONE,
+            fontHint = FontHint.GENERIC,
+            unicodeRange = 0x1D800..0x1DAAF,
         ),
     ).associateBy { it.id }
 

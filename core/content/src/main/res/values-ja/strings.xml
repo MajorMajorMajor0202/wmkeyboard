@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">あなたの検出</string>
+    <string name="core_content_clip_entity_custom_tag">一致</string>
     <string name="core_content_clip_entity_email_label">メールアドレス</string>
     <string name="core_content_clip_entity_email_tag">メール</string>
     <string name="core_content_clip_entity_otp_label">ワンタイムコード</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">等幅</string>
     <string name="core_content_selection_macro_chat_strike">取り消し線</string>
     <string name="core_content_selection_macro_colour">色</string>
+    <string name="core_content_selection_macro_convert_script">スクリプトを変換</string>
     <string name="core_content_selection_macro_copy">コピー</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">数字</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">共有</string>
     <string name="core_content_selection_macro_sms">メッセージ</string>
     <string name="core_content_selection_macro_snippet">スニペット</string>
+    <string name="core_content_selection_macro_stats">カウント</string>
     <string name="core_content_selection_macro_strip_trackers">トラッカーを削除</string>
     <string name="core_content_selection_macro_switch_script">スクリプトを切り替える</string>
     <string name="core_content_selection_macro_time_zones">タイムゾーン</string>
@@ -207,7 +213,6 @@
         <item quantity="one">キーボードが監視できないトリガーが%1$dつ削除されました。そのスニペットはリストに残ります。</item>
         <item quantity="other">キーボードが監視できないトリガーが%1$dつ削除されました。それらのスニペットはリストに残ります。</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">"　　"</string>
     <string name="core_content_snippet_text_bad_pattern">このパターンは使用できません: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s を %2$s にすることはできません</string>
     <string name="core_content_snippet_text_before_header">最初の === トリガー === 行の前のテキスト。1つでブロックを開始するか、行を # で始めます</string>
@@ -220,7 +225,7 @@
     <string name="core_content_snippet_text_skipped_line">エラーが含まれているため、%1$d 行目のスニペットをスキップしました</string>
     <string name="core_content_snippet_text_unknown_link">\@link は %1$s という名前ですが、ここにあるスニペットにはそのトリガーがありません</string>
     <string name="core_content_snippet_text_unknown_picture">\@pictureは%1$sの名前を指定していますが、どのスニペットも使用していません。スニペットのエディタ内で画像を追加してください</string>
-    <string name="core_content_snippet_text_unknown_setting">キーボードは設定 %1$s を認識していません。スニペットのテキストを @ で始めるには、代わりに \@ と記述してください</string>
+    <string name="core_content_snippet_text_unknown_setting">キーボードは設定 %1$s を認識していません。スニペットのテキストを @ で始めるには、代わりに \\@ と記述してください</string>
     <string name="core_content_snippet_var_app_info">入力中のアプリ名</string>
     <string name="core_content_snippet_var_battery_info">バッテリー残量（例：85%）</string>
     <string name="core_content_snippet_var_clip_info">最新のクリップボードエントリ</string>
@@ -256,6 +261,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">アプリがステッカーをドロップしました。ステッカーは画像ファイルを指定していません。</string>
     <string name="core_content_sticker_repair_none_listed">パックファイルにステッカーがリストされていません。</string>
+    <string name="core_content_sticker_repair_not_downloaded">アプリが \"%1$s\" を削除しました。ダウンロードできませんでした。</string>
     <string name="core_content_sticker_repair_not_saved">アプリは \"%1$s\" を破棄しました。保存できません。</string>
     <string name="core_content_todo_reminder_done">完了</string>
     <string name="core_content_todo_reminder_title">ToDo</string>

@@ -125,6 +125,26 @@ class HugPunctuationTest {
         assertNull(dotSuffixJoin(". ", "com"))
     }
 
+    @Test
+    fun `words and chat shorthand some language starts a sentence with stay apart`() {
+        // Spanish "Qué bien. Es verdad" became "bien.es verdad".
+        for (word in listOf("Es", "es", "De", "Se", "Eu", "Ir", "Ini", "Za", "Ai", "App", "Zip", "Doc", "Lua", "Vue")) {
+            assertNull(word, dotSuffixJoin("Qué bien. ", word))
+        }
+        for (word in listOf("gg", "fr", "np", "ru", "js", "ts", "cc", "tv", "lol")) {
+            assertNull(word, dotSuffixJoin("nice one. ", word))
+        }
+    }
+
+    @Test
+    fun `an ending is known whatever stands in front of it`() {
+        assertTrue(isDotSuffix("com"))
+        assertTrue(isDotSuffix("Com"))
+        assertTrue(isDotSuffix("PDF"))
+        assertFalse(isDotSuffix("it"))
+        assertFalse(isDotSuffix("hello"))
+    }
+
     // #1166: a space typed before the eyes of an emoticon was meant.
 
     @Test
@@ -151,5 +171,49 @@ class HugPunctuationTest {
         assertFalse(hugTurnsEmoticon(':', "D", afterSpace = true))
         assertFalse(hugTurnsEmoticon(':', "(", afterSpace = true))
         assertFalse(hugTurnsEmoticon(':', "-", afterSpace = true))
+    }
+
+    @Test
+    fun `a number on its own lets a mark after it wait for a letter`() {
+        assertTrue(endsInBareNumber("Chapter 5"))
+        assertTrue(endsInBareNumber("costs \$20"))
+        assertTrue(endsInBareNumber("at 10:30"))
+        assertTrue(endsInBareNumber("(5"))
+        assertFalse(endsInBareNumber("file2"))
+        assertFalse(endsInBareNumber("v2"))
+        assertFalse(endsInBareNumber("five"))
+    }
+
+    @Test
+    fun `a closing bracket or quote after the caret ends a pair`() {
+        assertTrue(closesUpAhead(")"))
+        assertTrue(closesUpAhead("\" and"))
+        assertFalse(closesUpAhead(" )"))
+        assertFalse(closesUpAhead(""))
+        assertFalse(closesUpAhead(null))
+    }
+
+    // #679: marks added to "Marks followed by a space".
+    private val spaced = ".!?\u0964,;:&+»#"
+
+    @Test
+    fun `a mark that stands between words is spaced in front when typed onto a word`() {
+        assertTrue(spacedBothSides('&', spaced))
+        assertFalse(spacedBothSides('&', ".,"))
+        assertTrue(spaceBeforeSpacedMark("you", '&', spaced))
+        assertTrue(spaceBeforeSpacedMark("Tom", '&', spaced))
+        assertFalse(spaceBeforeSpacedMark("you ", '&', spaced))
+        assertFalse(spaceBeforeSpacedMark("AT", '&', spaced))
+        assertFalse(spaceBeforeSpacedMark("5", '+', spaced))
+        assertFalse(spaceBeforeSpacedMark("", '&', spaced))
+        assertFalse(spaceBeforeSpacedMark("you", ',', spaced))
+    }
+
+    @Test
+    fun `an added mark closes onto the word unless it stands between words or opens one`() {
+        assertTrue(listedMarkHugs('»', spaced))
+        assertFalse(listedMarkHugs('&', spaced))
+        assertFalse(listedMarkHugs('#', spaced))
+        assertFalse(listedMarkHugs('»', ".,"))
     }
 }

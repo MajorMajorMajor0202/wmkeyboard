@@ -74,7 +74,27 @@ object QnnSpeech {
         return cuts(pcm, n, bucket.npuSamples).mapNotNull { range ->
             val piece = if (range.first == 0 && range.last == pcm.size - 1) pcm else pcm.copyOfRange(range.first, range.last + 1)
             SherpaQnnNative.nativeDecode(handle, piece, piece.size)?.toString(Charsets.UTF_8)?.trim()
-        }.filter { it.isNotEmpty() }.joinToString(" ")
+        }.filter { it.isNotEmpty() }.fold("") { text, piece -> join(text, piece) }
+    }
+
+    /**
+     * Two pieces of one clip, with a space between them unless either side
+     * is in a script written without spaces (Japanese, from Parakeet's
+     * Japanese build). Pure, for a test.
+     */
+    internal fun join(before: String, after: String): String = when {
+        before.isEmpty() -> after
+        after.isEmpty() -> before
+        unspaced(before.last()) || unspaced(after.first()) -> before + after
+        else -> "$before $after"
+    }
+
+    private fun unspaced(c: Char): Boolean = when (Character.UnicodeScript.of(c.code)) {
+        Character.UnicodeScript.HAN,
+        Character.UnicodeScript.HIRAGANA,
+        Character.UnicodeScript.KATAKANA,
+        -> true
+        else -> c in '\u3000'..'\u303f' || c in '\uff00'..'\uffef'
     }
 
     /** Closes the open recognizer. On [EtNative.dispatcher] only, so never under a running decode. */
@@ -94,7 +114,7 @@ object QnnSpeech {
     private fun buckets(filesDir: File, model: EtModel): List<EtModel> {
         require(model.npu != null) { "${model.label} is not an NPU build" }
         val siblings = EtStore.downloaded(filesDir, model.engine)
-            .filter { it.npu == model.npu && it.cpuTwin == model.cpuTwin }
+            .filter { it.npuFamily == model.npuFamily }
         return (siblings + model).distinctBy { it.id }.sortedBy { it.npuSeconds }
     }
 
@@ -119,26 +139,30 @@ object QnnSpeech {
         val out = ArrayList<IntRange>()
         var start = 0
         while (n - start > max) {
-            val limit = start + max
-            val from = maxOf(start + max / 2, limit - LOOKBACK_SAMPLES)
-            var best = limit
-            var bestEnergy = Double.MAX_VALUE
-            var at = from
-            while (at + WINDOW_SAMPLES <= limit) {
-                var energy = 0.0
-                for (i in at until at + WINDOW_SAMPLES) energy += pcm[i] * pcm[i]
-                // Later wins a tie: the longer piece leaves less for the rest.
-                if (energy <= bestEnergy) {
-                    bestEnergy = energy
-                    best = at + WINDOW_SAMPLES / 2
-                }
-                at += WINDOW_SAMPLES
-            }
+            val best = cut(pcm, start, start + max)
             out += start until best
             start = best
         }
         out += start until n
         return out
+    }
+
+    /** Where a piece of [pcm] from [start] that may run to [limit] ends: the quietest 20 ms before [limit]. */
+    internal fun cut(pcm: FloatArray, start: Int, limit: Int): Int {
+        var best = limit
+        var bestEnergy = Double.MAX_VALUE
+        var at = maxOf(start + (limit - start) / 2, limit - LOOKBACK_SAMPLES)
+        while (at + WINDOW_SAMPLES <= limit) {
+            var energy = 0.0
+            for (i in at until at + WINDOW_SAMPLES) energy += pcm[i] * pcm[i]
+            // Later wins a tie: the longer piece leaves less for the rest.
+            if (energy <= bestEnergy) {
+                bestEnergy = energy
+                best = at + WINDOW_SAMPLES / 2
+            }
+            at += WINDOW_SAMPLES
+        }
+        return best
     }
 
     /** [model]'s recognizer, opened if it is not the one open. */

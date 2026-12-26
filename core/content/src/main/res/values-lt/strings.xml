@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">Jūsų aptikimas</string>
+    <string name="core_content_clip_entity_custom_tag">ATITINKA</string>
     <string name="core_content_clip_entity_email_label">El. pašto adresas</string>
     <string name="core_content_clip_entity_email_tag">EL. PAŠTAS</string>
     <string name="core_content_clip_entity_otp_label">Vienkartinis kodas</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Mono</string>
     <string name="core_content_selection_macro_chat_strike">Perbraukti</string>
     <string name="core_content_selection_macro_colour">Spalva</string>
+    <string name="core_content_selection_macro_convert_script">Konvertuoti šriftą</string>
     <string name="core_content_selection_macro_copy">Kopijuoti</string>
     <string name="core_content_selection_macro_deepl_write">DeepL rašyba</string>
     <string name="core_content_selection_macro_digits_latin">Skaitmenys</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Bendrinti</string>
     <string name="core_content_selection_macro_sms">Žinutė</string>
     <string name="core_content_selection_macro_snippet">Iškarpa</string>
+    <string name="core_content_selection_macro_stats">Kiekis</string>
     <string name="core_content_selection_macro_strip_trackers">Pašalinti stebėjimo priemones</string>
     <string name="core_content_selection_macro_switch_script">Perjungti rašmenis</string>
     <string name="core_content_selection_macro_time_zones">Laiko juostos</string>
@@ -207,7 +213,7 @@
         <item quantity="one">Programa pašalino %1$d paleidiklį, kurio klaviatūra negali stebėti. Jo fragmentas lieka sąraše.</item>
         <item quantity="other">Programa pašalino %1$d paleidiklių, kurių klaviatūra negali stebėti. Jų fragmentai lieka sąraše.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">Prasideda nuo ===, bet nėra visa === paleidiklio === eilutė. Norėdami pradėti teksto eilutę nuo ===, parašykite \===</string>
+    <string name="core_content_snippet_text_bad_header">Prasideda nuo ===, bet nėra visa === paleidiklio === eilutė. Norėdami pradėti teksto eilutę nuo ===, parašykite \\===</string>
     <string name="core_content_snippet_text_bad_pattern">Šio šablono naudoti negalima: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s negali būti %2$s</string>
     <string name="core_content_snippet_text_before_header">Tekstas prieš pirmąją „===“ paleidiklio „===“ eilutę. Pradėkite bloką viena arba pradėkite eilutę su #</string>
@@ -220,7 +226,7 @@
     <string name="core_content_snippet_text_skipped_line">Praleistas iškarpos fragmentas %1$d eilutėje, kurioje yra klaida</string>
     <string name="core_content_snippet_text_unknown_link">\@link pavadinimai %1$s, ir čia nėra ištraukos su tokiu paleidikliu</string>
     <string name="core_content_snippet_text_unknown_picture">\@picture nurodo %1$s, kurio nenaudoja jokia iškarpa. Pridėkite nuotraukas iškarpos redaktoriuje</string>
-    <string name="core_content_snippet_text_unknown_setting">Klaviatūra nežino nustatymo %1$s. Norėdami pradėti ištraukos tekstą simboliu @, įrašykite \@</string>
+    <string name="core_content_snippet_text_unknown_setting">Klaviatūra nežino nustatymo %1$s. Norėdami pradėti ištraukos tekstą simboliu @, įrašykite \\@</string>
     <string name="core_content_snippet_var_app_info">Programos, kurioje rašote, pavadinimas</string>
     <string name="core_content_snippet_var_battery_info">Baterijos įkrova, pavyzdžiui, 85%</string>
     <string name="core_content_snippet_var_clip_info">Naujausias iškarpinės įrašas</string>
@@ -256,6 +262,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">Programėlė prarado lipduką. Lipduko pavadinime nėra nurodyto vaizdo failo.</string>
     <string name="core_content_sticker_repair_none_listed">Paketo faile nėra nurodytų lipdukų.</string>
+    <string name="core_content_sticker_repair_not_downloaded">Programėlė pašalino „%1$s“. Nepavyko jo atsisiųsti.</string>
     <string name="core_content_sticker_repair_not_saved">Programa atmetė „%1$s“. Programa negali jo išsaugoti.</string>
     <string name="core_content_todo_reminder_done">Atlikta</string>
     <string name="core_content_todo_reminder_title">Darbų sąrašas</string>

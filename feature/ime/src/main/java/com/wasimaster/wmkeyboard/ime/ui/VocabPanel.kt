@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.settings.usableTools
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.core.vocab.FieldVisibility
 import com.wasimaster.wmkeyboard.core.vocab.ReviewGrade
 import com.wasimaster.wmkeyboard.core.vocab.VocabCardField
@@ -78,6 +79,9 @@ import com.wasimaster.wmkeyboard.ime.VocabCardUi
 import com.wasimaster.wmkeyboard.ime.VocabTab
 import com.wasimaster.wmkeyboard.ime.AiChatAction
 import com.wasimaster.wmkeyboard.ime.aichat.AskAiContext
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderGap
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelMetrics
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelTabHeight
 
 /**
  * The vocabulary panel's service callbacks, bundled into one value for the
@@ -154,11 +158,11 @@ private fun RowScope.VocabHeader(
         Spacer(Modifier.weight(1f))
     }
     if (!state.mediaSearchActive) {
-        for (tab in VocabTab.entries) {
-            Spacer(Modifier.width(4.dp))
+        VocabTab.entries.forEachIndexed { index, tab ->
+            if (index > 0) Spacer(Modifier.width(PanelMetrics.ChipGap))
             ToolPanelChip(stringResource(tab.labelRes()), selected = vocab.tab == tab) { callbacks.onTab(tab) }
         }
-        Spacer(Modifier.width(6.dp))
+        PanelHeaderGap()
     }
 }
 
@@ -670,7 +674,9 @@ private fun VocabChip(
                 onClick = onClick,
                 onLongClick = onLongClick?.let { { feedback(); it() } },
             )
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .heightIn(min = panelTabHeight())
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             label,

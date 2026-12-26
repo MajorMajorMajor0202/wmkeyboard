@@ -43,7 +43,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +68,7 @@ import com.wasimaster.wmkeyboard.core.music.MusicTextFormat
 import com.wasimaster.wmkeyboard.core.music.MusicTextFormats
 import com.wasimaster.wmkeyboard.core.music.SongMatch
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.FocusRegion
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
@@ -90,6 +90,7 @@ import com.wasimaster.wmkeyboard.ime.ui.clock.EmptyState
 import com.wasimaster.wmkeyboard.ime.ui.clock.PillButton
 import com.wasimaster.wmkeyboard.ime.ui.clock.RoundButton
 import com.wasimaster.wmkeyboard.ime.ui.clock.SectionLabel
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderChips
 import com.wasimaster.wmkeyboard.ime.ui.swipeTabs
 import java.text.DateFormat
 import java.util.Date
@@ -140,14 +141,7 @@ internal fun MusicPanel(
 @Composable
 private fun RowScope.Header(state: KeyboardUiState, ui: MusicUi, act: (MusicAction) -> Unit) {
     val focused = state.focusedIndex(FocusRegion.CHIPS)
-    Row(
-        modifier = Modifier
-            .weight(1f)
-            .horizontalScroll(rememberScrollState()),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Spacer(Modifier.width(2.dp))
+    PanelHeaderChips {
         ToolPanelChip(
             stringResource(R.string.ime_music_tab_listen),
             selected = ui.tab == MusicTab.LISTEN || focused == 0,
@@ -160,7 +154,6 @@ private fun RowScope.Header(state: KeyboardUiState, ui: MusicUi, act: (MusicActi
             },
             selected = ui.tab == MusicTab.HISTORY || focused == 1,
         ) { act(MusicAction.Tab(MusicTab.HISTORY)) }
-        Spacer(Modifier.width(2.dp))
     }
     ToolCircle(
         slot = IconSlots.forTool(ToolbarTool.SETTINGS),

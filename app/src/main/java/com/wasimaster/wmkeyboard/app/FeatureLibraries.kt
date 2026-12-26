@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -15,14 +16,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.modules.DownloadedModuleGate
+import com.wasimaster.wmkeyboard.core.modules.ModuleFailure
+import com.wasimaster.wmkeyboard.core.modules.ModuleState
 import com.wasimaster.wmkeyboard.core.modules.NativeConsent
 import com.wasimaster.wmkeyboard.core.modules.NativeDelivery
 import com.wasimaster.wmkeyboard.core.modules.NativePin
 import com.wasimaster.wmkeyboard.core.modules.NativeSource
 import com.wasimaster.wmkeyboard.core.netlog.InternetPermission
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 
 /**
@@ -67,6 +71,7 @@ internal fun FeatureLibrariesRows() {
                 if (accepted) R.string.privacy_qualcomm_licence_accepted else R.string.privacy_qualcomm_licence_not_accepted,
             ),
             accepted,
+            info = stringResource(R.string.privacy_qualcomm_licence_info),
         ) { want ->
             if (want) asking = true else NativeConsent.set(NativeConsent.QUALCOMM, false)
         }
@@ -240,9 +245,21 @@ internal fun nativeLibraryLinks(context: Context, pins: List<NativePin>): List<O
         val size = Formatter.formatShortFileSize(context, group.sumOf { it.size })
         val names = group.joinToString(", ") { it.name }
         val label = if (group.first().source is NativeSource.Maven) {
-            context.getString(R.string.offline_import_native_archive_label, names, NativeDelivery.publishedName(group.first()), size)
+            context.safeString(R.string.offline_import_native_archive_label, names, NativeDelivery.publishedName(group.first()), size)
         } else {
-            context.getString(R.string.offline_import_native_label, names, size)
+            context.safeString(R.string.offline_import_native_label, names, size)
         }
         OfflineLink(label, url)
     }
+
+/**
+ * What a screen says when [state]'s library did not arrive: [online], the
+ * screen's own "did not download, check the connection" sentence, when the
+ * connection is the likely reason, and the real reason otherwise
+ * ([ModuleFailure]).
+ */
+@Composable
+internal fun moduleFailedText(state: ModuleState, @StringRes online: Int): String {
+    val message = ModuleFailure.message(state, online)
+    return if (message.arg.isEmpty()) stringResource(message.res) else stringResource(message.res, message.arg)
+}

@@ -3,7 +3,7 @@
   "version": 1,
   "layout": {
     "id": "asset_kmn_sil_senegal_cou_azerty",
-    "name": "sil_senegal_cou_azerty",
+    "name": "Wamey AZERTY (SIL Senegal)",
     "langId": "cou",
     "layers": {
       "letters": {
@@ -363,7 +363,26 @@
               "action": {
                 "type": "space"
               },
-              "width": 3.9
+              "width": 3.9,
+              "actionAlternates": [
+                {
+                  "action": {
+                    "type": "keyman_key",
+                    "vkey": 0,
+                    "id": "T_NBSP",
+                    "text": " "
+                  },
+                  "label": "⍽"
+                },
+                {
+                  "action": {
+                    "type": "keyman_key",
+                    "vkey": 0,
+                    "id": "T_NNBSP"
+                  },
+                  "label": "NNBSP"
+                }
+              ]
             },
             {
               "label": "cv",
@@ -1102,7 +1121,26 @@
               "action": {
                 "type": "space"
               },
-              "width": 3.9
+              "width": 3.9,
+              "actionAlternates": [
+                {
+                  "action": {
+                    "type": "keyman_key",
+                    "vkey": 0,
+                    "id": "T_NBSP",
+                    "text": " "
+                  },
+                  "label": "⍽"
+                },
+                {
+                  "action": {
+                    "type": "keyman_key",
+                    "vkey": 0,
+                    "id": "T_NNBSP"
+                  },
+                  "label": "NNBSP"
+                }
+              ]
             },
             {
               "label": "cv",

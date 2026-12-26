@@ -90,6 +90,67 @@ class ClipRulesTest {
         assertEquals("Brand™ 20℃ café", ClipPlainLetters.plain("Brand™ 20℃ café"))
     }
 
+    @Test fun `superscript and subscript letters become plain ones`() {
+        assertEquals("aeiou", ClipPlainLetters.plain("ᵃᵉⁱᵒᵘ"))
+        assertEquals("tiny text", ClipPlainLetters.plain("ᵗⁱⁿʸ ᵗᵉˣᵗ"))
+        assertEquals("ABDE", ClipPlainLetters.plain("ᴬᴮᴰᴱ"))
+        assertEquals("aeox", ClipPlainLetters.plain("ₐₑₒₓ"))
+        // Raised and lowered digits and signs keep what they say.
+        assertEquals("x² H₂O 10⁻³", ClipPlainLetters.plain("x² H₂O 10⁻³"))
+        // An accent from the same block is not a letter.
+        assertEquals("a˘", ClipPlainLetters.plain("a˘"))
+    }
+
+    @Test fun `raised letters and small capitals that are phonetics or maths stay`() {
+        for (kept in listOf("[pʰ] and /kʷʰ/", "ⁿd ᵐb", "2ⁿ", "xₙ + vₘₐₓ", "/sɪt/ [ɪ] ʀisk", "ʰ")) {
+            assertEquals(kept, ClipPlainLetters.plain(kept))
+        }
+        assertEquals("1st and 2nd", ClipPlainLetters.plain("1ˢᵗ and 2ⁿᵈ"))
+        assertEquals("a tiny world", ClipPlainLetters.plain("ᵃ ᵗⁱⁿʸ ʷᵒʳˡᵈ"))
+        assertEquals("hello world", ClipPlainLetters.plain("ₕₑₗₗₒ wₒᵣₗd"))
+        assertEquals("wₒᵣₗd", ClipPlainLetters.plain("wₒᵣₗd"))
+        assertEquals("i like singing in six", ClipPlainLetters.plain("ɪ ʟɪᴋᴇ sɪɴɢɪɴɢ ɪɴ sɪx"))
+    }
+
+    @Test fun `Old Italic letters fold only where a word mixes alphabets`() {
+        assertEquals("AEIOU BC LST Y", ClipPlainLetters.plain("𐌀𐌄𐌆𐌏Ⳙ 𐌁𐌂 𐌋𐌔𐌕 𐌙"))
+        assertEquals("GOLD", ClipPlainLetters.plain("Ᏽ𐌏𐌋𐌃"))
+        assertEquals("GO", ClipPlainLetters.plain("G𐌏"))
+        // Etruscan as it is written, with nothing borrowed, and with a letter like no capital.
+        for (kept in listOf("𐌀𐌅𐌉𐌋", "the word 𐌀𐌅𐌉𐌋 means year", "𐌈𐌄𐌔 𐌀Ⳙ")) {
+            assertEquals(kept, ClipPlainLetters.plain(kept))
+        }
+        // Coptic, Cherokee and Gothic on their own are themselves, even beside dressed-up words.
+        for (kept in listOf("ⲡⲣⲁⲛ ⲙⲡⲓⲱⲧ Ⳙ", "ᏣᎳᎩ Ꮤ", "𐌰𐌵𐌰")) {
+            assertEquals(kept, ClipPlainLetters.plain(kept))
+        }
+        assertEquals("AU Ꮳ Ꮤ", ClipPlainLetters.plain("𐌀Ⳙ Ꮳ Ꮤ"))
+    }
+
+    @Test fun `every Old Italic letter folds when asked, and nothing else does`() {
+        fun plain(text: String) = ClipPlainLetters.plain(text, everyOldItalic = true)
+        assertEquals("BC", plain("𐌁𐌂"))
+        assertEquals("the word AFIL means year", plain("the word 𐌀𐌅𐌉𐌋 means year"))
+        assertEquals("AEIOU BC LST Y", plain("𐌀𐌄𐌆𐌏Ⳙ 𐌁𐌂 𐌋𐌔𐌕 𐌙"))
+        // One that looks like no capital stays, and the rest still change.
+        assertEquals("𐌈ES AU", plain("𐌈𐌄𐌔 𐌀Ⳙ"))
+        // Phonetics, maths and other alphabets on their own are as without it,
+        // beside an Old Italic word too.
+        for (kept in listOf(
+            "[pʰ] and /kʷʰ/", "ⁿd ᵐb", "2ⁿ", "xₙ + vₘₐₓ", "/sɪt/ [ɪ] ʀisk", "ʰ", "x² H₂O 10⁻³",
+            "ⲡⲣⲁⲛ ⲙⲡⲓⲱⲧ Ⳙ", "ᏣᎳᎩ Ꮤ", "𐌰𐌵𐌰", "Brand™ 20℃ café",
+        )) {
+            assertEquals(kept, plain(kept))
+            assertEquals("$kept BC", plain("$kept 𐌁𐌂"))
+        }
+    }
+
+    @Test fun `copy tidying is stored by name`() {
+        assertEquals(CopyTidy.entries.toSet(), CopyTidy.decode(CopyTidy.encode(CopyTidy.entries.toSet())))
+        assertEquals(emptySet<CopyTidy>(), CopyTidy.decode(CopyTidy.encode(emptySet())))
+        assertEquals(setOf(CopyTidy.OLD_ITALIC), CopyTidy.decode("OLD_ITALIC,SOMETHING_NEWER"))
+    }
+
     @Test fun `nothing to join is null`() {
         assertNull(ClipCombine.combine(listOf("abc"), " ", append = "\\d+"))
         assertNull(ClipCombine.combine(listOf("abc"), " ", append = "[0-9"))

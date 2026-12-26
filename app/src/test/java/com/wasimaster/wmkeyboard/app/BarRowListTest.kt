@@ -2,6 +2,7 @@ package com.wasimaster.wmkeyboard.app
 
 import com.wasimaster.wmkeyboard.core.settings.BarRow
 import com.wasimaster.wmkeyboard.core.settings.DefaultBarOrder
+import com.wasimaster.wmkeyboard.core.settings.DynamicStickerSettings
 import com.wasimaster.wmkeyboard.core.settings.GifSettings
 import com.wasimaster.wmkeyboard.core.settings.KeyboardSettings
 import com.wasimaster.wmkeyboard.core.settings.RecentWordPlacement
@@ -31,12 +32,12 @@ class BarRowListTest {
     fun `tools row is listed only when the tools have a row of their own`() {
         for (placement in listOf(ToolbarPlacement.ALWAYS_ROW, ToolbarPlacement.ON_DEMAND_ROW)) {
             assertEquals(
-                DefaultBarOrder - BarRow.SECOND_TOOLBAR,
+                DefaultBarOrder - BarRow.SECOND_TOOLBAR - BarRow.CLIP_WRITE,
                 barRowsListed(DefaultBarOrder, settings(placement)),
             )
         }
         assertEquals(
-            DefaultBarOrder - BarRow.TOOLS - BarRow.SECOND_TOOLBAR,
+            DefaultBarOrder - BarRow.TOOLS - BarRow.SECOND_TOOLBAR - BarRow.CLIP_WRITE,
             barRowsListed(DefaultBarOrder, settings(ToolbarPlacement.STRIP)),
         )
     }
@@ -60,6 +61,14 @@ class BarRowListTest {
     fun `sticker row is listed only while stickers are offered as you type`() {
         val on = KeyboardSettings()
         assertEquals(BarRow.STICKERS, barRowsListed(DefaultBarOrder, on).first())
+        // Dynamic stickers in the row keep it listed on their own.
+        val dynamicOnly = KeyboardSettings(gif = GifSettings(stickerSuggest = false, dynamic = DynamicStickerSettings(enabled = true)))
+        assertEquals(true, BarRow.STICKERS in barRowsListed(DefaultBarOrder, dynamicOnly))
+        val panelOnly = KeyboardSettings(
+            gif = GifSettings(stickerSuggest = false, dynamic = DynamicStickerSettings(enabled = true, inTray = false)),
+        )
+        assertEquals(false, BarRow.STICKERS in barRowsListed(DefaultBarOrder, panelOnly))
+        // They are off by default, so turning the user's own stickers off is enough.
         val off = KeyboardSettings(gif = GifSettings(stickerSuggest = false))
         val listed = barRowsListed(DefaultBarOrder, off)
         assertEquals(false, BarRow.STICKERS in listed)
@@ -81,6 +90,16 @@ class BarRowListTest {
         val on = KeyboardSettings(toolbarBehavior = ToolbarBehavior(secondRow = true))
         assertEquals(true, BarRow.SECOND_TOOLBAR in barRowsListed(DefaultBarOrder, on))
         assertEquals(false, BarRow.SECOND_TOOLBAR in barRowsListed(DefaultBarOrder, KeyboardSettings()))
+    }
+
+    @Test
+    fun `Write a clip is listed only while it has a row of its own`() {
+        val on = KeyboardSettings(rows = RowSettings(clipWriteOwnRow = true))
+        assertEquals(true, BarRow.CLIP_WRITE in barRowsListed(DefaultBarOrder, on))
+        val off = barRowsListed(DefaultBarOrder, KeyboardSettings())
+        assertEquals(false, BarRow.CLIP_WRITE in off)
+        // Not listed, it still keeps its place.
+        assertEquals(DefaultBarOrder, barOrderMerged(off, DefaultBarOrder))
     }
 
     @Test

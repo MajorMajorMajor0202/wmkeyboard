@@ -5,6 +5,12 @@
 //! and then handed to the [`Bridge`] the front end attached. The keyboard
 //! checks the user's grants and the field's state again before acting.
 //!
+//! Beside `wm`, the prelude gives plugins `requests`, `httpx`,
+//! `urllib.request` and `urllib.error` under their usual names
+//! ([library_modules]). They build requests the way those libraries do and
+//! send each as one `http.request` (through `wm._net`), so they need nothing
+//! of their own here.
+//!
 //! # Bridge
 //!
 //! `bridge(op, args_json) -> reply_json`, synchronous. `args` is a JSON
@@ -39,15 +45,18 @@
 //! | `sensors.subscribe` `sensors.unsubscribe` `sensors.list` | sensors |
 //! | `scan.qr` `scan.text` | scan |
 //! | `device.vibrate` `device.flashlight` `device.speak` `device.battery` | device |
-//! | `share.text` `share.open` | share |
+//! | `share.text` `share.open` `share.visit` | share |
 //! | `notify.show` `notify.cancel` | notifications |
 //! | `secrets.get` `secrets.set` `secrets.remove` | storage |
+//! | `preview.read` | previews |
 //! | `ui.toast` `ui.dialog` `plugin.close` `plugin.refresh` `plugin.open_settings` `keyboard.use` `keyboard.restore` `time.zone` | none |
 //!
-//! `field.selection`, `field.before`, `field.after`, `clipboard.get` and
-//! `plugin.open_settings` are refused outside an event the user caused in the panel (a click, a change,
+//! `field.selection`, `field.before`, `field.after`, `clipboard.get`,
+//! `plugin.open_settings` and `share.visit` (`share.open(url, ask=False)`) are refused outside an event the user caused in the panel (a click, a change,
 //! a submit, a choice, a tap, a hold, a key, a keyword or a header command), and
-//! every `field.*` op outside a panel.
+//! every `field.*` op outside a panel. `preview.read` answers only while the
+//! session draws a preview or thumbnail (`Session::preview`), and reads
+//! only the file it was asked for.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -80,12 +89,14 @@ pub const PRELUDE: &[(&str, &str, bool)] = &[
     ("wm.device", include_str!("prelude/device.py"), false),
     ("wm.field", include_str!("prelude/field.py"), false),
     ("wm.files", include_str!("prelude/files.py"), false),
+    ("wm.formats", include_str!("prelude/formats.py"), false),
     ("wm.http", include_str!("prelude/http.py"), false),
     ("wm.i18n", include_str!("prelude/i18n.py"), false),
     ("wm.keyboard", include_str!("prelude/keyboard.py"), false),
     ("wm.location", include_str!("prelude/location.py"), false),
     ("wm.notify", include_str!("prelude/notify.py"), false),
     ("wm.plugin", include_str!("prelude/plugin.py"), false),
+    ("wm.preview", include_str!("prelude/preview.py"), false),
     ("wm.reminders", include_str!("prelude/reminders.py"), false),
     ("wm.scan", include_str!("prelude/scan.py"), false),
     ("wm.secrets", include_str!("prelude/secrets.py"), false),
@@ -93,14 +104,38 @@ pub const PRELUDE: &[(&str, &str, bool)] = &[
     ("wm.share", include_str!("prelude/share.py"), false),
     ("wm.todo", include_str!("prelude/todo.py"), false),
     ("wm.ui", include_str!("prelude/ui.py"), false),
+    // What requests, httpx and urllib.request share: one `http.request` call.
+    ("wm._net", include_str!("prelude/_net.py"), false),
+    // Libraries plugins import by their usual names, sent through `http.request`.
+    ("requests", include_str!("prelude/requests/__init__.py"), true),
+    ("requests.adapters", include_str!("prelude/requests/adapters.py"), false),
+    ("requests.api", include_str!("prelude/requests/api.py"), false),
+    ("requests.auth", include_str!("prelude/requests/auth.py"), false),
+    ("requests.cookies", include_str!("prelude/requests/cookies.py"), false),
+    ("requests.exceptions", include_str!("prelude/requests/exceptions.py"), false),
+    ("requests.models", include_str!("prelude/requests/models.py"), false),
+    ("requests.sessions", include_str!("prelude/requests/sessions.py"), false),
+    ("requests.status_codes", include_str!("prelude/requests/status_codes.py"), false),
+    ("requests.structures", include_str!("prelude/requests/structures.py"), false),
+    ("requests.utils", include_str!("prelude/requests/utils.py"), false),
+    ("httpx", include_str!("prelude/httpx.py"), false),
+    ("urllib.error", include_str!("prelude/urllib/error.py"), false),
+    ("urllib.request", include_str!("prelude/urllib/request.py"), false),
 ];
+
+/// The top-level modules [PRELUDE] gives plugins besides `wm`, by the names
+/// they are imported as: `requests`, `httpx`, and `urllib.request` and
+/// `urllib.error` inside the standard library's `urllib`.
+pub fn library_modules() -> impl Iterator<Item = &'static str> {
+    PRELUDE.iter().map(|(name, _, _)| *name).filter(|name| !name.starts_with("wm.") && *name != "wm")
+}
 
 /// Event types that count as the user acting in the panel.
 pub const USER_EVENTS: &[&str] = &["click", "change", "submit", "select", "tap", "drag", "hold", "press", "item_action", "keyword", "command"];
 
 /// Ops that read what the user typed elsewhere, or take the user out of the
 /// keyboard: only while answering something they did.
-const USER_ONLY: &[&str] = &["field.selection", "field.before", "field.after", "clipboard.get", "plugin.open_settings"];
+const USER_ONLY: &[&str] = &["field.selection", "field.before", "field.after", "clipboard.get", "plugin.open_settings", "share.visit"];
 
 /// Exception kinds a bridge may raise by name; anything else is a RuntimeError.
 const RAISABLE: &[&str] = &[
@@ -137,9 +172,10 @@ pub fn permission_for(op: &str) -> Option<Option<&'static str>> {
         ("sensors", "subscribe" | "unsubscribe" | "list") => Some("sensors"),
         ("scan", "qr" | "text") => Some("scan"),
         ("device", "vibrate" | "flashlight" | "speak" | "battery") => Some("device"),
-        ("share", "text" | "open") => Some("share"),
+        ("share", "text" | "open" | "visit") => Some("share"),
         ("notify", "show" | "cancel") => Some("notifications"),
         ("secrets", "get" | "set" | "remove") => Some("storage"),
+        ("preview", "read") => Some("previews"),
         ("ui", "toast" | "dialog") | ("plugin", "close" | "refresh" | "open_settings") | ("keyboard", "use" | "restore") | ("time", "zone") => None,
         // plugin.settings.set: the plugin's own rows; the keyboard refuses host rows.
         ("settings", "set") => None,
@@ -178,6 +214,21 @@ pub fn module_name(file: &str) -> Option<(String, bool)> {
     (valid && !reserved).then_some((name, package))
 }
 
+/// [rt] set up as an API 5 plugin's own interpreter, for a test runner:
+/// the standard library, the `wm` package and [files] (the plugin's
+/// modules, its entry among them), with no keyboard answering host calls.
+pub fn install_for_tests(
+    rt: &mut Runtime,
+    info: &PluginInfo,
+    files: Vec<(String, String)>,
+    storage: Option<Storage>,
+    reminders: Option<Reminders>,
+    clock: Rc<dyn Clock>,
+) {
+    let extras = Extras { files, settings: Json::Null, context: Json::Null, strings: Json::Null };
+    install(rt, info, &extras, storage, reminders, clock, Rc::new(RefCell::new(None)));
+}
+
 /// Give [rt] the standard library, the `wm` package, the plugin's own
 /// modules and `_wm`, and return the state the host functions write to.
 pub(crate) fn install(
@@ -193,9 +244,11 @@ pub(crate) fn install(
     for (name, source, package) in PRELUDE {
         rt.add_source_module(name, source, *package);
     }
+    rt.set_module_file("__main__", "main.py");
     for (file, source) in &extras.files {
         if let Some((name, package)) = module_name(file) {
             rt.add_source_module(&name, source, package);
+            rt.set_module_file(&name, file);
         }
     }
 
@@ -310,6 +363,8 @@ pub(crate) fn install(
             Ok(reminder_list(&s))
         });
 
+        super::formats::install(m);
+
         let s = state.clone();
         m.define("call", move |call| host_call(&s, &info, &bridge, call));
     });
@@ -347,6 +402,9 @@ fn host_call(state: &Rc<RefCell<HostState>>, info: &PluginInfo, bridge: &SharedB
     }
     if op.starts_with("field.") && !info.panel {
         return Err(PyError::new(format!("{op} works only from the plugin's panel"), "PermissionError"));
+    }
+    if op.starts_with("preview.") && !state.borrow().preview {
+        return Err(PyError::new(format!("{op} works only while the plugin draws a file preview"), "PermissionError"));
     }
     if USER_ONLY.contains(&op.as_str()) && !state.borrow().user_event {
         return Err(PyError::new(
@@ -394,6 +452,8 @@ pub fn to_json(v: &Value, depth: usize) -> Json {
         Value::None => Json::Null,
         Value::Bool(b) => Json::Bool(*b),
         Value::Int(i) => json!(i),
+        // JSON numbers past 64 bits are floats to the host.
+        Value::Big(b) => num_traits::ToPrimitive::to_f64(b.as_ref()).filter(|f| f.is_finite()).map(|f| json!(f)).unwrap_or(Json::Null),
         Value::Float(f) if f.is_finite() => json!(f),
         Value::Float(_) => Json::Null,
         Value::Str(s) => Json::String(s.to_string()),

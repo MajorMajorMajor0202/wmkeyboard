@@ -89,11 +89,8 @@ Must sit at the repository root and validate against
 Unknown fields are ignored, so future versions can add fields without breaking old clients.
 
 :::caution[The published schema lags the format]
-The schema's `type` enum does not list `vocabulary` yet, so a schema validator
-rejects an entry that uses it. `requires` is not described either, though it
-passes because the schema allows extra keys. The app accepts both. Fix the
-schema upstream before reading a validator failure on those two as a real
-problem with your manifest.
+The schema does not describe `requires` yet. It passes anyway, because the
+schema allows extra keys, and the app reads it.
 :::
 
 ## 3. Addon entry
@@ -123,7 +120,7 @@ problem with your manifest.
 | Field | Req | Notes |
 |---|---|---|
 | `id` | ✔ | Unique within the repo. |
-| `type` | ✔ | `theme` \| `layout` \| `dictionary` \| `emoji_keywords` \| `snippets` \| `espanso` \| `stickers` \| `icon_pack` \| `font` \| `emoji_font` \| `sound` \| `sound_pack` \| `plugin` \| `vocabulary`. |
+| `type` | ✔ | `theme` \| `layout` \| `dictionary` \| `emoji_keywords` \| `snippets` \| `espanso` \| `stickers` \| `dynamic_stickers` \| `icon_pack` \| `font` \| `emoji_font` \| `sound` \| `sound_pack` \| `plugin` \| `vocabulary`. |
 | `name` | ✔ | Display name. |
 | `version` | ✔ | **Semver** string. Bump it to offer an update. |
 | `path` | ✔ | Payload location, either relative to the manifest or an absolute `https` URL (§4). |
@@ -138,7 +135,10 @@ problem with your manifest.
 | `licenseText` | | Full licence text, inline. |
 | `licenseFile` | | Licence text as a file, relative or absolute; fetched when the user opens it. |
 | `localizations` | | The same `dictionary`, `emoji_keywords` or `vocabulary` addon in other languages, one payload each. See [Localized addons](#localized-addons). Ignored for every other type. |
+| `variants` | | Other builds of the same addon for the user to choose between, such as an emoji font in 3D, flat and high-contrast styles. See [Addons with variants](#addons-with-variants). Ignored for the per-language types, whose choices are `localizations`. |
+| `variantName` | | What the entry's own payload is called among its `variants`, such as `"3D"`. Defaults to "Standard". |
 | `requires` | | Ids of other entries **in this same manifest** the addon was designed with, such as a theme naming its font and sound. Soft: the install screen offers to download them together, and skipping them still installs a working addon that falls back to the user's global choices. Ids that don't resolve in the manifest are ignored. Only the addon the user actually tapped is offered as something to switch to afterwards. Its dependencies install quietly, and the theme is what turns them on. |
+| `fileTypes`, `fileNames` | *plugin* | The file extensions (lower case, no dot) and whole file names a plugin shows or colours in the Files tool. When someone opens such a file and nothing installed draws it, the Files tool offers the plugin with a **Get** button that opens its page here. Derive them from the plugin's own `previews` and `syntax` rather than writing them by hand; the official repository's `build_index.py` does. |
 
 ### Licensing
 
@@ -227,6 +227,55 @@ phone's region, then `-419` for a phone set to a Latin American country, then th
 list with no region. A user who types none of the addon's languages gets the base
 list. An older app ignores `localizations` and offers the base list alone.
 
+### Addons with variants
+
+Some addons come in several builds of the same thing: Fluent Emoji in its 3D,
+flat and high-contrast sets, or an emoji font at two picture sizes. Publish them
+as one entry. The entry's own `path` is the first build, named by `variantName`,
+and each item in `variants` adds another:
+
+```json title="An emoji font in three styles"
+{
+  "id": "fluent-emoji",
+  "type": "emoji_font",
+  "name": "Fluent Emoji",
+  "version": "1.1.0",
+  "path": "fonts/fluent-emoji.ttf",
+  "variantName": "3D",
+  "license": "MIT",
+  "variants": [
+    { "id": "flat", "name": "Flat", "path": "fonts/fluent-emoji-flat.ttf",
+      "previews": ["previews/fluent-emoji-flat.jpg"] },
+    { "id": "high-contrast", "name": "High contrast", "path": "fonts/fluent-emoji-high-contrast.ttf",
+      "description": "Black and white, with strong outlines." }
+  ]
+}
+```
+
+| Field | Req | Notes |
+|---|---|---|
+| `id` | ✔ | Unique within the entry. Letters, digits, `.`, `_` and `-`. Never reuse one: it is part of the install key. |
+| `path` | ✔ | This build's payload, resolved like the entry's own `path`. |
+| `name` | | What the user picks it by. Defaults to `id`. |
+| `sha256`, `sizeBytes` | | As on the entry, for this payload. |
+| `version` | | Semver for this build alone. Defaults to the entry's `version`. |
+| `description` | | One line on what sets this build apart, shown in its row. |
+| `previews` | | Screenshots of this build. The addon's page shows every variant's screenshots together. |
+| `minAppVersion` | | An app floor for this build alone, such as a file larger than older apps accept. |
+
+Everything else (type, author, licence, tags, `requires`) is the entry's. A
+variant with no `path`, a malformed `id`, or an `id` used twice is dropped, and
+the rest of the addon still loads.
+
+The app shows one card. On the addon's page, each build is a row with its own
+install, update and uninstall, tracked under `<repoId>/<id>@<variant id>` and
+installed under the entry's name with the variant's after it, as in
+"Fluent Emoji (Flat)". The user can install one, several, or all of them with
+**Install all**, and switch between installed ones wherever that type is
+chosen. The download arrow on the card installs the entry's own build. An older
+app ignores `variants` and offers the entry's own build alone, so keep that one
+a complete addon.
+
 ## 4. Path & URL resolution (hybrid model)
 
 `path`, `previews[]` and `repo.icon` are each either:
@@ -269,9 +318,10 @@ into your repo.
 | `snippets` | `*.wmsnippets.json` | `{ "format":"wmkeyboard-snippets", "version":1, "snippets":[ { "id":1, "label":"…", "text":"…", "trigger":"…"?, "triggerPattern":"…"?, "triggerWords":3?, "confirm":true? }, … ] }`. Ids are reassigned on import. `trigger` is one exact word. `triggerPattern` is an anchored regular expression over the last `triggerWords` words before the cursor (default 3, max 8), whose captures reach `text` as `$1`…`$9`. See [Snippets](/tools/snippets/#pattern-triggers). A snippet carrying both keeps the word. `confirm` makes the trigger offer itself as a suggestion-bar chip instead of rewriting what the user typed, which is what a pack of canned replies should do. See [Ask before it expands](/tools/snippets/#ask-before-it-expands). `triggerPattern`, `triggerWords` and `confirm` are written only when set, so a pack of plain snippets looks exactly as it always did. Installing a pack puts every one of its snippets into a [folder](/tools/snippets/#folders) named after the addon's `name`, so the user can silence or find the whole pack in one gesture. The envelope's own optional `folders` array is honoured on a hand-imported file but flattened into the pack folder on install, because folders are one level deep. Pick a `name` that reads well as a folder. |
 | `espanso` | `*.yml`, `*.yaml`, `*.zip` | A match file or a package archive in [Espanso](https://espanso.org)'s own format, converted on the way in. A match file is YAML with a top-level `matches:` list; an archive holds `package.yml` and `_manifest.yml`, in either the layout the Espanso Hub publishes or the one you get by zipping a package directory. Serve a Hub package as it stands, with no conversion step. It installs into a folder exactly as `snippets` does, and uninstalls by the same rules. What the format cannot carry across is listed in [Importing from Espanso](/reference/importing-from-espanso/), and the app shows that list in the preview before the install button rather than after. `shell` and `script` variables are dropped and never run. The two types are deliberately separate so a mistyped entry is a clear rejection rather than a guess; a `.yml` filed as `snippets` is refused. To a user both browse under Snippets. |
 | `stickers` | `*.wmstickers` | ZIP archive containing a `pack.json` envelope (`"format":"wmkeyboard-stickers"`, `"version":1`, `pack` metadata with its `stickers[]`) and the image files under `stickers/`. See [Sticker packs](#sticker-packs). |
+| `dynamic_stickers` | `*.wmdynstickers` | ZIP archive containing a `pack.json` envelope (`"format":"wmkeyboard-dynstickers"`, `"version":1`, `pack` metadata with its `templates[]`) and the templates under `templates/`: Lottie animations whose text layers take the words the user types. Fonts and pictures the templates use travel beside them. See [Dynamic sticker packs](#dynamic-sticker-packs). |
 | `icon_pack` | `*.wmicons` | ZIP archive containing a `pack.json` envelope (`"format":"wmkeyboard-icons"`, `"version":1`, `pack` metadata) and one icon per replaced slot under `icons/`, named for its slot: an SVG, or a PNG, WebP, JPEG or GIF. See [Icon packs](#icon-packs). |
 | `font` | `*.ttf`, `*.otf` | Standard TrueType or OpenType font file used for keyboard key labels and text typography. Declare `langIds` when the face only covers some scripts. |
-| `emoji_font` | `*.ttf`, `*.otf` | A font whose glyphs are emoji, like Twemoji or OpenMoji. Same file format as `font`, kept a separate type because it is chosen in a different place (Emoji settings, not the key-label pickers) and because a colour emoji font on the key labels is not a choice anyone makes on purpose. Colour builds (`COLR`/`CBDT`) draw in colour on Android 8+. A monochrome outline build takes the keyboard's text colour. There is exactly one emoji slot, and the app offers to fill it once the font is installed. |
+| `emoji_font` | `*.ttf`, `*.otf` | A font whose glyphs are emoji, like Twemoji or OpenMoji. Same file format as `font`, kept a separate type because it is chosen in a different place (Emoji settings, not the key-label pickers) and because a colour emoji font on the key labels is not a choice anyone makes on purpose. Colour builds (`COLR`/`CBDT`) draw in colour on Android 8+. A monochrome outline build takes the keyboard's text colour. There is exactly one emoji slot, and the app offers to fill it once the font is installed. Up to 256 MB (64 MB for a `font`); apps before version code 46 take 64 MB, so give a larger build `"minAppVersion": 46`. |
 | `sound` | `*.mp3` | A single short key-press sound. Keep it under ~300 ms and a few tens of KB: it is loaded into a `SoundPool` and replayed on every keystroke. |
 | `sound_pack` | `*.wmsoundpack` | ZIP archive containing a `pack.json` envelope (`"format":"wmkeyboard-sound-pack"`, `"version":1`) and the recordings under `sounds/`. Many recordings of one keyboard, one picked per key press and optionally another when the finger lifts, with an optional separate set for the spacebar and the other key roles. Set `minAppVersion`: older builds have no way to install this type. See [Sound packs](/development/addon-repos/sound-packs/). |
 | `vocabulary` | `*.wmvocab.json`, `*.wmvocab.json.gz` | A vocabulary pack (`"format":"wmkeyboard-vocab"`) for the Vocabulary tool: lemmas with parts of speech, senses, examples and pronunciation, up to 5 000 words. `langId` is required. Gzip is detected by magic bytes on every import path. The same file the app exports from Settings › Vocabulary. |
@@ -382,6 +432,118 @@ so any common raster format works. Limits: at most 500 entries and 64 MB per arc
 `appVersion` / `appVersionName` record the app build that wrote the file. They are
 informational and import ignores them. Both are optional in a hand-built pack.
 
+### Dynamic sticker packs
+
+A dynamic sticker is drawn on the spot from a template and the words the user
+is typing. A template is a [Lottie](https://lottiefiles.github.io/lottie-docs/)
+animation (an After Effects export as JSON) with at least one text layer for
+those words to go into, plus rules for which messages it suits.
+
+<FileTree>
+
+- everyday.wmdynstickers a ZIP, renamed
+  - pack.json the manifest
+  - templates/
+    - thanks.json a Lottie document
+    - congrats.json
+  - scenes/ optional, the in-app builder's sources
+  - fonts/
+    - DynaPuff-Black.ttf fonts the documents name
+  - images/ pictures the documents use
+
+</FileTree>
+
+```json title="pack.json"
+{
+  "format": "wmkeyboard-dynstickers",
+  "version": 1,
+  "pack": {
+    "id": "everyday",
+    "name": "Everyday Text Stickers",
+    "author": "Some Creator",
+    "version": "1.0.0",
+    "license": "CC0-1.0",
+    "description": "Thanks, congratulations and good morning.",
+    "templates": [
+      {
+        "id": "thanks",
+        "name": "Thanks",
+        "file": "templates/thanks.json",
+        "kind": "sticker",
+        "match": { "phrases": ["thank you", "thanks"], "concepts": ["grateful"] },
+        "altText": "Bouncing thank-you lettering"
+      },
+      {
+        "id": "any",
+        "name": "Speech bubble",
+        "file": "templates/bubble.json",
+        "match": { "generic": true, "maxWords": 4 }
+      }
+    ],
+    "fonts": [{ "family": "DynaPuff", "file": "fonts/DynaPuff-Black.ttf" }]
+  }
+}
+```
+
+Each template entry:
+
+| Field | Notes |
+|---|---|
+| `id` | Unique within the pack. Favourites, the recently sent list and switched-off templates are all kept against `<pack id>/<template id>`, so keep it the same from one version to the next. |
+| `name` | Shown in the panel and read out by a screen reader. Falls back to `id`. |
+| `file` | The Lottie document, a path inside the archive. |
+| `kind` | `sticker` (default) or `meme`. Memes sit apart in the panel and stay out of the suggestion row unless the user asks for them. |
+| `match.phrases` | Messages it is offered for, in any language, matched on the whole message or inside it. |
+| `match.concepts` | Feelings and things (`heart`, `birthday`, `laugh`) matched from the emoji and words around the message. |
+| `match.generic` | Takes any short text. Offered after the templates that matched by meaning. |
+| `match.maxWords` | This template's own cap on words; `0` leaves it to the user's setting. |
+| `slots` | Optional. Leave it out and the slots are read off the document (below). |
+| `altText` | A short description of what the sticker shows. |
+| `poster` | Where the still and the panel picture are taken, as progress `0`…`1`. Below `0` (the default) means the last frame. |
+| `stillOnly` | Sent as a still even though it moves, for a template whose motion is only an entrance. |
+| `renderer` | `auto` (default), `lottie` or `exact`. `auto` lets the user's own setting pick the engine. |
+
+A document needs no manifest entry to say where its text goes. Text layers named
+`_txt_0`, `_txt_1`, … are one slot, and the words are split over them one line each,
+in order. Every other named text layer becomes a slot of its own that the fill sheet
+can reach. Image assets whose `id` starts with `photo` are photo slots, which make
+the template a meme that asks for a picture. A document can carry its own rules in
+`metadata.customProps`, the way template sets made for text stickers do:
+`keyword-map` (phrases, `;`-separated, `*` for any text), `concept-map`,
+`required-lines` (how many `_txt_N` layers the words are split over),
+`lineN-char-min`/`lineN-char-max` and `lineN-font-min`/`lineN-font-max` per line, and
+`alt-text`. An entry that leaves `slots` out has them read off the document, and its
+`match` too when it leaves that out as well. The auto-fit
+fields of a text document (`sz` box, `rs`, `mf`, `xf`) are honoured by both engines.
+
+A document's text finds its font in `fonts[]` by the family it asks for, matched
+against `family` and then against the font file's own name. A family the pack does not
+carry falls back to the user's installed fonts and then to the system's. Pictures are
+looked up by file name under `images/`.
+
+Installing it adds the pack switched on. There is nothing to switch to, so the app asks
+no question afterwards. The pack's id is `pack.id`, lowercased and cut down to
+`a`–`z`, `0`–`9`, `_` and `-` (48 characters at most); a device that already has a pack
+of that id from somewhere else gets the addon's under a suffix. Two addons whose packs
+share an id replace each other, so give each of a pack's `variants` an id of its own. An update is imported
+over the installed pack under the same id, so the user's favourites and switched-off
+templates survive it, and a failed update leaves the old version working. Uninstalling
+removes the pack and everything kept against it.
+
+Two other shapes install as well, because they are how template sets are often
+published. A ZIP with no `pack.json` is read document by document: every `.json` in
+it (gzipped or not) with a text layer is a template, named by its first phrase or its
+file name, and `.ttf`/`.otf` files come along as its fonts, by the family a
+`fonts.xml` beside them names. A dotLottie file is read the same way. A template whose
+file is missing, or a document with no text layer, is left out, and the install says
+how many.
+
+Limits: at most 500 files and 64 MB per archive, 12 MB per file, 600 templates per
+pack and 200 packs on a device. No path in the manifest is ever used outside the
+pack's own folder: one that would land outside it (`..`, an absolute path) is refused.
+The store's [builder](/addons/new/?type=dynamic_stickers) makes a pack from Lottie
+files in the browser.
+
 ### Icon packs
 
 <FileTree>
@@ -426,7 +588,7 @@ answer gives. The four slot groups are:
 | Tools | `tool.<toolbar tool>`, for example `tool.clipboard`, `tool.gif`, `tool.sticker`, `tool.voice` | 72 |
 | Keys | `key.shift`, `key.shift_on`, `key.shift_lock`, `key.caps_lock`, `key.backspace`, `key.forward_delete`, `key.globe`, `key.input_method_picker`, `key.emoji`, `key.arrow_{left,up,down,right}`, `key.tab`, and `key.enter` plus `key.enter_{search,send,go,next,previous,done}` | 21 |
 | Toolbar chrome | `chrome.toolbox`, `chrome.panel_back`, `chrome.suggestions_expand`, `chrome.emoji_shortcut`, `chrome.search_close`, `chrome.incognito`, `chrome.power_saving`, `chrome.show_keys`, `chrome.hide_keys` | 9 |
-| Emoji tabs | `emoji_tab.search`, `emoji_tab.recent`, `emoji_tab.most_used`, and one per category (`smileys`, `people`, `animals`, `nature`, `food`, `travel`, `activities`, `objects`, `symbols`, `flags`) | 13 |
+| Emoji tabs | `emoji_tab.search`, `emoji_tab.recent`, `emoji_tab.most_used`, `emoji_tab.suggested`, `emoji_tab.favourites`, and one per category (`smileys`, `people`, `animals`, `nature`, `food`, `travel`, `activities`, `objects`, `symbols`, `flags`) | 15 |
 
 The Tools row is derived from the app's tool list, so its count grows with
 every new tool. The other three groups are hand-maintained lists in the app.
@@ -522,6 +684,42 @@ app:
 
 The URL is percent-encoded and resolved by the same rules as pasted input
 (§4). **`https` only.**
+
+Most READMEs, chat apps and Markdown renderers refuse to make a
+`wmkeyboard://` link tappable. Write the same link as an `https` address on
+this site's `/open/` page instead, which the app claims as an App Link: on a
+phone with WM Keyboard it opens the app directly, and anywhere else the page
+loads and offers a button.
+
+| Link | Same as |
+|---|---|
+| `https://wmkeyboard.app/open/?repo=<repo URL>` | `wmkeyboard://repo?url=<repo URL>` |
+| `https://wmkeyboard.app/open/?repo=<repo URL>&id=<addonId>` | `wmkeyboard://addon?repo=<repo URL>&id=<addonId>` |
+
+The [link builder](/reference/link-builder/) writes and checks either kind.
+
+### The "Add repository" badge
+
+For the top of a README, next to the store badges people already know:
+
+<img src="/badges/add-repository.png" alt="Add repository to WM Keyboard" height="72" />
+
+Put your repository's address, percent-encoded, after `?repo=`:
+
+```html
+<a href="https://wmkeyboard.app/open/?repo=https%3A%2F%2Fgithub.com%2Fyou%2Fyour-addons"><img src="https://wmkeyboard.app/badges/add-repository.png" alt="Add repository to WM Keyboard" height="72"></a>
+```
+
+Or in Markdown, where there is no `height`:
+
+```md
+[![Add repository to WM Keyboard](https://wmkeyboard.app/badges/add-repository.png)](https://wmkeyboard.app/open/?repo=https%3A%2F%2Fgithub.com%2Fyou%2Fyour-addons)
+```
+
+The image is the size of the Google Play, F-Droid and Obtainium "Get it on"
+badges, margin included, so all of them line up at one `height`. Tapping it
+opens the add-repository dialog with your address filled in; nothing is
+fetched until the user taps **Add**.
 
 :::note[A link is a shortcut, not an install button]
 A link can never install anything or add a repository on its own. It navigates

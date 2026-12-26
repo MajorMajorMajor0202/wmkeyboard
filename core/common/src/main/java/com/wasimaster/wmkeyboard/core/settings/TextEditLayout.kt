@@ -31,6 +31,11 @@ enum class TextEditAction {
     // clipboard trio had always been missing on a key.
     DOC_START, DOC_END, CUT,
 
+    // Issue #665. The other end of the selection becomes the one that moves,
+    // for this selection only: with a word selected to the right, the next
+    // Shift+Left or Shift+Right then changes its left end.
+    SWAP_SELECTION_END,
+
     // Issue #791. Takes the word right behind the caret back out so it can be
     // typed again, and puts it and whatever else its swipe read on the strip.
     // Nothing runs it by default; it is there for a key, a flick or a gesture.
@@ -71,6 +76,11 @@ enum class TextEditAction {
     // Issue #1314. The clipboard typed out key by key rather than pasted: a
     // site that refuses a paste into its login fields takes it as typing.
     TYPE_CLIPBOARD,
+
+    // Issue #1409. The word at or before the caret one case form up (lower →
+    // Title → UPPER) or down (UPPER → Title → lower): what Thumb-Key's shift
+    // arms do when swiped out and back, and an action for any key or flick.
+    CASE_UP, CASE_DOWN,
 }
 
 /**

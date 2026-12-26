@@ -63,6 +63,13 @@ data class SummonButtonSettings(
      * swipe near it goes to the nearest one bound ([flickDirectionOf]).
      */
     val flicks: Map<FlickDirection, FloatingAction> = emptyMap(),
+    /**
+     * How wide a fan of swipes each direction answers to, in degrees, where
+     * set (#1171); the rest take [DEFAULT_FLICK_ANGLE]. See [flickDirectionOf].
+     */
+    val flickAngles: Map<FlickDirection, Int> = emptyMap(),
+    /** How far a swipe from the fixed button goes before it counts, in dp; see [FlickDistanceDpRange]. */
+    val flickDistanceDp: Int = DEFAULT_FLICK_DISTANCE_DP,
     /** The quick menu's slots, in the order they fan out; at most [MAX_FLOATING_MENU_ITEMS]. */
     val menu: List<FloatingAction> = DefaultFloatingMenu,
     /**
@@ -90,6 +97,26 @@ data class SummonButtonSettings(
     val style: FloatingButtonStyle = FloatingButtonStyle.AUTO,
     /** The button's outline, and its slots' (#933). */
     val shape: FloatingButtonShape = FloatingButtonShape.CIRCLE,
+    /**
+     * How far the corners of [shape] are rounded off (#1372), as a percentage
+     * of the most they can be: 0 leaves a pentagon, a star or a square as
+     * pointed as drawn, 100 rounds each corner halfway along its sides. A
+     * circle, an oval, a squircle and a heart have no corners to round. See
+     * [FloatingCornerRoundnessRange].
+     */
+    val cornerRoundness: Int = 0,
+    /**
+     * The quick menu's slots across, in dp (#1372), apart from [sizeDp], the
+     * button's own. Every ring and the swipe guide use it. See
+     * [FloatingMenuItemSizeRange].
+     */
+    val menuItemSizeDp: Int = 52,
+    /**
+     * A press and hold on a quick menu slot whose tool has a floating box
+     * opens it in the box, as a swipe off the slot always does (#1401). Off
+     * by default, when a hold on a slot does nothing more than a tap.
+     */
+    val menuHoldFloats: Boolean = false,
     /**
      * Drawn as a thin pill flat against the side it rests on (#1137), in
      * place of the disc: a few pixels of the screen's edge rather than a
@@ -129,8 +156,20 @@ data class SummonButtonSettings(
     val overKeyboard: Boolean = false,
     /** Leave landscape alone: games and videos, mostly. */
     val hideInLandscape: Boolean = false,
+    /**
+     * Stay on screen while another keyboard is in use, when none of this
+     * keyboard runs: drawn by the system buttons service, and a press brings
+     * WM Keyboard back. Needs that service and Android 11.
+     */
+    val stayAway: Boolean = false,
     /** A tick on a tap, a firmer one when the menu opens or a slot is picked. */
     val haptics: Boolean = true,
+    /**
+     * How long a drop on the cross puts the button away, or the Hide the
+     * button action (Telegram 17339). Until the keyboard next opens or closes
+     * by default, as it always was.
+     */
+    val dropHide: FloatingDropHide = FloatingDropHide.UNTIL_KEYBOARD,
     /**
      * A tap anywhere outside a tool's floating box (#1155) closes it, for a
      * box that comes up for one sum and goes. Kept here, with the button
@@ -151,7 +190,33 @@ data class SummonButtonSettings(
      * leaves to the tool. Off by default.
      */
     val boxHoldToMove: Boolean = false,
+    /**
+     * With [boxGestures], a floating box has no title bar at all (#1373):
+     * the tool fills the card, which moves by a drag on any part of the tool
+     * that does nothing with one, by two fingers, or with [boxHoldToMove] by
+     * a hold. Its see-through button and the double tap that rolls it up go
+     * with the bar; a screen reader still has every job in the box's actions.
+     */
+    val boxHideTitle: Boolean = false,
+    /**
+     * With [boxGestures], a floating box has no outline and no resize grip in
+     * its corner (#1373): two fingers still pinch it bigger or smaller.
+     */
+    val boxHideFrame: Boolean = false,
 )
+
+/** The box's title bar is gone (#1373): only while its gestures stand in for its buttons. */
+val SummonButtonSettings.boxBare: Boolean get() = boxGestures && boxHideTitle
+
+/** The box's outline and resize grip are gone (#1373), as [boxBare] is for its title bar. */
+val SummonButtonSettings.boxFrameless: Boolean get() = boxGestures && boxHideFrame
+
+/**
+ * The button stays tucked half off its edge the whole time (#1370): fixed in
+ * place with [SummonButtonSettings.tuck] on, so it never slides out and back
+ * and is always the same target for a thumb.
+ */
+val SummonButtonSettings.staysTucked: Boolean get() = docked && tucks
 
 /** What a tap does with the keyboard up or down. */
 fun SummonButtonSettings.tapFor(keyboardUp: Boolean): FloatingAction =
@@ -173,10 +238,17 @@ val SummonButtonSettings.activeFlicks: Map<FlickDirection, FloatingAction>
 fun SummonButtonSettings.usesAskAi(): Boolean =
     FloatingAction.AskAi in gestureActions() || FloatingAction.AskAi in opensMenuItems()
 
-/** Whether any of the button's gestures, or its quick menu, reads the screen: Ask AI, or Look up (#765). */
+/** Whether any of the button's gestures, or its quick menu, translates the screen (#1592). */
+fun SummonButtonSettings.translatesScreen(): Boolean =
+    FloatingAction.TranslateScreen in gestureActions() || FloatingAction.TranslateScreen in opensMenuItems()
+
+/**
+ * Whether any of the button's gestures, or its quick menu, reads the screen:
+ * Ask AI, Look up (#765), or Translate the screen (#1592).
+ */
 fun SummonButtonSettings.readsScreen(): Boolean {
     val bound = gestureActions() + opensMenuItems()
-    return FloatingAction.AskAi in bound || FloatingAction.LookUp in bound
+    return FloatingAction.AskAi in bound || FloatingAction.LookUp in bound || FloatingAction.TranslateScreen in bound
 }
 
 /**
@@ -186,7 +258,8 @@ fun SummonButtonSettings.readsScreen(): Boolean {
  */
 fun SummonButtonSettings.pressesSystemButtons(): Boolean =
     (gestureActions() + opensMenuItems()).any {
-        it is FloatingAction.System || it == FloatingAction.Tool(ToolbarTool.SCREENSHOT)
+        it is FloatingAction.System || it == FloatingAction.Tool(ToolbarTool.SCREENSHOT) ||
+            (it is FloatingAction.Tool && it.tool in SystemButtonTools)
     }
 
 /** Whether any of the button's gestures, or its quick menu, cycles the ringer (#1326), which wants Do Not Disturb access for silent. */
@@ -218,11 +291,29 @@ fun SummonButtonSettings.ringOf(action: FloatingAction): List<FloatingAction>? =
     else -> null
 }
 
-/** Whether the button sits over the keys while the keyboard is up (#926), as set. */
-val SummonButtonSettings.floatsOverKeyboard: Boolean get() = whileTyping && overKeyboard
+/**
+ * Whether the button sits over the keys while the keyboard is up (#926), as
+ * set, or because it is fixed in place: a fixed button stays exactly where it
+ * was put whatever opens under it, rather than being lifted clear of the keys.
+ */
+val SummonButtonSettings.floatsOverKeyboard: Boolean get() = whileTyping && (overKeyboard || docked)
 
 /** The pill's touch area across, in dp (#1137): as set, but never thinner than the pill. */
 val SummonButtonSettings.pillTouchWidthDp: Int get() = maxOf(pillTouchDp, pillThicknessDp)
 
 /** Tucking slides half the disc off the edge; a pill is already against it (#1137). */
 val SummonButtonSettings.tucks: Boolean get() = tuck && !edgePill
+
+/**
+ * What a drop on the floating button's cross does ([SummonButtonSettings.dropHide]):
+ * hides it until the keyboard next opens or closes, for [seconds], or turns
+ * the button off.
+ */
+enum class FloatingDropHide(val seconds: Int) {
+    UNTIL_KEYBOARD(0),
+    SECONDS_15(15),
+    SECONDS_30(30),
+    MINUTE_1(60),
+    MINUTES_5(300),
+    TURN_OFF(0),
+}

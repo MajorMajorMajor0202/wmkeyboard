@@ -44,7 +44,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,9 +59,11 @@ import com.wasimaster.wmkeyboard.core.clock.ClockTab
 import com.wasimaster.wmkeyboard.core.icons.IconSlots
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.FocusRegion
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
+import com.wasimaster.wmkeyboard.ime.PermissionBars
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.clock.ClockAction
 import com.wasimaster.wmkeyboard.ime.clock.ClockCallbacks
@@ -75,7 +76,6 @@ import com.wasimaster.wmkeyboard.ime.ui.IconHint
 import com.wasimaster.wmkeyboard.ime.ui.LocalKbTheme
 import com.wasimaster.wmkeyboard.ime.ui.PanelFocusTarget
 import com.wasimaster.wmkeyboard.ime.ui.PanelUndoBar
-import com.wasimaster.wmkeyboard.ime.ui.SearchQueryText
 import com.wasimaster.wmkeyboard.ime.ui.ToolCircle
 import com.wasimaster.wmkeyboard.ime.ui.ToolPanelChip
 import com.wasimaster.wmkeyboard.ime.ui.cardShape
@@ -90,15 +90,23 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.State
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import com.wasimaster.wmkeyboard.ime.ui.LocalKeyPressFeedback
+import com.wasimaster.wmkeyboard.ime.ui.kit.LocalPanelHeader
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelField
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderGap
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelMetrics
 import com.wasimaster.wmkeyboard.ime.ui.kit.kitSpringGentle
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelHeaderField
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelTabHeight
 import com.wasimaster.wmkeyboard.ime.ui.kit.pressScale
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -246,7 +254,9 @@ private fun RowScope.TabsHeader(state: KeyboardUiState, ui: ClockUi, act: (Clock
     Box(
         Modifier
             .weight(1f)
-            .horizontalScroll(scroll),
+            .padding(end = LocalPanelHeader.current.gap)
+            .horizontalScroll(scroll)
+            .padding(start = LocalPanelHeader.current.lead),
     ) {
         // The grounds: each chip's own fill, under everything.
         for (i in tabs.indices) {
@@ -278,9 +288,8 @@ private fun RowScope.TabsHeader(state: KeyboardUiState, ui: ClockUi, act: (Clock
         // The chips themselves: clear, with their words, dot and count.
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(PanelMetrics.ChipGap),
         ) {
-            Spacer(Modifier.width(2.dp))
             tabs.forEachIndexed { i, tab ->
                 val badge = when (tab) {
                     ClockTab.TIMERS -> ui.data.timers.size
@@ -303,7 +312,6 @@ private fun RowScope.TabsHeader(state: KeyboardUiState, ui: ClockUi, act: (Clock
                     onClick = { act(ClockAction.Tab(tab)) },
                 )
             }
-            Spacer(Modifier.width(2.dp))
         }
     }
     ToolCircle(
@@ -356,7 +364,8 @@ private fun TabChip(
                 feedback()
                 onClick()
             }
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .heightIn(min = panelTabHeight())
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (live) {
@@ -385,7 +394,6 @@ private fun TabChip(
 @Composable
 private fun RowScope.TypingHeader(entry: ClockTextEntry, act: (ClockAction) -> Unit) {
     val kb = LocalKbTheme.current
-    val shape = kb.cardShape()
     val placeholder = stringResource(
         when (entry.field) {
             ClockTextField.SEARCH -> R.string.ime_clock_search_hint
@@ -397,31 +405,18 @@ private fun RowScope.TypingHeader(entry: ClockTextEntry, act: (ClockAction) -> U
             ClockTextField.DATE -> R.string.ime_clock_date_hint
         },
     )
-    Row(
-        modifier = Modifier
-            .weight(1f)
-            .padding(start = 6.dp, end = 4.dp)
-            .clip(shape)
-            .frostGlass(kb, shape, FrostSurface.CHIPS)
-            .background(kb.chip)
-            .chipBorder(kb, shape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SearchQueryText(
-            query = entry.text,
-            placeholder = placeholder,
-            active = true,
-            textColor = kb.suggestionText,
-            placeholderColor = kb.secondaryText,
-            fontSize = 13.sp,
-            modifier = Modifier.weight(1f),
-        )
-    }
+    PanelField(
+        query = entry.text,
+        placeholder = placeholder,
+        active = true,
+        textColor = kb.suggestionText,
+        placeholderColor = kb.secondaryText,
+        modifier = panelHeaderField(),
+    )
     ToolPanelChip(stringResource(R.string.ime_clock_done), selected = true) {
         act(if (entry.field == ClockTextField.SEARCH) ClockAction.SearchClose else ClockAction.TextDone)
     }
-    Spacer(Modifier.width(4.dp))
+    PanelHeaderGap()
 }
 
 private fun tabLabel(tab: ClockTab): Int = when (tab) {
@@ -582,9 +577,29 @@ internal fun RoundButton(
     }
 }
 
-/** A one-line notice with an action, for the grants an alarm wants. */
+/**
+ * A tool's request for a permission or grant as a [Banner] with a "Don't ask
+ * again" under its action (#1718). Once that is pressed the bar [id] (one of
+ * [PermissionBars]' ids) stays away, here and everywhere else it would show,
+ * until Settings > Tools brings the bars back.
+ */
 @Composable
-internal fun Banner(text: String, action: String, onAction: () -> Unit) {
+internal fun PermissionBanner(id: String, text: String, action: String, onAction: () -> Unit) {
+    val context = LocalContext.current
+    if (id in PermissionBars.quiet(context)) return
+    Banner(text, action, onNeverAsk = { PermissionBars.silence(context, id) }, onAction = onAction)
+}
+
+/** Whether the permission bar [id] was told not to ask again (#1718). */
+@Composable
+internal fun permissionBarQuiet(id: String): Boolean = id in PermissionBars.quiet(LocalContext.current)
+
+/**
+ * A one-line notice with an action, for the grants an alarm wants. With
+ * [onNeverAsk] it also offers "Don't ask again" under the action.
+ */
+@Composable
+internal fun Banner(text: String, action: String, onNeverAsk: (() -> Unit)? = null, onAction: () -> Unit) {
     val kb = LocalKbTheme.current
     val shape = kb.cardShape()
     Row(
@@ -607,7 +622,22 @@ internal fun Banner(text: String, action: String, onAction: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.width(8.dp))
-        Text(action, color = kb.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        if (onNeverAsk == null) {
+            Text(action, color = kb.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        } else {
+            Column(horizontalAlignment = Alignment.End) {
+                Text(action, color = kb.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    stringResource(R.string.ime_permission_never_ask),
+                    color = kb.secondaryText,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clickable(onClick = onNeverAsk)
+                        .padding(top = 2.dp),
+                )
+            }
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 package com.wasimaster.wmkeyboard.app
 
 import com.wasimaster.wmkeyboard.core.plugins.InstalledPlugin
+import com.wasimaster.wmkeyboard.core.plugins.PluginFile
 import com.wasimaster.wmkeyboard.core.plugins.PluginManifest
 import com.wasimaster.wmkeyboard.core.plugins.PluginManifestCodec
 import com.wasimaster.wmkeyboard.core.plugins.PluginStore
@@ -61,7 +62,10 @@ class PluginIdeStateTest {
 
     @Test
     fun `the blank plugin runs and draws its counter`() {
-        val ui = PluginThumbnail.render(InstalledPlugin(id = "my.counter", name = "Counter", version = "0.1.0"), BLANK_PLUGIN_SCRIPT)
+        val ui = PluginThumbnail.render(
+            InstalledPlugin(id = "my.counter", name = "Counter", version = "0.1.0", apiVersion = PluginManifestCodec.PACKAGE_API),
+            BLANK_PLUGIN_SCRIPT,
+        )
         val column = ui!!.root.single() as PluginWidget.Column
         assertEquals("Pressed 0 times", (column.children.first() as PluginWidget.Label).text)
         assertTrue(column.children.any { it is PluginWidget.Button && it.id == "add" && it.primary })
@@ -98,8 +102,17 @@ class PluginIdeStateTest {
     @Test
     fun `install refuses a script larger than an import would take`() {
         val (_, ide) = setUp()
-        val huge = "# " + "x".repeat(260 * 1024)
-        assertTrue(ide.publish(huge) is PublishOutcome.Invalid)
+        val huge = "# " + "x".repeat(PluginFile.MAX_SCRIPT_BYTES)
+        assertEquals(
+            PublishOutcome.Invalid(
+                PluginText.of(
+                    PluginsR.string.core_plugins_reject_script_too_large,
+                    "Counter",
+                    PluginFile.MAX_SCRIPT_BYTES / 1024,
+                ),
+            ),
+            ide.publish(huge),
+        )
         assertTrue(store.plugins().isEmpty())
     }
 

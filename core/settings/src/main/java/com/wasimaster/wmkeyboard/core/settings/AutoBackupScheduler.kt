@@ -29,6 +29,9 @@ object AutoBackupScheduler {
     /** The frequent schedule's periodic job (#970), beside the main one. */
     private const val JOB_ID_FREQUENT = 20261027
 
+    /** The one-off catch-up run [syncJob] asks for when the main job had gone missing. */
+    private const val JOB_ID_CATCH_UP = 20261208
+
     /** The one-off run [runExport] asks for. */
     private const val JOB_ID_EXPORT = 20261102
 
@@ -59,6 +62,16 @@ object AutoBackupScheduler {
     const val SERVICE_CLASS = "com.wasimaster.wmkeyboard.app.AutoBackupJobService"
 
     private const val HOUR_MS = 60L * 60L * 1000L
+
+    /**
+     * How early in its period a periodic job may fire (#1471). Left to the
+     * platform, the window was the whole period: a 12-hour job could fire an
+     * hour after the last backup, find it not due and skip, and do the same
+     * the next period. An eighth of the period, never under five minutes, and
+     * the run takes a copy that is due within it ([AutoBackupRunner.isDue]).
+     */
+    fun flexMs(intervalHours: Int): Long =
+        (intervalHours.coerceAtLeast(1) * HOUR_MS / 8).coerceAtLeast(5L * 60L * 1000L)
 
     /** Retry delay after a failure the job asked to have retried. */
     private const val BACKOFF_MS = 30L * 60L * 1000L
@@ -187,6 +200,7 @@ object AutoBackupScheduler {
         // see — the worst shape a settings bug takes.
         if (pending != null &&
             pending.intervalMillis == intervalMs &&
+            pending.flexMillis == flexMs(intervalHours) &&
             pending.isRequireCharging == jobRequiresCharging(settings) &&
             pending.networkType == networkType
         ) {
@@ -194,7 +208,7 @@ object AutoBackupScheduler {
         }
 
         val job = JobInfo.Builder(id, ComponentName(context.packageName, SERVICE_CLASS))
-            .setPeriodic(intervalMs)
+            .setPeriodic(intervalMs, flexMs(intervalHours))
             // Deliberately without `setRequiresDeviceIdle`. Idle plus charging
             // is what makes the platform's own backups so hard to predict, and
             // the work here is a few seconds of file copying.
@@ -206,5 +220,25 @@ object AutoBackupScheduler {
             }
             .build()
         runCatching { scheduler.schedule(job) }
+        // No job at all means the old one went with a restart or a force stop,
+        // and a fresh periodic job waits most of a period before its first
+        // run. A copy already overdue then waited that long again, and a phone
+        // that restarts itself every night (Samsung's auto restart) never got
+        // one (#1746). One run as soon as the conditions allow; it is not
+        // forced, so it writes only where a copy is due.
+        if (pending == null && !frequent && overdue(settings, System.currentTimeMillis())) {
+            runCatching {
+                val catchUp = JobInfo.Builder(JOB_ID_CATCH_UP, ComponentName(context.packageName, SERVICE_CLASS))
+                    .setRequiresCharging(jobRequiresCharging(settings))
+                    .setRequiredNetworkType(networkType)
+                    .setBackoffCriteria(BACKOFF_MS, JobInfo.BACKOFF_POLICY_LINEAR)
+                    .build()
+                scheduler.schedule(catchUp)
+            }
+        }
     }
+
+    /** Whether some location is due a copy now and nothing holds the backup back. */
+    internal fun overdue(settings: AutoBackupSettings, nowMs: Long): Boolean =
+        !settings.paused(nowMs) && settings.backupTargets.any { AutoBackupRunner.isDue(settings, it, nowMs) }
 }

@@ -1,7 +1,9 @@
 package com.wasimaster.wmkeyboard.ime.ui
 
 import android.content.Context
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -22,13 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Refresh
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,8 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,6 +62,8 @@ import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
 import com.wasimaster.wmkeyboard.ime.PwSettingAction
 import com.wasimaster.wmkeyboard.ime.R
+import com.wasimaster.wmkeyboard.ime.ui.kit.KitIconButton
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelFieldBox
 import java.security.SecureRandom
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
@@ -81,7 +80,7 @@ import kotlinx.coroutines.withContext
  * the APK when dictionaries went binary, and the failed open read as an empty
  * list: the passphrase tab showed "…" and 0 bits, and refresh did nothing.
  */
-private object PassphraseWords {
+internal object PassphraseWords {
     @Volatile private var cached: List<String>? = null
 
     suspend fun load(context: Context): List<String> = cached ?: withContext(Dispatchers.IO) {
@@ -253,21 +252,14 @@ internal fun PasswordPanel(
                     modifier = Modifier.weight(1f),
                 )
             }
-            IconHint(stringResource(R.string.ime_password_regenerate_desc)) {
-                IconButton(
-                    onClick = { regenerateKey++ },
-                    modifier = Modifier
-                        .size(30.dp)
-                        .focusRing(focusedAction == 0, CircleShape),
-                ) {
-                    Icon(
-                        Icons.Outlined.Refresh,
-                        contentDescription = stringResource(R.string.ime_password_regenerate_desc),
-                        tint = kb.accent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+            KitIconButton(
+                Icons.Outlined.Refresh,
+                stringResource(R.string.ime_password_regenerate_desc),
+                onClick = { regenerateKey++ },
+                size = 30.dp,
+                tint = kb.accent,
+                focused = focusedAction == 0,
+            )
             Spacer(Modifier.width(4.dp))
             ToolPanelChip(
                 stringResource(CommonR.string.common_copy),
@@ -506,10 +498,11 @@ internal fun QrGeneratorPanel(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .panelFieldBox()
                 .clip(RoundedCornerShape(18.dp))
                 .frostGlass(kb, RoundedCornerShape(18.dp), FrostSurface.CHIPS)
                 .background(kb.chip)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SearchQueryText(

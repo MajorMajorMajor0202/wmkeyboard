@@ -50,8 +50,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -86,6 +84,8 @@ import com.wasimaster.wmkeyboard.core.location.SavedPlace
 import com.wasimaster.wmkeyboard.core.settings.LocationSettings
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.FocusRegion
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
@@ -107,6 +107,8 @@ import kotlin.math.max
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import com.wasimaster.wmkeyboard.common.R as CommonR
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderChips
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelMetrics
 
 /** What the Location panel hands back (#350); one bundle, see [ToolHoldCallbacks]. */
 data class LocationCallbacks(
@@ -204,14 +206,7 @@ private fun RowScope.Header(
     precision: LocationPrecision,
     callbacks: LocationCallbacks,
 ) {
-    Row(
-        modifier = Modifier
-            .weight(1f)
-            .horizontalScroll(rememberScrollState()),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Spacer(Modifier.width(2.dp))
+    PanelHeaderChips {
         ToolPanelChip(
             stringResource(R.string.ime_location_tab_here),
             selected = ui.tab == LocationTab.HERE,
@@ -239,7 +234,6 @@ private fun RowScope.Header(
             selected = precision != LocationPrecision.EXACT,
             modifier = Modifier.semantics { contentDescription = precisionDescription },
         ) { callbacks.onPrecision() }
-        Spacer(Modifier.width(2.dp))
     }
     ToolCircle(
         slot = IconSlots.forTool(ToolbarTool.SETTINGS),
@@ -629,7 +623,7 @@ private fun PrimaryButton(
     val shape = kb.chipShape()
     Row(
         modifier = modifier
-            .height(38.dp)
+            .height(PanelMetrics.Action)
             .clip(shape)
             .frostGlass(kb, shape, FrostSurface.CHIPS)
             .background(kb.chipActive)
@@ -654,7 +648,7 @@ private fun ActionIcon(icon: ImageVector, description: String, focused: Boolean,
     IconHint(description) {
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(PanelMetrics.Action)
                 .clip(shape)
                 .frostGlass(kb, shape, FrostSurface.CHIPS)
                 .background(kb.chip)

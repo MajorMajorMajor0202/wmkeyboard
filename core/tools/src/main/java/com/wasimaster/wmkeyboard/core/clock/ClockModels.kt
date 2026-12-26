@@ -52,8 +52,9 @@ data class ClockData(
  * One alarm.
  *
  * [days] is a bit set, Monday in bit 0 to Sunday in bit 6 (see [Weekdays]). An
- * alarm with no days rings once, at the next [hour]:[minute], and turns itself
- * off after it has rung, the way every phone's clock behaves.
+ * alarm with no days rings once, at the next [hour]:[minute], or on its
+ * [date], and turns itself off after it has rung, the way every phone's clock
+ * behaves.
  */
 @Serializable
 data class Alarm(
@@ -64,8 +65,8 @@ data class Alarm(
     val label: String = "",
     val enabled: Boolean = true,
     /**
-     * A ringtone URI. Null rings the system's default alarm sound; an empty
-     * string rings nothing and only vibrates.
+     * The address of a sound, the phone's or a file's (#1791). Null rings the
+     * tool's alarm sound; an empty string rings nothing and only vibrates.
      */
     val sound: String? = null,
     val vibrate: Boolean = true,
@@ -87,8 +88,15 @@ data class Alarm(
      * [ClockConfig.autoSnoozes] counts it. -1 takes the tool's setting.
      */
     val autoSnoozes: Int = -1,
+    /**
+     * The one calendar day this alarm rings on (#1733), as days since
+     * 1970-01-01 ([LocalDay.epochDay]); null rings on [days], or with none at
+     * the next [hour]:[minute]. A dated alarm has no [days] and turns itself
+     * off once it has rung, as any one-off does.
+     */
+    val date: Long? = null,
 ) {
-    val repeats: Boolean get() = days != 0
+    val repeats: Boolean get() = days != 0 && date == null
 }
 
 /** A duration the user keeps reaching for: tea, eggs, a plank. */
@@ -248,4 +256,14 @@ object Weekdays {
     fun has(days: Int, isoIndex: Int): Boolean = days and (1 shl isoIndex) != 0
 
     fun toggle(days: Int, isoIndex: Int): Int = days xor (1 shl isoIndex)
+
+    /**
+     * The ISO indices in the order a week is drawn, from [weekStart] on (#1717):
+     * 0 = Sunday to 6 = Saturday, as the calendar tool's First day of the week
+     * counts them.
+     */
+    fun order(weekStart: Int): List<Int> {
+        val first = isoIndex(Math.floorMod(weekStart, 7) + 1)
+        return (0 until 7).map { (first + it) % 7 }
+    }
 }

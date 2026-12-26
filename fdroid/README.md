@@ -222,7 +222,7 @@ handwriting recogniser, at a pinned commit, four C++ files and CMake) into
 `core/intelligence/src/zinnia/jniLibs`. It is what reads Chinese and
 Japanese handwriting in this build, which has no ML Kit; the next entry's
 `scandelete` needs that path added, and the copy of the recipe here already
-has it. The models it reads (the Tegaki project's, LGPL 2.1) are not in the
+has it. The models it reads (the Tegaki project's and our own trained on its data, LGPL 2.1) are not in the
 APK or the library: they are CJK pack downloads from the data repository.
 
 From the release after 0.6.2 the script also builds `native/divvunspell-jni`
@@ -267,6 +267,48 @@ same opt-in. The next entry's `scandelete` needs that path added. The
 Finnish dictionary (voikko-fi, GPL 2+) is not in the APK or the library
 either: the phone downloads it from the data repository, where it sits
 beside the source tarball it is built from.
+
+The script also builds `native/lipi-jni` (vidyut-lipi 0.2.0, MIT, from
+crates.io, with a JNI bridge) into `core/language/src/lipi/jniLibs`: the
+converter between Indic scripts and IAST and the other romanisations, behind
+Convert script and Sanskrit's Write in another script. It is a plain Rust
+crate like Harper, every dependency from crates.io at the version `Cargo.lock`
+pins, with no C code and no data fetched. The next entry's `scandelete` needs
+that path added; the copy of the recipe here already has it.
+
+The script also builds `native/numbat-jni` (Numbat 1.24, MIT OR Apache-2.0,
+the `numbat` crate from crates.io, with a JNI bridge) into
+`core/tools/src/numbat/jniLibs`: the calculator language behind sums with
+units in the calculator tool and the calculator chip. A plain Rust crate like
+Harper, every dependency at the version `Cargo.lock` pins, no C code and no
+data fetched. The next entry's `scandelete` needs that path added too; the
+copy of the recipe here already has it.
+
+The script also builds `native/chewing-jni` (libchewing 0.13.1, the
+`chewing` crate from crates.io, LGPL-2.1-or-later, with a JNI bridge) into
+`core/input/src/chewing/jniLibs`: the optional Chewing engine for Zhuyin. A
+plain Rust crate like Harper, every dependency at the version `Cargo.lock`
+pins, no C code. Its dictionary is not in the APK or the library: it is a CJK
+pack download, compiled from libchewing-data by the same crate
+(`build.sh --data`). The next entry's `scandelete` needs that path added; the
+copy of the recipe here already has it.
+
+The script also builds `native/webp-jni` (libwebp 1.6.0 at a pinned commit:
+its encoder and libwebpmux, static, with a JNI bridge, CMake) into
+`core/content/src/main/jniLibs`: the encoder for animated WebP stickers, which
+every build carries in its APK. Every upstream tool is off, and the pinned tag
+is the only download. The next entry's `scandelete` needs that path added; the
+copy of the recipe here already has it.
+
+The script also builds `native/skottie-jni` (Skia's Skottie at a pinned commit
+of the `chrome/m158` branch, with the one fix in `patches/`, CPU only, static)
+into `core/content/src/skottie/jniLibs`: the player for imported sticker
+templates that use Skottie's own text extensions. It is pinned for download
+like the other optional libraries. Beside Skia the script fetches only the ten
+third-party trees the build uses, each at the commit Skia's `DEPS` names. It
+builds gn from source too, at the revision in Skia's `bin/fetch-gn`, so no
+prebuilt binary takes part. The next entry's `scandelete` needs that path
+added too; the copy of the recipe here already has it.
 
 The reproducible build is what makes this delicate. The reference APK carries
 these libraries too, so F-Droid's copies must come out byte for byte the same
@@ -357,8 +399,10 @@ does not read build logic, so it flags strings this build never resolves:
   repository (`feature/ime/libs/googlehome` holds only a README and a
   `.gitignore`), so the `if` around the block is always false on their
   builder, but the scanner reads `maven { url = ... }` and fails on an
-  unknown repository. The `sed` deletes from the `val` line to the `if`'s
-  closing brace, the first line that is eight spaces and a `}`. The same
+  unknown repository. The `sed` deletes from the `val` line to the brace that
+  closes the `run` block under it, the first line that is eight spaces and a
+  `}`. The BOOX repository (from 0.6.9) is inside the same block, so the same
+  `sed` takes it out; a new optional repository belongs there too. The same
   path came out of `scandelete`, where fdroidserver fails on a path with
   nothing to delete.
 * `libs.play.app.update`, `libs.play.feature.delivery` and
@@ -380,8 +424,15 @@ does not read build logic, so it flags strings this build never resolves:
   brace, the first line that is eight spaces and a `}`. Comments and the
   Google Home folder path still mention both names; the scanner reads only
   dependency declarations, so they pass.
+* LiteRT (from 0.6.8). The scanner's Google Play Core rule flags version 2 of
+  `com.google.ai.edge.litert:litert`, which the other builds use from 0.6.8.
+  F-Droid's build has no LiteRT: the dependency is inside
+  `if (!playStoreChannel && googleSdks)` in `:core:content`,
+  `:core:intelligence` and `:core:voice`, and in the Play-only
+  `:feature:litert`. Each one carries an `exclude` block, so the `sed` deletes
+  from its line to the first line that is only a `}`.
 
-The same release replaced `scandelete`: the `src/full` paths went with the
+0.6.3 also replaced `scandelete`: the `src/full` paths went with the
 flavour, and fdroidserver fails on a listed path that does not exist, so the
 list is now `feature/llm/src/main/jniLibs`, `native/whistle-jni/prebuilt`,
 `feature/llamagpu/src/main/jniLibs` (Play-only stubs, see its `stub/stub.c`) and

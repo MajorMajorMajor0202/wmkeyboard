@@ -80,6 +80,21 @@ class CurrentLayoutTest {
     }
 
     /**
+     * The Bottom row preset is drawn over the letters only, so the symbols
+     * pages keep their own row until they are told to take the letters' (#1430).
+     */
+    @Test
+    fun `the symbols page takes the letters' preset only when asked`() {
+        val base = plain().let { it.copy(bottomRow = it.bottomRow.copy(preset = BottomRowPreset.MINIMAL)) }
+        fun symbolsRow(settings: KeyboardSettings) =
+            currentLayout(state(settings = settings).copy(layoutMode = LayoutMode.SYMBOLS)).rows.last().map { it.action }
+        val own = BuiltInLayouts.QWERTY.compile(LayoutLayer.SYMBOLS).rows.last().map { it.action }
+        assertEquals(own, symbolsRow(base))
+        val on = base.copy(layoutBehavior = base.layoutBehavior.copy(lettersRowsOnSymbols = true))
+        assertEquals(listOf(KeyAction.Letters, KeyAction.Space, KeyAction.Enter), symbolsRow(on))
+    }
+
+    /**
      * The hold shortcut is an ordinary popup entry, after the accents the key
      * already had — and entry 0, the one a plain hold commits, is still the
      * accent it has always been.
@@ -579,19 +594,43 @@ class CurrentLayoutTest {
         assertEquals(shared.map { it.width }, drawn.map { it.width })
     }
 
-    /** Issue #420: a layer laid out by hand in the editor is past every bottom-row setting. */
+    /**
+     * Issue #420: a layer laid out by hand in the editor is past every
+     * bottom-row setting that moves keys. The 🌐 key here stays a 🌐 key
+     * because "Emoji key instead of 🌐" is off.
+     */
     @Test
     fun `a layer laid out by hand is drawn as it is stored`() {
-        val qwerty = BuiltInLayouts.QWERTY
-        val letters = requireNotNull(qwerty.layer(LayoutLayer.LETTERS))
-        val spec = qwerty.copy(
-            layers = qwerty.layers + (LayoutLayer.LETTERS.key to letters.copy(bottomRowAsLaidOut = true)),
-        )
-        val s = state(spec = spec, settings = KeyboardSettings(showGlobeKey = false, commaAsEmoji = true))
+        val s = state(spec = laidOutQwerty(), settings = KeyboardSettings(globeAsEmoji = false))
         val stored = s.layouts.letters.rows.last()
         val drawn = currentLayout(s).rows.last()
         assertEquals(stored.map { it.label to it.action }, drawn.map { it.label to it.action })
         assertEquals(stored.map { it.width }, drawn.map { it.width })
+    }
+
+    /**
+     * The emoji settings still reach a layer laid out by hand, in the key's own
+     * seat (Telegram, 2026-11-27): they used to do nothing on any layout that
+     * had ever had a bottom-row key edited.
+     */
+    @Test
+    fun `a layer laid out by hand still takes the emoji key in the globe's seat`() {
+        val s = state(spec = laidOutQwerty(), settings = KeyboardSettings(globeAsEmoji = true))
+        val stored = s.layouts.letters.rows.last()
+        val drawn = currentLayout(s).rows.last()
+        val globeAt = stored.indexOfFirst { it.action == KeyAction.LanguageSwitch }
+        assertTrue("QWERTY's bottom row has a 🌐 key", globeAt >= 0)
+        assertEquals(KeyAction.Emoji, drawn[globeAt].action)
+        assertEquals(stored.map { it.width }, drawn.map { it.width })
+        assertEquals(stored.size, drawn.size)
+    }
+
+    private fun laidOutQwerty(): com.wasimaster.wmkeyboard.core.layout.LayoutSpec {
+        val qwerty = BuiltInLayouts.QWERTY
+        val letters = requireNotNull(qwerty.layer(LayoutLayer.LETTERS))
+        return qwerty.copy(
+            layers = qwerty.layers + (LayoutLayer.LETTERS.key to letters.copy(bottomRowAsLaidOut = true)),
+        )
     }
 
     /**
@@ -611,6 +650,30 @@ class CurrentLayoutTest {
         assertNull("the accents must survive it", c.clipboardAction)
         assertTrue("the key's own accents come first", c.longPress.isNotEmpty())
         assertTrue(c.opensAlternatesPopup())
+    }
+
+    /**
+     * Gboard-style multilingual holds: with Turkish enabled next to English,
+     * the English QWERTY's g holds ğ and its s holds ş, appended after what the
+     * layout already listed, so the hint in front stays put. Off, nothing joins.
+     */
+    @Test
+    fun `other enabled languages add their letters to the holds`() {
+        val languages = listOf(LanguageRegistry.byId("en"), LanguageRegistry.byId("tr"))
+        fun hold(on: Boolean, label: String) = currentLayout(
+            state(
+                settings = KeyboardSettings(enabledLanguages = languages).let {
+                    it.copy(layoutBehavior = it.layoutBehavior.copy(otherLanguagesLetters = on))
+                },
+            ),
+        ).keys().first { it.label == label }.longPress
+
+        val g = hold(true, "g")
+        assertEquals("&", g.first())
+        assertTrue(g.contains("ğ"))
+        assertTrue(hold(true, "s").contains("ş"))
+        assertTrue(hold(true, "i").contains("ı"))
+        assertTrue(!hold(false, "g").contains("ğ"))
     }
 
     /** Each toggle lands its action on the matching key, including Z/Y. */
@@ -854,6 +917,24 @@ class CurrentLayoutTest {
         assertEquals("?", asked.longPress.first())
     }
 
+    /** Issue #1558: the symbols page's comma and semicolon are the script's own. */
+    @Test
+    fun `an arabic-script symbols page types its own comma and semicolon`() {
+        val s = state(settings = plain())
+            .copy(script = ScriptRegistry[ScriptId.ARABIC], layoutMode = LayoutMode.SYMBOLS)
+        val keys = currentLayout(s).keys()
+        assertEquals(",", keys.first { (it.output ?: it.label) == "،" }.longPress.first())
+        assertEquals(";", keys.first { (it.output ?: it.label) == "؛" }.longPress.first())
+    }
+
+    /** An address field keeps ASCII: the comma there is a URL's. */
+    @Test
+    fun `an arabic-script address field keeps the ascii comma`() {
+        val s = state(fieldKind = FieldKind.URI, settings = plain())
+            .copy(script = ScriptRegistry[ScriptId.ARABIC], layoutMode = LayoutMode.SYMBOLS)
+        assertTrue(currentLayout(s).keys().any { (it.output ?: it.label) == "," })
+    }
+
     /** A letters key that typed ? counts as ؟ to hand, so nothing is lifted. */
     @Test
     fun `a swapped question key keeps the period popup as laid out`() {
@@ -875,6 +956,10 @@ class CurrentLayoutTest {
         assertEquals("\u25CC\u064E", visibleAlternate("\u064E"))
         assertEquals("ب\u064E", visibleAlternate("ب\u064E"))
         assertEquals("ZWNJ", visibleAlternate("\u200C"))
+        // A SignWriting hand draws larger than a letter in a popup.
+        assertEquals(1f, alternateGlyphScale("a"))
+        assertTrue(alternateGlyphScale("\uD836\uDC00") > 1f)
+        assertEquals(listOf("LRI", "RLI", "FSI", "PDI"), listOf("\u2066", "\u2067", "\u2068", "\u2069").map(::visibleAlternate))
     }
 
     /** The same fix for every other language whose layout buried "?" there. */

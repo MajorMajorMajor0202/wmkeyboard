@@ -2,6 +2,7 @@ package com.wasimaster.wmkeyboard.app
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import com.wasimaster.wmkeyboard.core.settings.TopBarButton
 import com.wasimaster.wmkeyboard.app.share.ShareSheetRoute
 import android.os.Build
 import android.view.HapticFeedbackConstants
@@ -39,6 +40,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -79,6 +84,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import com.wasimaster.wmkeyboard.core.settings.SettingsDepth
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import androidx.compose.material3.Text
@@ -128,19 +134,21 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -388,9 +396,12 @@ internal val SettingsRouteColors: Map<String, Color> = mapOf(
     "languages" to Color(0xFF66BB6A),
     "appearance" to Color(0xFFEC407A),
     "appearance/keys" to Color(0xFFEC407A),
+    "appearance/animations" to Color(0xFFEC407A),
     "appearance/toolbar" to Color(0xFFEC407A),
     "appearance/toolbox" to Color(0xFFEC407A),
+    "appearance/toolbox/arrange" to Color(0xFFEC407A),
     "themes" to Color(0xFFEC407A),
+    "themes/modes" to Color(0xFFEC407A),
     "photos" to Color(0xFF00ACC1),
     "photo_browse" to Color(0xFF00ACC1),
     "photo_library" to Color(0xFF00ACC1),
@@ -401,6 +412,10 @@ internal val SettingsRouteColors: Map<String, Color> = mapOf(
     "layout/size" to Color(0xFF5C6BC0),
     "layout/onehanded" to Color(0xFF5C6BC0),
     "layout/panels" to Color(0xFF5C6BC0),
+    "layout/numberrow" to Color(0xFF5C6BC0),
+    "layout/arrowrow" to Color(0xFF5C6BC0),
+    "layout/symbols" to Color(0xFF5C6BC0),
+    "layout/bottomrow" to Color(0xFF5C6BC0),
     "keymaps" to Color(0xFF26C6DA),
     "rows" to Color(0xFF26A69A),
     "rows/symbol" to Color(0xFF26A69A),
@@ -416,6 +431,7 @@ internal val SettingsRouteColors: Map<String, Color> = mapOf(
     "emoji" to Color(0xFFFFB300),
     "emoji/panel" to Color(0xFFFFB300),
     "emoji/mixes" to Color(0xFFFFCA28),
+    "dynamic_stickers" to Color(0xFFBA68C8),
     "voice" to Color(0xFF7E57C2),
     "clipboard" to Color(0xFF42A5F5),
     "clipboard/history" to Color(0xFF42A5F5),
@@ -425,6 +441,8 @@ internal val SettingsRouteColors: Map<String, Color> = mapOf(
     // from are the same feature.
     "expander" to Color(0xFF26A69A),
     "tools" to Color(0xFFFF7043),
+    APP_SHORTCUTS_ROUTE to Color(0xFFFF7043),
+    CustomButtons.ROUTE to Color(0xFFFF7043),
     "sticker_packs" to Color(0xFFF06292),
     "vocab/packs" to Color(0xFF8E24AA),
     "vocab/lists" to Color(0xFF8E24AA),
@@ -471,6 +489,7 @@ internal val SettingsRouteColors: Map<String, Color> = mapOf(
     "backup/history" to Color(0xFF78909C),
     "backup/contents" to Color(0xFF78909C),
     "about" to Color(0xFF90A4AE),
+    "about/top_bar" to Color(0xFF90A4AE),
     "licenses" to Color(0xFF90A4AE),
     "supporters" to Color(0xFFFFB300),
     // Behind the version row's seven taps, so it keeps About's grey.
@@ -478,6 +497,8 @@ internal val SettingsRouteColors: Map<String, Color> = mapOf(
     "debug_log" to Color(0xFF607D8B),
     "storage" to Color(0xFF546E7A),
     "resources" to Color(0xFF546E7A),
+    "provider_credits" to Color(0xFF546E7A),
+    "tool_dashboard" to Color(0xFF546E7A),
     "debug_info" to Color(0xFF607D8B),
     "feature_libraries" to Color(0xFF90A4AE),
     "import_hub" to Color(0xFF546E7A),
@@ -490,6 +511,7 @@ internal val SettingsRouteColors: Map<String, Color> = mapOf(
     // A child of Clipboard, so it keeps the parent's blue.
     "phoneformats" to Color(0xFF42A5F5),
     "cliprules" to Color(0xFF42A5F5),
+    "clipdetects" to Color(0xFF42A5F5),
     "hwshortcuts" to Color(0xFF5C6BC0),
     "emojikeywords" to Color(0xFFFFB300),
     // A child of the emoji panel, so it keeps the emoji amber. The
@@ -510,6 +532,8 @@ internal val SettingsRouteColors: Map<String, Color> = mapOf(
     // Children of the Send files tool, so they keep that tool's teal.
     "send/instances" to Color(0xFF26A69A),
     "send/history" to Color(0xFF26A69A),
+    // The Files tool's amber, as above.
+    "files/servers" to Color(0xFFFFA000),
 )
 
 /** The accent for a route with no colour of its own. */
@@ -623,7 +647,7 @@ internal class AdvancedFolds(
             return
         }
         val others = settings.value.appUi.advancedOpen.filter {
-            it != id && it in onScreen && it.startsWith("$route/") && !it.endsWith(MORE_FOLD_SUFFIX)
+            it != id && it in onScreen && it.startsWith("$route/") && !it.endsWith(MORE_FOLD_SUFFIX) && !it.endsWith(CLOSED_FOLD_SUFFIX)
         }
         val close = others.sortedBy { used[it] ?: 0L }.take((others.size - (limit - 1)).coerceAtLeast(0))
         if (close.isEmpty()) toggle(id, true) else openClosing(id, close)
@@ -632,6 +656,9 @@ internal class AdvancedFolds(
     companion object {
         /** What ends the id of a group's "more settings" fold. */
         const val MORE_FOLD_SUFFIX = "#more"
+
+        /** What ends the stored id of a fold that is open by default and was closed. */
+        const val CLOSED_FOLD_SUFFIX = "#closed"
     }
 }
 
@@ -729,6 +756,9 @@ internal fun RegisterAddFab(label: String, onClick: () -> Unit) {
  * thrown away and rebuilt.
  */
 private const val AddFabKey = "wm.fab.add"
+
+/** What sits between the new settings bar's card and the window's foot besides the navigation bar: its own padding. */
+private val NEW_SETTINGS_FAB_MARGIN = 16.dp
 
 /**
  * How a screen opens the AI chat, published at the settings root while
@@ -1127,6 +1157,14 @@ internal val LocalScreenReveal = compositionLocalOf<ScreenReveal?> { null }
  * user's own drag from the page moving under it; null anywhere else.
  */
 internal val LocalScreenScroll = compositionLocalOf<ScrollState?> { null }
+
+/** Where [WmScreen]'s page is, inside its scroll: what a place in the page is measured from. */
+internal class ScreenPagePlace {
+    var at: LayoutCoordinates? = null
+}
+
+/** [WmScreen]'s [ScreenPagePlace], beside [LocalScreenScroll]; null anywhere else. */
+internal val LocalScreenPagePlace = compositionLocalOf<ScreenPagePlace?> { null }
 
 /**
  * Whether a group of [rowCount] rows should compose yet. True everywhere
@@ -1685,6 +1723,14 @@ internal class SettingsSnackbar(
             if (result == SnackbarResult.ActionPerformed) onUndo()
         }
     }
+
+    /** Says [message] with nothing to press, replacing whatever the bar was saying. */
+    fun say(message: String) {
+        scope.launch {
+            host.currentSnackbarData?.dismiss()
+            host.showSnackbar(message = message, duration = SnackbarDuration.Short)
+        }
+    }
 }
 
 /** The screen's undo bar. Null outside a settings screen's frame. */
@@ -1864,12 +1910,15 @@ internal fun ReflowingText(
     // drawn outside any row keeps the word layout from the start.
     val untouched = LocalRowTouch.current?.touched == false
     if (LocalReduceMotion.current || words.size < 2 || crossDirection || untouched) {
-        Text(text, modifier = modifier, style = resolved)
+        // Greedy breaking, as the word flow below does. Android's default
+        // balances the lines, so the first press moved words between lines.
+        Text(text, modifier = modifier, style = resolved.copy(lineBreak = LineBreak.Simple))
         return
     }
     FlowRow(
         modifier = modifier
             .animateContentSize(animationSpec = TitleHeightSpring)
+            .wrappedTakesFullWidth()
             .clearAndSetSemantics { this.text = AnnotatedString(text) },
         horizontalArrangement = Arrangement.spacedBy(rememberSpaceWidth(resolved)),
     ) {
@@ -1879,6 +1928,21 @@ internal fun ReflowingText(
             Text(word, style = resolved, softWrap = false, modifier = Modifier.animatePlacement())
         }
     }
+}
+
+/**
+ * Sizes a [ReflowingText]'s word flow the way [Text] sizes itself: as wide as
+ * its words while they fit on one line, the whole width it was offered once
+ * they wrap. A `FlowRow` is only ever as wide as its longest line, so a
+ * two-line name got narrower the moment the row was first pressed and the
+ * "?" and link after it jumped from the row's end to the name's side.
+ */
+private fun Modifier.wrappedTakesFullWidth(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val wraps = constraints.hasBoundedWidth &&
+        measurable.maxIntrinsicWidth(constraints.maxHeight) > constraints.maxWidth
+    val width = if (wraps) constraints.maxWidth else placeable.width
+    layout(width, placeable.height) { placeable.placeRelative(0, 0) }
 }
 
 /**
@@ -2567,9 +2631,18 @@ internal fun WmCollapsingTopBar(
     subtitleMaxLines: Int = 1,
     badge: (@Composable () -> Unit)? = null,
     badgeInBar: Boolean = false,
+    /**
+     * Buttons that take whatever room [actions] leaves in the bar, told how
+     * much that is: the user's quick buttons, which fold the ones that do not
+     * fit behind a menu rather than push search off the screen (#1690).
+     */
+    quickActions: (@Composable (Dp) -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val density = LocalDensity.current
+    // The quick buttons the user put in the bar (#1579), past the search
+    // button the furniture width already counts.
+    val topBarExtraWidth = topBarExtraWidth(route)
     val collapsedPx = with(density) { CollapsedBarHeight.toPx() }
     // A subtitle that stays through the collapse has to fit the strip, so it
     // is one line whatever the caller asked for.
@@ -2720,7 +2793,16 @@ internal fun WmCollapsingTopBar(
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
+            // The weighted child is measured last, so it gets what the rest of
+            // the bar did not need.
+            if (quickActions == null) {
+                Spacer(Modifier.weight(1f))
+            } else {
+                BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    val room = maxWidth
+                    Row(verticalAlignment = Alignment.CenterVertically) { quickActions(room) }
+                }
+            }
             actions()
         }
         val pose = HeadingPose(
@@ -2748,24 +2830,48 @@ internal fun WmCollapsingTopBar(
         // pose, and for the icon lane in the expanded one, so a long title
         // ellipsises instead of sliding under either. The collapsed budget is
         // measured before the shrink, hence the divide.
-        val titleMax = minOf(
-            barWidth - startXDp - TitleInset,
-            (barWidth - CollapsedFurnitureWidth - if (keepIcon) barIconLane else 0.dp) /
-                collapsedScale,
-        ).coerceAtLeast(0.dp)
+        //
+        // With the bar full of quick buttons there is no collapsed room at all.
+        // The heading keeps its own width then and fades out as it folds away,
+        // rather than being squeezed to nothing in both poses (#1690).
+        val headingMax = barWidth - startXDp - TitleInset
+        val barMax = (barWidth - CollapsedFurnitureWidth - topBarExtraWidth - if (keepIcon) barIconLane else 0.dp) /
+            collapsedScale
+        val titleInBar = barMax >= MinBarTitleWidth
+        val titleMax = (if (titleInBar) minOf(headingMax, barMax) else headingMax).coerceAtLeast(0.dp)
+        // A centred heading on its own (Home's) slides to the start of the
+        // strip as the bar folds, beside the icon kept there, rather than
+        // staying in the middle (#1924): the middle is where the buttons on
+        // the right reach, and the title ran under them. A title with its
+        // subtitle kept in the strip stays centred, the pair together.
+        val slideToStart = centerTitle && !subtitleInBar
+        var titleWidthPx by remember(title) { mutableIntStateOf(0) }
+        val barWidthPx = with(density) { barWidth.toPx() }
         Box(
             modifier = Modifier
                 .align(pose.alignment)
                 .height(CollapsedBarHeight)
                 .widthIn(max = titleMax)
+                .then(if (slideToStart) Modifier.onSizeChanged { titleWidthPx = it.width } else Modifier)
                 // Placement, not translation: a shared heading has to land
                 // where the layout says it is, and reading the scroll state in
                 // a lambda still keeps this off the recomposition path.
-                .offset { pose.offsetAt(0f, if (subtitleInBar) -barStackSplitPx else 0f) }
+                .offset {
+                    val at = pose.offsetAt(0f, if (subtitleInBar) -barStackSplitPx else 0f)
+                    if (!slideToStart || titleWidthPx == 0) {
+                        at
+                    } else {
+                        // From the middle to [endX]: the scaled title's left
+                        // edge, which scales about its centre, lands there.
+                        val slide = endX - (barWidthPx - titleWidthPx * collapsedScale) / 2f
+                        IntOffset(at.x + (slide * pose.fraction).roundToInt(), at.y)
+                    }
+                }
                 .graphicsLayer {
                     val s = lerp(1f, collapsedScale, pose.fraction)
                     scaleX = s
                     scaleY = s
+                    if (!titleInBar) alpha = (1f - pose.fraction * 2f).coerceIn(0f, 1f)
                     // The anchor both poses share: the centred title keeps its
                     // middle, every other one its left edge.
                     transformOrigin = pose.origin
@@ -2911,6 +3017,7 @@ internal fun WmScreen(
                 }
             }
         }
+        val pageReached = remember { BooleanArray(1) }
         val settled = rememberScreenSettled()
         LaunchedEffect(settled) {
             if (!settled) return@LaunchedEffect
@@ -2923,14 +3030,20 @@ internal fun WmScreen(
                 reveal.wave++
             }
         }
-        CompositionLocalProvider(LocalScreenReveal provides reveal, LocalScreenScroll provides scrollState) {
+        val pagePlace = remember { ScreenPagePlace() }
+        CompositionLocalProvider(
+            LocalScreenReveal provides reveal,
+            LocalScreenScroll provides scrollState,
+            LocalScreenPagePlace provides pagePlace,
+        ) {
             Column(
                 modifier = Modifier
                     .padding(padding)
                     .fillMaxSize()
                     .nestedScroll(scrollLock)
                     .verticalScroll(scrollState)
-                    .holdScrolledPlace(scrollState),
+                    .holdScrolledPlace(scrollState, pageReached)
+                    .onPlaced { pagePlace.at = it },
                 verticalArrangement = Arrangement.Top,
             ) {
                 // The same air under the bar whatever comes first. A group
@@ -2947,11 +3060,13 @@ internal fun WmScreen(
                 // Each small button stacked above the bottom one adds a step.
                 val buttons = listOf(hasFab, hasPreview, hasChat).count { it }
                 // The new settings bar floats over the foot of every page;
-                // a row under it has to be able to scroll out from under it.
+                // a row under it has to be able to scroll out from under it,
+                // and from under the buttons, which ride up above the bar
+                // while it shows (#1348): their room is on top of its.
                 val bar = with(LocalDensity.current) { NewSettings.barHeight.toDp() }
                 Spacer(
                     Modifier.height(
-                        maxOf(bar, if (buttons == 0) 24.dp else FAB_TAIL + PREVIEW_FAB_STEP * (buttons - 1)),
+                        bar + if (buttons == 0) 24.dp else FAB_TAIL + PREVIEW_FAB_STEP * (buttons - 1),
                     ),
                 )
             }
@@ -2970,11 +3085,37 @@ internal fun WmScreen(
  * they are and the room the row left stays as empty space below, which goes
  * as soon as the reader scrolls up past it. Read in layout only, so a scroll
  * costs this node a relayout and recomposes nothing.
+ *
+ * [reached] is set once the content has come down to the place held; see
+ * [heldPageHeight]. A plain box: only this layout reads it.
  */
-private fun Modifier.holdScrolledPlace(scroll: ScrollState): Modifier = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints)
-    val floor = scroll.value + scroll.viewportSize
-    layout(placeable.width, maxOf(placeable.height, floor)) { placeable.place(0, 0) }
+private fun Modifier.holdScrolledPlace(scroll: ScrollState, reached: BooleanArray): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        val viewport = scroll.viewportSize
+        if (viewport > 0 && placeable.height >= scroll.value + viewport) reached[0] = true
+        layout(placeable.width, heldPageHeight(placeable.height, scroll.value, viewport, reached[0])) {
+            placeable.place(0, 0)
+        }
+    }
+
+/**
+ * How tall a page [content] pixels long is drawn while it is scrolled
+ * [scrolled] pixels down a window of [viewport]: long enough to stay where
+ * the reader is, with at most half a window of empty space under the rows.
+ *
+ * Without that limit a page that lost most of its rows at once (the ones the
+ * settings depth hides, when what had drawn them ended) kept its place far
+ * below its last row and stood there empty, which reads as a crash (#1608).
+ *
+ * The limit waits until the content has [reached] the place once. A page
+ * coming back off the back stack restores its offset before a list read from
+ * storage has filled in, and cutting the hold there would lose the place.
+ */
+internal fun heldPageHeight(content: Int, scrolled: Int, viewport: Int, reached: Boolean): Int {
+    val held = scrolled + viewport
+    val most = if (reached) content + viewport / 2 else Int.MAX_VALUE
+    return maxOf(content, minOf(held, most))
 }
 
 /** Height a scrolling body leaves free under a floating action button. */
@@ -3180,12 +3321,23 @@ private fun WmScreenFrame(
                                 subtitleMaxLines = subtitleMaxLines,
                                 badge = badge,
                                 badgeInBar = badgeInBar,
+                                // The user's quick buttons first (#1579).
+                                quickActions = { room -> TopBarQuickButtons(route, room) },
                                 actions = {
+                                    // Home's own button is its search: drawn
+                                    // where every other screen has search,
+                                    // before the favourites, so no button moves
+                                    // on the way in or out of Home (#1924).
+                                    val homeSearch = route == HomeRoute
+                                    if (homeSearch) actions()
                                     // Ahead of the screen's own, so an overflow
-                                    // menu keeps the bar's last place (#898).
-                                    SettingsSearchButton(route)
+                                    // menu keeps the bar's last place (#898):
+                                    // search, if they kept it, then favourites.
+                                    if (TopBarButton.SEARCH in LocalTopBarButtons.current) SettingsSearchButton(route)
                                     FavouritesButton(crumbTitle ?: title)
-                                    actions()
+                                    // Shows only once this visit changed something (#1242).
+                                    PageUndoButton()
+                                    if (!homeSearch) actions()
                                 },
                             )
                             // Below the bar rather than inside it: the bar measures
@@ -3219,6 +3371,22 @@ private fun WmScreenFrame(
                     }
                 },
                 floatingActionButton = {
+                    // The new settings bar floats over the foot of the window,
+                    // where the buttons sit: they ride up above it while it is
+                    // there (#1348). Its height counts its own margin, and the
+                    // navigation bar unless it stands on a docked foot (#1618);
+                    // the buttons' place already has both.
+                    val barDp = with(LocalDensity.current) { NewSettings.barHeight.toDp() }
+                    val navDp = if (NewSettings.footHeight > 0) {
+                        0.dp
+                    } else {
+                        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    }
+                    val lift by animateDpAsState(
+                        if (NewSettings.barHeight > 0) (barDp - navDp - NEW_SETTINGS_FAB_MARGIN).coerceAtLeast(0.dp) else 0.dp,
+                        label = "fabLift",
+                    )
+                    Box(Modifier.padding(bottom = lift)) {
                     val own = fab ?: slots.fab
                     val chat = chatFab?.takeIf { route !in NoChatFabRoutes }
                     // The keyboard test (#412) rides above the screen's own
@@ -3241,10 +3409,17 @@ private fun WmScreenFrame(
                     } else {
                         own?.invoke()
                     }
+                    }
                 },
                 snackbarHost = { SnackbarHost(snackbarHost) },
                 bottomBar = {
-                    if (preview != null && preview.open) KeyboardPreviewBar(preview) else slots.dock?.invoke()
+                    // Only around something: to the Scaffold an empty box is a
+                    // bottom bar, and the page would lose its system bar padding.
+                    if (preview != null && preview.open) {
+                        ScreenFoot { KeyboardPreviewBar(preview) }
+                    } else {
+                        slots.dock?.let { ScreenFoot(it) }
+                    }
                 },
                 content = { padding ->
                     // Always wrapped, whether or not the screen has a refresh: the
@@ -3292,6 +3467,9 @@ private fun SettingsSearchButton(route: String?) {
         Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.home_search_desc))
     }
 }
+
+/** The narrowest a title is worth showing in the collapsed bar. */
+private val MinBarTitleWidth = 56.dp
 
 /** The settings search screen's route. */
 private const val SearchRoute = "search"

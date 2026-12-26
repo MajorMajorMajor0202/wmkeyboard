@@ -397,6 +397,35 @@ class LoopbackTest {
         assertEquals(-5_000L, commands[2].seekByMs)
     }
 
+    @Test
+    fun `two phones swap a sync file and the receiver's answer reaches the sender`() {
+        val first = peer("Phone one")
+        val second = peer("Phone two")
+        pair(first, second)
+        await("each sees the other can sync") {
+            first.events.any { it is KdeEvent.SyncReachable && it.deviceId == second.id } &&
+                second.events.any { it is KdeEvent.SyncReachable && it.deviceId == first.id }
+        }
+
+        val name = "wmkeyboard-sync_aaaaaaaa_Phone-one.wmsync.json"
+        val bytes = "{\"format\":\"wmkeyboard-sync\"}".toByteArray()
+        assertTrue(first.engine.sync.send(second.id, name, bytes))
+        await("the file lands") { second.events.any { it is KdeEvent.SyncFile && it.fileName == name } }
+        val landed = second.events.filterIsInstance<KdeEvent.SyncFile>().first { it.fileName == name }
+        assertTrue(landed.bytes.contentEquals(bytes))
+
+        val hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        assertTrue(second.engine.sync.ack(first.id, name, hash))
+        await("the answer comes back") { first.events.any { it is KdeEvent.SyncDelivered } }
+        val answer = first.events.filterIsInstance<KdeEvent.SyncDelivered>().single()
+        assertEquals(second.id, answer.deviceId)
+        assertEquals(name, answer.fileName)
+        assertEquals(hash, answer.hash)
+        // Nothing that is not a sync file's name, or a hash, is answered for.
+        assertFalse(second.engine.sync.ack(first.id, "../evil.json", hash))
+        assertFalse(second.engine.sync.ack(first.id, name, "nope"))
+    }
+
     /** The code [shown] would put in its QR: its address and identity, plus [token]. */
     private fun codeFor(shown: Peer, token: String) = KdePairCode(
         host = "127.0.0.1",
@@ -439,8 +468,9 @@ class LoopbackTest {
 
         assertTrue(scanner.engine.pairByCode(codeFor(shower, "not-$token-at-all")))
         await("shower is asked") { shower.events.any { it is KdeEvent.PairRequested } }
-        assertEquals(KdePairState.REQUESTED_BY_PEER, shower.engine.state.value.device(scanner.id)!!.pairState)
-        assertEquals(KdePairState.REQUESTED, scanner.engine.state.value.device(shower.id)!!.pairState)
+        // The event goes out just before the state it is about, so the state is waited for too.
+        await("shower shows the request") { shower.engine.state.value.device(scanner.id)?.pairState == KdePairState.REQUESTED_BY_PEER }
+        await("scanner waits for the answer") { scanner.engine.state.value.device(shower.id)?.pairState == KdePairState.REQUESTED }
         assertFalse(shower.engine.hasPairedDevices())
 
         // The prompt still works the usual way.
@@ -465,7 +495,7 @@ class LoopbackTest {
         await("shower is asked about the second") {
             shower.events.any { it is KdeEvent.PairRequested && it.deviceId == second.id }
         }
-        assertEquals(KdePairState.REQUESTED_BY_PEER, shower.engine.state.value.device(second.id)!!.pairState)
+        await("shower shows the second's request") { shower.engine.state.value.device(second.id)?.pairState == KdePairState.REQUESTED_BY_PEER }
     }
 
     @Test

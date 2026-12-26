@@ -9,19 +9,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.plugins.PluginStore
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.ui.pluginActionIcon
 import com.wasimaster.wmkeyboard.core.settings.SelectionMenuItem
+import com.wasimaster.wmkeyboard.core.selection.ScriptConvert
+import com.wasimaster.wmkeyboard.core.selection.SelectionMacro
 import com.wasimaster.wmkeyboard.core.selection.SelectionMacros
+import com.wasimaster.wmkeyboard.core.transliteration.Lipi
 import com.wasimaster.wmkeyboard.core.settings.effectiveTimeZones
 import com.wasimaster.wmkeyboard.core.settings.SelectionMacroPlacement
+import com.wasimaster.wmkeyboard.core.settings.SelectionTextSizeRange
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** The route this screen is reached at, and its deep link. */
 internal const val SelectionMacroRoute = "selection_macros"
@@ -81,6 +86,7 @@ internal fun SelectionMacroSettingsScreen(
                         },
                     )
                 },
+                info = stringResource(R.string.selection_macros_placement_info),
             ) { scope.launch { repository.setSelectionMacroPlacement(it) } }
         }
         // Reads as a second question about where the bar appears rather than
@@ -95,6 +101,16 @@ internal fun SelectionMacroSettingsScreen(
                 default = SettingsDefaults.selectionMacros.inEverySelection,
             ) { scope.launch { repository.setSelectionMacrosInEverySelection(it) } }
         }
+        // How much is selected, at the head of the bar (#1427).
+        item(visible = macrosOn, level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.selection_macros_count_title,
+                stringResource(R.string.selection_macros_count_subtitle),
+                settings.watch { it.selectionMacros.showCount },
+                info = stringResource(R.string.selection_macros_count_info),
+                default = SettingsDefaults.selectionMacros.showCount,
+            ) { scope.launch { repository.setSelectionMacrosShowCount(it) } }
+        }
         // The always-shown row (#763). Hidden on the strip placement, which it
         // does not apply to: there it would take the suggestions for good.
         item(visible = macrosOn && ownRow, level = SettingLevel.STANDARD) {
@@ -108,57 +124,86 @@ internal fun SelectionMacroSettingsScreen(
         }
     }
 
-    // The whole group goes with the switch above it — SettingsGroup draws
-    // nothing when its builder adds no rows, heading included.
+    // The whole group goes with the switch above it: SettingsGroup draws
+    // nothing when none of its rows is showing, heading included. The rows
+    // are still listed, so a link to one of them greys it in (#1538).
+    val convertOn = settings.watch { SelectionMacro.CONVERT_SCRIPT in it.selectionMacros.macros }
     SettingsGroup(stringResource(R.string.selection_macros_actions_group)) {
-        if (!macrosOn) return@SettingsGroup
-        item(level = SettingLevel.STANDARD) {
-            ToggleSetting(
-                R.string.selection_macros_detect_title,
-                stringResource(R.string.selection_macros_detect_subtitle),
-                settings.watch { it.selectionMacros.detectEntities },
-                info = stringResource(R.string.selection_macros_detect_info),
-                default = SettingsDefaults.selectionMacros.detectEntities,
-            ) { scope.launch { repository.setSelectionMacroDetectEntities(it) } }
-        }
-        // Forty-odd actions are a screen, not a row of chips.
-        item {
-            NavRow(
-                R.string.selection_macros_actions_title,
-                subtitle = stringResource(R.string.selection_macros_actions_subtitle),
-                value = stringResource(
-                    R.string.selection_macros_actions_count,
-                    settings.watch { s -> s.selectionMacros.macros.count { it in SelectionMacros.configurable } },
-                    SelectionMacros.configurable.size,
-                ),
-                route = SelectionMacroActionsRoute,
-            ) { onNavigate(SelectionMacroActionsRoute) }
-        }
-        item(level = SettingLevel.ADVANCED) {
-            NavRow(
-                R.string.selection_macros_icons_title,
-                subtitle = stringResource(R.string.selection_macros_icons_subtitle),
-                value = settings.watch { s -> s.selectionMacros.iconOnly.count { it in s.selectionMacros.macros } }.toString(),
-                route = SelectionMacroIconsRoute,
-            ) { onNavigate(SelectionMacroIconsRoute) }
-        }
-        item(level = SettingLevel.STANDARD) {
-            NavRow(
-                R.string.selection_macros_ai_title,
-                subtitle = stringResource(R.string.selection_macros_ai_subtitle),
-                value = settings.watch { it.selectionMacros.aiDirectActions.size }.toString(),
-                route = SelectionMacroAiRoute,
-            ) { onNavigate(SelectionMacroAiRoute) }
-        }
-        item(level = SettingLevel.ADVANCED) {
-            NavRow(
-                R.string.selection_macros_zones_title,
-                subtitle = stringResource(R.string.selection_macros_zones_subtitle),
-                value = settings.watch {
-                    it.selectionMacros.effectiveTimeZones(java.util.TimeZone.getDefault().id).size
-                }.toString(),
-                route = SelectionMacroZonesRoute,
-            ) { onNavigate(SelectionMacroZonesRoute) }
+        dependsOn(macrosOn) {
+            item(level = SettingLevel.STANDARD) {
+                ToggleSetting(
+                    R.string.selection_macros_detect_title,
+                    stringResource(R.string.selection_macros_detect_subtitle),
+                    settings.watch { it.selectionMacros.detectEntities },
+                    info = stringResource(R.string.selection_macros_detect_info),
+                    default = SettingsDefaults.selectionMacros.detectEntities,
+                ) { scope.launch { repository.setSelectionMacroDetectEntities(it) } }
+            }
+            // Forty-odd actions are a screen, not a row of chips.
+            item {
+                NavRow(
+                    R.string.selection_macros_actions_title,
+                    subtitle = stringResource(R.string.selection_macros_actions_subtitle),
+                    value = stringResource(
+                        R.string.selection_macros_actions_count,
+                        settings.watch { s -> s.selectionMacros.macros.count { it in SelectionMacros.configurable } },
+                        SelectionMacros.configurable.size,
+                    ),
+                    route = SelectionMacroActionsRoute,
+                ) { onNavigate(SelectionMacroActionsRoute) }
+            }
+            item(level = SettingLevel.ADVANCED) {
+                NavRow(
+                    R.string.selection_macros_icons_title,
+                    subtitle = stringResource(R.string.selection_macros_icons_subtitle),
+                    value = settings.watch { s -> s.selectionMacros.iconOnly.count { it in s.selectionMacros.macros } }.toString(),
+                    route = SelectionMacroIconsRoute,
+                ) { onNavigate(SelectionMacroIconsRoute) }
+            }
+            // The chips' words (#1892), AI buttons and ladders included.
+            item(level = SettingLevel.STANDARD) {
+                val sizeFormat = stringResource(R.string.selection_macros_text_size_value)
+                SliderSetting(
+                    R.string.selection_macros_text_size_title,
+                    subtitle = stringResource(R.string.selection_macros_text_size_subtitle),
+                    value = settings.watch { it.selectionMacros.textSizeSp },
+                    range = SelectionTextSizeRange,
+                    display = { sizeFormat.format(it.roundToInt()) },
+                    default = SettingsDefaults.selectionMacros.textSizeSp,
+                    info = stringResource(R.string.selection_macros_text_size_info),
+                ) { size -> scope.launch { repository.setSelectionMacroTextSize(size.roundToInt().toFloat()) } }
+            }
+            item(level = SettingLevel.STANDARD) {
+                NavRow(
+                    R.string.selection_macros_ai_title,
+                    subtitle = stringResource(R.string.selection_macros_ai_subtitle),
+                    value = settings.watch { it.selectionMacros.aiDirectActions.size }.toString(),
+                    route = SelectionMacroAiRoute,
+                ) { onNavigate(SelectionMacroAiRoute) }
+            }
+            item(level = SettingLevel.ADVANCED) {
+                NavRow(
+                    R.string.selection_macros_zones_title,
+                    subtitle = stringResource(R.string.selection_macros_zones_subtitle),
+                    value = settings.watch {
+                        it.selectionMacros.effectiveTimeZones(java.util.TimeZone.getDefault().id).size
+                    }.toString(),
+                    route = SelectionMacroZonesRoute,
+                ) { onNavigate(SelectionMacroZonesRoute) }
+            }
+            // Convert script's library and its one question, only while it is on
+            // and the build can have the library at all.
+            item(visible = convertOn && Lipi.shipped, level = SettingLevel.STANDARD, waitsOnSetting = Lipi.shipped) { LipiLibraryRow() }
+            item(visible = convertOn, level = SettingLevel.ADVANCED) {
+                ChoiceSetting(
+                    R.string.lipi_latin_input_title,
+                    subtitle = stringResource(R.string.lipi_latin_input_subtitle),
+                    info = stringResource(R.string.lipi_latin_input_info),
+                    options = LipiPlainLetterOptions,
+                    selected = settings.watch { ScriptConvert.plainLetters(it.selectionMacros.scriptLatinInput).native },
+                    default = SettingsDefaults.selectionMacros.scriptLatinInput,
+                ) { scope.launch { repository.setSelectionMacrosScriptLatin(it) } }
+            }
         }
     }
 
@@ -190,6 +235,7 @@ internal fun SelectionMacroSettingsScreen(
                 stringResource(R.string.text_actions_settings_translate_subtitle),
                 settings.watch { it.selectionMacros.systemMenuTranslate },
                 default = SettingsDefaults.selectionMacros.systemMenuTranslate,
+                info = stringResource(R.string.text_actions_settings_translate_info),
             ) { scope.launch { repository.setSelectionMenuTranslate(it) } }
         }
         for ((id, title) in listOf(
@@ -215,6 +261,7 @@ internal fun SelectionMacroSettingsScreen(
                 stringResource(R.string.toolai_ai_selection_menu_subtitle),
                 settings.watch { it.ai.selectionMenu },
                 default = SettingsDefaults.ai.selectionMenu,
+                info = stringResource(R.string.toolai_ai_selection_menu_info),
             ) { scope.launch { repository.setAiSelectionMenu(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -223,6 +270,7 @@ internal fun SelectionMacroSettingsScreen(
                 stringResource(R.string.lookup_settings_selection_subtitle),
                 settings.watch { it.lookup.selectionMenu },
                 default = SettingsDefaults.lookup.selectionMenu,
+                info = stringResource(R.string.lookup_settings_selection_info),
             ) { on ->
                 LookupSelectionMenu.apply(context, on)
                 scope.launch { repository.updateLookup { it.copy(selectionMenu = on) } }

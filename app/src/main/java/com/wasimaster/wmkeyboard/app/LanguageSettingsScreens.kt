@@ -2,7 +2,10 @@ package com.wasimaster.wmkeyboard.app
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,8 +45,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.common.R as CommonR
@@ -52,6 +53,7 @@ import com.wasimaster.wmkeyboard.core.layout.resolveLayoutName
 import com.wasimaster.wmkeyboard.core.transliteration.BijoyAnsi
 import com.wasimaster.wmkeyboard.core.transliteration.KhiproSpecs
 import com.wasimaster.wmkeyboard.core.transliteration.LegacyFonts
+import com.wasimaster.wmkeyboard.core.transliteration.Lipi
 import com.wasimaster.wmkeyboard.core.dictionaries.AvroDictionaryDownloads
 import com.wasimaster.wmkeyboard.core.dictionaries.DictionaryCatalog
 import com.wasimaster.wmkeyboard.core.dictionaries.DictionaryEntry
@@ -87,14 +89,15 @@ import com.wasimaster.wmkeyboard.core.input.composer.DoublePinyinScheme
 import com.wasimaster.wmkeyboard.core.input.composer.PinyinReranker
 import com.wasimaster.wmkeyboard.core.input.composer.PinyinFuzzy
 import com.wasimaster.wmkeyboard.core.input.composer.HanVariant
+import com.wasimaster.wmkeyboard.core.input.composer.VietnameseBareW
 import com.wasimaster.wmkeyboard.core.input.rime.RimeSchemaCatalog
 import com.wasimaster.wmkeyboard.core.layout.AssetLayouts
 import com.wasimaster.wmkeyboard.core.layout.BuiltInLayouts
 import com.wasimaster.wmkeyboard.core.layout.InputMethodKind
 import com.wasimaster.wmkeyboard.core.layout.KeymanBinding
+import com.wasimaster.wmkeyboard.core.layout.KhiproSemicolon
 import com.wasimaster.wmkeyboard.core.layout.composerType
 import com.wasimaster.wmkeyboard.core.layout.language
-import com.wasimaster.wmkeyboard.core.layout.isShippedLayoutId
 import com.wasimaster.wmkeyboard.core.layout.resolveLayout
 import com.wasimaster.wmkeyboard.core.netlog.InternetPermission
 import com.wasimaster.wmkeyboard.core.prediction.PhoneticSchemes
@@ -122,12 +125,15 @@ import com.wasimaster.wmkeyboard.core.settings.KeyboardSettings
 import com.wasimaster.wmkeyboard.core.settings.ReadingOnSwitch
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.settings.SuggestionTextScaleRange
 import com.wasimaster.wmkeyboard.core.settings.TransliterationHintMode
 import com.wasimaster.wmkeyboard.core.xlit.IndicXlitModels
+import com.wasimaster.wmkeyboard.core.util.StartedActivities
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * The screens that make the [LanguageRegistry] reachable: a searchable list to
@@ -212,6 +218,12 @@ internal class LanguageSearchKey(language: LanguageDef) {
  * off the main thread — so the index is memoised on [AssetLayouts.generation]
  * rather than built once: an index built before the load would file every
  * asset layout under no name at all, forever.
+ *
+ * Kept while the settings app is in use and dropped once no screen of it has
+ * been started for half a minute ([StartedActivities.onAllStopped]): 843 keys
+ * of lowercased names and layout names, some 280 KB (estimate: about 330
+ * bytes a language), held until then by the keyboard's process for days after
+ * one search. The next search builds it again.
  */
 private object LanguageSearchIndex {
     class Entry(val generation: Int, val index: List<Pair<LanguageDef, LanguageSearchKey>>)
@@ -224,6 +236,7 @@ private object LanguageSearchIndex {
         cache?.let { if (it.generation == generation) return it.index }
         val built = LanguageRegistry.all.map { it to LanguageSearchKey(it) }
         cache = Entry(generation, built)
+        StartedActivities.onAllStopped("settings.languageSearchIndex") { cache = null }
         return built
     }
 }
@@ -343,7 +356,7 @@ internal fun AddLanguageScreen(
                 val (a, b) = pairs.first()
                 Toast.makeText(
                     context,
-                    context.getString(
+                    context.safeString(
                         R.string.languages_auto_pair_toast,
                         LanguageRegistry.byId(a).englishName,
                         LanguageRegistry.byId(b).englishName,
@@ -473,7 +486,7 @@ private fun conjunctSample(script: ScriptId): String? = when (script) {
     ScriptId.SOGDIAN, ScriptId.SORA_SOMPENG, ScriptId.SOYOMBO, ScriptId.SUNDANESE, ScriptId.SYLOTI_NAGRI, ScriptId.TAGALOG,
     ScriptId.TAGBANWA, ScriptId.TAI_THAM, ScriptId.TAI_VIET, ScriptId.TAKRI, ScriptId.TIRHUTA, ScriptId.TODHRI, ScriptId.TOTO,
     ScriptId.UGARITIC, ScriptId.VITHKUQI, ScriptId.YEZIDI, ScriptId.YI, ScriptId.ZANABAZAR_SQUARE, ScriptId.MUSIC, ScriptId.BRAILLE,
-    ScriptId.PIQAD,
+    ScriptId.PIQAD, ScriptId.SIGNWRITING,
     -> null
 }
 
@@ -565,7 +578,7 @@ internal fun startLanguageDataDownload(
         WordlistDownloadManager.start(filesDir, entry, size)
         notify?.invoke(
             entry.id,
-            context.getString(
+            context.safeString(
                 R.string.notify_download_wordlist,
                 LanguageRegistry.byId(entry.languageId).displayName,
             ),
@@ -576,7 +589,7 @@ internal fun startLanguageDataDownload(
         EmojiDictDownloadManager.start(filesDir, entry)
         notify?.invoke(
             entry.languageId,
-            context.getString(
+            context.safeString(
                 R.string.notify_download_emoji_names,
                 LanguageRegistry.byId(entry.languageId).displayName,
             ),
@@ -608,8 +621,10 @@ private val AUTO_DOWNLOAD_SIZE = DictionaryCatalog.DictionarySize.LARGE
 private fun orphanedNeuralModel(context: Context, settings: KeyboardSettings, langId: String): File? {
     val neural = settings.suggestionStrip.neuralPhoneticLangs
     if (langId !in neural) return null
-    val othersUsing = settings.enabledLayoutIds
-        .map { resolveLayout(settings.customLayouts, it).language().id }
+    // A language switched off (#1484) still has a use for it: its downloads
+    // are kept for the moment it is back on.
+    val othersUsing = (settings.enabledLayoutIds.map { resolveLayout(settings.customLayouts, it).language().id } +
+        settings.languagesOff.keys)
         .any { it != langId && it in neural }
     if (othersUsing) return null
     // The pack's own directory, which holds nothing else.
@@ -753,6 +768,9 @@ internal suspend fun deleteLanguageData(
     CjkDictCatalog.forLang(langId).forEach { CjkDictDownloadManager.delete(filesDir, it) }
     if (langId == PhoneticSchemes.BENGALI.languageId) AvroDictionaryDownloads.delete(filesDir)
     if (neural) deleteNeuralPhonetic(context, repository, settings)
+    // Nothing kept any more, so nothing for a switched-off entry (#1484) to
+    // bring back: the language is gone, not off.
+    repository.setLanguageOff(langId, null)
 }
 
 /**
@@ -801,14 +819,12 @@ internal suspend fun removeLanguage(
  * Drops [langId] from every language's "Also suggest from". Its switch is only
  * drawn while it is enabled, so a pick left behind could never be turned off.
  */
+@Suppress("UNUSED_PARAMETER")
 internal suspend fun forgetAsSecondary(repository: SettingsRepository, settings: KeyboardSettings, langId: String) {
-    val current = settings.secondaryLanguages
-    if (current.none { (primary, ids) -> primary == langId || langId in ids }) return
-    repository.setSecondaryLanguages(
-        current.filterKeys { it != langId }
-            .mapValues { (_, ids) -> ids - langId }
-            .filterValues { it.isNotEmpty() },
-    )
+    // On the stored map, not on [settings]: that one holds only the picks of
+    // languages that are on, and writing it back lost every pick of a
+    // language switched off (#1484).
+    repository.forgetSecondaryLanguage(langId)
 }
 
 /**
@@ -861,15 +877,43 @@ internal fun overflowLayoutIds(lang: LanguageDef, settings: KeyboardSettings): L
  * The user's own layouts for this language sit on the same shelf as the
  * shipped ones: a grid made in the editor or imported as a file used to be
  * reachable only from Layout & size, and "turn it on under Languages" sent
- * people to a screen that did not list it. Edited copies of shipped layouts
- * keep the shipped id and are already on the shelf; secondary layouts have no
- * on/off at all.
+ * people to a screen that did not list it. An edited copy of a shipped layout
+ * keeps the shipped id, so it is usually on the shelf already. It is not when
+ * it is in another language than the shipped layout: its language was changed
+ * in the editor, or an update moved the shipped layout after the edit. On, such
+ * a copy put its language under Your languages, on a page that did not list it.
+ * Secondary layouts have no on/off at all.
  */
 internal fun shelfLayoutIds(lang: LanguageDef, settings: KeyboardSettings, overflow: List<String>): List<String> {
     val own = settings.customLayouts
-        .filter { it.langId == lang.id && !it.secondary && !isShippedLayoutId(it.id) }
+        .filter { it.language().id == lang.id && !it.secondary && it.id !in lang.layoutIds }
         .map { it.id }
+        .distinct()
     return (lang.layoutIds - overflow.toSet()) + own
+}
+
+/**
+ * [ids] with the layouts that were on when the screen opened at the front, each
+ * half in its own order (#1517).
+ *
+ * The user's own layouts come last on the shelf, so switching off a layout made
+ * in the editor meant scrolling past every shipped one to reach it. What is on
+ * is what someone opens the screen to change; the rest is browsing.
+ *
+ * Taken when the screen composes, not live: a card that jumped to the front
+ * the moment it was tapped would leave the reader's finger over a different
+ * card. Coming back to the screen puts whatever is on now first.
+ */
+@Composable
+internal fun rememberOnFirst(ids: List<String>, settings: LiveSettings): List<String> {
+    // Read once without subscribing: a plain read here would recompose the
+    // caller on every settings change, which is what [LiveSettings.watch] is for.
+    val onAtOpen = remember {
+        androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            settings.value.enabledLayoutIds.toSet()
+        }
+    }
+    return remember(ids, onAtOpen) { ids.sortedBy { it !in onAtOpen } }
 }
 
 /**
@@ -901,8 +945,15 @@ private fun LayoutsGroup(
     val toggle = rememberLayoutToggle(settings, repository, scope) { rulesRefresh++ }
 
     val overflow = settings.watch { overflowLayoutIds(lang, it) }
-    val listed = settings.watch { shelfLayoutIds(lang, it, overflow) }
+    val listed = rememberOnFirst(settings.watch { shelfLayoutIds(lang, it, overflow) }, settings)
     val title = stringResource(R.string.languages_layouts_title)
+    // The whole shelf at once, as a grid the cards fly out to. Only once there
+    // is more than the row shows at a glance.
+    val galleryShown = listed.size + (if (overflow.isEmpty()) 0 else 1) > 2
+    // The More layouts page, whose search box is pinned at its top, straight
+    // from the heading (#1431). Its only other way in is the row's last card,
+    // which on English is twenty-odd cards of sideways scrolling away.
+    val searchShown = overflow.isNotEmpty()
 
     HighlightableRow(title, coarse = true) {
         Column {
@@ -910,16 +961,25 @@ private fun LayoutsGroup(
                 title,
                 info = stringResource(R.string.languages_layouts_info),
                 modifier = Modifier.padding(start = 32.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
-                // The whole shelf at once, as a grid the cards fly out to. Only
-                // once there is more than the row shows at a glance.
-                action = if (listed.size + (if (overflow.isEmpty()) 0 else 1) > 2) {
+                action = if (galleryShown || searchShown) {
                     {
-                        IconButton(onClick = { onNavigate(layoutGalleryRoute(lang.id)) }) {
-                            Icon(
-                                Icons.Outlined.OpenInFull,
-                                contentDescription = stringResource(R.string.languages_layouts_gallery_open),
-                                modifier = Modifier.size(18.dp),
-                            )
+                        if (searchShown) {
+                            IconButton(onClick = { onNavigate(moreLayoutsRoute(lang.id)) }) {
+                                Icon(
+                                    Icons.Outlined.Search,
+                                    contentDescription = stringResource(R.string.languages_layouts_search_open),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        if (galleryShown) {
+                            IconButton(onClick = { onNavigate(layoutGalleryRoute(lang.id)) }) {
+                                Icon(
+                                    Icons.Outlined.OpenInFull,
+                                    contentDescription = stringResource(R.string.languages_layouts_gallery_open),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 } else {
@@ -973,13 +1033,14 @@ private fun LayoutsGroup(
     if (borrowing) {
         BorrowLayoutDialog(
             target = lang,
+            custom = settings.value.customLayouts,
             onDismiss = { borrowing = false },
             onPick = { picked ->
                 borrowing = false
                 borrowLayout(scope, repository, settings, lang, picked) { name ->
                     Toast.makeText(
                         context,
-                        context.getString(R.string.languages_borrow_layout_done, name),
+                        context.safeString(R.string.languages_borrow_layout_done, name),
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
@@ -1165,7 +1226,29 @@ internal fun LanguageDetailScreen(
     // another one: Banglish on English (#473), English on Swedish (#618).
     // Hidden, it stays on and keeps lending them, and the switcher has one
     // stop fewer.
+    // Off without losing the downloads (#1484): out of the switcher and out of
+    // every language's suggestions, as if removed, until it is switched back
+    // on here or on the Languages screen. Not for the last language on.
+    val languageOff = settings.watch { langId in it.languagesOff }
+    val othersOn = settings.watch { s -> s.enabledLanguages.any { it.id != langId } }
     SettingsGroup(stringResource(R.string.languages_picker_hidden_group)) {
+        item(visible = othersOn || languageOff) {
+            ToggleSetting(
+                R.string.languages_off_title,
+                stringResource(R.string.languages_off_subtitle),
+                !languageOff,
+                info = stringResource(R.string.languages_off_info, lang.englishName),
+                default = true,
+            ) { on ->
+                scope.launch {
+                    if (on) {
+                        switchLanguageOn(repository, settings, langId)
+                    } else if (switchLanguageOff(repository, settings, langId)) {
+                        onRemoved()
+                    }
+                }
+            }
+        }
         item(level = SettingLevel.STANDARD) {
             ToggleSetting(
                 R.string.languages_picker_hidden_title,
@@ -1210,6 +1293,35 @@ internal fun LanguageDetailScreen(
         }
     }
 
+    // The strip's text size, per language (#1480): Chinese read through a font
+    // with Pinyin over the characters wants larger candidates than the English
+    // typed beside it. Follows Appearance › Toolbar until moved; the row's
+    // reset puts it back to following.
+    val ownTextScale = settings.watch { it.suggestionStrip.textScaleByLang[langId] }
+    val globalTextScale = settings.watch { it.suggestionStrip.textScale }
+    val textScalePercent = stringResource(R.string.typing_value_percent)
+    val followGlobalTextScale: () -> Unit = {
+        scope.launch { repository.setSuggestionTextScaleForLanguage(langId, null) }
+    }
+    SettingsGroup(stringResource(R.string.languages_suggestion_text_group)) {
+        item(level = SettingLevel.STANDARD) {
+            SliderSetting(
+                R.string.appearance_suggestion_text_size_title,
+                subtitle = if (ownTextScale != null) {
+                    stringResource(R.string.languages_suggestion_text_size_own, lang.englishName)
+                } else {
+                    stringResource(R.string.languages_suggestion_text_size_global)
+                },
+                value = ownTextScale ?: globalTextScale,
+                range = SuggestionTextScaleRange,
+                display = { textScalePercent.format((it * 100).roundToInt()) },
+                info = stringResource(R.string.languages_suggestion_text_size_info, lang.englishName),
+                default = globalTextScale,
+                onReset = if (ownTextScale != null) followGlobalTextScale else null,
+            ) { scope.launch { repository.setSuggestionTextScaleForLanguage(langId, it) } }
+        }
+    }
+
     // The smart punctuation key, per language the same way: the model reads
     // some languages thinly, and one it never saw gets a guess from the words
     // it half knows. Only while the Typing switch is on, which rules them all.
@@ -1246,6 +1358,7 @@ internal fun LanguageDetailScreen(
                         ?: FancyStyles.all.first(),
                     default = FancyStyles.byId(SettingsDefaults.layoutBehavior.fancyStyleId)
                         ?: FancyStyles.all.first(),
+                    info = stringResource(R.string.languages_fancy_style_row_info),
                 ) { scope.launch { repository.setFancyStyle(it.id) } }
             }
         }
@@ -1259,6 +1372,15 @@ internal fun LanguageDetailScreen(
     // means the same thing by both.
     if (langId == "vi") {
         SettingsGroup(stringResource(R.string.languages_vietnamese_tones_title)) {
+            item(level = SettingLevel.STANDARD) {
+                ToggleSetting(
+                    R.string.languages_vietnamese_old_tones_title,
+                    stringResource(R.string.languages_vietnamese_old_tones_subtitle),
+                    settings.watch { it.vietnamese.oldToneStyle },
+                    info = stringResource(R.string.languages_vietnamese_old_tones_info),
+                    default = SettingsDefaults.vietnamese.oldToneStyle,
+                ) { scope.launch { repository.setVietnameseOldToneStyle(it) } }
+            }
             item(level = SettingLevel.STANDARD) {
                 ToggleSetting(
                     R.string.languages_vietnamese_strict_tones_title,
@@ -1276,6 +1398,26 @@ internal fun LanguageDetailScreen(
                     info = stringResource(R.string.languages_vietnamese_restore_marks_info),
                     default = SettingsDefaults.vietnamese.restoreMarks,
                 ) { scope.launch { repository.setVietnameseRestoreMarks(it) } }
+            }
+            item(level = SettingLevel.STANDARD) {
+                ChoiceSetting(
+                    R.string.languages_vietnamese_bare_w_title,
+                    subtitle = stringResource(R.string.languages_vietnamese_bare_w_subtitle),
+                    info = stringResource(R.string.languages_vietnamese_bare_w_info),
+                    options = VietnameseBareW.entries.map { it to stringResource(bareWLabelRes(it)) },
+                    selected = settings.watch { it.vietnamese.bareW },
+                    default = SettingsDefaults.vietnamese.bareW,
+                    detail = { choice -> ChoiceDetail(stringResource(bareWDescRes(choice))) },
+                ) { choice -> scope.launch { repository.setVietnameseBareW(choice) } }
+            }
+            item(level = SettingLevel.STANDARD) {
+                ToggleSetting(
+                    R.string.languages_vietnamese_forms_first_title,
+                    stringResource(R.string.languages_vietnamese_forms_first_subtitle),
+                    settings.watch { it.vietnamese.formsFirst },
+                    info = stringResource(R.string.languages_vietnamese_forms_first_info),
+                    default = SettingsDefaults.vietnamese.formsFirst,
+                ) { scope.launch { repository.setVietnameseFormsFirst(it) } }
             }
         }
     }
@@ -1396,11 +1538,15 @@ internal fun LanguageDetailScreen(
     }
     val phonetic = ComposerType.TRANSLITERATE in composers
     // An imported m17n method (ITRANS, InScript, Tamil99) is a roman grid too,
-    // and the hints are how it says what its keys write. Only the hints: the
-    // key map and strip below are Avro's.
+    // and so is a jquery.ime method, shipped or imported (Mozhi, Nepali
+    // transliteration); the hints are how it says what its keys write. Only
+    // the hints: the key map and strip below are Avro's.
     val rulesMethod = settings.watch { s ->
         s.enabledLayoutIds.any { id ->
-            resolveLayout(s.customLayouts, id).let { it.langId == langId && it.inputMethod?.kind == InputMethodKind.RULES }
+            resolveLayout(s.customLayouts, id).let {
+                it.langId == langId &&
+                    (it.inputMethod?.kind == InputMethodKind.RULES || it.inputMethod?.kind == InputMethodKind.REGEX)
+            }
         }
     }
     val khipro = ComposerType.KHIPRO in composers || ComposerType.KHIPRO_DARK in composers
@@ -1458,6 +1604,19 @@ internal fun LanguageDetailScreen(
             }
             KhiproSpecsGroup()
         }
+    }
+
+    // The `;` key moves on the two Khipro layouts as they ship. A layout of
+    // the user's own that types through Khipro has its keys where the editor
+    // put them, so alone it does not show the row. Composed on Bengali's page
+    // whatever is turned on, and shown while one of the two is (#1112): a row
+    // left out with an `if` was one that Show switched-off settings could not
+    // grey in and the new settings walk could not find.
+    if (langId == "bn") {
+        val khiproGrid = settings.watch { s ->
+            BuiltInLayouts.KHIPRO_ID in s.enabledLayoutIds || BuiltInLayouts.KHIPRO_DARK_ID in s.enabledLayoutIds
+        }
+        KhiproKeysGroup(khiproGrid, settings, repository, scope)
     }
 
     // Numerals are per language: Arabic can type ٠-٩ while English beside it
@@ -1526,6 +1685,19 @@ internal fun LanguageDetailScreen(
                     }
                 }
             }
+            // Only where the strip completes the letters typed: a phonetic
+            // layout's readings are this language's words, and what it types.
+            if (secondaries.isNotEmpty() && composers.any { it in SPELLING_COMPOSERS }) {
+                item(level = SettingLevel.STANDARD) {
+                    ToggleSetting(
+                        R.string.languages_secondary_only_title,
+                        stringResource(R.string.languages_secondary_only_subtitle),
+                        settings.watch { langId in it.suggestionStrip.secondariesOnlyLangs },
+                        info = stringResource(R.string.languages_secondary_only_info, lang.englishName),
+                        default = langId in SettingsDefaults.suggestionStrip.secondariesOnlyLangs,
+                    ) { scope.launch { repository.setSecondariesOnly(langId, it) } }
+                }
+            }
         }
         // English typed on this language's phonetic layout (Avro, Hindi
         // phonetic). Only with English picked just above: without it the rule
@@ -1583,19 +1755,19 @@ internal fun LanguageDetailScreen(
                     default = SettingsDefaults.suggestionStrip.bengaliAnsiAllowed,
                 ) { scope.launch { repository.setBengaliAnsiAllowed(it) } }
             }
-            if (ansiAllowed) {
-                item {
-                    ChoiceSetting(
-                        R.string.languages_ansi_version_title,
-                        subtitle = stringResource(R.string.languages_ansi_version_subtitle),
-                        info = stringResource(R.string.languages_ansi_version_info),
-                        options = BijoyAnsi.Version.entries.map {
-                            it.number to stringResource(R.string.languages_ansi_version_option, it.number)
-                        },
-                        selected = BijoyAnsi.Version.of(settings.watch { it.suggestionStrip.bengaliAnsiVersion }).number,
-                        default = SettingsDefaults.suggestionStrip.bengaliAnsiVersion,
-                    ) { scope.launch { repository.setBengaliAnsiVersion(it) } }
-                }
+            // Waits on the switch above like any dependent row, rather than
+            // being left out, so Show switched-off settings can grey it in (#1112).
+            item(visible = ansiAllowed) {
+                ChoiceSetting(
+                    R.string.languages_ansi_version_title,
+                    subtitle = stringResource(R.string.languages_ansi_version_subtitle),
+                    info = stringResource(R.string.languages_ansi_version_info),
+                    options = BijoyAnsi.Version.entries.map {
+                        it.number to stringResource(R.string.languages_ansi_version_option, it.number)
+                    },
+                    selected = BijoyAnsi.Version.of(settings.watch { it.suggestionStrip.bengaliAnsiVersion }).number,
+                    default = SettingsDefaults.suggestionStrip.bengaliAnsiVersion,
+                ) { scope.launch { repository.setBengaliAnsiVersion(it) } }
             }
         }
     }
@@ -1613,10 +1785,43 @@ internal fun LanguageDetailScreen(
                     info = stringResource(R.string.languages_legacy_font_info),
                     options = listOf("" to stringResource(R.string.languages_legacy_font_off)) +
                         legacyFonts.map { font -> font.id to (legacyFontLabel(font)?.let { stringResource(it) } ?: font.title) },
-                    selected = settings.watch { it.suggestionStrip.legacyFonts[langId].orEmpty() },
+                    // A script picked below shares the setting: Off here, then.
+                    selected = settings.watch { s ->
+                        s.suggestionStrip.legacyFonts[langId].orEmpty().takeIf { id -> LegacyFonts.Font.of(id)?.lipi == null }.orEmpty()
+                    },
                     default = "",
-                ) { scope.launch { repository.setLegacyFont(langId, it) } }
+                ) { id ->
+                    // Off, while a script below holds the setting, is already true: leave that script be.
+                    val held = LegacyFonts.Font.of(settings.value.suggestionStrip.legacyFonts[langId])
+                    if (id.isNotEmpty() || held?.lipi == null) scope.launch { repository.setLegacyFont(langId, id) }
+                }
             }
+        }
+    }
+
+    // Sanskrit in IAST, Grantha, Kannada and the rest (vidyut-lipi): the same
+    // output path, strip button and stored choice as the fonts above, so one
+    // of the two is on at a time.
+    val lipiScripts = LegacyFonts.scriptsFor(langId)
+    if (lipiScripts.isNotEmpty() && Lipi.shipped) {
+        SettingsGroup(stringResource(R.string.lipi_output_group), level = SettingLevel.ADVANCED) {
+            item {
+                ChoiceSetting(
+                    R.string.lipi_output_title,
+                    subtitle = stringResource(R.string.lipi_output_subtitle),
+                    info = stringResource(R.string.lipi_output_info),
+                    options = listOf("" to stringResource(R.string.lipi_output_off)) + lipiScripts.map { font -> font.id to font.title },
+                    selected = settings.watch { s ->
+                        s.suggestionStrip.legacyFonts[langId].orEmpty().takeIf { id -> LegacyFonts.Font.of(id)?.lipi != null }.orEmpty()
+                    },
+                    default = "",
+                ) { id ->
+                    // Devanagari, while a legacy font holds the setting, is the same: leave the font be.
+                    val held = LegacyFonts.Font.of(settings.value.suggestionStrip.legacyFonts[langId])
+                    if (id.isNotEmpty() || held == null || held.lipi != null) scope.launch { repository.setLegacyFont(langId, id) }
+                }
+            }
+            item { LipiLibraryRow() }
         }
     }
 
@@ -1636,16 +1841,15 @@ internal fun LanguageDetailScreen(
                     default = SettingsDefaults.suggestionStrip.burmeseZawgyiAllowed,
                 ) { scope.launch { repository.setBurmeseZawgyiAllowed(it) } }
             }
-            if (zawgyiAllowed) {
-                item(level = SettingLevel.ADVANCED) {
-                    ToggleSetting(
-                        R.string.languages_zawgyi_key_font_title,
-                        stringResource(R.string.languages_zawgyi_key_font_subtitle),
-                        settings.watch { it.suggestionStrip.burmeseUnicodeKeyFont },
-                        info = stringResource(R.string.languages_zawgyi_key_font_info),
-                        default = SettingsDefaults.suggestionStrip.burmeseUnicodeKeyFont,
-                    ) { scope.launch { repository.setBurmeseUnicodeKeyFont(it) } }
-                }
+            // A dependent row, not one left out (#1112); see the ANSI version.
+            item(visible = zawgyiAllowed, level = SettingLevel.ADVANCED) {
+                ToggleSetting(
+                    R.string.languages_zawgyi_key_font_title,
+                    stringResource(R.string.languages_zawgyi_key_font_subtitle),
+                    settings.watch { it.suggestionStrip.burmeseUnicodeKeyFont },
+                    info = stringResource(R.string.languages_zawgyi_key_font_info),
+                    default = SettingsDefaults.suggestionStrip.burmeseUnicodeKeyFont,
+                ) { scope.launch { repository.setBurmeseUnicodeKeyFont(it) } }
             }
         }
     }
@@ -1670,6 +1874,12 @@ internal fun LanguageDetailScreen(
     // its dictionary and its learning.
     if (langId == "ja") {
         MozcEngineGroup(repository, settings)
+    }
+
+    // Chinese Zhuyin can convert on Chewing (libchewing) instead: the engine
+    // choice, its library, its dictionary and its learning.
+    if (langId == "zh") {
+        ChewingEngineGroup(repository, settings)
     }
 
     // Removing the only language would leave nothing to type in, so it is only
@@ -1835,6 +2045,12 @@ private val FLEX_FILLABLE_PACKS = setOf("cangjie", "stroke", "wubi")
  * on the next field focus). A pack with no hosting URL yet shows "Not available
  * yet" with its download disabled.
  */
+/** The composers that write the letters typed, whose strip completes them, rather than read them as another script. */
+private val SPELLING_COMPOSERS = setOf(
+    ComposerType.NONE, ComposerType.DEAD_KEY, ComposerType.INDIC_CLUSTER, ComposerType.HANGUL,
+    ComposerType.TELEX, ComposerType.VNI,
+)
+
 /** Languages whose packs convert nothing as you type, so the candidate rows have nothing to do. */
 private val NO_CONVERSION_LANGUAGES = setOf("ko", "braille", "he", "ar", "tr", "ru")
 
@@ -1872,12 +2088,12 @@ private fun CjkDictPackManager(
             }
             flexBusy = false
             flexMessage = when (result) {
-                is FlexLanguagePack.Result.Imported -> context.getString(
+                is FlexLanguagePack.Result.Imported -> context.safeString(
                     R.string.languages_cjk_flex_import_done,
                     result.schema,
                     result.rows,
                 )
-                is FlexLanguagePack.Result.NoUsableTable -> context.getString(
+                is FlexLanguagePack.Result.NoUsableTable -> context.safeString(
                     R.string.languages_cjk_flex_import_unusable,
                     result.schemas.joinToString(", "),
                 )
@@ -1902,6 +2118,7 @@ private fun CjkDictPackManager(
     val traditional = settings.watch { it.cjk.traditionalOutput }
     val fuzzyOn = settings.watch { it.cjk.pinyinFuzzy }
     val fuzzyPairsChanged = settings.watch { it.cjk.pinyinFuzzyPairs != PinyinFuzzy.ALL_PAIRS }
+    val doublePinyinOn = settings.watch { it.cjk.pinyinDoublePinyin != DoublePinyinScheme.OFF }
     SettingsGroup(
         groupTitle,
         info = stringResource(
@@ -1992,7 +2209,7 @@ private fun CjkDictPackManager(
         // Cangjie, stroke and Wubi packs above do, so somebody arriving with one can
         // fill them without a download. Only offered for the language whose
         // packs those are.
-        item(visible = CjkDictCatalog.forLang(langId).any { it.id in FLEX_FILLABLE_PACKS }, level = SettingLevel.STANDARD) {
+        item(visible = CjkDictCatalog.forLang(langId).any { it.id in FLEX_FILLABLE_PACKS }, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             WmRow(
                 title = stringResource(R.string.languages_cjk_flex_import_title),
                 icon = SettingsRowIcons[R.string.languages_cjk_flex_import_title],
@@ -2011,7 +2228,7 @@ private fun CjkDictPackManager(
         // candidates never pass through the conversion, and the value is shared
         // with Chinese, so the row stays off its screen (#607).
         val hanLang = langId == "zh" || langId == "yue"
-        item(visible = hanLang, level = SettingLevel.STANDARD) {
+        item(visible = hanLang, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.languages_cjk_traditional_title,
                 stringResource(R.string.languages_cjk_traditional_subtitle),
@@ -2023,19 +2240,20 @@ private fun CjkDictPackManager(
 
         // The switch above, one tap from the keys (#962): for someone who
         // writes in both scripts, not only in the other one.
-        item(visible = hanLang, level = SettingLevel.STANDARD) {
+        item(visible = hanLang, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.languages_cjk_traditional_button_title,
                 stringResource(R.string.languages_cjk_traditional_button_subtitle),
                 settings.watch { it.cjk.traditionalButton },
                 default = SettingsDefaults.cjk.traditionalButton,
+                info = stringResource(R.string.languages_cjk_traditional_button_info),
             ) { on -> scope.launch { repository.setCjkTraditionalButton(on) } }
         }
 
         // #973: the reading underlined in the app's field, as Gboard and
         // Sogou have it, or only on the strip, as fcitx5 has it. Shared by
         // Chinese and Cantonese, like the two rows above.
-        item(visible = hanLang, level = SettingLevel.STANDARD) {
+        item(visible = hanLang, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.languages_cjk_reading_in_field_title,
                 stringResource(R.string.languages_cjk_reading_in_field_subtitle),
@@ -2046,13 +2264,14 @@ private fun CjkDictPackManager(
         }
 
         // #973: what a language switch does with a reading not yet converted.
-        item(visible = hanLang, level = SettingLevel.ADVANCED) {
+        item(visible = hanLang, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
             ChoiceSetting(
                 R.string.languages_cjk_reading_on_switch_title,
                 options = ReadingOnSwitch.entries.map { it to stringResource(readingOnSwitchLabelRes(it)) },
                 selected = settings.watch { it.cjk.readingOnSwitch },
                 default = SettingsDefaults.cjk.readingOnSwitch,
                 detail = { choice -> ChoiceDetail(stringResource(readingOnSwitchDescRes(choice))) },
+                info = stringResource(R.string.languages_cjk_reading_on_switch_info),
             ) { choice -> scope.launch { repository.setCjkReadingOnSwitch(choice) } }
         }
 
@@ -2060,7 +2279,7 @@ private fun CjkDictPackManager(
         // (為, 説). Taiwan wording also swaps vocabulary (出租車 → 計程車), so
         // it is a separate choice and never the plain Taiwan one (#641). Only
         // worth showing once the toggle above is on.
-        item(visible = hanLang && traditional, level = SettingLevel.ADVANCED) {
+        item(visible = hanLang && traditional, level = SettingLevel.ADVANCED, waitsOnSetting = hanLang) {
             ChoiceSetting(
                 R.string.languages_cjk_region_title,
                 info = stringResource(R.string.languages_cjk_region_info),
@@ -2074,20 +2293,22 @@ private fun CjkDictPackManager(
         // Cantonese-only: the sound mergers most Hong Kong speakers have, and
         // therefore spell — without this, someone who says 你 as lei5 types `lei`
         // and the dictionary (which files it under nei5) offers nothing at all.
-        item(visible = langId == "yue") {
+        item(visible = langId == "yue", waitsOnSetting = false) {
             ToggleSetting(
                 R.string.languages_cjk_lazy_title,
                 stringResource(R.string.languages_cjk_lazy_subtitle),
                 settings.watch { it.cjk.jyutpingLazy },
                 default = SettingsDefaults.cjk.jyutpingLazy,
+                info = stringResource(R.string.languages_cjk_lazy_info),
             ) { on -> scope.launch { repository.setJyutpingLazy(on) } }
         }
 
         // Korean-only: the library behind Fix spacing, beside the model row above.
-        item(visible = langId == "ko" && KoreanSpacing.supported) {
+        item(visible = langId == "ko" && KoreanSpacing.supported, waitsOnSetting = false) {
             val module by FeatureModules.kiwi.state.collectAsState()
             WmRow(
                 title = stringResource(R.string.languages_kiwi_library_title),
+                icon = SettingsRowIcons[R.string.languages_kiwi_library_title],
                 subtitle = stringResource(
                     when (module) {
                         ModuleState.Installed -> R.string.languages_kiwi_library_ready
@@ -2107,7 +2328,7 @@ private fun CjkDictPackManager(
 
         // Korean-only: Hanja is a second writing of the word, so it is asked for
         // rather than taking strip slots from everyone typing Hangul.
-        item(visible = langId == "ko") {
+        item(visible = langId == "ko", waitsOnSetting = false) {
             ToggleSetting(
                 R.string.languages_cjk_hanja_title,
                 stringResource(R.string.languages_cjk_hanja_subtitle),
@@ -2118,10 +2339,11 @@ private fun CjkDictPackManager(
         }
 
         // Turkish and Arabic: the library that reads their Hunspell pack, beside its row above.
-        item(visible = HunspellRulesPack.forLang(langId) != null && HunspellRuntime.shipped) {
+        item(visible = HunspellRulesPack.forLang(langId) != null && HunspellRuntime.shipped, waitsOnSetting = false) {
             val module by HunspellRuntime.moduleState.collectAsState()
             WmRow(
                 title = stringResource(R.string.languages_hunspell_tr_library_title),
+                icon = SettingsRowIcons[R.string.languages_hunspell_tr_library_title],
                 subtitle = stringResource(
                     when (module) {
                         ModuleState.Installed ->
@@ -2142,10 +2364,11 @@ private fun CjkDictPackManager(
         }
 
         // Hebrew and Arabic: the runtime behind adding their marks, beside the model row above.
-        item(visible = (langId == "he" && HebrewNikud.supported) || (langId == "ar" && ArabicTashkeel.supported)) {
+        item(visible = (langId == "he" && HebrewNikud.supported) || (langId == "ar" && ArabicTashkeel.supported), waitsOnSetting = false) {
             val module by FeatureModules.onnx.state.collectAsState()
             WmRow(
                 title = stringResource(R.string.languages_nikud_library_title),
+                icon = SettingsRowIcons[R.string.languages_nikud_library_title],
                 subtitle = stringResource(
                     when (module) {
                         ModuleState.Installed ->
@@ -2166,7 +2389,7 @@ private fun CjkDictPackManager(
         }
 
         // Braille-only: which contractions a word's cells are read with.
-        item(visible = langId == "braille") {
+        item(visible = langId == "braille", waitsOnSetting = false) {
             val uncontracted = stringResource(R.string.languages_braille_table_uncontracted)
             ChoiceSetting(
                 R.string.languages_braille_table_title,
@@ -2174,12 +2397,13 @@ private fun CjkDictPackManager(
                 options = listOf("" to uncontracted) + BrailleContracted.tables.map { it.id to it.label },
                 selected = settings.watch { it.cjk.brailleTable },
                 default = SettingsDefaults.cjk.brailleTable,
+                info = stringResource(R.string.languages_braille_table_info),
             ) { table -> scope.launch { repository.setBrailleTable(table) } }
         }
 
         // Japanese-only: on the flick pad every ゛, ゜ and small kana is an extra
         // key, so かつこう is how がっこう gets typed. Romaji never sees this.
-        item(visible = langId == "ja", level = SettingLevel.STANDARD) {
+        item(visible = langId == "ja", level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.languages_cjk_loose_marks_title,
                 stringResource(R.string.languages_cjk_loose_marks_subtitle),
@@ -2189,9 +2413,42 @@ private fun CjkDictPackManager(
             ) { on -> scope.launch { repository.setKanaLooseMarks(on) } }
         }
 
+        // Japanese-only: the old character forms (kyujitai), and the strip
+        // button that flips them, the 繁 button's setting under its own name
+        // here (#962).
+        item(visible = langId == "ja", level = SettingLevel.STANDARD, waitsOnSetting = false) {
+            ToggleSetting(
+                R.string.languages_cjk_kyujitai_title,
+                stringResource(R.string.languages_cjk_kyujitai_subtitle),
+                settings.watch { it.cjk.kyujitaiOutput },
+                info = stringResource(R.string.languages_cjk_kyujitai_info),
+                default = SettingsDefaults.cjk.kyujitaiOutput,
+            ) { on -> scope.launch { repository.setCjkKyujitaiOutput(on) } }
+        }
+        item(visible = langId == "ja", level = SettingLevel.STANDARD, waitsOnSetting = false) {
+            ToggleSetting(
+                R.string.languages_cjk_kyujitai_button_title,
+                stringResource(R.string.languages_cjk_kyujitai_button_subtitle),
+                settings.watch { it.cjk.traditionalButton },
+                default = SettingsDefaults.cjk.traditionalButton,
+                info = stringResource(R.string.languages_cjk_kyujitai_button_info),
+            ) { on -> scope.launch { repository.setCjkTraditionalButton(on) } }
+        }
+
+        // Japanese-only: Backspace on an unconverted romaji reading (#1338).
+        item(visible = langId == "ja", level = SettingLevel.STANDARD, waitsOnSetting = false) {
+            ToggleSetting(
+                R.string.languages_cjk_kana_backspace_title,
+                stringResource(R.string.languages_cjk_kana_backspace_subtitle),
+                settings.watch { it.cjk.kanaBackspace },
+                info = stringResource(R.string.languages_cjk_kana_backspace_info),
+                default = SettingsDefaults.cjk.kanaBackspace,
+            ) { on -> scope.launch { repository.setKanaBackspace(on) } }
+        }
+
         // Japanese-only: the flick pad takes repeated taps (あ → い → う) as
         // well as flicks, the keitai way; this keeps it to flicks.
-        item(visible = langId == "ja", level = SettingLevel.STANDARD) {
+        item(visible = langId == "ja", level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.languages_cjk_flick_only_title,
                 stringResource(R.string.languages_cjk_flick_only_subtitle),
@@ -2204,7 +2461,7 @@ private fun CjkDictPackManager(
         // Issue #341: Japanese and Chinese are spaced with the ideographic
         // space, twice the width of an ASCII one. Per language, since the two
         // conventions differ, and off until asked for.
-        item(visible = langId !in NO_CONVERSION_LANGUAGES, level = SettingLevel.ADVANCED) {
+        item(visible = langId !in NO_CONVERSION_LANGUAGES, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.languages_cjk_full_width_space_title,
                 stringResource(R.string.languages_cjk_full_width_space_subtitle),
@@ -2218,7 +2475,7 @@ private fun CjkDictPackManager(
         // bar and type the highlighted one with Enter. Per language, and off
         // until asked for, since space committing the top pick is the habit
         // everyone typing here already has.
-        item(visible = langId !in NO_CONVERSION_LANGUAGES, level = SettingLevel.ADVANCED) {
+        item(visible = langId !in NO_CONVERSION_LANGUAGES, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.languages_cjk_space_steps_title,
                 stringResource(R.string.languages_cjk_space_steps_subtitle),
@@ -2366,7 +2623,7 @@ private fun CjkDictPackManager(
                         )
                     }
                 }
-                item(visible = fuzzyPairsChanged, level = SettingLevel.ADVANCED) {
+                item(visible = fuzzyPairsChanged, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
                     ActionRow(
                         title = R.string.languages_cjk_fuzzy_pairs_reset_title,
                         subtitle = null,
@@ -2382,6 +2639,7 @@ private fun CjkDictPackManager(
                     options = DoublePinyinScheme.entries.map { it to stringResource(it.displayNameRes) },
                     selected = current,
                     default = SettingsDefaults.cjk.pinyinDoublePinyin,
+                    info = stringResource(R.string.languages_cjk_double_pinyin_info),
                 ) { scheme ->
                     scope.launch {
                         if (scheme == DoublePinyinScheme.CUSTOM && customText.isBlank()) {
@@ -2545,6 +2803,7 @@ private fun PhoneticStripGroup(
                             },
                         )
                     },
+                    info = stringResource(R.string.languages_phonetic_strip_source_info),
                 ) { scope.launch { repository.setPhoneticStripSource(langId, it) } }
             }
         }
@@ -2633,6 +2892,33 @@ private fun AvroDictionaryRow() {
 }
 
 /**
+ * Where the `;` key sits on Khipro Classic and Khipro Dark (#1794), one setting
+ * for both, shown while [shown]: one of the two is turned on.
+ */
+@Composable
+private fun KhiproKeysGroup(shown: Boolean, settings: LiveSettings, repository: SettingsRepository, scope: CoroutineScope) {
+    SettingsGroup(stringResource(R.string.languages_khipro_keys_group)) {
+        item(visible = shown, level = SettingLevel.STANDARD) {
+            ChoiceSetting(
+                R.string.languages_khipro_semicolon_title,
+                subtitle = stringResource(R.string.languages_khipro_semicolon_subtitle),
+                info = stringResource(R.string.languages_khipro_semicolon_info),
+                options = listOf(
+                    KhiproSemicolon.RIGHT_OF_SPACE to
+                        stringResource(R.string.languages_khipro_semicolon_right_label),
+                    KhiproSemicolon.LEFT_OF_SPACE to
+                        stringResource(R.string.languages_khipro_semicolon_left_label),
+                    KhiproSemicolon.SWAPPED_WITH_DARI to
+                        stringResource(R.string.languages_khipro_semicolon_dari_label),
+                ),
+                selected = settings.watch { it.layoutBehavior.khiproSemicolon },
+                default = SettingsDefaults.layoutBehavior.khiproSemicolon,
+            ) { scope.launch { repository.setKhiproSemicolon(it) } }
+        }
+    }
+}
+
+/**
  * Which of Khipro's rules type (#909): the ones this version came with, or a
  * newer set from the data repository, which the keyboard looks for once a day
  * while Khipro is in use. Check now looks at once; going back to the bundled
@@ -2666,7 +2952,7 @@ private fun KhiproSpecsGroup() {
                 if (date == null || state.checking || !InternetPermission.granted) return@NavRow
                 scope.launch {
                     val message = when (val outcome = withContext(Dispatchers.IO) { KhiproSpecs.refresh() }) {
-                        is KhiproSpecs.Outcome.Installed -> context.getString(
+                        is KhiproSpecs.Outcome.Installed -> context.safeString(
                             R.string.languages_khipro_specs_installed,
                             khiproRevisionDate(outcome.revision),
                         )
@@ -2678,7 +2964,7 @@ private fun KhiproSpecsGroup() {
                 }
             }
         }
-        item(visible = state.downloaded, level = SettingLevel.ADVANCED) {
+        item(visible = state.downloaded, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
             NavRow(
                 R.string.languages_khipro_specs_bundled_title,
                 subtitle = stringResource(R.string.languages_khipro_specs_bundled_subtitle),
@@ -2701,6 +2987,18 @@ private fun translitHintDescRes(mode: TransliterationHintMode): Int = when (mode
     TransliterationHintMode.OFF -> R.string.languages_translit_hints_off_desc
     TransliterationHintMode.ADDED -> R.string.languages_translit_hints_added_desc
     TransliterationHintMode.CLUSTER -> R.string.languages_translit_hints_cluster_desc
+}
+
+private fun bareWLabelRes(choice: VietnameseBareW): Int = when (choice) {
+    VietnameseBareW.HORN -> R.string.languages_vietnamese_bare_w_horn_title
+    VietnameseBareW.LETTER_AT_START -> R.string.languages_vietnamese_bare_w_start_title
+    VietnameseBareW.LETTER -> R.string.languages_vietnamese_bare_w_letter_title
+}
+
+private fun bareWDescRes(choice: VietnameseBareW): Int = when (choice) {
+    VietnameseBareW.HORN -> R.string.languages_vietnamese_bare_w_horn_subtitle
+    VietnameseBareW.LETTER_AT_START -> R.string.languages_vietnamese_bare_w_start_subtitle
+    VietnameseBareW.LETTER -> R.string.languages_vietnamese_bare_w_letter_subtitle
 }
 
 private fun cjkRegionDescRes(region: HanVariant.HanRegion): Int = when (region) {

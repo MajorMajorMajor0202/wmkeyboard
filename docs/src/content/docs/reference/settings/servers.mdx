@@ -89,6 +89,9 @@ uses until it is.
 | Web and image search, and the Brave AI provider | Brave Search API | `https://api.search.brave.com` |
 | Web and image search | Tavily Search API | `https://api.tavily.com` |
 | Web search | Mwmbl | `https://api.mwmbl.org` |
+| Web search | Wiby | `https://wiby.me` |
+| Web search | Marginalia Search | `https://api2.marginalia-search.com` |
+| Image search | Openverse | `https://api.openverse.org` |
 | GIFs and stickers | KLIPY | `https://api.klipy.com` |
 | GIFs and stickers | GIPHY | `https://api.giphy.com` |
 | GIFs and stickers | Signal sticker storage | `https://cdn-ca.signal.org` |
@@ -96,6 +99,7 @@ uses until it is.
 | Photos | Unsplash | `https://api.unsplash.com` |
 | Photos | Pexels | `https://api.pexels.com` |
 | Wikipedia | Wikipedia or another MediaWiki | `https://{lang}.wikipedia.org` |
+| Wikipedia | On this day, in the calendar | `https://{lang}.wikipedia.org/api/rest_v1` |
 | Dictionary | Free Dictionary API | `https://api.dictionaryapi.dev` |
 | Dictionary | Urban Dictionary | `https://api.urbandictionary.com` |
 | Dictionary | Datamuse, for synonyms | `https://api.datamuse.com` |
@@ -103,6 +107,7 @@ uses until it is.
 | Vocabulary lookups | Wiktionary, also a Dictionary source | `https://en.wiktionary.org` |
 | Weather | Open-Meteo forecast | `https://api.open-meteo.com` |
 | Weather | Open-Meteo place search | `https://geocoding-api.open-meteo.com` |
+| Weather | Open-Meteo air quality | `https://air-quality-api.open-meteo.com` |
 | Maps and addresses | Nominatim, for the Location tool's address lookup | `https://nominatim.openstreetmap.org` |
 | Currency rates | currency-api, and its second server | jsDelivr, then `https://latest.currency-api.pages.dev` |
 | Currency rates | Frankfurter | `https://api.frankfurter.dev` |
@@ -123,6 +128,9 @@ A few of these, in more detail:
 
 - **Wikipedia** reads `{lang}` as the language you search in. An address without
   it, such as your own wiki, is used for every language.
+- **On this day, in the calendar** reads `{lang}` as the language of the
+  events. It's separate because a MediaWiki has no such feed. Wikimedia's own
+  servers answer it.
 - **F-Droid repository** can be any repository that serves F-Droid's package
   API. IzzyOnDroid does, at `https://apt.izzysoft.de/fdroid`.
 - The keyed services (Brave, Tavily, KLIPY, GIPHY, Unsplash, Pexels, Google's translation

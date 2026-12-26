@@ -1,12 +1,14 @@
 //! Port of PyLexer.kt. Turns source text into tokens, with Python's significant
 //! indentation (synthetic INDENT, DEDENT and NEWLINE tokens) and f-strings split
 //! into their pieces. Newlines inside (), [] and {} are ignored, and `#` starts
-//! a comment. Like PyMini's lexer it walks grapheme clusters.
+//! a comment. It walks code points, as Python's does: a combining mark or an
+//! emoji modifier right after a quote is the string's first character, not
+//! part of the quote.
 
 use std::rc::Rc;
 
 use super::error::PyError;
-use super::text::{char_is_hex_digit, char_is_letter, char_is_number, graphemes, parse_swift_double, parse_swift_int, trim_whitespaces};
+use super::text::{category_abbr, char_is_hex_digit, char_is_letter, char_is_number, parse_swift_double, parse_swift_int, trim_whitespaces};
 
 /// One segment of an f-string as the lexer sees it; the expression stays raw source.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,12 +20,20 @@ pub(crate) enum FRawPart {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Tok {
     Int(i64),
+    /// An imaginary literal, `2j`: its value.
+    Imag(f64),
+    /// An int literal past 64 bits.
+    Big(Rc<num_bigint::BigInt>),
     Float(f64),
     Str(String),
     /// `b"…"` (an addition to PyMini).
     Bytes(Vec<u8>),
     FString(Vec<FRawPart>),
     Name(Rc<str>),
+    /// A literal this interpreter reads but cannot make, kept until it runs:
+    /// it raises (kind, message) there, so the rest of the module still loads.
+    /// A complex number, an unknown `\N{name}`.
+    Invalid(&'static str, String),
     Keyword(&'static str),
     Op(&'static str),
     Newline,
@@ -43,11 +53,13 @@ const KEYWORDS: &[&str] = &[
     "if", "elif", "else", "while", "for", "in", "def", "return", "break", "continue", "pass", "True", "False", "None",
     "and", "or", "not", "lambda", "try", "except", "finally", "raise", "import", "from", "as", "is", "del", "global",
     // Additions to PyMini.
-    "class", "with", "nonlocal", "assert",
+    "class", "with", "nonlocal", "assert", "yield", "async", "await",
 ];
 
 // Longest first, so `**=` and `//=` beat `**` and `//`.
-const MULTI_OPS: &[&str] = &["**=", "//=", "**", "//", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "->"];
+const MULTI_OPS: &[&str] = &[
+    "...", "**=", "//=", "<<=", ">>=", "**", "//", "<<", ">>", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "@=", "->", ":=",
+];
 const SINGLE_OPS: &[&str] =
     &["+", "-", "*", "/", "%", "<", ">", "=", "(", ")", ",", ":", ".", "[", "]", "{", "}", "&", "|", "^", "~", ";", "@"];
 
@@ -65,8 +77,10 @@ fn perr(message: impl Into<String>, line: u32) -> PyError {
 
 /// Scan the whole source. Always ends with `Eof`.
 pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>, PyError> {
+    // A byte order mark some editors write first is not code.
+    let source = source.strip_prefix('\u{FEFF}').unwrap_or(source);
     let normalised = source.replace("\r\n", "\n").replace('\r', "\n");
-    let chars = graphemes(&normalised);
+    let chars = code_points(&normalised);
     let mut lexer = Lexer {
         chars: &chars,
         pos: 0,
@@ -75,6 +89,8 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>, PyError> {
         bracket_depth: 0,
         tokens: Vec::new(),
         at_line_start: true,
+        names: std::collections::HashMap::new(),
+        deferred: None,
     };
     lexer.run()?;
     Ok(lexer.tokens)
@@ -88,11 +104,34 @@ struct Lexer<'a> {
     bracket_depth: usize,
     tokens: Vec<Token>,
     at_line_start: bool,
+    /// One shared string per identifier, so a name the parser hands the
+    /// interpreter in two places is the same pointer: a scope finds it by
+    /// address before comparing text.
+    names: std::collections::HashMap<String, Rc<str>>,
+    /// A string's own error, raised when the string is used: an unknown `\N{name}`.
+    deferred: Option<String>,
+}
+
+/// Each code point of [s] as its own slice.
+fn code_points(s: &str) -> Vec<&str> {
+    s.char_indices().map(|(i, c)| &s[i..i + c.len_utf8()]).collect()
+}
+
+/// Whether [c] may continue a name past its first character: a letter, a
+/// digit, `_`, a combining mark (the vowel signs and virama of Indic
+/// scripts), or a zero width joiner or non-joiner.
+fn continues_name(c: &str) -> bool {
+    if char_is_letter(c) || char_is_number(c) || c == "_" {
+        return true;
+    }
+    let Some(ch) = c.chars().next() else { return false };
+    matches!(ch, '\u{200C}' | '\u{200D}') || category_abbr(ch).starts_with('M') || category_abbr(ch) == "Pc"
 }
 
 /// Split one placeholder's raw text into expression, `!conversion` and `:spec`.
-fn placeholder(body: &str, line: u32) -> Result<FRawPart, PyError> {
-    let chars = graphemes(body);
+/// A self-documenting `{x=}` also gives the text it writes before the value.
+fn placeholder(body: &str, line: u32) -> Result<(Option<String>, FRawPart), PyError> {
+    let chars = code_points(body);
     let mut depth: i64 = 0;
     let mut quote: Option<&str> = None;
     let mut conv: Option<String> = None;
@@ -132,7 +171,19 @@ fn placeholder(body: &str, line: u32) -> Result<FRawPart, PyError> {
         }
         i += 1;
     }
-    let source = trim_whitespaces(&chars[..expr_end.min(chars.len())].concat()).to_string();
+    let raw = chars[..expr_end.min(chars.len())].concat();
+    let mut source = trim_whitespaces(&raw).to_string();
+    // `{x=}` and `{x + 1 = }` write the expression as typed, then its repr.
+    let mut label = None;
+    if let Some(stripped) = source.strip_suffix('=') {
+        if !stripped.ends_with(['=', '!', '<', '>']) {
+            label = Some(raw.clone());
+            source = trim_whitespaces(stripped).to_string();
+            if conv.is_none() && spec_start.is_none() {
+                conv = Some("r".into());
+            }
+        }
+    }
     if source.is_empty() {
         return Err(perr("empty expression in f-string", line));
     }
@@ -140,14 +191,14 @@ fn placeholder(body: &str, line: u32) -> Result<FRawPart, PyError> {
         Some(s) => Some(spec_parts(&chars[s.min(chars.len())..].concat(), line)?),
         None => None,
     };
-    Ok(FRawPart::Expr { source, conv, spec })
+    Ok((label, FRawPart::Expr { source, conv, spec }))
 }
 
 /// A format spec can interpolate too, as in `{value:>{width}}`.
 fn spec_parts(spec: &str, line: u32) -> Result<Vec<FRawPart>, PyError> {
     let mut parts = Vec::new();
     let mut lit = String::new();
-    let chars = graphemes(spec);
+    let chars = code_points(spec);
     let mut i = 0;
     while i < chars.len() {
         if chars[i] == "{" {
@@ -173,7 +224,7 @@ fn spec_parts(spec: &str, line: u32) -> Result<Vec<FRawPart>, PyError> {
                 return Err(perr("unterminated format spec", line));
             }
             i += 1;
-            parts.push(placeholder(&inner, line)?);
+            parts.push(placeholder(&inner, line)?.1);
             continue;
         }
         lit.push_str(chars[i]);
@@ -289,7 +340,13 @@ impl<'a> Lexer<'a> {
             n += 1;
         }
         let quote = self.peek(n);
-        if n == 0 || (quote != Some("\"") && quote != Some("'")) {
+        let is_quote = |q: Option<&str>| q == Some("\"") || q == Some("'");
+        // `u"…"`, Python 2's unicode prefix, which Python 3 keeps and ignores.
+        if n == 0 && matches!(self.peek(0), Some("u" | "U")) && is_quote(self.peek(1)) {
+            self.pos += 1;
+            return Some((false, false));
+        }
+        if n == 0 || !is_quote(quote) {
             return None;
         }
         self.pos += n;
@@ -332,8 +389,14 @@ impl<'a> Lexer<'a> {
                     _ => return Err(perr("invalid \\x escape in a bytes literal", self.line)),
                 }
             }
+            if c == "\\" && !raw && self.peek(1) == Some("N") {
+                // Not an escape in bytes: Python keeps it as written.
+                out.extend_from_slice(b"\\N");
+                self.pos += 2;
+                continue;
+            }
             if c == "\\" {
-                out.extend_from_slice(self.scan_escape(raw).as_bytes());
+                out.extend_from_slice(self.scan_escape(raw)?.as_bytes());
                 continue;
             }
             if self.closes_string(quote, length) {
@@ -421,8 +484,16 @@ impl<'a> Lexer<'a> {
                         }
                         self.pos += 1;
                     }
-                    let v = parse_swift_int(&digits, radix).ok_or_else(|| perr("invalid number", self.line))?;
-                    self.push(Tok::Int(v), self.line);
+                    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+                        return Err(perr("invalid number", self.line));
+                    }
+                    match parse_swift_int(&digits, radix) {
+                        Some(v) => self.push(Tok::Int(v), self.line),
+                        None => match num_bigint::BigInt::parse_bytes(digits.as_bytes(), radix) {
+                            Some(b) => self.push(Tok::Big(Rc::new(b)), self.line),
+                            None => return Err(perr("invalid number", self.line)),
+                        },
+                    }
                     return Ok(());
                 }
             }
@@ -462,11 +533,19 @@ impl<'a> Lexer<'a> {
                 break;
             }
         }
+        if matches!(self.chars.get(self.pos), Some(&"j") | Some(&"J")) {
+            self.pos += 1;
+            let v = if s.is_empty() { 0.0 } else { parse_swift_double(&s).ok_or_else(|| perr(format!("invalid number '{s}j'"), self.line))? };
+            self.push(Tok::Imag(v), self.line);
+            return Ok(());
+        }
         if is_double {
             let d = parse_swift_double(&s).ok_or_else(|| perr(format!("invalid number '{s}'"), self.line))?;
             self.push(Tok::Float(d), self.line);
         } else if let Some(i) = parse_swift_int(&s, 10) {
             self.push(Tok::Int(i), self.line);
+        } else if let Some(b) = s.bytes().all(|c| c.is_ascii_digit()).then(|| num_bigint::BigInt::parse_bytes(s.as_bytes(), 10)).flatten() {
+            self.push(Tok::Big(Rc::new(b)), self.line);
         } else {
             let d = parse_swift_double(&s).ok_or_else(|| perr(format!("invalid number '{s}'"), self.line))?;
             self.push(Tok::Float(d), self.line);
@@ -488,31 +567,92 @@ impl<'a> Lexer<'a> {
 
     /// A backslash followed by a newline joins lines without adding text. In a raw
     /// string the backslash and the character after it are both kept.
-    fn scan_escape(&mut self, raw: bool) -> String {
+    fn scan_escape(&mut self, raw: bool) -> Result<String, PyError> {
         self.pos += 1;
         if self.pos >= self.chars.len() {
-            return if raw { "\\".into() } else { String::new() };
+            return Ok(if raw { "\\".into() } else { String::new() });
         }
         let c = self.chars[self.pos];
         self.pos += 1;
         if c == "\n" {
             self.line += 1;
-            return if raw { "\\\n".into() } else { String::new() };
+            return Ok(if raw { "\\\n".into() } else { String::new() });
         }
         if raw {
-            return format!("\\{c}");
+            return Ok(format!("\\{c}"));
+        }
+        // `\N{EM DASH}`: a character by its name, from the names this
+        // interpreter carries. An unknown one is the string's error when it runs.
+        if c == "N" && self.chars.get(self.pos) == Some(&"{") {
+            let name: String = self.chars[self.pos + 1..].iter().take_while(|c| **c != "}" && **c != "\n").copied().collect();
+            let closed = self.chars.get(self.pos + 1 + code_points(&name).len()) == Some(&"}");
+            if !closed {
+                return Err(perr("malformed \\N character escape", self.line));
+            }
+            self.pos += code_points(&name).len() + 2;
+            return Ok(match super::charnames::lookup(&name) {
+                Some(ch) => ch.to_string(),
+                None => {
+                    self.deferred.get_or_insert(format!("unknown Unicode character name '{name}' in \\N{{...}}: write the character itself or its \\u escape"));
+                    String::new()
+                }
+            });
         }
         // Unrecognised escapes keep the backslash, as Python does, so ¯\_(ツ)_/¯ survives.
-        match c {
+        Ok(match c {
             "n" => "\n".into(),
             "t" => "\t".into(),
             "r" => "\r".into(),
-            "0" => "\0".into(),
             "\\" => "\\".into(),
             "'" => "'".into(),
             "\"" => "\"".into(),
+            "a" => "\u{07}".into(),
+            "b" => "\u{08}".into(),
+            "f" => "\u{0c}".into(),
+            "v" => "\u{0b}".into(),
+            // \xNN, \uNNNN and \UNNNNNNNN; written wrong, they stay as written.
+            "x" | "u" | "U" => {
+                let digits = match c {
+                    "x" => 2,
+                    "u" => 4,
+                    _ => 8,
+                };
+                match self.hex_scalar(digits) {
+                    Some(ch) => ch.to_string(),
+                    None => format!("\\{c}"),
+                }
+            }
+            // Octal: \0, \12, \101 (at most three digits).
+            _ if c.len() == 1 && ("0".."8").contains(&c) => {
+                let mut value = c.as_bytes()[0] as u32 - b'0' as u32;
+                for _ in 0..2 {
+                    match self.chars.get(self.pos) {
+                        Some(d) if d.len() == 1 && ("0".."8").contains(d) => {
+                            value = value * 8 + (d.as_bytes()[0] - b'0') as u32;
+                            self.pos += 1;
+                        }
+                        _ => break,
+                    }
+                }
+                char::from_u32(value).map(String::from).unwrap_or_default()
+            }
             _ => format!("\\{c}"),
+        })
+    }
+
+    /// The character [digits] hex digits after the escape letter name, past them.
+    fn hex_scalar(&mut self, digits: usize) -> Option<char> {
+        let mut value = 0u32;
+        for i in 0..digits {
+            let d = self.chars.get(self.pos + i)?;
+            if d.len() != 1 {
+                return None;
+            }
+            value = value * 16 + (d.as_bytes()[0] as char).to_digit(16)?;
         }
+        let ch = char::from_u32(value)?;
+        self.pos += digits;
+        Some(ch)
     }
 
     fn lex_string(&mut self, raw: bool) -> Result<(), PyError> {
@@ -522,10 +662,13 @@ impl<'a> Lexer<'a> {
         while self.pos < self.chars.len() {
             let c = self.chars[self.pos];
             if c == "\\" {
-                s.push_str(&self.scan_escape(raw));
+                s.push_str(&self.scan_escape(raw)?);
             } else if self.closes_string(quote, length) {
                 self.pos += length;
-                self.push(Tok::Str(s), start_line);
+                match self.deferred.take() {
+                    Some(message) => self.push(Tok::Invalid("SyntaxError", message), start_line),
+                    None => self.push(Tok::Str(s), start_line),
+                }
                 return Ok(());
             } else {
                 if c == "\n" {
@@ -549,8 +692,15 @@ impl<'a> Lexer<'a> {
         let mut lit = String::new();
         while self.pos < self.chars.len() {
             let c = self.chars[self.pos];
+            // A backslash before a brace stays a backslash, and the brace opens
+            // or closes a field as usual: rf"\{name}" is a backslash then name.
+            if c == "\\" && matches!(self.peek(1), Some("{") | Some("}")) {
+                lit.push('\\');
+                self.pos += 1;
+                continue;
+            }
             if c == "\\" {
-                lit.push_str(&self.scan_escape(raw));
+                lit.push_str(&self.scan_escape(raw)?);
                 continue;
             }
             if self.closes_string(quote, length) {
@@ -558,7 +708,10 @@ impl<'a> Lexer<'a> {
                 if !lit.is_empty() {
                     parts.push(FRawPart::Lit(lit));
                 }
-                self.push(Tok::FString(parts), start_line);
+                match self.deferred.take() {
+                    Some(message) => self.push(Tok::Invalid("SyntaxError", message), start_line),
+                    None => self.push(Tok::FString(parts), start_line),
+                }
                 return Ok(());
             }
             if c == "{" {
@@ -572,7 +725,11 @@ impl<'a> Lexer<'a> {
                 }
                 self.pos += 1;
                 let body = self.scan_placeholder()?;
-                parts.push(placeholder(&body, self.line)?);
+                let (label, part) = placeholder(&body, self.line)?;
+                if let Some(label) = label {
+                    parts.push(FRawPart::Lit(label));
+                }
+                parts.push(part);
                 continue;
             }
             if c == "}" {
@@ -641,7 +798,7 @@ impl<'a> Lexer<'a> {
         let mut s = String::new();
         while self.pos < self.chars.len() {
             let c = self.chars[self.pos];
-            if char_is_letter(c) || char_is_number(c) || c == "_" {
+            if continues_name(c) {
                 s.push_str(c);
                 self.pos += 1;
             } else {
@@ -650,7 +807,14 @@ impl<'a> Lexer<'a> {
         }
         let kind = match keyword(&s) {
             Some(k) => Tok::Keyword(k),
-            None => Tok::Name(Rc::from(s)),
+            None => Tok::Name(match self.names.get(&s) {
+                Some(n) => n.clone(),
+                None => {
+                    let n: Rc<str> = Rc::from(s.as_str());
+                    self.names.insert(s, n.clone());
+                    n
+                }
+            }),
         };
         self.push(kind, self.line);
     }

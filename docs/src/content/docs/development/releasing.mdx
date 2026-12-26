@@ -16,23 +16,25 @@ flavor drive all of it, so nothing here needs a branch or a patched source tree.
 
 | | GitHub release | F-Droid | Play Store |
 |---|---|---|---|
-| Flavor | standard: `en`; offline: `en`, and `intl` for its all-languages build (`intl` is also built to cut the language packs from) | `intl` | `en` |
+| Flavor | standard and BOOX: `en`; offline: `en`, and `intl` for its all-languages build (`intl` is also built to cut the language packs from) | `intl` | `en` |
 | Gradle task | `assembleEnRelease` and `assembleIntlRelease` | `assembleLiteRelease`, an alias for `assembleIntlRelease` | `bundleEnRelease` |
 | `wmkb.enablePlayStore` | `false` | `false` | `true` |
 | `wmkb.enableGms` | `true` | `false` | `true` |
 | `wmkb.enableFdroid` | `false` | `true` | `false` |
 | `wmkb.splitApks` | `true` | not used | ignored by `bundle*` |
+| `wmkb.enableOnyxPen` | `true` only in the BOOX job; unset otherwise | not set | not set |
 | `wmkb.enableCrashScreen` | not set | not set | `false`, forced by the Fastfile over `local.properties` |
 | Automation `TYPE_TEXT` | offered | offered | left out |
-| Artifact | the standard build (`full-en`), one APK per ABI, plus one signed language pack per interface language (`-lang-<locale>.apk`), R8 mappings, native symbols, the all-languages build (`full-intl`), one APK per ABI, the baseline profile as dex metadata (`*-api31.dm` and `*-api28.dm`, which the in-app updater installs with the APK); the `offline` job adds `full-en-nointernet` in `arm64-v8a` and `universal` and `full-intl-nointernet` in `universal`. The feature libraries go to the data repository's `natives` release | one APK per ABI from 0.6.2, built by F-Droid, each carrying our signature once it matches the release's `-vc<code>-fdroid.apk` for that ABI | one AAB, with its R8 mapping and native symbols inside |
+| Artifact | the standard build (`full-en`), one APK per ABI, plus one signed language pack per interface language (`-lang-<locale>.apk`), R8 mappings, native symbols, the all-languages build (`full-intl`), one APK per ABI, the baseline profile as dex metadata (`*-api31.dm` and `*-api28.dm`, which the in-app updater installs with the APK); the `offline` job adds `full-en-nointernet` in `arm64-v8a` and `universal` and `full-intl-nointernet` in `universal`; `boox` adds `full-en-boox` in `arm64-v8a` with its own mapping and native symbols. The feature libraries go to the data repository's `natives` release | one APK per ABI from 0.6.2, built by F-Droid, each carrying our signature once it matches the release's `-vc<code>-fdroid.apk` for that ABI | one AAB, with its R8 mapping and native symbols inside |
 | Manifest `versionCode` (from 0.6.2) | `wmkb.versionCode × 10` plus 1 for `armeabi-v7a`, 2 for `arm64-v8a`, 0 for `universal` (3 was `x86_64`'s until it was dropped, and is not reused) | the same two digits, one APK each | `× 10`, digit 0 |
-| ML Kit | bundled in the APK | absent | unbundled, fetched from Play services |
-| Local LLM | bundled | absent | on-demand `:feature:llm` module |
-| On-device translation (ML Kit) | bundled | absent | on-demand `:feature:translate` module |
-| LiteRT interpreter (offline Whisper, the sticker editor's own background remover) | bundled | absent | on-demand `:feature:litert` module |
-| Handwriting recognition (ML Kit) | bundled | absent | on-demand `:feature:handwriting` module |
+| ML Kit text recognition and barcodes | the bundled artifacts: their Java in the APK, their two native libraries (`libmlkit_google_ocr_pipeline.so`, `libbarhopper_v3.so`) pinned and read on demand out of Google's Maven (the `scanner` gate) | absent | unbundled, models fetched from Play services |
+| ML Kit through Play services (the Chinese, Japanese, Korean and Devanagari text recognisers, the document scanner, subject segmentation) | linked; Play services fetches each model | absent | the same |
+| Local LLM (LiteRT-LM) | Java in the APK; `liblitertlm_jni.so` pinned and read on demand out of Google's Maven | absent | on-demand `:feature:llm` module |
+| On-device translation (ML Kit) | Java in the APK; its two native libraries pinned and read on demand out of Google's Maven | absent | on-demand `:feature:translate` module |
+| LiteRT interpreter (offline Whisper, the sticker editor's own background remover, the scanner's PaddleOCR reader, search by meaning) | Java in the APK; `libLiteRt.so` and `liblitert_jni.so` pinned and read on demand out of Google's Maven | absent | on-demand `:feature:litert` module |
+| Handwriting recognition (ML Kit) | Java in the APK; `libdigitalink.so` pinned and read on demand out of Google's Maven | absent | on-demand `:feature:handwriting` module |
 | Text engines (Avro, Khipro, Bijoy, Hindi, Urdu, the Indic languages) | committed prebuilt library | compiled from source by the recipe | the same prebuilt library, in the base module |
-| Harper, whisper.cpp, ExecuTorch (grammar, Offline Whisper, Asr4All, Parakeet, Moonshine, the FUTO Swipe glide engine) | committed prebuilt libraries | compiled from source by the recipe | the same prebuilt libraries, in the on-demand `:feature:speech` (whisper.cpp), `:feature:executorch` (ExecuTorch) and `:feature:grammar` (Harper) modules |
+| Harper, whisper.cpp, ExecuTorch (grammar, Offline Whisper, Asr4All, Parakeet, Moonshine, the FUTO Swipe glide engine) | committed prebuilt libraries, pinned and downloaded on demand | compiled from source by the recipe | the same prebuilt libraries, in the on-demand `:feature:speech` (whisper.cpp), `:feature:executorch` (ExecuTorch) and `:feature:grammar` (Harper) modules |
 | Hunspell (spell checking against an imported `.aff`/`.dic`) | committed prebuilt library, pinned and downloaded on demand | compiled from source by the recipe | the same prebuilt library, in the on-demand `:feature:spell` module |
 | divvunspell (GiellaLT spellers, beside Hunspell) | committed prebuilt library, pinned and downloaded on demand with Hunspell's | compiled from source by the recipe | the same prebuilt library, in the `:feature:spell` module with Hunspell's |
 | Voikko (Finnish spell checking) | committed prebuilt library outside every module, pinned and downloaded on demand with Hunspell's; never in the APK | compiled from source by the recipe, pinned the same way | the same prebuilt library, in the `:feature:spell` module with Hunspell's |
@@ -42,8 +44,8 @@ flavor drive all of it, so nothing here needs a branch or a patched source tree.
 | zinnia (Chinese and Japanese handwriting without ML Kit) | committed prebuilt library, pinned and downloaded on demand | compiled from source by the recipe | the same prebuilt library, in the on-demand `:feature:zinnia` module |
 | OpenCV (the built-in document scanner) | committed prebuilt library, pinned and downloaded on demand | compiled from source by the recipe | the same prebuilt library, in the on-demand `:feature:docscan` module |
 | MNN (the sticker generator) and its NPU runner | committed prebuilt libraries, pinned and downloaded on demand | MNN compiled from source by the recipe; no NPU runner | the same prebuilt libraries, in the on-demand `:feature:imagegen` module |
-| Whistle, Tesseract (Whistle dictation, the scanner's offline reader) | committed prebuilt libraries, full only | absent | the same prebuilt libraries, in the on-demand `:feature:speech` (Whistle, arm64 only) and `:feature:ocr` (Tesseract) modules |
-| In-app updates | GitHub releases, downloads and installs | checks F-Droid, links out | Play In-App Updates |
+| Whistle, Tesseract (Whistle dictation, the scanner's offline reader) | committed prebuilt libraries, pinned and downloaded on demand | Tesseract absent; Whistle's prebuilt library deleted by the recipe, pinned from `native/gates.json` and fetched after the opt-in | the same prebuilt libraries, in the on-demand `:feature:speech` (Whistle, arm64 only) and `:feature:ocr` (Tesseract) modules |
+| In-app updates | GitHub releases, downloads and installs; the BOOX track takes only later BOOX APKs | checks F-Droid, links out | Play In-App Updates |
 | Native libraries in the APK | uncompressed and page-aligned | uncompressed and page-aligned | uncompressed and page-aligned; Play compresses the download itself |
 | Bundled layouts | JSON compacted at build time | same | same |
 
@@ -53,11 +55,21 @@ lane or CI override a developer machine's `local.properties`. A clean checkout
 has no `local.properties` at all, which is why an F-Droid builder gets the
 right answer without being told.
 
-`wmkb.enableFdroid` is the odd one out: it changes no dependency, only the
-channel line on bug reports and diagnostics, and it hides the "get it on
-F-Droid" row in About that would otherwise send an F-Droid user to their own
-install. The F-Droid recipe sets it explicitly, since `false` is the default
-everywhere else.
+`wmkb.enableFdroid` changes the most. It takes every Google artifact out of
+the build: ML Kit (its Play services halves included), LiteRT, LiteRT-LM, the
+Google Home APIs, and every gate `native/gates.json` marks `google`. Each
+module compiles its `src/nogoogle` stand-ins in place of `src/google`. It also
+picks the F-Droid updater, turns on the download opt-in F-Droid's inclusion
+policy asks for, marks bug reports and diagnostics with the channel, and hides
+About's "Share the Play Store link" row. The F-Droid recipe sets it
+explicitly, since `false` is the default everywhere else.
+
+In the F-Droid column, "compiled from source by the recipe" means the bytes
+the APK pins, not what it packages. Every library in the table but the text
+engines stays out of the F-Droid APK the way it stays out of GitHub's: the
+`fdroid` job publishes the ones F-Droid's build compiled to the `natives`
+release, and a phone fetches each from there once the user has allowed
+feature library downloads under Privacy.
 
 :::caution[Keep the flags matched to the channel]
 The flags pick the updater, and the wrong updater is worse than none.
@@ -172,6 +184,24 @@ update. Every other input matches the `apks` job, so R8 should rename each the
 same way as its regular build; the publish job attaches a mapping only when the
 two differ, and warns when they do.
 
+The optional `boox` job builds the standard online English configuration with
+`wmkb.enableOnyxPen=true`, the only release job that sets it. Its signed
+`full-en-boox-arm64-v8a.apk` contains the proprietary Onyx Pen SDK and its raw
+ink backend; ordinary, Play and F-Droid jobs still neither register the BOOX
+repository nor resolve the SDK. BOOX keeps native delivery and the download
+layout pack, so the job collects the libraries its APK pins. It takes the
+standard English build's stable resource IDs as an input, since Onyx's SDK adds
+resources. The BOOX job checks that every standard ID stays unchanged while
+allowing its own dependencies' additional IDs; `pack-ids` still requires the
+offline IDs to match exactly, so language packs cannot load the wrong strings.
+The job is `continue-on-error`: a failure in the BOOX repository, build or checks
+leaves the BOOX APK out of the release instead of blocking every other build.
+Content-addressed native assets shared with another build upload only once. The
+`-boox-` asset suffix puts BOOX on its own updater track: the ordinary updater
+never selects it, and the BOOX updater takes only releases carrying a BOOX APK
+rather than replacing it with a standard build and removing raw ink. It has no
+standard dex-metadata asset and has no all-languages switch.
+
 The release also carries the files you need to read a crash report from those
 APKs. The `*-mapping.txt.gz` files are the R8 mappings: `full-en` for the
 standard and offline builds, `full-intl` for the all-languages ones, and
@@ -186,7 +216,11 @@ gunzip -k wmkeyboard-0.5.9-vc24-full-intl-mapping.txt.gz
 retrace wmkeyboard-0.5.9-vc24-full-intl-mapping.txt stacktrace.txt
 ```
 
-The fifth one comes from the `bundle` job rather than the `apks` job, and it is
+The BOOX build has its own `full-en-boox-mapping.txt.gz`: the Onyx backend and
+SDK make its R8 output different from the standard English build's, so their
+mappings are not interchangeable.
+
+The Play one comes from the `bundle` job rather than the `apks` job, and it is
 there because the Play build is compiled with different channel flags, so R8
 renames it differently and neither of the other two fits a crash from a Play
 install. Play Console reads the copy inside the AAB and needs no upload; a
@@ -333,9 +367,39 @@ inside a fence long enough that no backtick run in it can escape.
    `src/data/settings-since.json` back to `main`. The `/open/` page, the link
    builder and the settings chips show that as "Added in version …". Until the
    workflow finishes, what the new tag shipped still reads **Not released yet**
-   on the site. Pull `main` before you push again.
+   on the site. The same run gives every new screen and row a short-link code
+   with `scripts/extract-link-codes.mjs`, appended to
+   `app/src/main/link-codes.txt`, which the next build bundles. Pull `main`
+   before you push again.
 
 </Steps>
+
+### Pre-releases
+
+A `wmkb.versionName` with anything after the numbers, such as `0.6.8rc1` or
+`0.7.0-beta.2`, makes the run a pre-release. Tag it `v0.6.8rc1` as usual. It
+still needs a versionCode of its own, one above the last release or
+pre-release, so it installs over it, and the finished release then takes the
+next one: 0.6.8rc1 was 46 and 0.6.8rc2 was 47, so 0.6.8 was 48 (49 after its
+re-cut), and 0.6.9rc1 was 50, so 0.6.9 is 51. The run differs from a release in five places:
+
+- The GitHub release is marked as a pre-release and is never "latest", so the
+  download page and `/releases/latest` keep pointing at the stable version.
+  The in-app updater offers it only to people who turned on **Include
+  pre-releases**.
+- The `play` job stands down. Testers get the APK from GitHub.
+- The Telegram post goes to the beta testing topic (thread 12671) instead of
+  the announcements topic, and says it is a test version.
+- No issue is commented on. The stable release counts its range from the last
+  stable tag, past its own pre-releases, so every issue a pre-release fixed
+  hears about it once, when it ships for everyone. The settings "Added in"
+  dates skip pre-release tags for the same reason.
+- The bug report form keeps asking for the stable version.
+
+F-Droid's update bot reads every tag unless its recipe says otherwise, so
+fdroiddata's `UpdateCheckMode` has to carry the pattern
+`Tags ^v[0-9]+\.[0-9]+\.[0-9]+$`, as `fdroid/com.wasimaster.wmkeyboard.yml`
+does. Without it F-Droid builds the pre-release and ships it to everyone.
 
 ### Telling the issues
 
@@ -714,7 +778,8 @@ non-UTF-8 locale otherwise raises rather than counting.
    - **Privacy policy URL**: `https://wmkeyboard.pages.dev/privacy/policy/`,
      the *Play* one. There are two, because the F-Droid build and the others
      are not the same app underneath: the Play and GitHub builds carry ML Kit
-     and the Play build its libraries, and have to disclose what they report,
+     and the Play build its libraries, and have to disclose what still reaches
+     Google through them,
      and the build F-Droid makes carries neither. F-Droid's own policy is at
      [`/privacy/policy-fdroid/`](/privacy/policy-fdroid/). Never point the Play
      listing at that one, because it would under-disclose. The About screen picks the
@@ -728,13 +793,18 @@ non-UTF-8 locale otherwise raises rather than counting.
      [documents](https://developers.google.com/ml-kit/android-data-disclosure)
      that its SDKs send device and app information, a per-installation
      identifier, and performance and error data to Google for diagnostics and
-     usage analytics whenever an ML Kit feature runs. Declare that under *App
-     info and performance → Diagnostics* and *Device or other IDs*: collected,
-     not shared, encrypted in transit, and not deletable on request, since
-     Google offers no opt-out. Answering "no data collected" here is the
-     mismatch that gets a keyboard rejected, because the reviewer can see the
-     SDK in the bundle. Read [Network policy](/privacy/network/) while you fill
-     it in.
+     usage analytics whenever an ML Kit feature runs. From 0.6.8 the build
+     cuts those reports (`MlKitTelemetry` in `:core:intelligence`), but keep
+     declaring *App info and performance → Diagnostics* and *Device or other
+     IDs*: collected, not shared, encrypted in transit, and not deletable on
+     request. The build also refuses the translator's Firebase requests, but
+     the Play build's text and barcode readers run code Play services loads
+     into the app, which the build cannot edit, and Privacy › Google
+     libraries is the user's choice, at **No analytics** unless they change
+     it. Answering "no data
+     collected" here is the mismatch that gets a keyboard rejected, because
+     the reviewer can see the SDK in the bundle. Read
+     [Network policy](/privacy/network/) while you fill it in.
    - **AI-generated content**: yes. The AI writing tools, the AI chat screen
      and the on-device models all produce generated text, and the policy asks
      for an in-app way to report a bad generation. Every surface that shows

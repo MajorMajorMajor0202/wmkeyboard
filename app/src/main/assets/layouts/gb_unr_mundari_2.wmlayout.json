@@ -3,8 +3,9 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_unr_mundari_2",
-    "name": "Mundari (Bengali) (Gboard)",
+    "name": "Mundari (Latin) (Gboard)",
     "langId": "unr",
+    "script": "LATIN",
     "version": 1,
     "layers": {
       "letters": {
@@ -574,10 +575,11 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
               "longPress": [
-                "!",
-                "?"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Comma"
             },
@@ -595,14 +597,11 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Period"
             },

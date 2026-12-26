@@ -57,6 +57,7 @@ internal object GithubUpdateManager {
 
     private var candidate: UpdateCandidate? = null
     private var running: Job? = null
+    private var firstLook: Job? = null
     private var notesFor: Int = 0
     private var started = false
 
@@ -86,8 +87,8 @@ internal object GithubUpdateManager {
         // The shade follows the state for as long as this process lives. Here
         // rather than in the composable driver because a download outlives the
         // screen that started it, which is the whole reason to notify at all.
-        scope.launch { _state.collect { UpdateNotifications.render(app, it) } }
-        scope.launch {
+        scope.launch { _state.collect { UpdateNotifications.render(app, it, appInFront = hasResumedActivity) } }
+        firstLook = scope.launch {
             ApkStaging.sweep(app, BuildConfig.RELEASE_VERSION_CODE, BuildConfig.FLAVOR)
             ApkInstall.abandonStale(app, keepSessionId = prefs.sessionId)
             val known = GithubUpdateChecker.decodeCandidate(prefs.knownCandidate)
@@ -163,6 +164,10 @@ internal object GithubUpdateManager {
             storedEtag = prefs.etag,
             onEtag = { prefs.etag = it },
             languages = BuildConfig.FLAVOR,
+            // Each track updates only to its own APK. BOOX never turns an
+            // update into a silent loss of raw ink, and no release lacking a
+            // BOOX APK makes the updater offer a standard build instead.
+            onyxPen = BuildConfig.ENABLE_ONYX_PEN,
         )
         prefs.lastCheckAt = System.currentTimeMillis()
         when (outcome) {
@@ -383,9 +388,9 @@ internal object GithubUpdateManager {
     fun install(context: Context, grantNeeded: Boolean) {
         val app = context.applicationContext
         val prefs = UpdatePrefs(app)
-        prefs.installPressedAt = SystemClock.elapsedRealtime()
-        if (grantNeeded) return
-        commit(app, prefs)
+        // Only a press that has to wait for the permission is worth keeping.
+        prefs.installPressedAt = if (grantNeeded) SystemClock.elapsedRealtime() else 0L
+        if (!grantNeeded) commit(app, prefs)
     }
 
     /** Picks up an install whose only obstacle was the permission, if it is still recent. */
@@ -402,7 +407,12 @@ internal object GithubUpdateManager {
         }
         if (grantNeeded) return
         prefs.installPressedAt = 0L
-        if (_state.value == UpdateState.Downloaded) commit(app, prefs)
+        // Android ends this app when the permission is turned on, so this is
+        // often a new process whose first look at the disk is still running.
+        scope.launch {
+            firstLook?.join()
+            if (_state.value == UpdateState.Downloaded) commit(app, prefs)
+        }
     }
 
     private fun commit(context: Context, prefs: UpdatePrefs) {

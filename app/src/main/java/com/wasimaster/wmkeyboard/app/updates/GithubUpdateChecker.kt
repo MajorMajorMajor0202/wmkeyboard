@@ -74,27 +74,33 @@ internal class GithubUpdateChecker(
         onEtag: (String?) -> Unit,
         languages: String = ReleaseAssets.LANGUAGES_EN,
         allowSameVersion: Boolean = false,
+        onyxPen: Boolean = false,
     ): CheckOutcome {
         val sent = UpdateCheckGate.etagToSend(storedEtag, cache.exists())
-        val body = when (val result = fetcher.fetch(sent)) {
+        var result = fetcher.fetch(sent)
+        var body: String? = null
+        if (result == FetchResult.NotModified) {
+            body = cache.read()
+            if (body == null) {
+                // Nothing readable behind the ETag. Forget it and ask in full,
+                // now: the user pressed the row once and is owed one answer.
+                onEtag(null)
+                result = fetcher.fetch(null)
+            }
+        }
+        val list = body ?: when (result) {
             is FetchResult.Fresh -> {
                 cache.write(result.body)
                 onEtag(result.etag)
                 result.body
             }
-            // Only possible when an ETag was sent, which only happens when the
-            // cache was there to describe. If it has gone since, the honest
-            // move is to forget the ETag so the next check asks in full.
-            FetchResult.NotModified -> cache.read() ?: run {
-                onEtag(null)
-                return CheckOutcome.Failed
-            }
+            FetchResult.NotModified -> return CheckOutcome.Failed
             is FetchResult.RateLimited -> return CheckOutcome.RateLimited(result.untilMillis)
             FetchResult.Failed -> return CheckOutcome.Failed
         }
         return decide(
-            body, installedVersionCode, flavor, supportedAbis, includePrereleases,
-            languages, allowSameVersion,
+            list, installedVersionCode, flavor, supportedAbis, includePrereleases,
+            languages, allowSameVersion, onyxPen,
         )
     }
 
@@ -110,9 +116,10 @@ internal class GithubUpdateChecker(
         supportedAbis: List<String>,
         includePrereleases: Boolean,
         languages: String = ReleaseAssets.LANGUAGES_EN,
+        onyxPen: Boolean = false,
     ): CheckOutcome {
         val body = cache.read() ?: return CheckOutcome.Failed
-        return decide(body, installedVersionCode, flavor, supportedAbis, includePrereleases, languages, false)
+        return decide(body, installedVersionCode, flavor, supportedAbis, includePrereleases, languages, false, onyxPen)
     }
 
     @Suppress("LongParameterList")
@@ -124,6 +131,7 @@ internal class GithubUpdateChecker(
         includePrereleases: Boolean,
         languages: String,
         allowSameVersion: Boolean,
+        onyxPen: Boolean,
     ): CheckOutcome {
         // A body that will not decode is not a reason to keep answering from
         // it forever, so it goes.
@@ -139,6 +147,7 @@ internal class GithubUpdateChecker(
             includePrereleases = includePrereleases,
             languages = languages,
             allowSameVersion = allowSameVersion,
+            onyxPen = onyxPen,
         )
         return if (candidate == null) CheckOutcome.UpToDate else CheckOutcome.Available(candidate)
     }

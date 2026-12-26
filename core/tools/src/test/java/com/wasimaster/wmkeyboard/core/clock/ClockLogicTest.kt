@@ -47,6 +47,51 @@ class ClockLogicTest {
     }
 
     @Test
+    fun datedAlarmRingsOnItsDayOnly() {
+        // #1733: the 23rd at 5:00, set on the 5th, rings on the 23rd and nowhere before.
+        val now = at(utc, 2026, 12, 5, 9, 0)
+        val alarm = Alarm(id = 1, hour = 5, minute = 0, date = LocalDay(2026, 12, 23).epochDay)
+        assertEquals(at(utc, 2026, 12, 23, 5, 0), AlarmMath.nextFire(alarm, now, utc))
+        assertFalse(alarm.repeats)
+        assertTrue(AlarmMath.dueAt(listOf(alarm), at(utc, 2026, 12, 6, 5, 0), utc).isEmpty())
+        assertEquals(listOf(alarm), AlarmMath.dueAt(listOf(alarm), at(utc, 2026, 12, 23, 5, 0), utc))
+    }
+
+    @Test
+    fun datedAlarmPastItsDayNeverRings() {
+        val alarm = Alarm(id = 1, hour = 5, minute = 0, date = LocalDay(2026, 12, 23).epochDay)
+        assertNull(AlarmMath.nextFire(alarm, at(utc, 2026, 12, 23, 5, 1), utc))
+        assertTrue(AlarmMath.datePassed(alarm, at(utc, 2026, 12, 23, 5, 1), utc))
+    }
+
+    @Test
+    fun turningOnAPassedDatedAlarmDropsTheDate() {
+        val now = at(utc, 2026, 12, 24, 9, 0)
+        val alarm = Alarm(id = 1, hour = 5, minute = 0, enabled = false, date = LocalDay(2026, 12, 23).epochDay)
+        val data = ClockActions.setAlarmEnabled(ClockData(alarms = listOf(alarm)), 1, on = true, now = now, zone = utc)
+        assertNull(data.alarm(1)?.date)
+        assertEquals(at(utc, 2026, 12, 25, 5, 0), AlarmMath.nextFire(data.alarm(1)!!, now, utc))
+    }
+
+    @Test
+    fun alarmsSharingALabelSwitchTogether() {
+        // #1732: an hourly reminder made of several alarms, on and off as one.
+        val alarms = listOf(
+            Alarm(id = 1, hour = 9, minute = 0, label = "Water"),
+            Alarm(id = 2, hour = 10, minute = 0, label = "water ", enabled = false),
+            Alarm(id = 3, hour = 11, minute = 0, label = "Walk"),
+            Alarm(id = 4, hour = 12, minute = 0),
+        )
+        val groups = ClockActions.labelGroups(alarms)
+        assertEquals(listOf("Water"), groups.map { it.first })
+        assertEquals(listOf(1L, 2L), groups.single().second.map { it.id })
+        val off = ClockActions.setLabelEnabled(ClockData(alarms = alarms), "Water", on = false)
+        assertEquals(listOf(false, false, true, true), off.alarms.sortedBy { it.id }.map { it.enabled })
+        val on = ClockActions.setLabelEnabled(off, "WATER", on = true)
+        assertEquals(listOf(true, true, true, true), on.alarms.sortedBy { it.id }.map { it.enabled })
+    }
+
+    @Test
     fun disabledAlarmNeverRings() {
         assertNull(AlarmMath.nextFire(Alarm(id = 1, hour = 7, minute = 0, enabled = false), 0, utc))
     }
@@ -250,6 +295,58 @@ class ClockLogicTest {
     }
 
     @Test
+    fun ownFormatsFillTheirTokens() {
+        val t = at(kolkata, 2026, 12, 14, 13, 51)
+        fun say(template: String, locale: java.util.Locale = java.util.Locale.US) =
+            ClockFormats.typed(template, t, kolkata, true, "Kolkata", { "in 3 hours" }, locale)
+        assertEquals("Monday, December 14, 2026", say("{date}"))
+        assertEquals("13:51 in Kolkata. ", say("{time} in {city}. "))
+        assertEquals("Kolkata: 1:51 PM\n", say("{city}: {time12}\\n"))
+        assertEquals("14/12/26 in 3 hours", say("{date:dd/MM/yy} {relative}"))
+        assertEquals("UTC+5:30 {nope}", say("{offset} {nope}"))
+        // An id is not a template, and one nobody knows still types a time.
+        assertFalse(ClockTemplate.isTemplate(InsertFormat.DATE_LONG.id))
+        assertFalse(ClockTemplate.isTemplate("{nope}"))
+        assertEquals(say(InsertFormat.DATE_TIME.id), say("from_a_newer_build"))
+        // The short date with its year (#1852), on the pattern used off the device.
+        assertEquals("Mon, Dec 14, 2026", say(InsertFormat.DATE_SHORT.id))
+    }
+
+    @Test
+    fun westernDigitsRewriteEveryScriptsDigits() {
+        assertEquals("15 ديسمبر 2026", ClockFormats.asciiDigits("١٥ ديسمبر ٢٠٢٦"))
+        assertEquals("1405", ClockFormats.asciiDigits("۱۴۰۵"))
+        assertEquals("15 ডিসেম্বর", ClockFormats.asciiDigits("১৫ ডিসেম্বর"))
+        assertEquals("2:05 PM", ClockFormats.asciiDigits("2:05 PM"))
+    }
+
+    @Test
+    fun everyClockInAFormatOfItsOwn() {
+        val t = at(london, 2026, 10, 14, 15, 0)
+        val places = listOf("London" to london, "Kolkata" to kolkata)
+        fun say(template: String, relative: Boolean, now: Long) =
+            ClockFormats.everyClock(template, relative, t, places, true, { "in 3 hours" }, java.util.Locale.US, now)
+        assertEquals("London: 15:00\nKolkata: 19:30", say("{city}: {time}\\n", false, t))
+        assertEquals("15:00 in London. 19:30 in Kolkata.", say("{time} in {city}. ", false, t))
+        assertEquals("15:00 London = 19:30 Kolkata (in 3 hours)", say("", true, t - 3 * 3_600_000L))
+        // The time now is not off at all.
+        assertEquals("15:00 London = 19:30 Kolkata", say("", true, t))
+    }
+
+    @Test
+    fun anOwnFormatTakesItsUsesAlong() {
+        val config = ClockConfig().withCustomFormat(null, "{time}").copy(insertFormat = "{time}", allClocksFormat = "{time}")
+        val changed = config.withCustomFormat("{time}", "{time12}")
+        assertEquals(listOf("{time12}"), changed.customFormats)
+        assertEquals("{time12}", changed.insertFormat)
+        assertEquals("{time12}", changed.allClocksFormat)
+        val gone = changed.withCustomFormat("{time12}", null)
+        assertEquals(emptyList<String>(), gone.customFormats)
+        assertEquals(InsertFormat.TIME_PLACE.id, gone.insertFormat)
+        assertEquals("", gone.allClocksFormat)
+    }
+
+    @Test
     fun dayShiftAndDelta() {
         val t = at(london, 2026, 10, 14, 22, 0)
         assertEquals(1, ClockFormats.dayShift(t, kolkata, london))
@@ -319,6 +416,9 @@ class ClockLogicTest {
             override fun city(id: String): String? = null
             override fun region(id: String): String? = if (id == "Asia/Jerusalem") "Palestine" else null
             override fun country(code: String): String? = if (code == "IL") "Israel" else null
+
+            // As Android's ICU does: the JVM lists this old alias as a place of its own.
+            override fun canonical(id: String): String = if (id == "Asia/Tel_Aviv") "Asia/Jerusalem" else id
         })
         assertEquals("Israel", catalog.search("tel aviv").first().region)
         assertEquals("Palestine", catalog.search("jerusalem").first().region)
@@ -369,6 +469,24 @@ class ClockLogicTest {
     }
 
     @Test
+    fun distanceFromTheEndOfALongMonthKeepsItsDays() {
+        // 31 January plus one month is 28 February, so 1 March is a month and a day on.
+        val d = DateMath.between(LocalDay(2026, 1, 31), LocalDay(2026, 3, 1))
+        assertEquals(0, d.years)
+        assertEquals(1, d.months)
+        assertEquals(1, d.restDays)
+        // 31 March plus one month is 30 April.
+        val e = DateMath.between(LocalDay(2026, 3, 31), LocalDay(2026, 5, 1))
+        assertEquals(1, e.months)
+        assertEquals(1, e.restDays)
+        // The same distance read backwards.
+        val back = DateMath.between(LocalDay(2026, 3, 1), LocalDay(2026, 1, 31))
+        assertEquals(-29L, back.days)
+        assertEquals(1, back.months)
+        assertEquals(1, back.restDays)
+    }
+
+    @Test
     fun workdaysSkipWeekends() {
         // Mon 2026-10-12 to Mon 2026-10-19: five workdays.
         assertEquals(5L, DateMath.workdays(LocalDay(2026, 10, 12), LocalDay(2026, 10, 19)))
@@ -380,5 +498,13 @@ class ClockLogicTest {
         assertEquals(53, LocalDay(2026, 12, 31).isoWeek)
         assertEquals(1, LocalDay(2024, 12, 30).isoWeek)
         assertEquals(42, LocalDay(2026, 10, 14).isoWeek)
+    }
+
+    @Test
+    fun alarmDaysFollowTheWeeksFirstDay() {
+        // #1717: 0 = Sunday, as the calendar's setting counts; the indices are ISO, Monday = 0.
+        assertEquals(listOf(6, 0, 1, 2, 3, 4, 5), Weekdays.order(0))
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 6), Weekdays.order(1))
+        assertEquals(listOf(5, 6, 0, 1, 2, 3, 4), Weekdays.order(6))
     }
 }

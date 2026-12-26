@@ -88,14 +88,11 @@ data class CaretText(
         return CaretText(updated, start + next.length, start)
     }
 
+    /** The same selection with its ends changed over: the fixed one now moves (#665). */
+    fun withEndsSwapped(): CaretText = CaretText(text, caret = anchorAt, anchor = at)
+
     /** The whole buffer selected. */
     fun selectedAll(): CaretText = CaretText(text, text.length, 0)
-
-    /** The word under [index] selected, or just the caret there when it is on no word. */
-    fun selectedWordAt(index: Int): CaretText {
-        val span = wordSpanAt(text, clamp(index)) ?: return caretAt(index)
-        return CaretText(text, span.last + 1, span.first)
-    }
 
     /** [text] typed at the caret, in place of the selection if there is one. */
     fun typed(insert: String): CaretText {
@@ -121,6 +118,37 @@ data class CaretText(
         if (i >= text.length) return this
         return CaretText(text.substring(0, i) + text.substring(stepForward(text, i)), i)
     }
+
+    /**
+     * Where Up ([up]) or Down puts the caret (#1241): the same column on the
+     * line above or below, cut to that line's length, and the buffer's start
+     * or end from its first or last line. A one-line buffer's Up and Down are
+     * its ends, as they always were. Lines are the text's own, split at
+     * newlines, not the ones a narrow box wraps it into.
+     */
+    fun lineStep(up: Boolean): Int {
+        val i = at
+        val start = lineStartOf(i)
+        val column = i - start
+        if (up) {
+            if (start == 0) return 0
+            val above = lineStartOf(start - 1)
+            return clamp(minOf(above + column, start - 1))
+        }
+        val end = text.indexOf('\n', i).let { if (it < 0) return text.length else it }
+        val next = end + 1
+        val nextEnd = text.indexOf('\n', next).let { if (it < 0) text.length else it }
+        return clamp(minOf(next + column, nextEnd))
+    }
+
+    /** The start ([end] false) or end of the line the caret is on: Home and End in a buffer of several lines (#1241). */
+    fun lineEdge(end: Boolean): Int {
+        val i = at
+        return if (end) text.indexOf('\n', i).let { if (it < 0) text.length else it } else lineStartOf(i)
+    }
+
+    private fun lineStartOf(index: Int): Int =
+        if (index <= 0) 0 else text.lastIndexOf('\n', index - 1) + 1
 
     /**
      * The caret moved [delta] characters, clamped to the buffer's ends. With
@@ -150,13 +178,17 @@ data class CaretText(
      * this word and a pick replaces exactly this span. A caret sitting on
      * whitespace or punctuation has no word, and the strip then shows
      * next-word predictions instead — the same split the field path makes.
+     *
+     * With [hyphenParts] a hyphen ends the word, so in `auto-pa|use` it is
+     * `pause` alone (#413, **Hyphenated words one part at a time**).
      */
-    fun wordAtCaret(): CaretWord {
+    fun wordAtCaret(hyphenParts: Boolean = false): CaretWord {
         val i = at
+        val inWord = { c: Char -> isWordChar(c) && !(hyphenParts && c == '-') }
         var start = i
-        while (start > 0 && isWordChar(text[start - 1])) start--
+        while (start > 0 && inWord(text[start - 1])) start--
         var end = i
-        while (end < text.length && isWordChar(text[end])) end++
+        while (end < text.length && inWord(text[end])) end++
         // Only the part in front of the caret is "typed so far"; the tail is
         // the rest of a word being edited in the middle and is kept as-is, so
         // a pick over `he|llo` replaces the whole of `hello` rather than
@@ -168,12 +200,13 @@ data class CaretText(
      * The word before [wordAtCaret], for the prediction context — the same
      * `previousWord` the field path feeds the engine.
      */
-    fun wordBeforeCaret(): String? {
-        var i = wordAtCaret().start
-        while (i > 0 && !isWordChar(text[i - 1])) i--
+    fun wordBeforeCaret(hyphenParts: Boolean = false): String? {
+        val inWord = { c: Char -> isWordChar(c) && !(hyphenParts && c == '-') }
+        var i = wordAtCaret(hyphenParts).start
+        while (i > 0 && !inWord(text[i - 1])) i--
         if (i <= 0) return null
         var start = i
-        while (start > 0 && isWordChar(text[start - 1])) start--
+        while (start > 0 && inWord(text[start - 1])) start--
         return text.substring(start, i).takeIf { it.isNotEmpty() }
     }
 
@@ -187,10 +220,10 @@ data class CaretText(
      * start of the next word either way — which is where the next keystroke
      * belongs, and what the field's own strip does.
      */
-    fun replacedWordAtCaret(word: String, spaceAfter: Boolean): CaretText {
+    fun replacedWordAtCaret(word: String, spaceAfter: Boolean, hyphenParts: Boolean = false): CaretText {
         // A pick with text selected replaces the selection, as typing would.
         if (hasSelection) return withoutSelection().typed(if (spaceAfter) "$word " else word)
-        val span = wordAtCaret()
+        val span = wordAtCaret(hyphenParts)
         // Letters typed in front of a word already there (#612): `ab|out` in
         // a clip being edited is a new word written before `out`, unless the
         // pick ends the way the word does and so finishes it. Swallowing the
@@ -202,7 +235,13 @@ data class CaretText(
         }
         val tail = text.substring(span.end)
         val head = text.substring(0, span.start) + word
-        if (!spaceAfter) return CaretText(head + tail, head.length)
+        // In front of a mark that closes up onto the word, as in the app's
+        // field (#679): "comma⌶, text" with "before" picked is "comma before⌶,
+        // text", not "comma before ⌶, text".
+        // A part of a hyphenated word keeps the hyphen after it as its gap.
+        if (!spaceAfter || markHugsCaretWord(tail) || (hyphenParts && tail.startsWith("-"))) {
+            return CaretText(head + tail, head.length)
+        }
         if (tail.startsWith(" ")) return CaretText(head + tail, head.length + 1)
         return CaretText("$head $tail", head.length + 1)
     }
@@ -365,7 +404,13 @@ enum class CaptureTarget(
     FIND_REPLACEMENT(takesWords = true),
     LEARN_EDIT(takesWords = true),
     CALC(takesWords = false),
+
+    /** The line being typed on the calculator's equation page (#1574), or the name one is saved under. */
+    CALC_SHEET(takesWords = false),
     CONVERTER(takesWords = false),
+
+    /** The currency converter's search for a currency: filters as it is typed, Enter takes the first. */
+    CURRENCY_SEARCH(takesWords = true),
     WORD_SPELL(takesWords = true),
     EMOJI_SEARCH(takesWords = true),
     MEDIA_SEARCH(takesWords = true),
@@ -374,6 +419,13 @@ enum class CaptureTarget(
     CLIPBOARD_SEARCH(takesWords = true),
     /** The clipboard panel's clip editor: free text, newlines and all. */
     CLIP_EDIT(takesWords = true, prose = true),
+
+    /**
+     * A new clip typed in the strip's place (#1339), from the floating
+     * button: text copied down by hand off the screen. One line, and Enter
+     * keeps it.
+     */
+    CLIP_WRITE(takesWords = true, prose = true),
 
     /** The clipboard's Combine (#612): what goes between the clips. Punctuation, not words. */
     CLIP_JOINER(takesWords = false),
@@ -429,8 +481,20 @@ enum class CaptureTarget(
      */
     GALLERY_TEXT(takesWords = true, prose = true),
 
+    /**
+     * The gallery's search boxes: photos, by what they show or by file name,
+     * and albums by name (#1638). Not prose: "IMG_1.jpg" has no space in it.
+     */
+    GALLERY_SEARCH(takesWords = true),
+
     /** The file manager's box: a search over file names, a new name, or a new folder's. One line, and no words to offer. */
     FILES_TEXT(takesWords = false),
+
+    /**
+     * The notes vault's box (#1211): a new note's name (Enter makes it), or a
+     * note's text or a quick capture, free text with newlines like [NOTE_BODY].
+     */
+    VAULT_TEXT(takesWords = true, prose = true),
 
     /** A calendar event's title in the Calendar composer: one line, Enter moves on to the place. */
     CALENDAR_TITLE(takesWords = true),
@@ -460,6 +524,9 @@ enum class CaptureTarget(
     /** An app folder's name in the app launcher (#919): one line, Enter keeps it. */
     LAUNCHER_FOLDER_NAME(takesWords = true),
 
+    /** The user's note on an app in the app launcher (#1836): one line, Enter keeps it. */
+    LAUNCHER_NOTE(takesWords = true),
+
     /** The kaomoji tab's search: filters by tag and face as it is typed, Enter puts the first in. */
     KAOMOJI_SEARCH(takesWords = true),
 
@@ -484,6 +551,27 @@ enum class CaptureTarget(
      * password must not be guessed at or learned, and the rest are names.
      */
     WMPASS_TEXT(takesWords = false),
+
+    /** The Browser tool's address bar (#1783): an address or a search, offered as it is typed, Enter goes. */
+    BROWSER_URL(takesWords = true),
+
+    /** The Browser tool's find in page, and its history's search. */
+    BROWSER_FIND(takesWords = true),
+
+    /**
+     * A field inside a page that holds words. The buffer is a copy of the
+     * page's: each edit is played to the page, see `ime.browser.PageFieldEdit`.
+     */
+    BROWSER_PAGE(takesWords = true),
+
+    /**
+     * A field inside a page that holds something else: a password, a number,
+     * an address. Never learned from, and no undo step keeps what was in it.
+     */
+    BROWSER_PLAIN(takesWords = false),
+
+    /** The answer to a question a page asks, or a date box's value. */
+    BROWSER_PROMPT(takesWords = false),
     ;
 
     /**
@@ -491,6 +579,24 @@ enum class CaptureTarget(
      * Only the word card, whose [WordSpell] carries anchor and cursor for #204.
      */
     val ownsCaret: Boolean get() = this == WORD_SPELL
+
+    /**
+     * Whether Show or hide suggestions (#413) can put a strip of words over
+     * this box, which has none by itself because what goes in is mostly
+     * punctuation, names or a pattern. Listed one by one: never a password, a
+     * link or an address, a number, or a box of WM Pass's.
+     */
+    val wordsOnRequest: Boolean
+        get() = this == CLIP_JOINER || this == CLIP_BASE || this == CLIP_APPEND || this == FILES_TEXT ||
+            this == CALENDAR_GUEST || this == REPEAT_SEPARATOR || this == KAOMOJI_FACE
+
+    /**
+     * Whether a row of the field's own stands where its strip would go, so
+     * there is no strip to show or hide. Not true of [CLIP_WRITE] while it has
+     * a row of its own ([clipWriteInOwnRow]).
+     */
+    val ownsStripRow: Boolean
+        get() = this == TYPING_TEST || this == WORD_SPELL || this == SNIPPET_ASK || this == CLIP_WRITE
 
     /**
      * Whether the focus switch (#665) can hand this field's keys to the app's
@@ -501,10 +607,13 @@ enum class CaptureTarget(
      */
     val handsKeysToApp: Boolean
         get() = this != TYPING_TEST && this != WORD_SPELL && this != TOOLBOX_SEARCH &&
-            this != TOOLBOX_FOLDER_NAME && this != LAUNCHER_FOLDER_NAME &&
+            this != TOOLBOX_FOLDER_NAME && this != LAUNCHER_FOLDER_NAME && this != LAUNCHER_NOTE &&
             // The snippet waits to go in at the app's caret: typing there
             // first would put the answer somewhere else entirely.
-            this != SNIPPET_ASK
+            this != SNIPPET_ASK &&
+            // A clip written off the screen is the point of the keys being
+            // up; the app behind may have no field, and must not be touched.
+            this != CLIP_WRITE
 
     /**
      * Whether the field's key rows can be put down to see the panel under them
@@ -533,8 +642,33 @@ enum class CaptureTarget(
             this == CLIPBOARD_SEARCH || this == FIND_QUERY || this == SNIPPET_SEARCH ||
             this == NOTE_SEARCH || this == NOTE_TAG || this == CLOCK_SEARCH || this == TOOLBOX_SEARCH ||
             this == HA_SEARCH || this == KAOMOJI_SEARCH || this == KAOMOJI_TAG || this == UNICODE_SEARCH ||
-            this == WMPASS_SEARCH
+            this == WMPASS_SEARCH || this == GALLERY_SEARCH || this == BROWSER_URL || this == BROWSER_FIND ||
+            this == CURRENCY_SEARCH
+
+    /**
+     * Whether a conversion picked here, the kanji a reading means, is
+     * remembered for the next time. Everywhere but the gallery's searches
+     * (#1638): what is typed there is the names of the user's own files. And
+     * but the browser's (#1783): its pages may be open in incognito.
+     */
+    val learnsConversions: Boolean
+        get() = this != GALLERY_SEARCH && this != BROWSER_URL && this != BROWSER_FIND && this != BROWSER_PAGE
 }
+
+/**
+ * Whether Close brackets for me, Close quotes for me and the selection wrap
+ * apply in this box (#612): the ones that hold text, Combine's three boxes
+ * included. Not the searches, where "(" closed would look for "()" (Find and
+ * replace's query is the exception: a pattern is written there), and not the
+ * numeric, address, password or one-mark boxes.
+ */
+val CaptureTarget.closesPairs: Boolean
+    get() = when (this) {
+        CaptureTarget.CLIP_JOINER, CaptureTarget.CLIP_BASE, CaptureTarget.CLIP_APPEND, CaptureTarget.FIND_QUERY -> true
+        // A page's own editor may close its brackets itself, and would do it twice.
+        CaptureTarget.WORD_SPELL, CaptureTarget.KDE_REMOTE, CaptureTarget.BROWSER_PAGE -> false
+        else -> takesWords && movableCaret && !isSearch
+    }
 
 /**
  * Where a caret sits, in which buffer, and what that buffer held at the time.

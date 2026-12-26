@@ -4,8 +4,11 @@ import com.wasimaster.wmkeyboard.core.settings.TextEditAction
 import com.wasimaster.wmkeyboard.core.settings.repeats
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * The eight flick directions a key reads off a swipe: the four edges a 12-key
@@ -80,10 +83,13 @@ enum class FlickDirection(
  * Because this is a Compose parameter, everything reachable from it has to stay
  * stable — see the `@Immutable` annotation on [KeyAction].
  */
-@Serializable
+@OptIn(ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = KeySerializer::class)
 data class Key(
     val label: String,
     val output: String? = null,
+    /** What the key draws while Shift is on, and types unless [shiftText] says something else. */
     val shiftLabel: String? = null,
     val action: KeyAction = KeyAction.Text,
     val width: Float = 1f,
@@ -101,6 +107,15 @@ data class Key(
     /** Which way up the screen has to be for this key to exist. */
     val showOn: KeyScreen = KeyScreen.ALWAYS,
     val longPress: List<String> = emptyList(),
+    /**
+     * What the popup offers in place of [longPress] while Shift is on
+     * (Telegram, the Hindi board): a key with a vowel sign on it and the whole
+     * vowel on Shift can hold signs with Shift off and vowels with it on.
+     * Empty, the normal case, keeps the one list for both. Read through
+     * [underShift]. The keyboard adds nothing to this list: no digit, accent or
+     * shortcut joins it.
+     */
+    val shiftLongPress: List<String> = emptyList(),
     /**
      * Long-press alternates that run an action instead of typing: Tab, the voice
      * tool, the editing pad (issue #21). Drawn in the same popup, after the
@@ -163,6 +178,12 @@ data class Key(
      * on any key, the way [iconHint] is; [iconHint] wins when both are set.
      */
     val hint: String? = null,
+    /**
+     * Where this key's corner hint comes from when [hint] says nothing (#1854):
+     * the first press and hold character, or the one Shift draws. Null, the
+     * normal case, follows the layer, the layout and then the setting.
+     */
+    val hintSource: CornerHintSource? = null,
     /**
      * Draws no corner hint on this key, whatever it would otherwise have shown —
      * the first long-press alternate, or an [iconHint].
@@ -229,6 +250,28 @@ data class Key(
      * room for them.
      */
     val flickActions: Map<FlickDirection, KeyAlternate> = emptyMap(),
+    /**
+     * What swiping out to an arm and more than halfway back again runs, by
+     * direction (issue #1409): Thumb-Key's swipe-return. Its shift arms put the
+     * word at the caret one case up or down when swiped out and back, its
+     * select-all arm selects the line instead.
+     *
+     * An entry here beats the arm's capital, which is what the return types
+     * when there is none ([Key.flickShift] or the arm's own upper case). An
+     * entry for a direction with no arm at all is never reached, since the
+     * return is measured from the arm the finger went out to.
+     */
+    val flickReturn: Map<FlickDirection, KeyAlternate> = emptyMap(),
+    /**
+     * On a space key, what each further tap turns the space just typed into,
+     * in order (issue #1409): Thumb-Key's `, ` then `. ` then `? ` … , so two
+     * taps end a clause and three a sentence. Each entry replaces the text the
+     * tap before it put in; a tap after the last starts over with a plain
+     * space. Only taps of this key with nothing typed between count, and only
+     * in a plain text field. Empty, the usual case, leaves the space to the
+     * double-space settings.
+     */
+    val spaceCycle: List<String> = emptyList(),
     /**
      * How big this one key's label is drawn, as a multiple of an ordinary
      * letter's size — and null, the normal case, means the keyboard decides,
@@ -413,6 +456,40 @@ data class Key(
     val holdAction: KeyAlternate? = null,
     /** Runtime origin survives deferred dispatch without changing saved layouts. */
     @kotlinx.serialization.Transient val explicitDigit: Boolean = false,
+    /**
+     * What the key types while Shift is on, when that is not the [shiftLabel]
+     * it draws: what [output] is to [label] (issue #1609). An Urdu key can draw
+     * its shifted letter in its joined form, with the joiner that takes, and
+     * type the letter alone. With no [shiftLabel] the key draws this too.
+     *
+     * Read through [shiftTyped] and [shiftDrawn].
+     */
+    val shiftText: String? = null,
+    /**
+     * This key's popup is what the layout wrote, in the order it wrote it, and
+     * nothing else (issue #1612). What the keyboard otherwise adds to a popup
+     * as it draws the key stays off it: the hold shortcuts, the letters of the
+     * user's other languages, the accents, their hold symbols, the marks on
+     * the full stop and the rest, along with anything that sorts the entries.
+     * Several of those are on for someone who never changed a setting, and
+     * this is how a layout says no to them one key at a time.
+     *
+     * Two things still reach the popup, since they change the key and not only
+     * its hold: the entries an address field puts first ([KeyRole.Plain] keeps
+     * those away), and a character the keyboard moves off the key onto its
+     * hold, such as the comma of a comma key that opens emoji.
+     *
+     * Additive and defaulted, so no format-version bump.
+     */
+    val holdAsLaidOut: Boolean = false,
+    /**
+     * What the key draws for a text of its [longPress], [flick] or
+     * [flickShift], by that text, where the layout wrote a label for it. Not a
+     * property of its own in a file: it is the `label` of a
+     * `{"label", "text"}` entry. See [KeyTexts], and read it with [labelOf].
+     */
+    @Transient
+    val textLabels: Map<String, String> = emptyMap(),
 )
 
 /** What a [Key.kanaVariantWhileComposing] key draws while it is the 小゛゜ key. */
@@ -428,17 +505,21 @@ fun Key.asKanaVariantKey(): Key = copy(
     label = KanaVariantKeyLabel,
     output = null,
     shiftLabel = null,
+    shiftText = null,
     action = KeyAction.KanaVariant,
     longPress = emptyList(),
+    shiftLongPress = emptyList(),
     actionAlternates = emptyList(),
     clipboardAction = null,
     holdAction = null,
     icon = null,
     iconHint = null,
     hint = null,
+    hintSource = null,
     flick = emptyMap(),
     flickShift = emptyMap(),
     flickActions = emptyMap(),
+    flickReturn = emptyMap(),
     letters = null,
     repeatOnHold = false,
 )
@@ -588,7 +669,25 @@ fun KeyboardLayout.hasAmbiguousKeys(): Boolean =
  * one; see [holdIsSpokenFor].
  */
 fun Key.opensAlternatesPopup(): Boolean =
-    canHoldAlternates() && (longPress.isNotEmpty() || actionAlternates.isNotEmpty())
+    canHoldAlternates() && (longPress.isNotEmpty() || actionAlternates.isNotEmpty() || shiftLongPress.isNotEmpty())
+
+/**
+ * This key with the popup it opens while Shift is on, or off: with
+ * [Key.shiftLongPress] for its characters where it has one of those. The same
+ * key back otherwise.
+ *
+ * A key with nothing but a Shift list offers it either way. Its hold has to
+ * open something, and whether a hold opens a popup is settled before Shift is
+ * asked, so the alternative is a hold that types nothing.
+ */
+fun Key.underShift(on: Boolean): Key {
+    if (shiftLongPress.isEmpty()) return this
+    val only = longPress.isEmpty() && actionAlternates.isEmpty()
+    return if (on || only) copy(longPress = shiftLongPress) else this
+}
+
+/** Every character this key's popup can offer, whatever Shift is doing. */
+fun Key.holdTexts(): List<String> = if (shiftLongPress.isEmpty()) longPress else longPress + shiftLongPress
 
 /**
  * Whether this key *could* hold alternates, whether or not it has any — the
@@ -728,7 +827,7 @@ fun Key.flickKey(direction: FlickDirection): Key? {
         null -> return null
         // Pressed the way a popup's action entry is, so the arm does exactly
         // what the same action does as an alternate.
-        is FlickArm.Action -> return Key(label = arm.alternate.label, action = arm.alternate.action)
+        is FlickArm.Action -> return arm.alternate.pressedKey()
         is FlickArm.Text -> {
             // A text arm on a key that does something else (#789): Enter's
             // flick up typing `?` types it, and is not Enter.
@@ -741,10 +840,34 @@ fun Key.flickKey(direction: FlickDirection): Key? {
                 // The cycle stays with the tap: a flicked kana is its own text,
                 // so two quick flicks to い type いい rather than stepping い's
                 // tap cycle (the flick pad's toggle input, gap list item 17).
-                ?: return copy(output = arm.text, shiftLabel = flickShift[direction], multitap = emptyList())
+                ?: return copy(
+                    output = arm.text,
+                    shiftLabel = flickShift[direction],
+                    shiftText = null,
+                    multitap = emptyList(),
+                )
             return Key(label = arm.text, output = target.text, action = target.toAction())
         }
     }
+}
+
+/**
+ * The key a popup's action entry or an action flick arm presses. A Keyman key
+ * carries the text its keyboard types when its rules do not handle the key
+ * (a `*ZWNJ*` subkey types a ZWNJ), which a press with no output would lose.
+ */
+fun KeyAlternate.pressedKey(): Key =
+    Key(label = label, action = action, output = (action as? KeyAction.KeymanKey)?.text)
+
+/**
+ * What swiping out towards [direction] and back runs instead of the arm
+ * (issue #1409): the [Key.flickReturn] entry, pressed the way an action arm is,
+ * or null when that direction has none or no arm to go out to.
+ */
+fun Key.flickReturnKey(direction: FlickDirection): Key? {
+    if (flickArm(direction) == null) return null
+    val entry = flickReturn[direction]?.takeIf { it.action != KeyAction.Text } ?: return null
+    return Key(label = entry.label, action = entry.action)
 }
 
 /**
@@ -756,7 +879,7 @@ fun Key.flickKey(direction: FlickDirection): Key? {
 fun Key.multitapKey(step: Int): Key {
     val text = multitap.getOrNull(step - 1) ?: return this
     val target = (action as? KeyAction.KeymanKey)?.multitap?.takeIf { it.size == multitap.size }?.get(step - 1)
-        ?: return copy(output = text, shiftLabel = null, multitap = emptyList())
+        ?: return copy(output = text, shiftLabel = null, shiftText = null, multitap = emptyList())
     return Key(label = text, output = target.text, action = target.toAction(), width = width)
 }
 
@@ -769,13 +892,31 @@ fun Key.multitapKey(step: Int): Key {
  */
 val KeyLabelScaleRange = 0.3f..2f
 
-/** Whether this layout's letters page starts with a row of digits it drew itself. */
-fun LayoutSpec.hasDigitRowOfItsOwn(): Boolean =
-    (
-        layer(LayoutLayer.LETTERS)?.rows?.firstOrNull()?.count { key ->
-            key.action == KeyAction.Text && (key.output ?: key.label).singleOrNull()?.isDigit() == true
-        } ?: 0
-        ) >= 5
+/** Whether these keys make a number row: five of them or more type one digit. */
+fun List<Key>.isRowOfDigits(): Boolean = count { key ->
+    key.action == KeyAction.Text && (key.output ?: key.label).singleOrNull()?.isDigit() == true
+} >= DIGIT_ROW_MIN
+
+/** Whether these keys are a row of letters, the kind a digit row can be hit instead of. */
+private fun List<Key>.isRowOfLetters(): Boolean = count { key ->
+    key.action == KeyAction.Text && (key.output ?: key.label).any { it.isLetter() }
+} >= LETTER_ROW_MIN
+
+/**
+ * Whether this layout's letters page has a row of digits of its own with
+ * letters right above or below it, wherever on the page it is (#970): first,
+ * under a row of other keys, or under the letters.
+ */
+fun LayoutSpec.hasDigitRowOfItsOwn(): Boolean {
+    val rows = layer(LayoutLayer.LETTERS)?.rows ?: return false
+    return rows.indices.any { i ->
+        rows[i].isRowOfDigits() &&
+            (rows.getOrNull(i - 1)?.isRowOfLetters() == true || rows.getOrNull(i + 1)?.isRowOfLetters() == true)
+    }
+}
+
+private const val DIGIT_ROW_MIN = 5
+private const val LETTER_ROW_MIN = 3
 
 /** What a [Key.hintScale] is honoured at. */
 val KeyHintScaleRange = 0.5f..3f
@@ -836,7 +977,7 @@ data class KeyboardLayout(
      */
     val persistent: Boolean = false,
     /**
-     * Whether the Bottom row settings leave this grid alone; see
+     * Whether the Bottom row settings leave this grid's keys where they are; see
      * [LayerSpec.bottomRowAsLaidOut]. On the compiled grid because
      * [arrangedBy] is handed the grid, not the spec.
      */
@@ -850,6 +991,12 @@ data class KeyboardLayout(
     val themeId: String? = null,
     /** [LayerSpec.flickHints], carried onto the grid on screen; null follows the setting. */
     val flickHints: Boolean? = null,
+    /** The layer's [LayerSpec.shiftCornerHintMode], else the layout's; null follows the setting. */
+    val shiftCornerHintMode: ShiftHintMode? = null,
+    /** The layer's [LayerSpec.cornerHints], else the layout's; null follows the setting. */
+    val cornerHints: Boolean? = null,
+    /** The layer's [LayerSpec.cornerHintSource], else the layout's; null follows the setting. */
+    val cornerHintSource: CornerHintSource? = null,
     /** [LayerSpec.keymanFrames], carried onto the grid on screen. */
     val keymanFrames: Map<String, KeymanTarget> = emptyMap(),
     /** [LayerSpec.direct], carried onto the grid on screen: its keys skip the composer. */
@@ -871,6 +1018,11 @@ data class KeyboardLayout(
      * resolved against the layer's own [LayerSpec.grid]); see [hexBoard].
      */
     val hex: Boolean = false,
+    /**
+     * [LayerSpec.rowPages] by row, for the rows that can show them; see
+     * [pagesByRow]. Empty on almost every grid.
+     */
+    val rowPages: Map<Int, List<RowPage>> = emptyMap(),
 )
 
 /**
@@ -1062,6 +1214,41 @@ fun fitRowToGrid(row: List<Key>, gridWeight: Float): List<Key> {
         }
     }
     return row.mapIndexed { index, key -> key.copy(width = units[index] / 100f) }
+}
+
+/**
+ * The width [row] is laid out against: [gridWeight], the board's own, or with
+ * [fill] the row's width where that is less, so its keys share the whole board
+ * between them instead of keeping a blank space at each end (#1839).
+ *
+ * Only ever a smaller number: a row wider than the board is squeezed into it
+ * with or without [fill].
+ */
+fun rowWeightFor(row: List<Key>, gridWeight: Float, fill: Boolean): Float {
+    if (!fill) return gridWeight
+    val own = row.sumOf { it.width.toDouble() }.toFloat()
+    return if (own.isFinite() && own > 0f) minOf(own, gridWeight) else gridWeight
+}
+
+/**
+ * [rows] with every row short of [gridWeight] widened to fill it (#1839), for
+ * the rows a spanning key joins: those share one width, so a short one has to
+ * have wider keys rather than a width of its own ([rowWeightFor]).
+ *
+ * From the top down, because widening a row widens the key reaching out of it
+ * too, and the rows under that key are measured with it.
+ */
+fun stretchSpanRows(rows: List<List<Key>>, gridWeight: Float): List<List<Key>> {
+    if (!gridWeight.isFinite() || gridWeight <= 0f) return rows
+    var out = rows
+    for (r in rows.indices) {
+        val width = spanRowWidths(out)[r]
+        if (gridWeight - width <= SpaceFillEpsilon) continue
+        val own = out[r].sumOf { it.width.toDouble() }.toFloat()
+        val fitted = fitRowToGrid(out[r], gridWeight - (width - own))
+        out = out.mapIndexed { i, row -> if (i == r) fitted else row }
+    }
+    return out
 }
 
 /**

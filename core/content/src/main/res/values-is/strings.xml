@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">Þín greining</string>
+    <string name="core_content_clip_entity_custom_tag">PASSAR VIÐ</string>
     <string name="core_content_clip_entity_email_label">Netfang</string>
     <string name="core_content_clip_entity_email_tag">TÖLVUPÓSTUR</string>
     <string name="core_content_clip_entity_otp_label">Einskiptiskóði</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Einlit</string>
     <string name="core_content_selection_macro_chat_strike">Strika yfir</string>
     <string name="core_content_selection_macro_colour">Litur</string>
+    <string name="core_content_selection_macro_convert_script">Breyta skriftu</string>
     <string name="core_content_selection_macro_copy">Afrita</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">Tölustafir</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Deila</string>
     <string name="core_content_selection_macro_sms">Skilaboð</string>
     <string name="core_content_selection_macro_snippet">Bútur</string>
+    <string name="core_content_selection_macro_stats">Fjöldi</string>
     <string name="core_content_selection_macro_strip_trackers">Fjarlægja rakningu</string>
     <string name="core_content_selection_macro_switch_script">Skipta um skriftu</string>
     <string name="core_content_selection_macro_time_zones">Tímabelti</string>
@@ -207,7 +213,6 @@
         <item quantity="one">Forritið fjarlægði %1$d kveikju sem lyklaborðið getur ekki fylgst með. Búturinn verður áfram á listanum.</item>
         <item quantity="other">Forritið fjarlægði %1$d kveikjur sem lyklaborðið getur ekki fylgst með. Bútarnir verða áfram á listanum.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">Byrjar á 333 en er ekki heil 333 kveikjulína 333. Til að láta textalínu byrja á 333 skal skrifa \333 í staðinn</string>
     <string name="core_content_snippet_text_bad_pattern">Ekki er hægt að nota mynstrið: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s getur ekki verið %2$s</string>
     <string name="core_content_snippet_text_before_header">Texti á undan fyrstu === kveikjulínu ===. Byrjaðu blokk með einni, eða byrjaðu línuna á #</string>
@@ -220,7 +225,7 @@
     <string name="core_content_snippet_text_skipped_line">Sleppti bútnum í línu %1$d, sem er með villu í sér</string>
     <string name="core_content_snippet_text_unknown_link">\@link nefnir %1$s, og enginn bútur hérna hefur þann kveikjara</string>
     <string name="core_content_snippet_text_unknown_picture">\@picture nefnir %1$s, sem enginn bútur notar. Bættu við myndum í ritlinum fyrir bútinn sjálfan</string>
-    <string name="core_content_snippet_text_unknown_setting">Lyklaborðið þekkir ekki stillinguna %1$s. Til að byrja texta bút á @, skrifaðu \@ í staðinn</string>
+    <string name="core_content_snippet_text_unknown_setting">Lyklaborðið þekkir ekki stillinguna %1$s. Til að byrja texta bút á @, skrifaðu \\@ í staðinn</string>
     <string name="core_content_snippet_var_app_info">Nafn forritsins sem þú skrifar í</string>
     <string name="core_content_snippet_var_battery_info">Rafhlöðuhlaðan, til dæmis 85%</string>
     <string name="core_content_snippet_var_clip_info">Nýjasta færslan á klemmuspjaldinu</string>
@@ -256,6 +261,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">Forritið týndi límmiða. Límmiðinn vísar ekki í neina myndskrá.</string>
     <string name="core_content_sticker_repair_none_listed">Pakkskráin inniheldur enga límmiða.</string>
+    <string name="core_content_sticker_repair_not_downloaded">Forritið fjarlægði „%1$s“. Ekki tókst að hlaða því niður.</string>
     <string name="core_content_sticker_repair_not_saved">Forritið sleppti \"%1$s\". Forritið getur ekki vistað það.</string>
     <string name="core_content_todo_reminder_done">Búið</string>
     <string name="core_content_todo_reminder_title">Verkefnalisti</string>

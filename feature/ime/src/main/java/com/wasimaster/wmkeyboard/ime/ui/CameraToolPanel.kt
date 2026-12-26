@@ -8,6 +8,7 @@ import com.wasimaster.wmkeyboard.core.settings.MeteredDecision
 import com.wasimaster.wmkeyboard.core.settings.MeteredFeature
 import com.wasimaster.wmkeyboard.core.tools.PhotoTranslate
 import com.wasimaster.wmkeyboard.core.tools.ToolHttp
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.ProviderPicks
 import android.content.Context
 import android.content.pm.PackageManager
@@ -99,7 +100,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
@@ -612,7 +612,7 @@ private fun CameraContent(
             }
             capturing = false
             if (loaded == null) {
-                android.widget.Toast.makeText(context, R.string.ime_camera_picture_error, android.widget.Toast.LENGTH_SHORT).show()
+                com.wasimaster.wmkeyboard.core.util.AppToast.makeText(context, R.string.ime_camera_picture_error, com.wasimaster.wmkeyboard.core.util.AppToast.LENGTH_SHORT).show()
                 if (!canShoot) onClose()
                 return@launch
             }
@@ -671,6 +671,7 @@ private fun CameraContent(
     ) {
         val captured = pending
         if (captured != null) {
+            HideCameraRail()
             // The still and its actions fade in under the fading flash, so
             // viewfinder to confirm step is one soft change, not a cut.
             val stillAlpha = remember(captured) { Animatable(if (motion) 0f else 1f) }
@@ -1023,11 +1024,12 @@ private fun CameraContent(
         // What the stamp will say, over the viewfinder, so nobody is
         // surprised by the band on the photo.
         if (stamp) {
+            KeepCameraRailAboveStamp()
             val preview = place.currentShare(state.settings.location, "")?.let { LocationStamp.lines(it).first }
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(start = 16.dp, end = 16.dp, bottom = 74.dp)
+                    .padding(start = 16.dp, end = 16.dp, bottom = StampBottom)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.Black.copy(alpha = 0.45f))
                     .padding(horizontal = 10.dp, vertical = 4.dp),

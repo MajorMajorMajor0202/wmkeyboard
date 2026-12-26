@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">Az Ön észlelése</string>
+    <string name="core_content_clip_entity_custom_tag">TALÁLAT</string>
     <string name="core_content_clip_entity_email_label">E-mail cím</string>
     <string name="core_content_clip_entity_email_tag">E-MAIL</string>
     <string name="core_content_clip_entity_otp_label">Egyszer használatos kód</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Monó</string>
     <string name="core_content_selection_macro_chat_strike">Áthúzás</string>
     <string name="core_content_selection_macro_colour">Szín</string>
+    <string name="core_content_selection_macro_convert_script">Írásmód konvertálása</string>
     <string name="core_content_selection_macro_copy">Másolás</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">Számjegyek</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Megosztás</string>
     <string name="core_content_selection_macro_sms">Üzenet</string>
     <string name="core_content_selection_macro_snippet">Részlet</string>
+    <string name="core_content_selection_macro_stats">Darabszám</string>
     <string name="core_content_selection_macro_strip_trackers">Követők eltávolítása</string>
     <string name="core_content_selection_macro_switch_script">Parancsfájl váltása</string>
     <string name="core_content_selection_macro_time_zones">Időzónák</string>
@@ -207,7 +213,7 @@
         <item quantity="one">Az alkalmazás eltávolított %1$d triggert, amelyet a billentyűzet nem tud figyelni. A kódrészlete a listában marad.</item>
         <item quantity="other">Az alkalmazás eltávolított %1$d triggert, amelyet a billentyűzet nem tud figyelni. A kódrészleteik a listában maradnak.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">===-gal kezdődik, de nem egy teljes === kioldó === sor. Ha egy szövegsort ===-gal szeretne kezdeni, írjon helyette \===-t</string>
+    <string name="core_content_snippet_text_bad_header">===-gal kezdődik, de nem egy teljes === kioldó === sor. Ha egy szövegsort ===-gal szeretne kezdeni, írjon helyette \\===-t</string>
     <string name="core_content_snippet_text_bad_pattern">A minta nem használható: %1$s</string>
     <string name="core_content_snippet_text_bad_value">A(z) %1$s nem lehet %2$s</string>
     <string name="core_content_snippet_text_before_header">Szöveg az első === trigger === sor előtt. Kezdjen egy blokkot egyessel, vagy kezdje a sort #-tel</string>
@@ -219,7 +225,7 @@
     </plurals>
     <string name="core_content_snippet_text_unknown_link">A(z) @link neve %1$s, és egyetlen részlet sem rendelkezik ilyen kiváltófeltétellel</string>
     <string name="core_content_snippet_text_unknown_picture">A @picture a %1$s nevet adja meg, amelyet egyetlen kódrészlet sem használ. Adj hozzá képeket a kódrészlet saját szerkesztőjében</string>
-    <string name="core_content_snippet_text_unknown_setting">A billentyűzet nem ismeri a(z) %1$s beállítást. Ha a kódrészlet szövegét @ jelekkel szeretné kezdeni, írjon helyette \@ jelet</string>
+    <string name="core_content_snippet_text_unknown_setting">A billentyűzet nem ismeri a(z) %1$s beállítást. Ha a kódrészlet szövegét @ jelekkel szeretné kezdeni, írjon helyette \\@ jelet</string>
     <string name="core_content_snippet_var_app_info">Annak az alkalmazásnak a neve, amelyben gépel</string>
     <string name="core_content_snippet_var_battery_info">Az akkumulátor töltöttsége, például 85%</string>
     <string name="core_content_snippet_var_clip_info">A legújabb vágólap-bejegyzés</string>
@@ -255,6 +261,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">Az alkalmazás eldobott egy matricát. A matrica nem nevez meg képfájlt.</string>
     <string name="core_content_sticker_repair_none_listed">A csomagfájl nem tartalmaz matricákat.</string>
+    <string name="core_content_sticker_repair_not_downloaded">Az alkalmazás elvetette a következőt: „%1$s”. Nem sikerült letölteni.</string>
     <string name="core_content_sticker_repair_not_saved">Az alkalmazás eldobta a(z) „%1$s” elemet. Az alkalmazás nem tudja menteni.</string>
     <string name="core_content_todo_reminder_done">Kész</string>
     <string name="core_content_todo_reminder_title">Teendők</string>

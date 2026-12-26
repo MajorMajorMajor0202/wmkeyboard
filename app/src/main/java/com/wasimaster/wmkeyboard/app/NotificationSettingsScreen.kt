@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -10,7 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -18,6 +18,8 @@ import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.notify.NotificationKind
 import com.wasimaster.wmkeyboard.core.notify.NotificationSwitches
 import com.wasimaster.wmkeyboard.core.notify.WmNotifications
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.AppToast
 import com.wasimaster.wmkeyboard.ime.KeyboardControls
 
 /**
@@ -85,23 +87,26 @@ internal fun NotificationSettingsScreen(settings: LiveSettings) {
         stringResource(R.string.notify_kinds_group),
         info = stringResource(R.string.notify_kinds_info),
     ) {
-        item {
+        // Nothing downloads and no update is ever looked for in the offline build.
+        item(visible = !OfflineBuild.isThisBuild, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.notify_downloads_title,
                 stringResource(R.string.notify_downloads_subtitle),
                 checked = downloads.value,
                 default = NotificationSwitches.DEFAULT_DOWNLOADS,
+                info = stringResource(R.string.notify_downloads_info),
             ) {
                 downloads.value = it
                 NotificationSwitches.set(context, NotificationKind.DOWNLOADS, it)
             }
         }
-        item {
+        item(visible = !OfflineBuild.isThisBuild, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.notify_updates_title,
                 stringResource(R.string.notify_updates_subtitle),
                 checked = updates.value,
                 default = NotificationSwitches.DEFAULT_UPDATES,
+                info = stringResource(R.string.notify_updates_info),
             ) {
                 updates.value = it
                 NotificationSwitches.set(context, NotificationKind.UPDATES, it)
@@ -113,6 +118,7 @@ internal fun NotificationSettingsScreen(settings: LiveSettings) {
                 stringResource(R.string.notify_backup_subtitle),
                 checked = backup.value,
                 default = NotificationSwitches.DEFAULT_BACKUP,
+                info = stringResource(R.string.notify_backup_info),
             ) {
                 backup.value = it
                 NotificationSwitches.set(context, NotificationKind.BACKUP, it)
@@ -126,6 +132,7 @@ internal fun NotificationSettingsScreen(settings: LiveSettings) {
                 stringResource(R.string.kdeconnect_notify_subtitle),
                 checked = connect.value,
                 default = NotificationSwitches.DEFAULT_CONNECT,
+                info = stringResource(R.string.kdeconnect_notify_info),
             ) {
                 connect.value = it
                 NotificationSwitches.set(context, NotificationKind.CONNECT, it)
@@ -150,6 +157,29 @@ internal fun NotificationSettingsScreen(settings: LiveSettings) {
                     KeyboardControls.post(context, settings.value.persistentKeyboard)
                 } else {
                     KeyboardControls.clear(context)
+                }
+            }
+        }
+    }
+
+    // Not a notification, but the other thing the app puts up on its own, and
+    // this is the page people look on for it (#1735). Before Android 12 there
+    // is no icon to take off.
+    if (AppToast.canHideIcon()) {
+        val icon = remember { mutableStateOf(AppToast.showsIcon(context)) }
+        val sample = stringResource(R.string.notify_message_sample)
+        SettingsGroup(stringResource(R.string.notify_messages_group)) {
+            item {
+                ToggleSetting(
+                    R.string.notify_message_icon_title,
+                    stringResource(R.string.notify_message_icon_subtitle),
+                    checked = icon.value,
+                    default = AppToast.DEFAULT_ICON,
+                    info = stringResource(R.string.notify_message_icon_info),
+                ) {
+                    icon.value = it
+                    AppToast.setIcon(context, it)
+                    AppToast.makeText(context, sample, AppToast.LENGTH_SHORT).show()
                 }
             }
         }

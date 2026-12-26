@@ -8,19 +8,18 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.app.NavRow
 import com.wasimaster.wmkeyboard.app.rememberGrantState
@@ -28,6 +27,10 @@ import com.wasimaster.wmkeyboard.core.shell.ShellAccess
 import com.wasimaster.wmkeyboard.ime.launch.LaunchExecutor
 import com.wasimaster.wmkeyboard.ime.launch.LaunchRoute
 import com.wasimaster.wmkeyboard.ime.launch.RouteStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -39,10 +42,9 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun LauncherRouteCheckRow() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val executor = remember { LaunchExecutor(context) }
-    var running by remember { mutableStateOf(false) }
-    var version by remember { mutableIntStateOf(0) }
+    val executor = remember { LaunchExecutor(context.applicationContext) }
+    val running by RouteCheck.running.collectAsState()
+    val version by RouteCheck.finished.collectAsState()
     val floating = remember(version) { executor.known(LaunchRoute.Kind.FLOATING) }
     val split = remember(version) { executor.known(LaunchRoute.Kind.SPLIT) }
     val subtitle = when {
@@ -55,16 +57,35 @@ internal fun LauncherRouteCheckRow() {
         )
     }
     NavRow(R.string.tooldetail_launcher_check_title, subtitle = subtitle) {
-        if (running) return@NavRow
-        running = true
+        RouteCheck.start(context.applicationContext, executor)
+    }
+}
+
+/**
+ * The check outlives the screen that started it: its split test resizes the
+ * settings app into half the screen, which recreates the activity, and a
+ * check tied to the screen's own scope was cancelled there with its test
+ * window left up.
+ */
+private object RouteCheck {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val running = MutableStateFlow(false)
+    val finished = MutableStateFlow(0)
+
+    fun start(context: Context, executor: LaunchExecutor) {
+        if (running.value) return
+        running.value = true
         scope.launch {
-            ShellAccess.init(context)
-            executor.recalibrate(LaunchRoute.Kind.FLOATING, null)
-            executor.recalibrate(LaunchRoute.Kind.SPLIT, context.packageName)
-            running = false
-            version++
-            copy(context, executor.describe())
-            Toast.makeText(context, R.string.tooldetail_launcher_check_copied, Toast.LENGTH_SHORT).show()
+            try {
+                ShellAccess.init(context)
+                executor.recalibrate(LaunchRoute.Kind.FLOATING, null)
+                executor.recalibrate(LaunchRoute.Kind.SPLIT, context.packageName)
+                copy(context, executor.describe())
+                Toast.makeText(context, R.string.tooldetail_launcher_check_copied, Toast.LENGTH_SHORT).show()
+            } finally {
+                running.value = false
+                finished.value++
+            }
         }
     }
 }
@@ -91,6 +112,7 @@ internal fun routeLabel(route: LaunchRoute): Int = when (route) {
     LaunchRoute.FLOAT_MOTOROLA -> R.string.tooldetail_launcher_route_motorola
     LaunchRoute.FLOAT_MIUI_FACTORY, LaunchRoute.FLOAT_MIUI_SCALED -> R.string.tooldetail_launcher_route_xiaomi
     LaunchRoute.FLOAT_NUBIA -> R.string.tooldetail_launcher_route_nubia
+    LaunchRoute.FLOAT_TRANSSION -> R.string.tooldetail_launcher_route_transsion
     LaunchRoute.FLOAT_BOUNDS -> R.string.tooldetail_launcher_route_desktop
     LaunchRoute.FLOAT_SHELL, LaunchRoute.SPLIT_SHELL -> R.string.tooldetail_launcher_route_shell
     LaunchRoute.FLOAT_EMULATED -> R.string.tooldetail_launcher_route_emulated

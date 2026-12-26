@@ -38,14 +38,18 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Call
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Chat
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.CleaningServices
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Code
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Compress
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ContentCopy
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ContentCut
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ContentPaste
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.DataObject
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.DeleteOutline
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Description
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Edit
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.EditNote
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.EmojiEmotions
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Event
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FastForward
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FilterList
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FindInPage
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FindReplace
@@ -54,8 +58,11 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FormatItalic
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FormatListBulleted
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FormatListNumbered
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FormatStrikethrough
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.HelpOutline
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.HourglassEmpty
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Language
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Mood
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Notes
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SwapHoriz
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.LinkOff
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.LocationOn
@@ -63,12 +70,13 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.LockOpen
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Mail
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.OpenInNew
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Palette
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.QueryStats
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PersonAdd
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Pin
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Public
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.QrCode2
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Search
-import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SelectAll
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FormatShapes
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Share
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Bolt
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Repeat
@@ -89,6 +97,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,7 +108,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -109,22 +117,28 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wasimaster.wmkeyboard.core.script.FancyStyles
+import com.wasimaster.wmkeyboard.core.selection.ScriptConvert
 import com.wasimaster.wmkeyboard.core.selection.Colour
 import com.wasimaster.wmkeyboard.core.selection.ColourCodes
 import com.wasimaster.wmkeyboard.core.selection.DateTimeHit
 import com.wasimaster.wmkeyboard.core.selection.DateTimes
 import com.wasimaster.wmkeyboard.core.selection.SelectionKind
 import com.wasimaster.wmkeyboard.core.selection.SelectionMacro
+import com.wasimaster.wmkeyboard.core.selection.SelectionStats
 import com.wasimaster.wmkeyboard.core.settings.KeyboardSettings
 import com.wasimaster.wmkeyboard.core.settings.SelectionIconSizeRange
+import com.wasimaster.wmkeyboard.core.settings.SelectionTextSizeRange
 import com.wasimaster.wmkeyboard.core.settings.effectiveTimeZones
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
 import com.wasimaster.wmkeyboard.core.tools.AiActionSpec
 import com.wasimaster.wmkeyboard.core.tools.BuiltInAiActions
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PluginMacroSpec
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.WordCardAction
+import java.util.Locale
 import java.util.TimeZone
 
 /**
@@ -156,6 +170,10 @@ private sealed interface MacroLadder {
     data class Fancy(val source: String) : MacroLadder
     data class Colour(val source: String, val choices: List<Pair<String, String>>) : MacroLadder
     data class Zones(val source: String, val choices: List<Pair<String, String>>) : MacroLadder
+    /** Convert script's targets: each scheme's vidyut name and the chip's label. */
+    data class Scripts(val source: String, val choices: List<Pair<String, String>>) : MacroLadder
+    /** Count's figures (#1569), worked out once as the ladder opens. */
+    data class Stats(val source: String, val stats: SelectionStats) : MacroLadder
 }
 
 /** One thing on the row: a macro chip, or an AI action drawn as a chip of its own. */
@@ -227,108 +245,153 @@ internal fun SelectionMacroBar(
     val chips = remember(offer.kind, ladder) { Animatable(if (motion) 0f else 1f) }
     LaunchedEffect(chips) { chips.animateTo(1f, tween(ChipClockMs.toInt(), easing = LinearEasing)) }
     val rise = with(LocalDensity.current) { BarRise.toPx() }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(topBarHeight(state.settings))
-            .toolbarPadding(state.settings)
-            .graphicsLayer {
-                val p = arrival.value
-                alpha = p
-                translationY = (1f - p) * rise
-                compositingStrategy = CompositingStrategy.ModulateAlpha
-            },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val open = ladder
-        if (open != null) MacroBackButton(onClick = { ladder = null })
-        when (open) {
-            is MacroLadder.Fancy -> {
-                FancyStyleLadder(state.settings, chips, modifier = Modifier.weight(1f)) { id ->
-                    feedback()
-                    callbacks.onPick(SelectionMacro.FANCY, id, open.source)
-                }
-                return@Row
-            }
-            is MacroLadder.Colour -> {
-                PickLadder(open.choices, chips, modifier = Modifier.weight(1f)) { arg ->
-                    feedback()
-                    callbacks.onPick(SelectionMacro.COLOUR, arg, open.source)
-                }
-                return@Row
-            }
-            is MacroLadder.Zones -> {
-                PickLadder(open.choices, chips, modifier = Modifier.weight(1f)) { arg ->
-                    feedback()
-                    callbacks.onPick(SelectionMacro.TIME_ZONES, arg, open.source)
-                }
-                return@Row
-            }
-            MacroLadder.Case, null -> {}
-        }
-        val items: List<BarItem> = if (open == MacroLadder.Case) {
-            offer.caseLadder.map { BarItem.Macro(it) }
-        } else {
-            barItems(offer.macros, offer.aiDirect) + offer.plugin.map { BarItem.Plugin(it) }
-        }
-        LazyRow(
-            modifier = Modifier.weight(1f),
+    // The chips' words at the size the user set (#1892), ladders and AI buttons included.
+    val textSize = state.settings.selectionMacros.textSizeSp.coerceIn(SelectionTextSizeRange).sp
+    CompositionLocalProvider(LocalMacroTextSize provides textSize) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(topBarHeight(state.settings))
+                .toolbarPadding(state.settings)
+                .graphicsLayer {
+                    val p = arrival.value
+                    alpha = p
+                    translationY = (1f - p) * rise
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            contentPadding = PaddingValues(horizontal = 6.dp),
         ) {
-            itemsIndexed(items, key = { _, item -> item.key }) { index, item ->
-                Box(Modifier.staggerIn(chips, index)) {
-                    when (item) {
-                        is BarItem.Ai -> AiChip(item.spec) {
-                            feedback()
-                            callbacks.onAiAction(item.spec.id)
-                        }
-                        is BarItem.Plugin -> PluginChip(
-                            spec = item.spec,
-                            busy = offer.busyKey == item.spec.key,
-                            reduceMotion = !motion,
-                        ) {
-                            feedback()
-                            callbacks.onPluginAction(item.spec.key)
-                        }
-                        is BarItem.Macro -> when (val macro = item.macro) {
-                            SelectionMacro.UNDO -> UndoChip {
-                                feedback()
-                                callbacks.onMacro(SelectionMacro.UNDO)
-                            }
-                            else -> MacroChip(
-                                macro = macro,
-                                busy = offer.busy == macro,
-                                speaking = macro == SelectionMacro.READ_ALOUD && offer.speaking,
-                                swatch = if (macro == SelectionMacro.COLOUR) offer.content.colour?.let { Color(it.argb) } else null,
-                                reduceMotion = !motion,
-                                app = if (macro == SelectionMacro.OPEN) linkApp else null,
-                                iconOnly = macro in state.settings.selectionMacros.iconOnly,
+            val open = ladder
+            if (open != null) MacroBackButton(onClick = { ladder = null })
+            when (open) {
+                is MacroLadder.Fancy -> {
+                    FancyStyleLadder(state.settings, chips, modifier = Modifier.weight(1f)) { id ->
+                        feedback()
+                        callbacks.onPick(SelectionMacro.FANCY, id, open.source)
+                    }
+                    return@Row
+                }
+                is MacroLadder.Colour -> {
+                    PickLadder(open.choices, chips, modifier = Modifier.weight(1f)) { arg ->
+                        feedback()
+                        callbacks.onPick(SelectionMacro.COLOUR, arg, open.source)
+                    }
+                    return@Row
+                }
+                is MacroLadder.Zones -> {
+                    PickLadder(open.choices, chips, modifier = Modifier.weight(1f)) { arg ->
+                        feedback()
+                        callbacks.onPick(SelectionMacro.TIME_ZONES, arg, open.source)
+                    }
+                    return@Row
+                }
+                is MacroLadder.Scripts -> {
+                    PickLadder(open.choices, chips, modifier = Modifier.weight(1f)) { arg ->
+                        feedback()
+                        callbacks.onPick(SelectionMacro.CONVERT_SCRIPT, arg, open.source)
+                    }
+                    return@Row
+                }
+                is MacroLadder.Stats -> {
+                    // A tap copies the figure; the selection is left alone.
+                    PickLadder(statsChoices(open.stats), chips, modifier = Modifier.weight(1f)) { arg ->
+                        feedback()
+                        callbacks.onPick(SelectionMacro.STATS, arg, open.source)
+                    }
+                    return@Row
+                }
+                MacroLadder.Case, null -> {}
+            }
+            val items: List<BarItem> = if (open == MacroLadder.Case) {
+                offer.caseLadder.map { BarItem.Macro(it) }
+            } else {
+                barItems(offer.macros, offer.aiDirect) + offer.plugin.map { BarItem.Plugin(it) }
+            }
+            // How much is selected (#1427), so a count needs no copy to find out.
+            if (open == null && state.settings.selectionMacros.showCount && offer.selectedChars > 0) {
+                Text(
+                    pluralStringResource(R.plurals.ime_selection_count, offer.selectedChars, offer.selectedChars),
+                    color = LocalKbTheme.current.keyText.copy(alpha = 0.7f),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp),
+            ) {
+                itemsIndexed(items, key = { _, item -> item.key }) { index, item ->
+                    Box(Modifier.staggerIn(chips, index)) {
+                        when (item) {
+                            is BarItem.Ai -> AiChip(
+                                spec = item.spec,
+                                iconOnly = state.settings.selectionMacros.aiIconOnly,
                                 bareIconSize = state.settings.selectionMacros.iconOnlySizeDp
                                     .coerceIn(SelectionIconSizeRange).dp,
-                                customLabel = state.settings.selectionMacros.labels[macro],
-                                onClick = {
+                            ) {
+                                feedback()
+                                callbacks.onAiAction(item.spec.id)
+                            }
+                            is BarItem.Plugin -> PluginChip(
+                                spec = item.spec,
+                                busy = offer.busyKey == item.spec.key,
+                                reduceMotion = !motion,
+                            ) {
+                                feedback()
+                                callbacks.onPluginAction(item.spec.key)
+                            }
+                            is BarItem.Macro -> when (val macro = item.macro) {
+                                SelectionMacro.UNDO -> UndoChip {
                                     feedback()
-                                    // The doors the service never sees: on prose
-                                    // there is nothing to reformat, and a colour,
-                                    // a style or a zone is a pick, not an action.
-                                    when {
-                                        macro == SelectionMacro.FORMAT && offer.kind == SelectionKind.TEXT -> ladder = MacroLadder.Case
-                                        macro == SelectionMacro.FANCY -> ladder = MacroLadder.Fancy(offer.text)
-                                        macro == SelectionMacro.COLOUR -> offer.content.colour?.let { colour ->
-                                            ladder = MacroLadder.Colour(offer.text, colourChoices(colour))
-                                        }
-                                        macro == SelectionMacro.TIME_ZONES -> offer.content.dateTime?.let { hit ->
-                                            ladder = MacroLadder.Zones(
+                                    callbacks.onMacro(SelectionMacro.UNDO)
+                                }
+                                else -> MacroChip(
+                                    macro = macro,
+                                    busy = offer.busy == macro,
+                                    speaking = macro == SelectionMacro.READ_ALOUD && offer.speaking,
+                                    swatch = if (macro == SelectionMacro.COLOUR) offer.content.colour?.let { Color(it.argb) } else null,
+                                    reduceMotion = !motion,
+                                    app = if (macro == SelectionMacro.OPEN) linkApp else null,
+                                    iconOnly = macro in state.settings.selectionMacros.iconOnly,
+                                    bareIconSize = state.settings.selectionMacros.iconOnlySizeDp
+                                        .coerceIn(SelectionIconSizeRange).dp,
+                                    customLabel = state.settings.selectionMacros.labels[macro],
+                                    onClick = {
+                                        feedback()
+                                        // The doors the service never sees: on prose
+                                        // there is nothing to reformat, and a colour,
+                                        // a style or a zone is a pick, not an action.
+                                        when {
+                                            macro == SelectionMacro.FORMAT && offer.kind == SelectionKind.TEXT -> ladder = MacroLadder.Case
+                                            macro == SelectionMacro.FANCY -> ladder = MacroLadder.Fancy(offer.text)
+                                            macro == SelectionMacro.COLOUR -> offer.content.colour?.let { colour ->
+                                                ladder = MacroLadder.Colour(offer.text, colourChoices(colour))
+                                            }
+                                            macro == SelectionMacro.TIME_ZONES -> offer.content.dateTime?.let { hit ->
+                                                ladder = MacroLadder.Zones(
+                                                    offer.text,
+                                                    zoneChoices(hit, state.settings, DateFormat.is24HourFormat(context)),
+                                                )
+                                            }
+                                            macro == SelectionMacro.STATS -> ladder = MacroLadder.Stats(
                                                 offer.text,
-                                                zoneChoices(hit, state.settings, DateFormat.is24HourFormat(context)),
+                                                SelectionStats.of(offer.text, Locale.forLanguageTag(state.language.localeTag)),
                                             )
+                                            macro == SelectionMacro.CONVERT_SCRIPT -> ScriptConvert.choices(
+                                                offer.text,
+                                                state.settings.selectionMacros.scriptLatinInput,
+                                                state.language.id,
+                                            )?.let { (_, targets) ->
+                                                ladder = MacroLadder.Scripts(offer.text, targets.map { it.native to it.label })
+                                            }
+                                            else -> callbacks.onMacro(macro)
                                         }
-                                        else -> callbacks.onMacro(macro)
-                                    }
-                                },
-                            )
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -337,11 +400,40 @@ internal fun SelectionMacroBar(
     }
 }
 
+/** The words on the bar's chips, as big as Selection actions › Text size says (#1892). */
+private val LocalMacroTextSize = staticCompositionLocalOf { 14.sp }
+
 /** The row: every macro in order, with the AI buttons right after the AI chip. */
 private fun barItems(macros: List<SelectionMacro>, aiDirect: List<AiActionSpec>): List<BarItem> =
     macros.flatMap { macro ->
         if (macro == SelectionMacro.AI) listOf(BarItem.Macro(macro)) + aiDirect.map { BarItem.Ai(it) } else listOf(BarItem.Macro(macro))
     }
+
+/**
+ * Count's chips (#1569): each one's figure as the pick (after a key that keeps
+ * two equal figures apart in the row), and its label. A word processor's
+ * order: words, characters, then the layout, then the extremes.
+ */
+@Composable
+private fun statsChoices(stats: SelectionStats): List<Pair<String, String>> = buildList {
+    add("words:${stats.words}" to pluralStringResource(R.plurals.ime_selection_stats_words, stats.words, stats.words))
+    add("chars:${stats.characters}" to pluralStringResource(R.plurals.ime_selection_count, stats.characters, stats.characters))
+    add(
+        "nospaces:${stats.charactersNoSpaces}" to
+            pluralStringResource(R.plurals.ime_selection_stats_no_spaces, stats.charactersNoSpaces, stats.charactersNoSpaces),
+    )
+    add("spaces:${stats.spaces}" to pluralStringResource(R.plurals.ime_selection_stats_spaces, stats.spaces, stats.spaces))
+    add("lines:${stats.lines}" to pluralStringResource(R.plurals.ime_selection_stats_lines, stats.lines, stats.lines))
+    add("paragraphs:${stats.paragraphs}" to pluralStringResource(R.plurals.ime_selection_stats_paragraphs, stats.paragraphs, stats.paragraphs))
+    add("sentences:${stats.sentences}" to pluralStringResource(R.plurals.ime_selection_stats_sentences, stats.sentences, stats.sentences))
+    stats.longestWord?.let { add("longword:$it" to stringResource(R.string.ime_selection_stats_longest_word, it)) }
+    stats.shortestWord?.let { add("shortword:$it" to stringResource(R.string.ime_selection_stats_shortest_word, it)) }
+    // One line has no extremes worth naming apart from the character count.
+    if (stats.lines > 1) {
+        add("longline:${stats.longestLine}" to pluralStringResource(R.plurals.ime_selection_stats_longest_line, stats.longestLine, stats.longestLine))
+        add("shortline:${stats.shortestLine}" to pluralStringResource(R.plurals.ime_selection_stats_shortest_line, stats.shortestLine, stats.shortestLine))
+    }
+}
 
 /** Each other spelling of the colour, written out, so the chip shows what it will commit. */
 private fun colourChoices(colour: Colour): List<Pair<String, String>> =
@@ -426,7 +518,7 @@ private fun PickLadder(
                     .clickable { onPick(arg) }
                     .padding(horizontal = 10.dp, vertical = 6.dp)
                     .semantics { contentDescription = description },
-                fontSize = 14.sp,
+                fontSize = LocalMacroTextSize.current,
                 color = kb.chipActiveText,
                 maxLines = 1,
             )
@@ -578,7 +670,7 @@ private fun MacroChip(
                 if (busy || swatch != null || app != null || icon != null) Spacer(Modifier.width(6.dp))
                 Text(
                     text = label,
-                    fontSize = 14.sp,
+                    fontSize = LocalMacroTextSize.current,
                     color = kb.chipActiveText,
                     maxLines = 1,
                 )
@@ -624,7 +716,7 @@ private fun UndoChip(onClick: () -> Unit) {
             tint = tint,
         )
         Spacer(Modifier.width(6.dp))
-        Text(text = label, fontSize = 14.sp, color = tint, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(text = label, fontSize = LocalMacroTextSize.current, color = tint, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -632,9 +724,13 @@ private fun UndoChip(onClick: () -> Unit) {
  * One AI action as a chip of its own, named as the AI panel names it. Except
  * Translate: on this row it can sit beside the Translate chip that opens the
  * Translate tool, so it says which of the two it is (#434).
+ *
+ * It wears the action's own icon or emoji (#1892), else the shipped action's
+ * glyph, else the AI tool's. With [iconOnly] that is all it shows, at
+ * [bareIconSize], and a hold names it, as a bare macro chip does.
  */
 @Composable
-private fun AiChip(spec: AiActionSpec, onClick: () -> Unit) {
+private fun AiChip(spec: AiActionSpec, iconOnly: Boolean, bareIconSize: Dp, onClick: () -> Unit) {
     val kb = LocalKbTheme.current
     val shape = kb.chipShape()
     val label = if (spec.id == BuiltInAiActions.TRANSLATE_ID) {
@@ -642,27 +738,64 @@ private fun AiChip(spec: AiActionSpec, onClick: () -> Unit) {
     } else {
         BuiltInAiActions.labelRes(spec)?.let { stringResource(it) } ?: spec.name
     }
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .frostGlass(kb, shape, FrostSurface.CHIPS)
-            .background(kb.chipActive)
-            .chipBorder(kb, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .semantics { contentDescription = label },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            Icons.Outlined.AutoFixHigh,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = kb.chipActiveText,
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(text = label, fontSize = 14.sp, color = kb.chipActiveText, maxLines = 1)
+    val emoji = aiActionEmoji(spec)
+    val glyph = if (emoji == null) aiActionIcon(spec) else null
+    val iconSize = if (iconOnly) bareIconSize else 16.dp
+    IconHint(label.takeIf { iconOnly }) {
+        Row(
+            modifier = Modifier
+                .clip(shape)
+                .frostGlass(kb, shape, FrostSurface.CHIPS)
+                .background(kb.chipActive)
+                .chipBorder(kb, shape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = if (iconOnly) ((32.dp - iconSize) / 2).coerceAtLeast(2.dp) else 6.dp)
+                .semantics { contentDescription = label },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (emoji != null) {
+                // An emoji is as tall as the icon it stands in for.
+                Text(text = emoji, fontSize = with(LocalDensity.current) { iconSize.toSp() }, maxLines = 1)
+            } else if (glyph != null) {
+                Icon(
+                    glyph,
+                    contentDescription = null,
+                    modifier = Modifier.size(iconSize),
+                    tint = kb.chipActiveText,
+                )
+            }
+            if (!iconOnly) {
+                Spacer(Modifier.width(6.dp))
+                Text(text = label, fontSize = LocalMacroTextSize.current, color = kb.chipActiveText, maxLines = 1)
+            }
+        }
     }
 }
+
+/** An AI action's own text for its button, an emoji most likely (#1892), or null when it names an icon or nothing. */
+fun aiActionEmoji(spec: AiActionSpec): String? =
+    spec.icon.trim().takeIf { it.isNotEmpty() && KeyIcons.byName(it) == null }
+
+/**
+ * The glyph an AI action's button wears (#1892): the key icon it names, else
+ * the shipped action's own, else the AI tool's wand. One per shipped action,
+ * so a row of them drawn as icons alone can still be told apart.
+ */
+fun aiActionIcon(spec: AiActionSpec): ImageVector =
+    KeyIcons.byName(spec.icon.trim().takeIf { it.isNotEmpty() }) ?: when (spec.id) {
+        BuiltInAiActions.REWRITE_ID -> Icons.Outlined.Edit
+        BuiltInAiActions.SUMMARIZE_ID -> Icons.Outlined.Notes
+        BuiltInAiActions.TRANSLATE_ID -> Icons.Outlined.Translate
+        BuiltInAiActions.IMPROVE_ID -> Icons.Outlined.AutoAwesome
+        BuiltInAiActions.FORMAL_ID -> Icons.Outlined.Description
+        BuiltInAiActions.SHORTER_ID -> Icons.Outlined.Compress
+        BuiltInAiActions.FRIENDLY_ID -> Icons.Outlined.Mood
+        BuiltInAiActions.FIX_GRAMMAR_ID -> Icons.Outlined.Spellcheck
+        BuiltInAiActions.EXPLAIN_ID -> Icons.Outlined.HelpOutline
+        BuiltInAiActions.CONTINUE_ID -> Icons.Outlined.FastForward
+        BuiltInAiActions.EMOJI_ID -> Icons.Outlined.EmojiEmotions
+        else -> Icons.Outlined.AutoFixHigh
+    }
 
 /**
  * A plugin's selection action, named and pictured as its manifest says. Its
@@ -709,7 +842,7 @@ private fun PluginChip(spec: PluginMacroSpec, busy: Boolean, reduceMotion: Boole
             )
         }
         Spacer(Modifier.width(6.dp))
-        Text(text = spec.label, fontSize = 14.sp, color = kb.chipActiveText, maxLines = 1)
+        Text(text = spec.label, fontSize = LocalMacroTextSize.current, color = kb.chipActiveText, maxLines = 1)
     }
 }
 
@@ -724,7 +857,9 @@ private fun PluginChip(spec: PluginMacroSpec, busy: Boolean, reduceMotion: Boole
  */
 fun selectionMacroIcon(macro: SelectionMacro): ImageVector? = when (macro) {
     SelectionMacro.UNDO -> Icons.AutoMirrored.Outlined.Undo
-    SelectionMacro.SELECT_ALL -> Icons.Outlined.SelectAll
+    // The Select all tool's glyph. Outlined.SelectAll is the Selection mode
+    // tool's, and on this bar it read as that (#679).
+    SelectionMacro.SELECT_ALL -> Icons.Outlined.FormatShapes
     SelectionMacro.COPY -> Icons.Outlined.ContentCopy
     SelectionMacro.CUT -> Icons.Outlined.ContentCut
     SelectionMacro.PASTE -> Icons.Outlined.ContentPaste
@@ -755,7 +890,7 @@ fun selectionMacroIcon(macro: SelectionMacro): ImageVector? = when (macro) {
     SelectionMacro.ZAWGYI -> Icons.Outlined.SwapHoriz
     SelectionMacro.KOREAN_SPACING -> Icons.Outlined.SwapHoriz
     SelectionMacro.ADD_NIKUD, SelectionMacro.ADD_TASHKEEL, SelectionMacro.ADD_FURIGANA -> Icons.Outlined.SwapHoriz
-    SelectionMacro.SWITCH_SCRIPT, SelectionMacro.RESTORE_YO, SelectionMacro.PERSIAN_SPACING -> Icons.Outlined.SwapHoriz
+    SelectionMacro.SWITCH_SCRIPT, SelectionMacro.CONVERT_SCRIPT, SelectionMacro.RESTORE_YO, SelectionMacro.PERSIAN_SPACING -> Icons.Outlined.SwapHoriz
     SelectionMacro.DIGITS_LATIN -> Icons.Outlined.Pin
     SelectionMacro.COLOUR -> Icons.Outlined.Palette
     SelectionMacro.JSON_FORMAT -> Icons.Outlined.DataObject
@@ -768,6 +903,7 @@ fun selectionMacroIcon(macro: SelectionMacro): ImageVector? = when (macro) {
     SelectionMacro.CHAT_MONO -> Icons.Outlined.Code
     SelectionMacro.READ_ALOUD -> Icons.AutoMirrored.Outlined.VolumeUp
     SelectionMacro.TIME_ZONES -> Icons.Outlined.Public
+    SelectionMacro.STATS -> Icons.Outlined.QueryStats
     SelectionMacro.CALL -> Icons.Outlined.Call
     SelectionMacro.SMS -> Icons.Outlined.Sms
     SelectionMacro.WHATSAPP -> Icons.Outlined.Chat
@@ -782,7 +918,9 @@ fun selectionMacroIcon(macro: SelectionMacro): ImageVector? = when (macro) {
     // same chip twice.
     SelectionMacro.FANCY -> Icons.Outlined.AutoAwesome
     SelectionMacro.CASE_LOWER, SelectionMacro.CASE_TITLE, SelectionMacro.CASE_UPPER, SelectionMacro.CASE_SENTENCE,
-    SelectionMacro.CASE_CAMEL, SelectionMacro.CASE_SNAKE, SelectionMacro.CASE_KEBAB, SelectionMacro.CASE_CONSTANT -> null
+    SelectionMacro.CASE_CAMEL, SelectionMacro.CASE_SNAKE, SelectionMacro.CASE_KEBAB, SelectionMacro.CASE_CONSTANT,
+    SelectionMacro.NO_SPACES,
+    -> null
 }
 
 /**

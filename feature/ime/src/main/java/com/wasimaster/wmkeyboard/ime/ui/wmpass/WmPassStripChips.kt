@@ -18,16 +18,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Key
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PhotoCamera
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.QrCodeScanner
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Wifi
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.ui.LocalKbTheme
 import com.wasimaster.wmkeyboard.ime.ui.LocalKeyPressFeedback
@@ -52,6 +53,7 @@ internal fun WmPassStripChips(tag: FieldWire.Tag, modifier: Modifier = Modifier)
             val (label, icon) = when (action) {
                 FieldWire.CARD_SCAN -> R.string.ime_wmpass_chip_scan_card to Icons.Outlined.PhotoCamera
                 FieldWire.WIFI_QR -> R.string.ime_wmpass_chip_wifi_code to Icons.Outlined.QrCodeScanner
+                FieldWire.PASS_KEY -> R.string.ime_wmpass_chip_pass_key to Icons.Outlined.Key
                 else -> R.string.ime_wmpass_chip_wifi_saved to Icons.Outlined.Wifi
             }
             StripChip(stringResource(label), icon, Modifier.weight(1f)) { WmPassChipActions.handler(action) }

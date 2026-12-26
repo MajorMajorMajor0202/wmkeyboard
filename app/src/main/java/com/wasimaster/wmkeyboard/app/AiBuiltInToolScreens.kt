@@ -22,7 +22,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.location.LocationAccess
@@ -38,6 +37,7 @@ import com.wasimaster.wmkeyboard.core.tools.AiBuiltInTool
 import com.wasimaster.wmkeyboard.core.tools.AiToolGroup
 import com.wasimaster.wmkeyboard.core.tools.AiTools
 import com.wasimaster.wmkeyboard.core.tools.McpToolPolicy
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import kotlinx.coroutines.launch
 
 /** The route of [AiBuiltInToolSettings]. */
@@ -144,6 +144,10 @@ internal val builtInToolText: Map<String, BuiltInToolText> = mapOf(
         R.string.toolai_ai_builtin_read_image_text_title,
         R.string.toolai_ai_builtin_read_image_text_subtitle,
     ),
+    AiTools.DESCRIBE_IMAGE to BuiltInToolText(
+        R.string.toolai_ai_builtin_describe_image_title,
+        R.string.toolai_ai_builtin_describe_image_subtitle,
+    ),
     AiTools.REVERSE_IMAGE_SEARCH to BuiltInToolText(
         R.string.toolai_ai_builtin_reverse_image_search_title,
         R.string.toolai_ai_builtin_reverse_image_search_subtitle,
@@ -203,7 +207,9 @@ internal fun AiBuiltInToolSettings(
                     AiTools.SEARCH_CLIPBOARD -> meaningReady
                     else -> true
                 }
-                item(visible = shown, key = tool.name) {
+                // A build without location has no setting that would bring it back.
+                val possible = tool.name != AiTools.CURRENT_LOCATION || locationBuilt
+                item(visible = shown, key = tool.name, waitsOnSetting = possible) {
                     val policy = settings.watch { AiTools.policyOf(tool, it.ai.toolPolicies) }
                     BuiltInToolRow(tool, policy) { picked ->
                         scope.launch { repository.setAiToolPolicy(tool.name, picked) }

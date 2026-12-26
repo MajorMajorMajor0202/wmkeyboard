@@ -257,7 +257,10 @@ object AddonDownloadManager {
      */
     fun fetchPayload(manifestUrl: String, entry: AddonEntry, cacheDir: File): File? {
         val url = AddonRepoCodec.resolveAsset(manifestUrl, entry.path) ?: return null
-        val target = File(previewDir(cacheDir), sanitise("${entry.type.name}_${entry.id}"))
+        // The version and the repository are in the name: an update has to play
+        // its own sound, and two repositories may both have a "cherry-blue".
+        val source = Integer.toHexString(url.hashCode())
+        val target = File(previewDir(cacheDir), sanitise("${entry.type.name}_${entry.id}_${entry.version}_$source"))
         // A preview the user already opened this session is on disk; refetching
         // tens of megabytes of sticker pack to show the same grid twice is
         // exactly the sort of thing a metered connection notices.
@@ -298,8 +301,8 @@ object AddonDownloadManager {
     fun refresh(store: AddonStore, repoId: String, manifest: AddonRepoManifest) {
         val installed = store.installed()
         _states.update { current ->
-            // Every language of a localized addon is tracked on its own key.
-            current + manifest.addons.flatMap { it.variants }.associate { entry ->
+            // Every language or variant of an addon is tracked on its own key.
+            current + manifest.addons.flatMap { it.installables }.associate { entry ->
                 val key = entry.key(repoId)
                 key to when {
                     key == activeKey && isBusy -> current[key] ?: AddonStatus.NotInstalled
@@ -451,11 +454,18 @@ object AddonDownloadManager {
                 // payload is downloaded and verified, so a failed update leaves
                 // the working version in place.
                 val previous = store.installed(key)
+                // A type whose store replaces a pack under its own id is
+                // imported over the old copy instead, and the old copy stays
+                // until the new one is in. See AddonInstaller.updatesInPlace.
+                val inPlace = previous != null && previous.type == current.type &&
+                    AddonInstaller.updatesInPlace(current.type)
                 // Asked before the old copy is removed: every importer mints a
                 // fresh local id, so after the swap there is nothing left to
                 // compare the user's active theme (or sound, or layout) against.
                 val wasActive = previous != null && AddonApply.isActive(appContext, previous)
-                if (previous != null) {
+                // Nor does an update switch on what the user switched off.
+                val wasOff = previous != null && previous.type == current.type && AddonFiles.isOff(previous)
+                if (previous != null && !inPlace) {
                     AddonInstaller.uninstall(appContext, previous)
                 }
 
@@ -464,6 +474,8 @@ object AddonDownloadManager {
                     current,
                     part,
                     RemixCredit(key, current.name, current.author),
+                    replacing = previous.takeIf { inPlace },
+                    off = wasOff,
                 )
 
                 when (outcome) {
@@ -478,7 +490,13 @@ object AddonDownloadManager {
                             manifestUrl = manifestUrl,
                             description = current.description,
                             author = current.author,
-                            locale = current.id.substringAfter(AddonLocalization.SEPARATOR, ""),
+                            // A variant's id carries the separator too, but
+                            // only a language is worth labelling the row with.
+                            locale = if (current.type.perLanguage) {
+                                current.id.substringAfter(AddonLocalization.SEPARATOR, "")
+                            } else {
+                                ""
+                            },
                         )
                         store.markInstalled(key, record)
                         val questionRes = AddonApply.questionRes(current.type)
@@ -498,7 +516,8 @@ object AddonDownloadManager {
                         // The old version was already removed above, so the
                         // record has to go too — claiming it is still installed
                         // would offer an Update for something that is gone.
-                        if (previous != null) store.markUninstalled(key)
+                        // Updated in place, the old version is still there.
+                        if (previous != null && !inPlace) store.markUninstalled(key)
                         set(key, AddonStatus.Failed(FailReason.REJECTED, outcome.text))
                     }
                 }
@@ -646,7 +665,7 @@ object AddonDownloadManager {
             if (e.reason != FailReason.CHECKSUM) throw e
             val fresh = fetchManifest(manifestUrl, context.cacheDir, store)
                 ?.addons
-                ?.flatMap { it.variants }
+                ?.flatMap { it.installables }
                 ?.firstOrNull { it.id == entry.id && it.type == entry.type }
                 ?.takeIf { !it.sha256.isNullOrBlank() && !it.sha256.equals(entry.sha256, ignoreCase = true) }
                 ?: throw e

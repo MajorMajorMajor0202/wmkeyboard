@@ -4,6 +4,7 @@ import com.wasimaster.wmkeyboard.config.BuildConfig
 import com.wasimaster.wmkeyboard.core.netlog.InternetPermission
 import com.wasimaster.wmkeyboard.core.util.PlayServices
 import com.wasimaster.wmkeyboard.core.tools.offlinegif.OfflineGifPacks
+import com.wasimaster.wmkeyboard.core.modules.GoogleLibraries
 
 /**
  * Which build this is, as far as providers go. GitHub is the direct download:
@@ -41,6 +42,10 @@ data class ProviderEnv(
     val googleHome: Boolean = false,
     /** The build carries the on-device AI runtime (every one but F-Droid's). */
     val onDeviceAi: Boolean = false,
+    /** ML Kit's text recognizer is compiled into this build. */
+    val mlKitOcr: Boolean = false,
+    /** Tesseract can read here: its library is in this build. */
+    val tesseract: Boolean = false,
     /**
      * The dictation engines this build can run, by engine id
      * ([ProviderTypes.VOICE_ENGINES]). Every one unless a caller looked:
@@ -74,11 +79,28 @@ object ProviderEnvironment {
     var nllb: Boolean = false
         private set
 
-    fun install(onDeviceTranslate: Boolean, googleHome: Boolean = false, bergamot: Boolean = false, nllb: Boolean = false) {
+    @Volatile
+    var mlKitOcr: Boolean = false
+        private set
+
+    @Volatile
+    var tesseract: Boolean = false
+        private set
+
+    fun install(
+        onDeviceTranslate: Boolean,
+        googleHome: Boolean = false,
+        bergamot: Boolean = false,
+        nllb: Boolean = false,
+        mlKitOcr: Boolean = false,
+        tesseract: Boolean = false,
+    ) {
         this.onDeviceTranslate = onDeviceTranslate
         this.googleHome = googleHome
         this.bergamot = bergamot
         this.nllb = nllb
+        this.mlKitOcr = mlKitOcr
+        this.tesseract = tesseract
     }
 
     /**
@@ -89,13 +111,16 @@ object ProviderEnvironment {
     fun current(lookAtDisk: Boolean = true): ProviderEnv = ProviderEnv(
         channel = ProviderChannel.current,
         offline = !InternetPermission.granted,
-        onDeviceTranslate = onDeviceTranslate,
+        // ML Kit's, so off with the rest of Google's libraries (GoogleLibraries).
+        onDeviceTranslate = onDeviceTranslate && GoogleLibraries.usable,
         bergamot = bergamot,
         nllb = nllb,
         offlineGifPacks = lookAtDisk && OfflineGifPacks.hasPacks,
         // The build carries the Home APIs, and the phone has the Play services they run through.
         googleHome = googleHome && PlayServices.available,
         onDeviceAi = BuildConfig.ENABLE_LOCAL_LLM,
+        mlKitOcr = mlKitOcr && GoogleLibraries.usable,
+        tesseract = tesseract,
     )
 }
 
@@ -114,6 +139,10 @@ object ProviderCatalog {
         type === ProviderTypes.NLLB && !env.nllb -> false
         type === ProviderTypes.GOOGLE_HOME && !env.googleHome -> false
         type === ProviderTypes.ON_DEVICE_AI && !env.onDeviceAi -> false
+        type === ProviderTypes.OCR_ML_KIT && !env.mlKitOcr -> false
+        type === ProviderTypes.OCR_TESSERACT && !env.tesseract -> false
+        // Whether one row can run is the plugin's own state, read per row.
+        type === ProviderTypes.PLUGIN -> true
         ProviderTool.VOICE in type.serves -> ProviderTypes.VOICE_ENGINES[type.id] in env.voiceEngines
         else -> true
     }
@@ -125,6 +154,28 @@ object ProviderCatalog {
      */
     fun addable(tool: ProviderTool, chain: ProviderChain, env: ProviderEnv): List<ProviderType> =
         ProviderTypes.serving(tool)
+            // Plugin rows are offered one by one, by name: [addablePlugins].
+            .filter { it !== ProviderTypes.PLUGIN }
             .filter { runnable(it, env) }
             .filter { tool.allowsAnother(it) || chain.entries.none { entry -> entry.typeId == it.id } }
+
+    /**
+     * Whether the offline build leaves [type] out of every list: a service
+     * reached over the network. Rows of the phone's own engines stay even
+     * when their library or model is missing, since an import brings those.
+     * Plugin rows stay too: whether one connects is the plugin's business.
+     */
+    fun hiddenOffline(type: ProviderType?): Boolean =
+        type != null && !type.onDevice && type !== ProviderTypes.PLUGIN
+
+    /**
+     * Whether [tool]'s list has anything at all for the offline build to
+     * show: a kind that runs on the phone. A list of online services only
+     * (photos, synonyms, exchange rates) is left out with its page.
+     */
+    fun anyOffline(tool: ProviderTool): Boolean = ProviderTypes.serving(tool).any { !hiddenOffline(it) && it !== ProviderTypes.PLUGIN }
+
+    /** The plugin providers for [tool] that [chain] does not list yet, the ones whose plugin is off too. */
+    fun addablePlugins(tool: ProviderTool, chain: ProviderChain, env: ProviderEnv): List<PluginProviders.Row> =
+        if (env.offline) emptyList() else PluginProviders.rows(tool).filter { !chain.has(it.key) }
 }

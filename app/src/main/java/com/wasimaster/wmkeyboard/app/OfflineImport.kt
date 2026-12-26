@@ -1,6 +1,7 @@
 package com.wasimaster.wmkeyboard.app
 
 import com.wasimaster.wmkeyboard.config.BuildConfig
+import com.wasimaster.wmkeyboard.core.helpvisuals.HelpPack
 import com.wasimaster.wmkeyboard.core.modules.NativeDelivery
 import android.content.Context
 import android.net.Uri
@@ -37,6 +38,8 @@ import com.wasimaster.wmkeyboard.core.localllm.LocalLlmCatalog
 import com.wasimaster.wmkeyboard.core.localllm.LocalLlmDownloadManager
 import com.wasimaster.wmkeyboard.core.localllm.LocalLlmStore
 import com.wasimaster.wmkeyboard.core.localllm.ModelFormat
+import com.wasimaster.wmkeyboard.core.localllm.NextWordModel
+import com.wasimaster.wmkeyboard.core.localllm.NextWordModelDownloads
 import com.wasimaster.wmkeyboard.core.ocr.OcrLanguages
 import com.wasimaster.wmkeyboard.core.ocr.OcrPacks
 import com.wasimaster.wmkeyboard.core.ocr.PaddleOcrModel
@@ -79,8 +82,10 @@ import java.util.zip.ZipFile
  * opened and every file in it looked at the same way, whatever folders it
  * keeps them in, so a language pack (`wmkb-lang-de.zip`, holding the
  * language's word list, word pairs and emoji names) installs in one go. The
- * exception is a CleverKeys GIF pack, which is a zip that is itself the
- * thing installed ([OfflineGifPacks]), a Yomichan dictionary, and a RIME
+ * exception is a GIF pack, which is a zip that is itself the thing
+ * installed ([OfflineGifPacks]): CleverKeys' format, or a zip of nothing but
+ * `.gif` files (and, from the GIF pack screen, any zip of GIF and WebP
+ * pictures, or loose ones picked together), a Yomichan dictionary, and a RIME
  * schema zip of the user's own: any zip holding a `*.schema.yaml` that is
  * not one of the published packs, unpacked whole for the RIME engine.
  *
@@ -123,7 +128,7 @@ object OfflineImport {
         /** An offline dictionary or a Yomichan dictionary, for the Dictionary tool. */
         DICTIONARY(R.string.import_offline_dictionary_title, R.string.import_offline_dictionary_body),
 
-        /** A CleverKeys GIF pack. */
+        /** A GIF pack: CleverKeys' format, or a zip of `.gif` files. */
         GIF_PACK(R.string.import_offline_gif_title, R.string.import_offline_gif_body),
 
         /** A zip of RIME schemas. */
@@ -132,12 +137,18 @@ object OfflineImport {
         /** An interface language pack. */
         APP_LANGUAGE(R.string.import_offline_app_language_title, R.string.import_offline_app_language_body),
 
+        /** A pack of help pictures, one look's worth. */
+        HELP_PICTURES(R.string.import_offline_help_title, R.string.import_offline_help_body),
+
         /** A zip holding files of more than one of the kinds above. */
         MIXED(R.string.import_offline_mixed_title, R.string.import_offline_mixed_body),
     }
 
     /** What marks a zip as RIME schemas: librime's schema file name. */
     private const val RIME_SCHEMA_SUFFIX = ".schema.yaml"
+
+    /** A Cactus model file: Whistle's own, or a fine-tune of it (#1748). */
+    private const val WHISTLE_EXTENSION = "cact"
 
     /** Names inside a language pack that are not for this app, and are passed over without comment. */
     private val IGNORED = listOf(
@@ -173,6 +184,7 @@ object OfflineImport {
             LatinImeLibrary.supported && LatinImePins.isLibraryName(leaf) -> Kind.GESTURE_LIBRARY
             isNativeLibrary(leaf) || isLibraryArchive(leaf) -> Kind.NATIVE_LIBRARY
             LanguagePackDownloads.isPackName(leaf) -> Kind.APP_LANGUAGE
+            HelpPack.themeOf(leaf) != null -> Kind.HELP_PICTURES
             else -> null
         }
     }
@@ -228,7 +240,8 @@ object OfflineImport {
         val model = (size > 0 && WhisperDownloadManager.recognises(leaf, size)) ||
             // A whisper.cpp model of the user's own (#1224), by the name they come under.
             (WhisperCatalog.cppAvailable && leaf.startsWith("ggml", ignoreCase = true) && extension == "bin") ||
-            leaf == WhistleModelStore.MODEL_FILE_NAME || leaf == CutoutModel.FILE_NAME ||
+            // Whistle's model, or a fine-tune of it of the user's own (#1748).
+            leaf == WhistleModelStore.MODEL_FILE_NAME || extension == WHISTLE_EXTENSION || leaf == CutoutModel.FILE_NAME ||
             PaddleOcrModel.partOf(leaf) != null || OcrPacks.packOf(leaf) != null || InkOcrModels.partOf(leaf) != null ||
             IndicXlitModels.partOf(leaf) != null || FutoSwipe.sizeMatches(size) ||
             ModelFormat.entries.any { it.extension == extension } ||
@@ -255,6 +268,10 @@ object OfflineImport {
         if (OfflineGifPacks.MANIFEST_NAME in leaves && OfflineGifPacks.DATABASE_NAME in leaves) return Kind.GIF_PACK
         if (YomichanDictionaries.looksLikeDictionary(entryNames) || StarDictArchive.holdsBook(entryNames)) return Kind.DICTIONARY
         if (leaves.any { it.endsWith(RIME_SCHEMA_SUFFIX) }) return Kind.RIME_SCHEMAS
+        // A zip of nothing but GIFs, the user's own: clearly no other kind.
+        // WebP pictures are left to the sticker importers, unless the GIF
+        // pack screen is the one importing ([run]'s gifPictures).
+        if (OfflineGifPacks.isImageArchive(entryNames, lenient = false)) return Kind.GIF_PACK
         val kinds = leaves.mapNotNullTo(HashSet(), ::kindOf)
         return when (kinds.size) {
             0 -> null
@@ -270,21 +287,31 @@ object OfflineImport {
      * [choose] asks which list to install when the files hold more than one
      * for a language (English's US and UK lists), returning null to install
      * none. Blocking between choices: call it off the main thread.
+     * [gifPictures] is the GIF pack screen importing: a zip with any GIF or
+     * WebP pictures in it becomes a pack of the user's own, named after the
+     * zip, and loose pictures picked together join the My GIFs pack.
      */
     suspend fun run(
         context: Context,
         uris: List<Uri>,
         wordlistSize: DictionaryCatalog.DictionarySize,
         choose: suspend (langId: String, options: List<DictionaryEntry>) -> DictionaryEntry?,
+        gifPictures: Boolean = false,
         onFile: (String) -> Unit = {},
     ): List<Outcome> {
         val staging = File(context.cacheDir, "offline_import").apply { deleteRecursively(); mkdirs() }
         try {
             val outcomes = ArrayList<Outcome>()
             val files = ArrayList<File>()
+            val pictures = ArrayList<File>()
             uris.forEachIndexed { index, uri ->
                 val name = displayName(context, uri)
                 onFile(name)
+                // Gigabytes that are read where they are, never copied (#1589).
+                if (name.endsWith(".zim", ignoreCase = true)) {
+                    outcomes += Outcome(name, false, R.string.offline_import_zim)
+                    return@forEachIndexed
+                }
                 val dir = File(staging, index.toString()).apply { mkdirs() }
                 val staged = runCatching { stage(context, uri, File(dir, name)) }.getOrElse {
                     outcomes += failure(name, it)
@@ -310,13 +337,29 @@ object OfflineImport {
                 // a dictation model that comes as one zip (Vosk's, #1246): it
                 // is pinned by its size and digest as a whole, and opened here
                 // its graph and config files were each nobody's.
-                if (!isZip(staged) || keptWhole(name) || InkPackImports.isPack(context, staged) ||
+                val zipped = isZip(staged)
+                if (gifPictures && !zipped && OfflineGifPacks.isImageName(name)) {
+                    pictures += staged
+                    return@forEachIndexed
+                }
+                if (!zipped || keptWhole(name) || InkPackImports.isPack(context, staged) ||
                     EtImport.sizeMatches(staged.length())
                 ) {
                     files += staged
                     return@forEachIndexed
                 }
                 val isGifPack = runCatching { ZipFile(staged).use { OfflineGifPacks.isPack(it) } }.getOrDefault(false)
+                val isOwnGifs = !isGifPack && runCatching {
+                    ZipFile(staged).use { zip ->
+                        OfflineGifPacks.isImageArchive(zip.entries().asSequence().map { it.name }.toList(), lenient = gifPictures)
+                    }
+                }.getOrDefault(false)
+                if (isOwnGifs) {
+                    onFile(name)
+                    outcomes += installOwnGifs(name) { OfflineGifPacks.importImageZip(context.filesDir, staged, packNameOf(name)) }
+                    staged.delete()
+                    return@forEachIndexed
+                }
                 val isYomichan = !isGifPack &&
                     runCatching { ZipFile(staged).use { YomichanDictionaries.isDictionary(it) } }.getOrDefault(false)
                 val isStarDict = !isGifPack && !isYomichan && runCatching {
@@ -350,6 +393,20 @@ object OfflineImport {
                     }
                         .onFailure { outcomes += Outcome(name, false, R.string.offline_import_unreadable_zip) }
                     staged.delete()
+                }
+            }
+            if (pictures.isNotEmpty()) {
+                val label = pictures.joinToString(", ") { it.name }
+                onFile(label)
+                val packName = context.getString(R.string.offline_gifs_own_pack_name)
+                outcomes += installOwnGifs(label) {
+                    OfflineGifPacks.importImages(
+                        context.filesDir,
+                        OWN_GIFS_ID,
+                        packName,
+                        pictures.map { file -> OfflineGifPacks.ImageSource(file.name, file.length()) { file.inputStream() } },
+                        append = true,
+                    )
                 }
             }
             val (ink, rest) = files.partition { InkPackImports.isPack(context, it) }
@@ -387,7 +444,8 @@ object OfflineImport {
      * resource table nothing here uses.
      */
     internal fun keptWhole(name: String): Boolean =
-        name.endsWith(".apk", ignoreCase = true) || CjkDictCatalog.byFileName(name) != null
+        name.endsWith(".apk", ignoreCase = true) || CjkDictCatalog.byFileName(name) != null ||
+            HelpPack.themeOf(name) != null
 
     /**
      * Sorts [files] by what they are, then installs them. Sorting first is
@@ -666,13 +724,21 @@ object OfflineImport {
                 }
             }
         }
-        if (name == WhistleModelStore.MODEL_FILE_NAME) {
+        // Whistle's own model by its checksum, else any Cactus model file as
+        // the user's own (#1748): a fine-tune such as the Hinglish one, which
+        // may well be named whistle.cact too.
+        if (name == WhistleModelStore.MODEL_FILE_NAME || name.substringAfterLast('.', "").lowercase() == WHISTLE_EXTENSION) {
             return attempt(name, busy = WhistleModelDownloadManager.isBusy) {
-                if (WhistleModelStore.install(filesDir, file)) {
-                    WhistleModelDownloadManager.refresh(filesDir)
-                    Outcome(name, true, R.string.offline_import_whistle_ready)
-                } else {
-                    Outcome(name, false, R.string.offline_import_mismatch)
+                when {
+                    WhistleModelStore.install(filesDir, file) -> {
+                        WhistleModelDownloadManager.refresh(filesDir)
+                        Outcome(name, true, R.string.offline_import_whistle_ready)
+                    }
+                    WhistleModelStore.installCustom(filesDir, file, name) -> {
+                        WhistleModelDownloadManager.refresh(filesDir)
+                        Outcome(name, true, R.string.offline_import_whistle_custom_ready)
+                    }
+                    else -> Outcome(name, false, R.string.offline_import_whistle_not_model)
                 }
             }
         }
@@ -736,6 +802,16 @@ object OfflineImport {
                 }
             }
         }
+        if (HelpPack.themeOf(name) != null) {
+            return attempt(name) {
+                val added = kotlinx.coroutines.runBlocking { HelpVisuals.import(context, file) }
+                if (added != null) {
+                    Outcome(name, true, R.string.offline_import_help_done, listOf(count(added)))
+                } else {
+                    Outcome(name, false, R.string.offline_import_mismatch)
+                }
+            }
+        }
         if (LanguagePackDownloads.isPackName(name)) {
             return attempt(name) {
                 val qualifier = LanguagePackDownloads.import(context, file)
@@ -773,6 +849,18 @@ object OfflineImport {
                     // download; a .so nothing names is someone else's file.
                     isNativeLibrary(name) -> Outcome(name, false, R.string.offline_import_mismatch)
                     else -> Outcome(name, false, R.string.offline_import_unknown)
+                }
+            }
+        }
+        // The next-word models are GGUFs too, but not ones to chat with. Other
+        // people's files share their names, so the size has to match as well.
+        val nextWordModel = if (NextWordModel.offered) NextWordModelDownloads.named(name, file.length()) else null
+        if (nextWordModel != null) {
+            return attempt(name) {
+                if (NextWordModelDownloads.install(filesDir, nextWordModel, file)) {
+                    Outcome(name, true, R.string.offline_import_llm_done, listOf(nextWordModel.label))
+                } else {
+                    Outcome(name, false, R.string.offline_import_mismatch)
                 }
             }
         }
@@ -896,9 +984,34 @@ object OfflineImport {
             is OfflineGifPacks.ImportResult.PreviewsOnly ->
                 Outcome(name, false, R.string.offline_import_gif_previews_only, listOf(result.name))
             OfflineGifPacks.ImportResult.NoSpace -> Outcome(name, false, R.string.offline_import_no_space)
-            OfflineGifPacks.ImportResult.NotAPack -> Outcome(name, false, R.string.offline_import_unknown)
+            OfflineGifPacks.ImportResult.NotAPack, OfflineGifPacks.ImportResult.NoPictures ->
+                Outcome(name, false, R.string.offline_import_unknown)
         }
     }
+
+    /**
+     * A pack of the user's own pictures, made by [build]: a line saying how
+     * many GIFs it took and what the pack is called.
+     */
+    private inline fun installOwnGifs(label: String, build: () -> OfflineGifPacks.ImportResult): Outcome = attempt(label) {
+        when (val result = build()) {
+            is OfflineGifPacks.ImportResult.Imported -> Outcome(
+                label, true, R.string.offline_import_own_gifs_done,
+                listOf(count(result.added), result.pack.name),
+            )
+            OfflineGifPacks.ImportResult.NoSpace -> Outcome(label, false, R.string.offline_import_no_space)
+            OfflineGifPacks.ImportResult.NoPictures -> Outcome(label, false, R.string.offline_import_own_gifs_none)
+            is OfflineGifPacks.ImportResult.PreviewsOnly, OfflineGifPacks.ImportResult.NotAPack ->
+                Outcome(label, false, R.string.offline_import_unknown)
+        }
+    }
+
+    /** The pack a zip of pictures makes is called what the zip is, without its extension. */
+    private fun packNameOf(zipName: String): String =
+        zipName.substringBeforeLast('.').replace('_', ' ').trim().ifEmpty { zipName }
+
+    /** Where loose pictures picked on the GIF pack screen gather, and GIFs made from videos ([VideoGifs]). */
+    internal const val OWN_GIFS_ID = "picked-gifs"
 
     /**
      * Runs one install, turning whatever it throws into a line of the report.

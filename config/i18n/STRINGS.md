@@ -201,10 +201,32 @@ Use the left column, never the alternatives.
 
 ## Adding a translation
 
-Add `res/values-<lang>/strings*.xml` to the module whose strings you translate.
-Include only the keys you translate. Anything missing falls back to the English
-in `values/`. Lint has `MissingTranslation` and `ExtraTranslation` turned off in
-`config/lint/lint.xml`, so a partial translation does not fail the build.
+Change or add the string in `res/values-<lang>/strings.xml` of the module it
+belongs to, or put it in `strings_by_hand.xml` in the same folder. Both are
+kept. Include only the keys you translate. Anything missing falls back to
+the English in `values/`. Lint has `MissingTranslation` and `ExtraTranslation`
+turned off in `config/lint/lint.xml`, so a partial translation does not fail the
+build.
+
+`strings.xml` is Google Play's machine translation, pulled out of a Play build
+by `tools/i18n/pull-play-translations.py`. `strings_by_hand.xml` is what people
+wrote, and no pull writes a key it holds. A change made in `strings.xml` gets
+there by itself: each pull first compares the committed file with what the pull
+before it left, and moves every difference across. `--protect` does only that.
+A key must be in one of the two files and not both, since a resource declared
+twice fails the build.
+
+After a pull, commit it as it is, and put corrections in a later commit: the
+commit that changes `tools/i18n/last-pull.txt` is what the next pull takes for
+Play's own words. The pull leaves a string alone where the APK was built from
+other English than the repo has now, and at the end lists the hand translations
+whose English has changed since, for someone to read again.
+
+Play translates a string once, when it first sees the name, and never again. So
+give a string a new name when its meaning changes: under the old one, Play's own
+builds go on showing the old sentence in 48 languages. A pull leaves such a
+translation out and lists the string in `tools/i18n/play-outdated.txt`. A
+corrected typo or a clearer wording can keep the name.
 
 Two things the settings search depends on, which a translation must not break:
 `SettingsSearch.kt` builds its index from the same resource ids the screens draw,

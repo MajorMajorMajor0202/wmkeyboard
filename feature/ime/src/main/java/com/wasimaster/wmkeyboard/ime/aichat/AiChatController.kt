@@ -4,16 +4,20 @@ import android.annotation.SuppressLint
 import android.content.Context
 import com.wasimaster.wmkeyboard.config.BuildConfig
 import com.wasimaster.wmkeyboard.core.netlog.NetSource
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.core.aichat.AiChatConversation
+import com.wasimaster.wmkeyboard.core.aicore.GeminiNano
 import com.wasimaster.wmkeyboard.core.aichat.AiChatFile
 import com.wasimaster.wmkeyboard.core.aichat.AiChatMessage
 import com.wasimaster.wmkeyboard.core.aichat.AiChatStore
 import com.wasimaster.wmkeyboard.core.localllm.ChatReplay
 import com.wasimaster.wmkeyboard.core.reply.ReplyShots
+import com.wasimaster.wmkeyboard.core.localllm.LlamaCpp
 import com.wasimaster.wmkeyboard.core.localllm.LocalLlmCatalog
 import com.wasimaster.wmkeyboard.core.localllm.LocalLlmEngine
 import com.wasimaster.wmkeyboard.core.localllm.LocalLlmStore
+import com.wasimaster.wmkeyboard.core.localllm.PromptTooLongException
 import com.wasimaster.wmkeyboard.core.localllm.VisionUnsupportedException
 import com.wasimaster.wmkeyboard.core.providers.ProviderTypes
 import com.wasimaster.wmkeyboard.core.settings.AiProvider
@@ -35,6 +39,8 @@ import com.wasimaster.wmkeyboard.core.tools.AiChatMode
 import com.wasimaster.wmkeyboard.core.tools.AiChatModes
 import com.wasimaster.wmkeyboard.core.tools.AiClient
 import com.wasimaster.wmkeyboard.core.tools.AiFollowUps
+import com.wasimaster.wmkeyboard.core.tools.AiMarkerToolFormat
+import com.wasimaster.wmkeyboard.core.tools.AiNoTools
 import com.wasimaster.wmkeyboard.core.tools.AiResearch
 import com.wasimaster.wmkeyboard.core.tools.AiResearchWeb
 import com.wasimaster.wmkeyboard.core.tools.AiToolCall
@@ -48,10 +54,11 @@ import com.wasimaster.wmkeyboard.core.tools.AiToolApproval
 import com.wasimaster.wmkeyboard.core.tools.AiToolApprovalGate
 import com.wasimaster.wmkeyboard.core.tools.AiToolApprover
 import com.wasimaster.wmkeyboard.core.tools.AiToolLoop
-import com.wasimaster.wmkeyboard.core.tools.AiToolProtocol
 import com.wasimaster.wmkeyboard.core.tools.AiTools
 import com.wasimaster.wmkeyboard.core.tools.AiToolResult
 import com.wasimaster.wmkeyboard.core.tools.AiToolRunner
+import com.wasimaster.wmkeyboard.core.tools.AiPictureText
+import com.wasimaster.wmkeyboard.core.tools.AiVision
 import com.wasimaster.wmkeyboard.core.tools.ToolHttp
 import com.wasimaster.wmkeyboard.core.tools.ToolHttpException
 import com.wasimaster.wmkeyboard.ime.aimemory.AiMemoryRecall
@@ -108,6 +115,14 @@ object AiChatController {
                 rowKey.isEmpty() || rowKey == AiProviders.type(provider).id -> provider.name
                 else -> rowKey
             }
+
+        /**
+         * Gemini Nano through Android AICore: an on-device choice whose model
+         * is the phone's, not a file of ours. Only the app's screens offer it
+         * ([appChoices]).
+         */
+        val isNano: Boolean
+            get() = provider == AiProvider.ON_DEVICE && localModelId == GeminiNano.MODEL_ID
     }
 
     /**
@@ -128,6 +143,19 @@ object AiChatController {
         }
     }
 
+    /** Gemini Nano as a picker choice; see [ModelChoice.isNano]. */
+    val NANO_CHOICE = ModelChoice(AiProvider.ON_DEVICE, GeminiNano.MODEL_ID, rowKey = GeminiNano.MODEL_ID)
+
+    /**
+     * [choices] for the app's own screens, the AI chat and the Settings
+     * assistant: Gemini Nano last, when AICore says this phone has it or can
+     * fetch it ([GeminiNano.refresh]). Never the keyboard's: AICore answers
+     * only an app that is in front, and the keyboard is always over another
+     * app, so its panels keep to [choices].
+     */
+    fun appChoices(context: Context, settings: KeyboardSettings): List<ModelChoice> =
+        choices(context, settings) + listOfNotNull(NANO_CHOICE.takeIf { GeminiNano.offered })
+
     /** The model to preselect: last used if still available, else the first. */
     fun initialChoice(store: AiChatStore, available: List<ModelChoice>): ModelChoice? {
         val lastKey = store.lastModelKey()
@@ -136,7 +164,7 @@ object AiChatController {
 
     /** A local model's name as a picker shows it. */
     fun localModelLabel(id: String): String =
-        LocalLlmCatalog.byId(id)?.displayName
+        if (id == GeminiNano.MODEL_ID) GeminiNano.LABEL else LocalLlmCatalog.byId(id)?.displayName
             ?: id.removePrefix(LocalLlmStore.CUSTOM_PREFIX).substringBeforeLast('.')
 
     /** One in-flight generation, as the screen renders it. */
@@ -158,6 +186,11 @@ object AiChatController {
         val tools: List<AiToolActivity> = emptyList(),
         /** What the message being answered asked for: a research run draws its plan, for one. */
         val mode: AiChatMode = AiChatMode.CHAT,
+        /**
+         * A line that says what is happening before the model is asked, shown
+         * in place of [phase]'s: Gemini Nano downloading through AICore.
+         */
+        val note: String = "",
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -206,6 +239,10 @@ object AiChatController {
     private var session: LocalLlmEngine.ChatSession? = null
     private var sessionKey: String? = null
 
+    /** The model on the phone is naming a chat right now; see [autoTitle]. */
+    @Volatile
+    private var naming = false
+
     /** Takes turns building [session]; never held by anything on the main thread. */
     private val sessionBuild = Any()
 
@@ -251,6 +288,56 @@ object AiChatController {
         val custom = LocalLlmStore.customModels(filesDir)
             .map { LocalLlmStore.CUSTOM_PREFIX + it.name }
         return catalog + custom
+    }
+
+    /**
+     * One answer outside any saved conversation, for a tool that keeps its
+     * own short talk with the model: the To-do tool's task helper (#1388).
+     * The model the chat would pick (the last one used, else the first that
+     * can answer), with no tools and no memory: the caller decides what the
+     * answer may change, and shows it before anything does. [turns] alternate
+     * the user's and the model's, newest last; [onPartial] gets the raw text
+     * so far. Blocking: call off the main thread. Throws an IOException whose
+     * message the panel can show as it is.
+     */
+    fun completeOnce(
+        context: Context,
+        settings: KeyboardSettings,
+        system: String,
+        turns: List<AiClient.ChatTurn>,
+        onPartial: (String) -> Unit,
+    ): String {
+        val app = context.applicationContext
+        val choice = initialChoice(store(app), choices(app, settings))
+            ?: throw java.io.IOException(app.getString(R.string.ime_todo_ai_no_model))
+        if (cloudAiDecision(app, settings, choice) != MeteredDecision.ALLOWED) {
+            throw java.io.IOException(app.getString(R.string.ime_todo_ai_data_saver))
+        }
+        if (choice.provider == AiProvider.ON_DEVICE) {
+            val modelFile = LocalLlmStore.selectedModelFile(app.filesDir, choice.localModelId)
+                ?: throw java.io.IOException(app.getString(R.string.ime_ai_chat_error_no_model))
+            return LocalLlmEngine.generate(
+                context = app,
+                modelFile = modelFile,
+                backend = settings.ai.localBackend,
+                contextTokens = settings.ai.localContextTokens,
+                system = system,
+                // The engine takes one user string, so the talk so far is folded into it.
+                user = AiClient.foldedPrompt("", turns),
+                onPartial = onPartial,
+            )
+        }
+        val chosen = settings.aiThrough(choice.rowKey) ?: settings.ai.copy(provider = choice.provider)
+        return AiClient.completeWithTools(
+            config = AiClient.config(chosen).copy(netSource = NetSource.AI_CHAT),
+            system = system,
+            turns = turns,
+            maxTokens = AiClient.effectiveMaxTokens(chosen),
+            tools = emptyList(),
+            executor = AiToolLoop.Executor { call -> AiToolResult(call, "", error = "no tools") },
+            onPhase = {},
+            onPartial = onPartial,
+        ).text
     }
 
     /**
@@ -455,8 +542,11 @@ object AiChatController {
         }
         meteredAsked = null
         val seq = ++runSeq
-        val implicitThink =
-            choice.provider == AiProvider.ON_DEVICE && isReasoningModel(choice.localModelId)
+        // The phone's model is still naming the chat: that is dropped rather
+        // than waited for, and the first question stays the chat's name.
+        if (naming && choice.provider == AiProvider.ON_DEVICE && !choice.isNano) LocalLlmEngine.stop()
+        val implicitThink = choice.provider == AiProvider.ON_DEVICE &&
+            LocalLlmCatalog.opensThinking(choice.localModelId, settings.ai.chatReasoning)
         _run.value = ChatRun(
             conversationId = conversationId,
             seq = seq,
@@ -486,6 +576,7 @@ object AiChatController {
                 val pages = if (links.isEmpty()) "" else readLinks(links, seq, choice.provider == AiProvider.ON_DEVICE)
                 when {
                     mode == AiChatMode.RESEARCH -> runResearch(appContext, settings, conversationId, choice, seq)
+                    choice.isNano -> runNano(appContext, settings, conversationId, joined(user, pages), seq, privateChat)
                     choice.provider == AiProvider.ON_DEVICE ->
                         runOnDevice(appContext, settings, conversationId, choice, joined(user, pages), seq, privateChat)
                     else -> runRemote(appContext, settings, conversationId, choice, user, seq, privateChat, pages)
@@ -517,16 +608,32 @@ object AiChatController {
             "\n\nAssistant:\n" + kept[1].content.take(TITLE_INPUT_CHARS)
         scope.launch {
             val raw = runCatching {
-                if (choice.provider == AiProvider.ON_DEVICE) {
+                if (choice.isNano) {
+                    // One request at a time is what AICore's quota likes.
+                    if (isGenerating) return@runCatching ""
+                    GeminiNano.generateBlocking(
+                        context, AiPrompts.chatTitlePrompt(), listOf(GeminiNano.Turn(fromUser = true, text = exchange)),
+                    )
+                } else if (choice.provider == AiProvider.ON_DEVICE) {
                     // One model on the phone: a message sent meanwhile goes
                     // first, and the title is not worth making it wait.
                     if (isGenerating) return@runCatching ""
                     val modelFile = LocalLlmStore.selectedModelFile(context.filesDir, choice.localModelId)
                         ?: return@runCatching ""
-                    LocalLlmEngine.generate(
-                        context, modelFile, settings.ai.localBackend, settings.ai.localContextTokens,
-                        AiPrompts.chatTitlePrompt(), exchange,
-                    )
+                    naming = true
+                    try {
+                        // Asked at the end of the chat itself where the model
+                        // can: a prompt of its own takes the chat's place in
+                        // the model's cache, and the next message then had
+                        // the whole chat to read again (#1799).
+                        liveSession(conversationId)?.aside(AiPrompts.chatTitleAside(), LOCAL_TITLE_MAX_TOKENS)
+                            ?: LocalLlmEngine.generate(
+                                context, modelFile, settings.ai.localBackend, settings.ai.localContextTokens,
+                                AiPrompts.chatTitlePrompt(), exchange, thinking = false,
+                            )
+                    } finally {
+                        naming = false
+                    }
                 } else {
                     val chosen = settings.aiThrough(choice.rowKey) ?: settings.ai.copy(provider = choice.provider)
                     val config = AiClient.config(chosen).copy(netSource = NetSource.AI_CHAT, reasoning = false)
@@ -579,9 +686,15 @@ object AiChatController {
     fun stop(context: Context) {
         val current = _run.value ?: return
         runSeq++
-        if (current.choice.provider == AiProvider.ON_DEVICE) LocalLlmEngine.stop()
+        // Gemini Nano stops by itself once its run is retired; the engine
+        // here may be busy with something of the keyboard's.
+        if (current.choice.provider == AiProvider.ON_DEVICE && !current.choice.isNano) LocalLlmEngine.stop()
         val store = store(context.applicationContext)
         val parts = AiThinking.parts(current.partial, current.implicitThink)
+        val toolUses = AiToolActivity.settle(
+            current.tools,
+            context.getString(R.string.ime_ai_chat_stopped),
+        )
         store.appendMessage(
             current.conversationId,
             AiChatMessage(
@@ -592,10 +705,8 @@ object AiChatController {
                 provider = current.choice.provider.name,
                 model = modelName(current.choice),
                 stopped = true,
-                toolUses = AiToolActivity.settle(
-                    current.tools,
-                    context.getString(R.string.ime_ai_chat_stopped),
-                ),
+                toolUses = toolUses,
+                noTools = saysNoTools(context, current.choice, toolUses),
             ),
         )
         store.save()
@@ -641,9 +752,23 @@ object AiChatController {
         val memoryPart = memoryTail(
             context, settings, conversationId,
             onDevice = true, privateChat = privateChat, user = user, withTools = memory != null,
+            brief = OnDeviceTools.isSmall(modelFile),
         )
-        val sessionSystem = AiPrompts.chatPrompt() + memoryPart + AiToolProtocol.instructions(tools)
-        val chat = obtainSession(context, settings.ai, conversationId, choice, modelFile, sessionSystem)
+        // An LFM model is given its tools in the form it was trained on
+        // (#1667). One offered none is told that it can do nothing here.
+        val format = OnDeviceTools.format(
+            modelFile, settings.ai.localContextTokens, promptChars = memoryPart.length + user.length,
+        )
+        // The tools come before the memory, which differs from chat to chat:
+        // a new chat then starts with what the model has already read, and
+        // the list of tools is the longest part of it. LFM wants them last.
+        fun withTools(instructions: String) = AiPrompts.chatPrompt() + instructions + memoryPart
+        val sessionSystem = when {
+            tools.isEmpty() -> AiPrompts.chatPrompt() + memoryPart + AiNoTools.RULE
+            format is AiMarkerToolFormat -> withTools(format.instructions(tools))
+            else -> AiPrompts.chatPrompt() + memoryPart + format.instructions(tools)
+        }
+        var chat = obtainSession(context, settings.ai, conversationId, modelFile, sessionSystem)
         // A model that can see (a vision GGUF with its projector) is sent the
         // newest message's pictures with it, once, on the first round; the
         // older ones it reads through the tools, like any on-device model.
@@ -654,7 +779,13 @@ object AiChatController {
             emptyList()
         }
         var lastPartialAt = 0L
-        val noThink = !settings.ai.chatReasoning && isReasoningModel(choice.localModelId)
+        // The Reasoning switch goes to the model's own template with the
+        // session. An older LiteRT-LM file's template may not read it, so
+        // there a Qwen-style model is asked in words as well, by the soft
+        // switch it was trained on (#882). Qwen 3.5 and later, Bonsai 2 among
+        // them, dropped that switch: for a GGUF the template is what works.
+        val noThink = !settings.ai.chatReasoning && LocalLlmCatalog.reasons(choice.localModelId) &&
+            !LlamaCpp.handles(modelFile)
         return AiToolLoop.run(
             // The round below ignores this: the session was built with its own
             // prompt above and keeps it. Passing the bare one here is what
@@ -676,27 +807,58 @@ object AiChatController {
             onToolCall = { call -> postToolStarted(seq, runner.activityFor(call)) },
             onToolResult = { result -> postToolResult(seq, result) },
             isActive = { seq == runSeq },
+            format = format,
         ) { _, roundTurns, _, roundPartial ->
             // The session remembers every earlier round itself, so only the
             // newest message is sent: the user's on round one, the tool
-            // results on the rounds after it. With the Reasoning switch off a
-            // Qwen-style model is asked not to think, by the soft switch its
-            // chat template reads off the end of the user's turn (#882).
+            // results on the rounds after it.
             val last = roundTurns.last()
             val text = if (noThink && last.role == AiClient.ChatRole.USER) last.text + " /no_think" else last.text
             val pictures = picturesPending
             picturesPending = emptyList()
-            val answer = if (pictures.isEmpty()) {
-                chat.sendMessage(text, roundPartial)
-            } else {
-                try {
-                    chat.sendMessage(text, pictures, roundPartial)
-                } catch (_: VisionUnsupportedException) {
-                    chat.sendMessage(text, roundPartial)
-                }
+            val answer = try {
+                sendOnDevice(chat, text, pictures, roundPartial)
+            } catch (e: PromptTooLongException) {
+                // The window shrinks when the phone is short of memory, and
+                // the longer list of tools an LFM model gets may not fit what
+                // is left. The short one takes its place, on the first round
+                // only: a new session knows nothing of this run's calls.
+                val shorter = withTools(AiMarkerToolFormat.instructions(tools))
+                if (tools.isEmpty() || roundTurns.size > 1 || shorter.length >= sessionSystem.length) throw e
+                chat = obtainSession(context, settings.ai, conversationId, modelFile, shorter)
+                sendOnDevice(chat, text, pictures, roundPartial)
             }
             AiClient.Completion(answer)
         }.text
+    }
+
+    /** One message to the model's session; the words alone when it turns out not to see [pictures]. */
+    private fun sendOnDevice(
+        chat: LocalLlmEngine.ChatSession,
+        text: String,
+        pictures: List<ByteArray>,
+        onPartial: (String) -> Unit,
+    ): String {
+        if (pictures.isEmpty()) return chat.sendMessage(text, onPartial)
+        return try {
+            chat.sendMessage(text, pictures, onPartial)
+        } catch (_: VisionUnsupportedException) {
+            chat.sendMessage(text, onPartial)
+        }
+    }
+
+    /**
+     * Whether an answer with [toolUses] carries the line saying that no tool
+     * ran, so nothing was done on the phone (#1667). It goes by what ran and
+     * never by what the answer says: a model on the phone that has no tools
+     * (Gemini Nano), or one small enough to claim it set an alarm it never
+     * called for, with not one call behind the answer.
+     */
+    private fun saysNoTools(context: Context, choice: ModelChoice, toolUses: List<AiToolActivity>): Boolean {
+        if (choice.provider != AiProvider.ON_DEVICE || toolUses.isNotEmpty()) return false
+        if (choice.isNano) return true
+        return LocalLlmStore.selectedModelFile(context.applicationContext.filesDir, choice.localModelId)
+            ?.let { OnDeviceTools.isSmall(it) } == true
     }
 
     /** The newest user message's pictures as their files' bytes; one that is gone is left out. */
@@ -713,19 +875,18 @@ object AiChatController {
      * for anything else. A replaced or resumed session is seeded with the
      * saved transcript so the model keeps the context.
      */
-    @Suppress("UnusedParameter")
     private fun obtainSession(
         context: Context,
         settings: AiSettings,
         conversationId: Long,
-        choice: ModelChoice,
         modelFile: File,
         system: String,
     ): LocalLlmEngine.ChatSession = synchronized(sessionBuild) {
         // The system prompt is part of the key: turning a tool on changes it,
         // and a session built before that would never hear about the tool.
+        // So is the Reasoning switch, which a session keeps for its life.
         val key = "$conversationId|${modelFile.path}|${settings.localBackend}|" +
-            "${settings.localContextTokens}|${system.hashCode()}"
+            "${settings.localContextTokens}|${settings.chatReasoning}|${system.hashCode()}"
         synchronized(this) {
             session?.takeIf { sessionKey == key }?.let { return it }
             session?.close()
@@ -742,6 +903,7 @@ object AiChatController {
             settings.localBackend,
             settings.localContextTokens,
             system,
+            thinking = settings.chatReasoning,
         )
         fresh.seed(transcriptOf(context, conversationId))
         synchronized(this) {
@@ -749,6 +911,82 @@ object AiChatController {
             sessionKey = key
         }
         fresh
+    }
+
+    /** The session open for [conversationId], or null when another chat's, or none, is. */
+    private fun liveSession(conversationId: Long): LocalLlmEngine.ChatSession? = synchronized(this) {
+        session?.takeIf { sessionKey?.startsWith("$conversationId|") == true }
+    }
+
+    /**
+     * One answer from Gemini Nano through AICore. Stateless: each message
+     * sends the conversation again, laid out as one prompt and cut to
+     * AICore's token limit by [GeminiNano]. No tools, since there is no room
+     * for their protocol in a window this size, but the AI memory goes with
+     * it as it does with any model on the phone. The model is downloaded
+     * first if AICore does not have it yet, with the progress on the run.
+     */
+    private fun runNano(
+        context: Context,
+        settings: KeyboardSettings,
+        conversationId: Long,
+        user: String,
+        seq: Int,
+        privateChat: Boolean,
+    ): String {
+        val conversation = store(context).get(conversationId) ?: return ""
+        val kept = conversation.messages.withIndex().filter { !it.value.failed }
+        val newestUser = kept.lastOrNull { it.value.role == AiChatMessage.ROLE_USER }?.index
+        val turns = kept.map { (index, message) ->
+            GeminiNano.Turn(
+                fromUser = message.role == AiChatMessage.ROLE_USER,
+                text = if (index == newestUser) user else promptAt(conversation, index),
+            )
+        }
+        val memoryPart = memoryTail(
+            context, settings, conversationId,
+            onDevice = true, privateChat = privateChat, user = user, withTools = false,
+        )
+        prepareNano(context, seq)
+        postPhase(seq, AiPhase.WAITING)
+        var lastPartialAt = 0L
+        return GeminiNano.generateBlocking(
+            context,
+            system = AiPrompts.chatPrompt() + memoryPart + AiNoTools.RULE +
+                if (settings.ai.chatFollowUps) AiFollowUps.RULE else "",
+            turns = turns,
+            onPartial = { partial ->
+                val now = System.currentTimeMillis()
+                if (seq == runSeq && now - lastPartialAt >= AI_PARTIAL_INTERVAL_MS) {
+                    lastPartialAt = now
+                    postPartial(seq, partial)
+                }
+            },
+            isActive = { seq == runSeq },
+        )
+    }
+
+    /** Gemini Nano on the phone before it is asked, its download's progress on the run meanwhile. */
+    private fun prepareNano(context: Context, seq: Int) {
+        GeminiNano.prepareBlocking(context, isActive = { seq == runSeq }) { done, total ->
+            postNote(
+                seq,
+                if (total > 0) {
+                    context.safeString(
+                        R.string.ime_ai_nano_downloading_progress,
+                        android.text.format.Formatter.formatShortFileSize(context, done),
+                        android.text.format.Formatter.formatShortFileSize(context, total),
+                    )
+                } else {
+                    context.getString(R.string.ime_ai_nano_downloading)
+                },
+            )
+        }
+        postNote(seq, "")
+    }
+
+    private fun postNote(seq: Int, note: String) {
+        _run.update { run -> if (run == null || run.seq != seq || seq != runSeq) run else run.copy(note = note) }
     }
 
     /**
@@ -797,11 +1035,43 @@ object AiChatController {
         val conversation = store(context).get(conversationId)
         val kept = conversation?.messages.orEmpty().withIndex().filter { !it.value.failed }
         // Pictures travel with the newest question only, and only to a
-        // provider with somewhere to put them (#698). Older ones stay marks:
+        // model that can read them (#698): one whose provider has somewhere
+        // to put them and that nothing says is blind. Older ones stay marks:
         // sending every picture again with every turn would cost the user
         // for pictures the model has already answered about.
         val newestUser = kept.lastOrNull { it.value.role == AiChatMessage.ROLE_USER }?.index
-        val sendsPictures = AiClient.supportsImages(choice.provider)
+        val newestImages = newestUser?.let { kept.firstOrNull { k -> k.index == it }?.value?.images }.orEmpty()
+        if (newestImages.isNotEmpty()) AiVision.learn(config)
+        return try {
+            remoteRound(context, settings, conversationId, choice, user, seq, privateChat, pages, config, chosen, kept, newestUser, AiVision.sees(config))
+        } catch (e: Exception) {
+            // The service turned the picture down: its model cannot see. It
+            // is remembered as blind, and the question goes again without
+            // the picture, so the picture tools can look at it instead.
+            if (newestImages.isEmpty() || !AiVision.sees(config) || !AiVision.refusedPicture(e) || seq != runSeq) throw e
+            AiVision.markBlind(config)
+            remoteRound(context, settings, conversationId, choice, user, seq, privateChat, pages, config, chosen, kept, newestUser, false)
+        }
+    }
+
+    /** One try of [runRemote], with or without the newest question's pictures. */
+    @Suppress("LongParameterList")
+    private fun remoteRound(
+        context: Context,
+        settings: KeyboardSettings,
+        conversationId: Long,
+        choice: ModelChoice,
+        user: String,
+        seq: Int,
+        privateChat: Boolean,
+        pages: String,
+        config: AiClient.Config,
+        chosen: AiSettings,
+        kept: List<IndexedValue<AiChatMessage>>,
+        newestUser: Int?,
+        sendsPictures: Boolean,
+    ): String {
+        val conversation = store(context).get(conversationId)
         val turns = kept.map { (index, message) ->
             AiClient.ChatTurn(
                 if (message.role == AiChatMessage.ROLE_USER) {
@@ -826,7 +1096,7 @@ object AiChatController {
         // A cloud model gets memory only once the user has allowed it.
         val memory = AiMemoryRecall.access(context, settings, onDevice = false, incognito = privateChat, conversationId = conversationId)
         val runner = AiToolRunner(
-            context, settings, toolApprover(seq), toolHost(context, settings, conversationId, choice), memory,
+            context, settings, toolApprover(seq), toolHost(context, settings, conversationId, choice, sendsPictures), memory,
         )
         val memoryPart = memoryTail(
             context, settings, conversationId,
@@ -880,14 +1150,16 @@ object AiChatController {
         privateChat: Boolean,
         user: String,
         withTools: Boolean,
+        /** A small model: the rules for saving in two sentences. */
+        brief: Boolean = false,
     ): String {
         if (!AiMemoryRecall.allowed(settings, onDevice, privateChat)) return ""
-        val shape = "$onDevice|$withTools"
+        val shape = "$onDevice|$withTools|$brief"
         synchronized(memoryTails) {
             memoryTails[conversationId]?.takeIf { it.first == shape }?.let { return it.second }
         }
         val recall = AiMemoryRecall.recall(context, settings, onDevice, privateChat, user)
-        val tail = AiMemoryRecall.promptTail(recall, forChat = true, withTools = withTools)
+        val tail = AiMemoryRecall.promptTail(recall, forChat = true, withTools = withTools, brief = brief)
         synchronized(memoryTails) { memoryTails[conversationId] = shape to tail }
         return tail
     }
@@ -949,10 +1221,12 @@ object AiChatController {
     /** Why Deep research cannot run with [choice], as a string resource; null when it can. */
     fun researchBlock(settings: KeyboardSettings, choice: ModelChoice?): Int? = when {
         choice == null -> null
-        // The research loop asks for plans, notes and a long report, all of
-        // which want a tool-calling model with a big context: a model on the
-        // phone has neither, and Brave's Answers takes one message only.
-        !AiClient.supportsNativeTools(choice.provider) -> R.string.ime_ai_research_needs_model
+        // The steps are run here, not by the model calling tools: every one
+        // is a plain prompt and a text reply, so any model that writes can
+        // do it, one on the phone included ([runResearch] sizes the pages to
+        // its window). Brave's Answers is out because it takes one message
+        // and answers from its own searches, never from a prompt of ours.
+        choice.provider == AiProvider.BRAVE -> R.string.ime_ai_research_needs_chat_model
         ToolApiKeys.searchBackend(settings) == null -> R.string.ime_ai_research_needs_search
         else -> null
     }
@@ -1030,29 +1304,37 @@ object AiChatController {
             }
             append(asked.copy(mode = "", format = "").promptText())
         }
-        val chosen = settings.aiThrough(choice.rowKey) ?: settings.ai.copy(provider = choice.provider)
-        val config = AiClient.config(chosen).copy(
-            netSource = NetSource.AI_CHAT,
-            sessionId = UUID.nameUUIDFromBytes("wmkb-chat-$conversationId".toByteArray()).toString(),
-            reasoning = settings.ai.chatReasoning,
-        )
-        val maxTokens = AiClient.effectiveMaxTokens(chosen)
         var lastPartialAt = 0L
-        val model = AiResearch.Model { system, user, stream, onPartial ->
+        val onDevice = choice.provider == AiProvider.ON_DEVICE
+        val model = if (onDevice) onDeviceResearchModel(context, settings, choice, seq) else AiResearch.Model { system, user, stream, onPartial ->
+            val chosen = settings.aiThrough(choice.rowKey) ?: settings.ai.copy(provider = choice.provider)
+            val config = AiClient.config(chosen).copy(
+                netSource = NetSource.AI_CHAT,
+                sessionId = UUID.nameUUIDFromBytes("wmkb-chat-$conversationId".toByteArray()).toString(),
+                reasoning = settings.ai.chatReasoning,
+            )
             AiClient.completeStreaming(
                 // The plan and the look-again are quick judgements; only the
                 // report is worth the model's reasoning.
                 if (stream) config else config.copy(reasoning = false),
                 if (stream && settings.ai.chatFollowUps) system + AiFollowUps.RULE else system,
                 user,
-                maxTokens,
+                AiClient.effectiveMaxTokens(chosen),
                 onPhase = { phase -> if (stream) postPhase(seq, phase) },
                 onPartial = onPartial,
                 isActive = { seq == runSeq },
             ).text
         }
         val network = NetworkWatcher(context.applicationContext).apply { refresh() }.state.value
-        val limits = AiResearch.limits(settings.ai.research.depth, dataSaver = settings.dataSaver.appliesTo(network))
+        val limits = AiResearch.limits(
+            settings.ai.research.depth,
+            dataSaver = settings.dataSaver.appliesTo(network),
+            contextTokens = when {
+                choice.isNano -> GeminiNano.tokenLimit
+                onDevice -> settings.ai.localContextTokens.takeIf { it > 0 } ?: ON_DEVICE_DEFAULT_CONTEXT
+                else -> 0
+            },
+        )
         val approver = if (settings.ai.research.reviewPlan) toolApprover(seq) else null
         val listener = object : AiResearch.Listener {
             override fun started(step: AiToolActivity) = postToolStarted(seq, step)
@@ -1071,6 +1353,48 @@ object AiChatController {
         val format = AiChatModes.effectiveFormat(AiChatMode.RESEARCH, asked.answerFormat)
         return AiResearch(limits, model, AiResearchWeb(settings), listener) { seq == runSeq }
             .run(question, format, AiCalendarArgs.today())
+    }
+
+    /**
+     * Deep research's model when it is the one on the phone: each step a
+     * stateless [LocalLlmEngine.generate], so the chat's own session (and its
+     * system prompt with the tool protocol) is left as it was. No follow-up
+     * questions under the report: their rule costs words a small window
+     * needs for the sources.
+     */
+    private fun onDeviceResearchModel(
+        context: Context,
+        settings: KeyboardSettings,
+        choice: ModelChoice,
+        seq: Int,
+    ): AiResearch.Model {
+        if (choice.isNano) {
+            prepareNano(context, seq)
+            return AiResearch.Model { system, user, stream, onPartial ->
+                if (stream) postPhase(seq, AiPhase.WAITING)
+                GeminiNano.generateBlocking(
+                    context, system, listOf(GeminiNano.Turn(fromUser = true, text = user)),
+                    onPartial = if (stream) onPartial else null,
+                    isActive = { seq == runSeq },
+                )
+            }
+        }
+        val modelFile = LocalLlmStore.selectedModelFile(context.filesDir, choice.localModelId)
+            ?: throw java.io.IOException(context.getString(R.string.ime_ai_chat_error_no_model))
+        return AiResearch.Model { system, user, stream, onPartial ->
+            if (stream) postPhase(seq, AiPhase.WAITING)
+            LocalLlmEngine.generate(
+                context = context,
+                modelFile = modelFile,
+                backend = settings.ai.localBackend,
+                contextTokens = settings.ai.localContextTokens,
+                system = system,
+                user = user,
+                onPartial = if (stream) onPartial else null,
+                // Only the report is worth reasoning over, as with a cloud model.
+                thinking = stream && settings.ai.chatReasoning,
+            )
+        }
     }
 
     /** The research plan, always the run's first step, with an item ticked or added. */
@@ -1131,6 +1455,8 @@ object AiChatController {
         settings: KeyboardSettings,
         conversationId: Long,
         choice: ModelChoice,
+        /** The model in use is sent the pictures itself; false for one on the phone, which reads them through tools. */
+        seesImages: Boolean = false,
     ): KeyboardAiToolHost = KeyboardAiToolHost(
         context,
         hints = settings.enabledLanguages.map { it.id },
@@ -1138,7 +1464,18 @@ object AiChatController {
         homePrefs = settings.homeAssistant,
         homes = settings.homes(),
         images = store(context).get(conversationId)?.images.orEmpty(),
-        seesImages = choice.provider != AiProvider.ON_DEVICE && AiClient.supportsImages(choice.provider),
+        seesImages = seesImages,
+        // The model picked to look at pictures for one that cannot; none
+        // when it is the model in use, which looks for itself.
+        describer = PictureDescriber.chosen(context, settings)?.takeIf { it.key != choice.key }?.let { describer ->
+            { jpeg: ByteArray, question: String ->
+                PictureDescriber.look(
+                    context, settings, describer, jpeg,
+                    AiPictureText.DESCRIBE_SYSTEM, AiPictureText.describeRequest(question),
+                )
+            }
+        },
+        describerName = PictureDescriber.chosen(context, settings)?.let { PictureDescriber.label(context, it) }.orEmpty(),
         scanner = settings.scanner,
         ocrReaders = if (settings.scanner.ocrEngine == OcrEngine.ONLINE) OnlineOcr.rows(settings) else emptyList(),
         semantic = settings.semanticSearch,
@@ -1186,7 +1523,7 @@ object AiChatController {
         if (seq != runSeq) {
             // Retired by Stop (or a newer send). Keep the session's mirror
             // faithful to what the KV cache holds of the answer.
-            if (raw != null && choice.provider == AiProvider.ON_DEVICE) {
+            if (raw != null && choice.provider == AiProvider.ON_DEVICE && !choice.isNano) {
                 synchronized(this) { session }
                     ?.takeIf { sessionKey?.startsWith("$conversationId|") == true }
                     ?.recordStoppedTurn(user, raw)
@@ -1221,6 +1558,7 @@ object AiChatController {
                 provider = choice.provider.name,
                 model = modelName(choice),
                 toolUses = toolUses,
+                noTools = saysNoTools(context, choice, toolUses),
             )
         } else {
             val failure = result.exceptionOrNull()
@@ -1259,30 +1597,25 @@ object AiChatController {
     /**
      * Whether the message box's Reasoning switch does anything for [choice]
      * (#882): a cloud model whose request has a field for it, or an
-     * on-device model that reasons, which is asked not to by `/no_think`.
+     * on-device model that reasons.
      * Where it does nothing the switch is not shown.
      */
     fun reasoningSwitch(settings: KeyboardSettings, choice: ModelChoice?): Boolean = when {
         choice == null -> false
-        choice.provider == AiProvider.ON_DEVICE -> isReasoningModel(choice.localModelId)
+        choice.provider == AiProvider.ON_DEVICE -> LocalLlmCatalog.reasons(choice.localModelId)
         else -> {
             val chosen = settings.aiThrough(choice.rowKey) ?: settings.ai.copy(provider = choice.provider)
             AiClient.controlsReasoning(chosen)
         }
     }
 
-    /** Same sniff as the keyboard: catalog flag, else the model's name. */
-    private fun isReasoningModel(modelId: String?): Boolean {
-        if (modelId.isNullOrEmpty()) return false
-        LocalLlmCatalog.byId(modelId)?.let { return it.reasoning }
-        val name = modelId.removePrefix(LocalLlmStore.CUSTOM_PREFIX).lowercase()
-        return "qwen3" in name || "deepseek" in name
-    }
-
     private const val AI_PARTIAL_INTERVAL_MS = 120L
 
     /** Characters of each linked page a summary hands an on-device model, whose context is small. */
     private const val ON_DEVICE_PAGE_CHARS = 2_500
+
+    /** The window a phone model gets when the user left it to the model; llama.cpp's own default. */
+    private const val ON_DEVICE_DEFAULT_CONTEXT = 4_096
 
     /** Earlier messages a research question carries for context, and how much of each. */
     private const val RESEARCH_CONTEXT_TURNS = 4
@@ -1293,4 +1626,7 @@ object AiChatController {
 
     /** A title is a few words; this is room for those and a reasoning model's preamble. */
     private const val TITLE_MAX_TOKENS = 256
+
+    /** The same from a model on the phone that is told not to reason: the words alone. */
+    private const val LOCAL_TITLE_MAX_TOKENS = 48
 }

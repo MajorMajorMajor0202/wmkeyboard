@@ -18,9 +18,9 @@ Chinese and Japanese aren't typed directly: you type a *reading* (pinyin, bopomo
 
 ## Two different input flows
 
-**Conversion input methods** (Pinyin, ClearFlow Pinyin, T9 Pinyin, Zhuyin, Cangjie, Cangjie Quick, Stroke for Chinese; Jyutping, Yale and Cantonese Pinyin for Cantonese; Romaji, Godan, Flick, Kana JIS and 50 keys for Japanese) hold what you type in a composing buffer and replace the entire suggestion strip with ranked character/word candidates. Nothing commits until you pick a candidate, press space, or otherwise flush the buffer.
+**Conversion input methods** (Pinyin, ClearFlow Pinyin, T9 Pinyin, 14-key Pinyin, Zhuyin, Cangjie, Cangjie Quick, Stroke for Chinese; Jyutping, Yale and Cantonese Pinyin for Cantonese; Romaji, Godan, Flick, Kana JIS and 50 keys for Japanese) hold what you type in a composing buffer and replace the entire suggestion strip with ranked character/word candidates. Nothing commits until you pick a candidate, press space, or otherwise flush the buffer.
 
-**Korean** types the other way. `HangulComposer` composes jamo directly into syllable blocks (ㄱ + ㅏ + ㄴ → 간) with no reading step and no candidate list. There's nothing to convert unless you want Hanja, which [the Korean options](#hanja) can add to the strip. Five keymaps ship: the standard two-set (두벌식) grid, where one key is ㄱ whether it starts or ends a syllable and the composer decides by position, the two three-set (세벌식) grids, 390 and Final, whose keys say for themselves whether they are an initial or a final, and the two 12-key pads, 천지인 (Cheonjiin) and 나랏글 (Naratgeul). On a three-set grid a tense initial is typed by pressing the plain one twice (ᄀ ᄀ → ㄲ), and a vowel after a final never pulls that final into the next syllable. Syllables build the same way in the keyboard's own text boxes, such as the emoji, GIF and clipboard searches, Find and replace, and the AI prompt: backspace there takes back the last jamo rather than the whole block. The same goes for the other keyboards that build letters from keys, Vietnamese Telex and VNI and Khipro. Korean typing gets the ordinary word-suggestion and autocorrect strip instead, backed by a real downloadable dictionary (see [Downloadable dictionaries](/languages/dictionaries/)). If you've used a Chinese or Japanese IME before, don't expect Korean to work the same way. It's a direct phonetic keyboard.
+**Korean** types the other way. `HangulComposer` composes jamo directly into syllable blocks (ㄱ + ㅏ + ㄴ → 간) with no reading step and no candidate list. There's nothing to convert unless you want Hanja, which [the Korean options](#hanja) can add to the strip. Five keymaps ship: the standard two-set (두벌식) grid, where one key is ㄱ whether it starts or ends a syllable and the composer decides by position, the two three-set (세벌식) grids, 390 and Final, whose keys say for themselves whether they are an initial or a final, and the two 12-key pads, 천지인 (Cheonjiin) and 나랏글 (Naratgeul). On a three-set grid a tense initial is typed by pressing the plain one twice (ᄀ ᄀ → ㄲ), and a vowel after a final never pulls that final into the next syllable. Syllables build the same way in the keyboard's own text boxes, such as the emoji, GIF and clipboard searches, Find and replace, and the AI prompt: backspace there takes back the last jamo rather than the whole block. The same goes for the other keyboards that build letters from keys, Vietnamese Telex and VNI and Khipro. Korean typing gets the ordinary word-suggestion and autocorrect strip instead, backed by a real downloadable dictionary (see [Downloadable dictionaries](/languages/dictionaries/)). Since 0.6.8 old Hangul composes too. Put obsolete jamo such as ㆍ, ㅿ, ㆁ, ㆆ or ㅸ on a layout, as compatibility letters (U+3165 to U+318E) or as conjoining jamo from the old-Hangul ranges, and they join syllables like the modern ones: ㅎ ㆍ ㄴ gives ᄒᆞᆫ, ㆍ ㅣ gives ᆡ, ㆍ ㆍ gives ᆢ. On the 천지인 and Moakey pads ㆍ is only ever a stroke of a modern vowel. Unicode has no precomposed blocks for these, so such a syllable is written as its run of conjoining jamo, and the app you type into needs a font with old-Hangul support (Noto Sans CJK has it) to draw it as one block. The syllables around it stay ordinary precomposed ones. If you've used a Chinese or Japanese IME before, don't expect Korean to work the same way. It's a direct phonetic keyboard.
 
 ### Hanja
 
@@ -48,7 +48,7 @@ Selecting Korean text can offer **Fix spacing**, which corrects the spaces betwe
 
 ## Chinese input schemes
 
-Chinese carries ten typing layouts. Adding it from the language catalogue turns on Pinyin alone, and the other nine are a tap away on Chinese's own screen:
+Chinese carries eleven typing layouts. Adding it from the language catalogue turns on Pinyin alone, and the other ten are a tap away on Chinese's own screen:
 
 <PhoneFrame side caption="Cangjie: radical keys build a shape code; the strip fills in once the code is complete.">
   <Shot id="languages/cjk-cangjie-keys" alt="Cangjie: radical keys build a shape code; the strip fills in once the code is complete." />
@@ -59,7 +59,8 @@ Chinese carries ten typing layouts. Adding it from the language catalogue turns 
 | Pinyin | Romanized syllables (`ni`, `hao`) | Prefix: a multi-syllable buffer offers the whole phrase plus its leading syllables |
 | ClearFlow Pinyin | The same syllables on the [ClearFlow](/languages/overview/) grid | Prefix |
 | T9 Pinyin | Same syllables on a 9-key/T9 grid (`ABC`/`DEF`/`GHI`…) | Prefix |
-| Zhuyin (Bopomofo) | ㄅㄆㄇㄈ… symbols, with four dedicated tone-mark keys (ˇˋˊ˙) | Prefix |
+| [14-key Pinyin](#14-key-pinyin) (14键) | Same syllables on QWERTY with two letters to a key (`QW`/`ER`/`TY`…) | Prefix |
+| Zhuyin (Bopomofo) | ㄅㄆㄇㄈ… symbols, with four dedicated tone-mark keys (ˇˋˊ˙). Can also convert on [Chewing](#the-chewing-engine) | Prefix |
 | 12-key Zhuyin | The same symbols on ten keys of three or four each. The tone key only ends a syllable, since the dictionary has no tones | Prefix |
 | Cangjie (倉頡) | Up to five radical keys, <KeyCap>a</KeyCap>–<KeyCap>y</KeyCap>, each printed as its radical glyph | Whole buffer: one code run is one character |
 | Cangjie Quick (速成) | Just the first and last radical of a character | Whole buffer |
@@ -67,17 +68,41 @@ Chinese carries ten typing layouts. Adding it from the language catalogue turns 
 | Stroke (笔画) | Five stroke-class keys (一丨丿丶乙) plus a `＊` wildcard for an uncertain stroke | Whole buffer |
 | 12-key stroke | The same strokes on a phone keypad, with <KeyCap>通</KeyCap> as the wildcard | Whole buffer |
 
-Pinyin, T9 Pinyin, and Zhuyin are all prefix-commit: type `nihao` and the strip offers 你好 first, then leading-syllable candidates like 你 alone. Tapping one consumes only the part of the buffer it covers and re-converts the rest, so you don't have to clear the buffer between characters. Cangjie, Cangjie Quick, and Stroke are the opposite: shape and stroke codes map to exactly one character each, so a commit always consumes everything you've typed.
+Pinyin, T9 Pinyin, 14-key Pinyin, and Zhuyin are all prefix-commit: type `nihao` and the strip offers 你好 first, then leading-syllable candidates like 你 alone. Tapping one consumes only the part of the buffer it covers and re-converts the rest, so you don't have to clear the buffer between characters. Cangjie, Cangjie Quick, and Stroke are the opposite: shape and stroke codes map to exactly one character each, so a commit always consumes everything you've typed.
 
 Each letter on the Pinyin layout carries a digit or symbol on long-press, shown in its corner as on the English layout: the digits on the top row, then `@ # ¥ % & - + ( )` across the middle row and `* " ' : ; ! ?` across the bottom one. With the number row on, the top row's corners stay empty, since its digits are already above it. To give a key other alternates, open the layout in the [layout editor](/languages/custom-layouts/) and change that key's **Press and hold** list.
 
 Wubi's letters are grouped by the first stroke of the roots on them: 一 on <KeyCap>g</KeyCap> <KeyCap>f</KeyCap> <KeyCap>d</KeyCap> <KeyCap>s</KeyCap> <KeyCap>a</KeyCap>, 丨 on <KeyCap>h</KeyCap> <KeyCap>j</KeyCap> <KeyCap>k</KeyCap> <KeyCap>l</KeyCap> <KeyCap>m</KeyCap>, 丿 on <KeyCap>t</KeyCap> <KeyCap>r</KeyCap> <KeyCap>e</KeyCap> <KeyCap>w</KeyCap> <KeyCap>q</KeyCap>, 丶 on <KeyCap>y</KeyCap> <KeyCap>u</KeyCap> <KeyCap>i</KeyCap> <KeyCap>o</KeyCap> <KeyCap>p</KeyCap> and 乙 on <KeyCap>n</KeyCap> <KeyCap>b</KeyCap> <KeyCap>v</KeyCap> <KeyCap>c</KeyCap> <KeyCap>x</KeyCap>. A code spells a phrase as well as a character: `khlg` offers 中国 and `wyth` offers 信息. An exact code comes first, then whatever starts with it, commonest first. A fifth key starts the next code, so `wythkhlg` offers 信息, and picking it leaves `khlg` converting. The table is Wubi 86 only; a Wubi 98 code spells something else. Like Cangjie and Stroke, Wubi does not learn from your picks.
 
-Zhuyin, 12-key Zhuyin and T9 Pinyin don't need their own dictionary. They reuse the Pinyin pack and translate each segmented syllable to its pinyin spelling. Cangjie and Cangjie Quick share one radical-code table. Stroke and Jyutping (below) each have their own pack.
+Zhuyin, 12-key Zhuyin, T9 Pinyin and 14-key Pinyin don't need their own dictionary. They reuse the Pinyin pack and translate what you type to its pinyin spelling. Cangjie and Cangjie Quick share one radical-code table. Stroke and Jyutping (below) each have their own pack.
 
-**Picking syllables on T9 Pinyin.** Each key on the T9 pad stands for three or four letters, so the keys you press could spell several syllables, and the keyboard guesses which. The column down the left of the pad shows what the next syllable could be while you type. <KeyCap>WXYZ</KeyCap> <KeyCap>GHI</KeyCap> <KeyCap>ABC</KeyCap> <KeyCap>MNO</KeyCap> lists xiao, xian, zhao and zhan, then xia and zha, then xi, yi and zi: longest first, with the keyboard's own guess at the top. Tap one and that syllable is settled. The strip then offers only characters read that way, and the column moves on to the next syllable, so a phrase the strip keeps getting wrong (优点真遗恨 for 有点小遗憾) can be pinned down one syllable at a time. The text you are typing shows a `'` between syllables, so you can see how your keys were split. <KeyCap>Delete</KeyCap> takes back the last key you pressed, and once only settled syllables are left it unsettles the last one, back to its keys. While you aren't typing a reading, the column lists punctuation (，。？！、：； and more) to tap instead. The column is in the [layout editor's](/languages/custom-layouts/) action picker too, as "Pinyin syllable list", for a pad of your own.
+The Pinyin pack has no tones, so before 0.6.8 a tone typed on Zhuyin changed nothing: ㄒㄧ with the first tone listed 系 (xì) ahead of 吸 (xī), and 吸血鬼 came out as 系血鬼. Since 0.6.8 the tone after each syllable ranks the candidates. Characters that can be read with that tone come first, and the rest stay on the list behind them, since Taiwan reads some characters with a different tone than the mainland. The space bar after a finished syllable is its first tone, as on Taiwan's Zhuyin keyboards, and shows as ˉ in the reading; a second space converts. The tones come from Rime's terra_pinyin table, bundled with the app.
+
+**Picking syllables on T9 Pinyin.** Each key on the T9 pad stands for three or four letters, so the keys you press could spell several syllables, and the keyboard guesses which. The column down the left of the pad shows what the next syllable could be while you type. <KeyCap>WXYZ</KeyCap> <KeyCap>GHI</KeyCap> <KeyCap>ABC</KeyCap> <KeyCap>MNO</KeyCap> lists xiao, xian, zhao and zhan, then xia and zha, then xi, yi and zi: longest first, with the keyboard's own guess at the top. Tap one and that syllable is settled. The strip then offers only characters read that way, and the column moves on to the next syllable, so a phrase the strip keeps getting wrong (优点真遗恨 for 有点小遗憾) can be pinned down one syllable at a time. The text you are typing shows a `'` between syllables, so you can see how your keys were split. <KeyCap>Delete</KeyCap> takes back the last key you pressed, and once only settled syllables are left it unsettles the last one, back to its keys. While you aren't typing a reading, the column lists punctuation (，。？！、：； and more) to tap instead. The column is in the [layout editor's](/languages/custom-layouts/) action picker too, as "Scrolling list", for a pad of your own.
+
+**Digits on a 9-key pad.** The pad's keys send digits for the composer to read as letter groups, so the keys drawn as plain digits, the [number row](/reference/settings/layout/) above the pad among them, type the digit itself on T9 Pinyin and 12-key Zhuyin (since 0.6.8). A reading in progress is put in first.
 
 **ClearFlow Pinyin** is Pinyin with the letters where ClearFlow puts them: the commonest ones in the middle, and tall keys down both sides. It reads the same Pinyin dictionary and takes the same settings, so Jianpin, Fuzzy Pinyin, Double Pinyin and swiping all work on it. Shift's tall key is <KeyCap>'词</KeyCap> here, as on the Pinyin layout, and the top corners type ！ and ？. One thing stays QWERTY: [a missed key](#a-missed-key) is repaired from the keys beside it on a QWERTY board, so a slip on this grid is less often caught.
+
+### 14-key Pinyin
+
+**14-key Pinyin (14键)**, new in 0.6.8, is QWERTY with two letters on each key, so the keys are about twice as wide. <KeyCap>L</KeyCap> and <KeyCap>M</KeyCap> have a key to themselves. It's off until you turn it on:
+
+<SettingsPath path="Languages & layouts / Chinese" />
+
+Press each key once, whichever of its letters you want. The keyboard works out the letters and the characters together. <KeyCap>BN</KeyCap> <KeyCap>UI</KeyCap> <KeyCap>GH</KeyCap> <KeyCap>AS</KeyCap> <KeyCap>OP</KeyCap> offers 你好, and the text you're typing shows `ni'hao`, with a `'` where one syllable ends. <KeyCap>BN</KeyCap> <KeyCap>UI</KeyCap> alone is also `bu`, so 不 is on the strip too. Shared keys mean more guesses, so you'll pick from the strip a bit more often than on the Pinyin layout. On 3,000 test sentences the first candidate was the whole sentence 42% of the time, against 54% on the Pinyin layout.
+
+There are two ways to settle what you meant:
+
+- **Hold a key** and pick a letter, and that press is that letter only. The hold has a digit or symbol first, then the letters.
+- **Pick a syllable** from the column on the left. It works [the same way as on T9 Pinyin](#chinese-input-schemes): pick one and the column moves on to the next. <KeyCap>Delete</KeyCap> takes back the pick before it deletes the keys under it. Between words the column has punctuation.
+
+Most of what works on the Pinyin layout works here: Fuzzy Pinyin, Traditional output, `'` for a boundary, predictions, the candidate menu, and moving the cursor [inside the reading](#the-candidate-bar) to fix a key. Enter types the letters you see. The two layouts also share one [learning history](#learning-from-your-picks), so a word you pick on one moves up on both. On a physical keyboard each letter is exact. Two settings work a little differently:
+
+- **Double Pinyin.** Two presses are one syllable, and they offer every syllable your scheme types with either letter of each key. With Xiaohe, <KeyCap>BN</KeyCap> <KeyCap>UI</KeyCap> <KeyCap>GH</KeyCap> <KeyCap>CV</KeyCap> (`nihc`) offers 你好. Your own scheme works too. With a scheme on, the first candidate was the whole sentence about 33% of the time, against 53% on the Pinyin layout. You can also [swipe](#swiping-in-double-pinyin), but only with a scheme on. In full pinyin, too many words share the same keys.
+- **Jianpin.** Initials work for words of up to six characters. <KeyCap>QW</KeyCap> <KeyCap>M</KeyCap> offers 我们 and <KeyCap>ZX</KeyCap> <KeyCap>GH</KeyCap> <KeyCap>ER</KeyCap> <KeyCap>M</KeyCap> offers 中国人民. Each press could be an initial of many more syllables, so short abbreviations are harder to get right. Among the first twelve candidates you'll find a common two-character word from its initials about 60% of the time, against 91% on the Pinyin layout. For four characters it's 97%. A reading holds eight initials at most. The rest waits until you pick something.
+
+These stay on the Pinyin layout because they need exact letters: [date and number shortcuts](#dates-and-numbers), [narrowing by strokes](#narrowing-the-list-by-strokes), [repairing a missed key](#a-missed-key) and English words on the strip. 14-key Pinyin always converts on the built-in engine, even with [RIME](#the-rime-engine) picked for Chinese. To change the keys, copy the layout in the [layout editor](/languages/custom-layouts/) and keep its typing method, **Pinyin on shared keys (14键)**.
 
 ### Cantonese: Jyutping, Yale and Cantonese Pinyin
 
@@ -95,7 +120,9 @@ Yale and Cantonese Pinyin are Jyutping's dictionary under another spelling, so t
 
 ## Double Pinyin
 
-For Pinyin typists who want fewer keystrokes, Double Pinyin encodes every syllable as exactly two keys (one for the initial, one for the final), which the composer expands to full Pinyin before segmenting as usual. Five real schemes are available: Microsoft, Sogou (identical key table to Microsoft), Xiaohe (小鹤), Ziranma, and Pinyin++. Turning one on replaces the syllable-typing rules on the Pinyin and ClearFlow Pinyin layouts. It isn't a separate keyboard, because the keys stay the same.
+For Pinyin typists who want fewer keystrokes, Double Pinyin encodes every syllable as exactly two keys (one for the initial, one for the final), which the composer expands to full Pinyin before segmenting as usual. Five real schemes are available: Microsoft, Sogou (identical key table to Microsoft), Xiaohe (小鹤), Ziranma, and Pinyin++. Turning one on replaces the syllable-typing rules on the Pinyin, ClearFlow Pinyin and [14-key Pinyin](#14-key-pinyin) layouts. It isn't a separate keyboard, because the keys stay the same.
+
+Since 0.6.8 **Backspace deletes a whole syllable** can take both keys of a syllable at once. It's off by default, and the switch appears under the scheme list while a scheme is on. With Xiaohe, Backspace turns `nihc` (nihao) into `ni`. A syllable with only its first key typed loses that key alone, so `nih` becomes `ni` too. Put the cursor [inside the reading](#the-candidate-bar) and the syllable before it goes, or the one it's in the middle of. Apostrophes go with their syllable. A `v` number and the strokes after a backtick still lose one key at a time, and it works with your own scheme as well.
 
 ### Your own scheme
 
@@ -210,7 +237,29 @@ On the Pinyin layout the key left of <KeyCap>z</KeyCap> is <KeyCap>'词</KeyCap>
 
 ### Swiping
 
-You can swipe on the Pinyin layout, with [gesture typing](/typing/gestures/) on. A swipe spells a reading, either the full pinyin (`nihao`) or the initials of a word (`wm` for 我们), and the reading goes into the text you're composing as if you'd typed it, so the strip converts it the usual way and a second swipe carries the same sentence on. Nothing commits and no space follows. It needs the Pinyin dictionary, since that is where the readings come from, and it's off under a Double Pinyin scheme.
+You can swipe on the Pinyin layout, with [gesture typing](/typing/gestures/) on. A swipe spells a reading, either the full pinyin (`nihao`) or the initials of a word (`wm` for 我们), and the reading goes into the text you're composing as if you'd typed it, so the strip converts it the usual way and a second swipe carries the same sentence on. Nothing commits and no space follows. It needs the Pinyin dictionary, since that is where the readings come from. Under a Double Pinyin scheme a swipe spells that scheme's keys instead, as below.
+
+### Swiping in Double Pinyin
+
+Since 0.6.8 you can swipe with a [Double Pinyin](#double-pinyin) scheme on, on the Pinyin, ClearFlow Pinyin and [14-key Pinyin](#14-key-pinyin) layouts. Go over the two keys of each syllable without lifting. With Xiaohe, one stroke through `n`, `i`, `h` and `c` is 你好. When you lift, those keys join the text you're composing as if you'd tapped them, and the strip converts them. You can swipe again to carry on. If the same key comes twice in a row, draw a small loop on it.
+
+A swipe is read with the scheme you have on, your own included, and never as full pinyin or initials. After you change the scheme, edit your own one or switch layouts, the keyboard works out the new keys in the background, and swiping is back when it's done.
+
+- **What it can read.** Any word in the Pinyin dictionary. On layouts where each letter has its own key, it also tries two or more dictionary words drawn as one stroke, but those often come out wrong, so it's safer to swipe them one at a time. Words only in your personal dictionary have to be tapped. Tap a syllable that is the same key twice (`aa`) as well, and one your own scheme types with `;`.
+- **After a whole syllable only.** If you've tapped just the first key of a syllable, finish or delete it before you swipe. Until then a swipe adds nothing.
+- **Across the spacebar.** The keys from each side go in one after the other, and nothing is committed.
+- **Where it works.** It also works in the keyboard's own text boxes, where the swipe joins the word you're composing. It doesn't work in the typing test, the word card's spelling bar or a `:` emoji search. A letter you pick by [pausing on a key](/typing/glide-typing/) is ignored, and so is Shift.
+
+Swiping is less exact than tapping. We tested it with drawn strokes from a computer, not real fingers, using 200 ordinary strokes for each length and scheme, with Xiaohe and Microsoft. This is how often the first reading had the right keys, with the lower scheme first:
+
+| Syllables in the word | One letter per key | 14-key |
+|---|---|---|
+| 1 | 87% to 92% | 90% |
+| 2 | 86% | 70% to 73% |
+| 3 | 87% to 90% | 80% to 82% |
+| 4 | 93% | 84% to 86% |
+
+With messier strokes, two-syllable words on 14-key Pinyin came out right only about half the time. If a word comes out wrong, delete it and tap it instead. Phrases that aren't in the dictionary came out right 17% to 44% of the time with one letter per key. 14-key Pinyin doesn't try them.
 
 ### The rest of it
 
@@ -239,10 +288,11 @@ For a message in the other script you don't need the settings app. Two switches 
 
 - **Hold <KeyCap>'词</KeyCap>** on the Pinyin layout and let go. A toast says which script the keyboard now writes.
 - **The 繁 button.** Turn on **繁 button** under <SettingsPath path="Languages & layouts / Chinese / Chinese options / 繁 button" /> (also on the Cantonese page; off by default). A 繁 button then sits beside the candidates on every Chinese and Cantonese layout, lit while candidates come out Traditional. Like the other buttons beside the words, it shows while the candidate strip is up, not while the toolbar is.
+- **Type the name of the script.** With the button off, it still comes up while a candidate on the strip is the name of a script: type `fanti` or `jianti`, and while 繁体 or 简体 (or 繁體, 簡體) is among the candidates, the 繁 button sits beside them. Tap it to switch, then go on typing the reading or delete it.
 
 A reading you are in the middle of typing switches with it: the candidates on the strip are drawn again in the new script, so you can type `toufa`, see 头发, switch and pick 頭髮. Any layout can carry the switch too: in the [layout editor](/languages/custom-layouts/) it's the **Simplified / Traditional Chinese** action, and in a layout file it's `{"type": "han_script"}`.
 
-Both controls are on the Chinese and Cantonese options pages only, and they are one setting shared by the two languages. Japanese candidates never pass through this conversion, so the Japanese page does not show them.
+Both controls are on the Chinese and Cantonese options pages only, and they are one setting shared by the two languages. Japanese candidates never pass through this conversion; Japanese has its own switch for the old character forms, in [Old character forms](#old-character-forms-kyujitai).
 
 ## Handwriting layouts
 
@@ -253,7 +303,7 @@ Chinese, Japanese and Korean each also ship a **Handwriting** layout, as do [296
 Japanese ships five typing layouts, all feeding the same composer, plus the handwriting one above:
 
 - **Romaji**: type romanized Japanese on a standard QWERTY layout. Keystrokes turn into hiragana as you type, by the same romaji table Google Japanese Input uses: doubled consonants become っ, yōon like `kya` become きゃ, and the foreign-sound spellings work too (`vo` ゔぉ, `thi` てぃ, `kwa` くぁ, `ye` いぇ), so `vo-karu` offers ヴォーカル. `nn` and `n'` are always one ん, whatever comes after: `konnya` is こんや and `kinnen` きんえん, which means こんにちは takes three n's, `konnnichiha`. A single n before a consonant is ん as well (`shinbun` しんぶん). The long-vowel mark ー has its own key at the end of the middle row, as on other Japanese keyboards, and a hyphen typed inside a word reads as ー too, so `ka-do` converts to カード. Between words a hyphen stays a hyphen. Each letter carries a digit or symbol on long-press, shown in its corner as on the English layout, with ¥ on `d` and % on `f` as Japanese keyboards place them.
-- **Flick**: a 12-key pad laid out the way the iPhone's Japanese keyboard draws it, kana glyphs directly on the keys. Flick a key in a direction to reach its row-mates (あ flicks left/up/right/down to い/う/え/お). The left column switches the pad between <KeyCap>☆123</KeyCap>, <KeyCap>ABC</KeyCap> and <KeyCap>あいう</KeyCap>, with the globe under them (hold it for emoji); the right column has delete, <KeyCap>空白</KeyCap> (space) and a tall enter. <KeyCap>^_^</KeyCap> types a face, with more on its hold, and becomes <KeyCap>小゛゜</KeyCap> while the last kana you typed has a small, ゛ or ゜ form. <KeyCap>わ</KeyCap> flicks to を, ん and ー, and <KeyCap>、。?!</KeyCap> types 、 and flicks to 。, ？, ！ and …. Tapping a key again also steps along its row, the way most Japanese phones do (toggle input): <KeyCap>あ</KeyCap> twice is い, three times う, and on to the small ぁぃぅぇぉ. <KeyCap>た</KeyCap> reaches っ and <KeyCap>や</KeyCap> the small ゃゅょ the same way. A pause starts the next kana afresh, how long a pause being **Multi-tap pause** under Key press. **Flick only**, in the Japanese options, turns the stepping off, so two taps of <KeyCap>あ</KeyCap> type あ twice.
+- **Flick**: a 12-key pad laid out the way the iPhone's Japanese keyboard draws it, kana glyphs directly on the keys. Flick a key in a direction to reach its row-mates (あ flicks left/up/right/down to い/う/え/お). The left column switches the pad between <KeyCap>☆123</KeyCap>, <KeyCap>ABC</KeyCap> and <KeyCap>あいう</KeyCap>, with the globe under them (hold it for emoji); the right column has delete, <KeyCap>空白</KeyCap> (space) and a tall enter. While a reading is waiting to be converted, the space key reads <KeyCap>変換</KeyCap> (convert), since that is what a press does then. <KeyCap>^_^</KeyCap> types a face, with more on its hold, and becomes <KeyCap>小゛゜</KeyCap> while the last kana you typed has a small, ゛ or ゜ form. <KeyCap>わ</KeyCap> flicks to を, ん and ー, and <KeyCap>、。?!</KeyCap> types 、 and flicks to 。, ？, ！ and …. Tapping a key again also steps along its row, the way most Japanese phones do (toggle input): <KeyCap>あ</KeyCap> twice is い, three times う, and on to the small ぁぃぅぇぉ. <KeyCap>た</KeyCap> reaches っ and <KeyCap>や</KeyCap> the small ゃゅょ the same way. A pause starts the next kana afresh, how long a pause being **Multi-tap pause** under Key press. **Flick only**, in the Japanese options, turns the stepping off, so two taps of <KeyCap>あ</KeyCap> type あ twice.
 - **Kana JIS**: each key emits a kana glyph directly, matching the physical JIS Japanese keyboard layout. Since 0.6.6 the ゛ and ゜ forms are a swipe away, so you don't have to tap a second key: swipe down on か for が (on every kana that takes ゛, う for ゔ included) and up on は, ひ, ふ, へ or ほ for ぱ, ぴ, ぷ, ぺ, ぽ. Swipe up on <KeyCap>⇧</KeyCap> to run <KeyCap>小゛゜</KeyCap> on the kana you just typed, the same as the ゛ key does. The swipes aren't drawn on the keys, which are too narrow for them. With the swipes in hand you can drop the ゛ and ゜ keys in the [layout editor](/languages/custom-layouts/) and give the space to something else.
 - **Godan** (五段): romaji on five rows, with the vowels <KeyCap>a</KeyCap> <KeyCap>i</KeyCap> <KeyCap>u</KeyCap> <KeyCap>e</KeyCap> <KeyCap>o</KeyCap> down the left and the consonants beside them, the way Gboard draws it. Letters without a key of their own are flicks: <KeyCap>k</KeyCap> right for `g` and up for `q`, <KeyCap>s</KeyCap> for `z` and `j`, <KeyCap>t</KeyCap> for `d` and `c`, <KeyCap>h</KeyCap> for `b`, `f` and `p`, <KeyCap>m</KeyCap> up for `l`, <KeyCap>y</KeyCap> up for `x`, <KeyCap>w</KeyCap> up for `v`. Flick most keys down for a digit, <KeyCap>n</KeyCap> up for ん and <KeyCap>r</KeyCap> for 。？！、. Small kana are the usual `x` spellings, or tap <KeyCap>小゛゜</KeyCap>, which turns `ka` into が and `tsu` into っ.
 - **50 keys**: a key for every kana in gojūon order, with あ at the top right and the rows running leftward as a kana chart does. Hold a key for its marked and small forms: か for が, は for ば and ぱ, つ for っ and づ. <KeyCap>小゛゜</KeyCap> does the same to the kana you just typed.
@@ -268,6 +318,12 @@ The Flick pad is an ordinary layout, so you can change it in the [layout editor]
 
 All five read the same kana or romaji into `JapaneseComposer`, which converts kana readings to kanji/word candidates using a Mozc-derived dictionary. If nothing in the dictionary matches (or before you've downloaded the pack at all), the reading still commits as plain hiragana, katakana, or half-width katakana, so every Japanese layout works as a bare kana keyboard with zero setup. A phrase the dictionary lists only in kana still gets its kanji reading offered: `またあした` puts また明日 on the strip next to the plain kana, so you don't have to convert また and 明日 one at a time.
 
+### Old character forms (kyujitai)
+
+**Old character forms**, under <SettingsPath path="Languages & layouts / Japanese / Japanese options / Old character forms" /> (off by default), writes the kanji candidates in kyujitai, the forms used before the 1946 reform: 國 for 国, 學 for 学, 會 for 会, 藝 for 芸. The conversion is OpenCC's Japanese one (`jp2t`), over its 235 words and 403 characters, and it reads whole words first where one new form stands for several old ones: 弁 is 辯 in 弁論, 辨 in 弁当 and 瓣 in 弁膜. Kana are never changed, and a character with no old form stays as it is. It works with the built-in conversion and with Mozc alike, and your picks are learned against the dictionary's spelling, so switching back keeps them.
+
+**舊 button**, on the same page, puts a 舊 button beside the candidates on the Japanese layouts, lit while the candidates come out in the old forms; it is the same setting as Chinese's 繁 button, under its Japanese name. With it off, the button still comes up while 旧字体 or 新字体 (or 舊字體) is among the candidates, so typing `kyuujitai` offers the switch. A reading you are in the middle of typing is drawn again in the other forms on the spot.
+
 ### Kana without marks
 
 On Flick, Kana JIS and 50 keys, every small kana, ゛ and ゜ is an extra key or a hold. **Match kana without marks** lets you leave them off: type かつこう and the candidates still offer 学校, which the dictionary files under がっこう. Each plain kana is also read as the forms the 小゛゜ key would cycle it through (か as が, は as ば or ぱ, つ as っ or づ, や as ゃ, a vowel as its small form), anywhere in the word and as many times as the word needs, so しゆきよう reaches 授業.
@@ -280,9 +336,9 @@ Romaji is never widened. `ga` costs exactly what `ka` does on a QWERTY layout (o
 
 With [glide typing](/typing/glide-typing/) on, you can swipe across the Kana JIS layout. A stroke spells a reading, which goes into the text you're composing as if you'd tapped its kana, and the strip converts it the usual way. Nothing commits and no space follows, so a second swipe carries the same sentence on.
 
-You don't have to visit ゛ or ゜ on the way. A stroke through か, つ, こ and う reads as かつこう, and [Match kana without marks](#kana-without-marks) finds 学校 in it. When the word you meant doesn't come up, draw the mark: pass over ゛ straight after か and the stroke reads as がつこう. With Match kana without marks off, that's the only way a swipe gets a mark. Small kana are always drawn on their full-size key (つ for っ, や for ゃ), and the candidates put the small form back.
+You don't have to visit ゛ or ゜ on the way. A stroke through か, つ, こ and う reads as かつこう, and [Match kana without marks](#kana-without-marks) finds 学校 in it. When the word you meant doesn't come up, draw the mark: pass over ゛ straight after か and the stroke reads as がつこう. The <KeyCap>⇧</KeyCap> key does the same job, since swiping up on it voices a kana: cross it straight after か and the stroke reads as がつこう too, which is often the shorter way, and it's the only way once you've dropped the ゛ key from the layout. ゜ still has to be drawn on its own key. With Match kana without marks off, that's the only way a swipe gets a mark. Small kana are always drawn on their full-size key (つ for っ, や for ゃ), and the candidates put the small form back.
 
-The readings come from the Japanese dictionary, so swiping waits until it's downloaded, and only readings common enough to be swiped are in the list: a rare name still has to be tapped. Conjugated forms the dictionary doesn't list, such as わかった or いきました, don't come out of a single stroke yet. 50 keys glides the same way, and so does a layout of your own with a key for most kana. 50 keys has no ゛ to pass over, so its swipes rely on Match kana without marks. Romaji, Godan and Flick don't glide.
+The readings come from the Japanese dictionary, so swiping waits until it's downloaded, and only readings common enough to be swiped are in the list: a rare name still has to be tapped. Since 0.6.8 a swipe leans more on the shape you drew than on how common a reading is, and the readings are weighed by how often they're written in running text, so a common word like がっこう is less often beaten by a rarer reading of nearly the same shape. Conjugated forms the dictionary doesn't list, such as わかった or いきました, don't come out of a single stroke yet. 50 keys glides the same way, and so does a layout of your own with a key for most kana. 50 keys has no ゛ to pass over, so its swipes rely on Match kana without marks. Romaji, Godan and Flick don't glide.
 
 ## Punctuation
 
@@ -350,7 +406,7 @@ Once a Chinese conversion is complete and nothing is composing, the strip offers
 
 The suggestions come from the text in front of the caret, not only from your last tap. Move the caret into the middle of something you wrote, or backspace a character away, and the strip offers what usually follows the Chinese now behind the caret.
 
-Backspace a word you just converted all the way out and the strip shows the other conversions of the reading that spelled it. Delete 他 and it offers 他, 她 and 它; tap the one you meant and it goes back in where the old one was, and the keyboard learns the pick the same way as one made while composing. This works for the conversions typed into the current field, and a word only half deleted gets the ordinary next-word suggestions instead, since part of it is still in the text.
+Backspace a word you just converted all the way out and the strip shows the other conversions of the reading that spelled it. Delete 他 and it offers 他, 她 and 它; tap the one you meant and it goes back in where the old one was, and the keyboard learns the pick the same way as one made while composing. This works for the conversions typed into the current field, while you're still on the typing method you typed them with: a word from the 14-key layout isn't offered again on the QWERTY one. A word only half deleted gets the ordinary next-word suggestions instead, since part of it is still in the text.
 
 ### English words and emoji
 
@@ -390,17 +446,19 @@ Every candidate you pick from the strip or the grid is remembered against the re
 
 In Pinyin it learns three more things:
 
-- **Phrases you build.** When you commit one buffer in two or more picks, say 我的 and then 妈妈 for `wodemama`, the whole thing is learned as one phrase, so next time it's offered whole, and `wdmm` finds it too. Only short ones are kept, up to four syllables (or six single characters), and none where the word pairs already join every piece to the next.
+- **Phrases you build.** When you commit one buffer in two or more picks, say 我的 and then 妈妈 for `wdmm`, the whole thing is learned as one phrase, so next time it's offered whole. Since 0.6.8 the picks don't have to come from one buffer. You can type more onto what the first pick left, or start a new reading straight after it: 轻小说 from `qingxiaoshuo`, then 机翻 from `jifan`, makes 轻小说机翻. A space, a punctuation mark or other text in between ends the phrase. So does moving the cursor, deleting text, changing field, or turning learning off for a while.
+
+  Only short ones are kept: up to four characters, or up to six when it's two words or all single characters. Anything longer is a sentence you won't type again. A phrase the keyboard would already put first for the same keys isn't stored, so ordinary text doesn't fill your history. Before 0.6.8 it also left out any phrase whose words are common neighbours, even when it offered something else.
 - **What you write after what.** Each pick is remembered as following the word before it, whether that was the pick before or the Chinese text in front of the cursor. Those pairs help decide between readings (`ta` after 她说 leans to 她) and come first in [what comes next](#what-comes-next-联想).
 - **The text before the cursor.** The first word of a new reading is ranked as following whatever Chinese is already written before it, using the word pairs pack and your own pairs. After a space, a punctuation mark or Latin text, the reading starts a new sentence.
 
 Nothing you taught it stays forever if you stop using it. After every 3,000 picks or so, each count that hasn't been used in that time is halved, and a count of one goes. A word you pick every day never fades, and one you picked a few times last year stops outranking it.
 
-Learning is scoped separately per reading system (pinyin, T9 Pinyin, zhuyin, Cantonese, and Japanese kana readings each keep their own history, with the three Cantonese spellings sharing one), because the same word can be spelled several different ways depending on which Chinese scheme you're using. Cangjie, Cangjie Quick, and Stroke don't participate in learning at all: their radical and stroke codes map deterministically to one character, so there's no ambiguity to learn from.
+Learning is scoped separately per reading system (pinyin, T9 Pinyin, zhuyin, Cantonese, and Japanese kana readings each keep their own history, with 14-key Pinyin sharing Pinyin's, and the three Cantonese spellings sharing one), because the same word can be spelled several different ways depending on which Chinese scheme you're using. Cangjie, Cangjie Quick, and Stroke don't participate in learning at all: their radical and stroke codes map deterministically to one character, so there's no ambiguity to learn from.
 
 This history is governed by the same setting as ordinary word learning:
 
-<SettingsPath path="Privacy / Learning on this device / Learn from typing" />
+<SettingsPath path="Typing / Suggestions / Learning on this device / Learn from typing" />
 
 Turning it off, using incognito mode, or typing into a field that opts out of learning all stop new picks from being recorded, exactly as they do for the regular word suggestion history.
 
@@ -420,6 +478,9 @@ Opening a Chinese, Cantonese, or Japanese entry from the Languages screen shows 
 | Regional wording (Standard / Taiwan / Taiwan wording / Hong Kong) | Standard | Same, only shown once Traditional is on |
 | Lazy pronunciation (懶音) | On | Cantonese only |
 | Match kana without marks | On | Japanese only, and only kana typed on Flick, Kana JIS or 50 keys |
+| Old character forms | Off | Japanese only |
+| 舊 button | Off | Japanese; the same setting as the 繁 button |
+| Backspace takes a whole kana | Off | Japanese only, and only romaji typing |
 | Full-width space | Off | Chinese, Cantonese, and Japanese, each on its own |
 | Space steps through candidates | Off | Chinese, Cantonese, and Japanese, each on its own |
 | Jianpin (简拼) | On | Chinese only; ignored under a Double Pinyin scheme |
@@ -428,7 +489,10 @@ Opening a Chinese, Cantonese, or Japanese entry from the Languages screen shows 
 | Fuzzy Pinyin | Off | Chinese only |
 | The eleven fuzzy pairs, one row each | All on | Chinese only, shown while Fuzzy Pinyin is on |
 | Double Pinyin scheme | Off (full Pinyin) | Chinese only |
+| Backspace deletes a whole syllable | Off | Chinese only, shown while a Double Pinyin scheme is on |
 | Custom Double Pinyin scheme | Empty | Chinese only, used when the scheme above is Custom |
+
+**Backspace takes a whole kana** changes what Backspace does to a romaji reading that isn't converted yet. Off, it takes back the last letter you typed, so こんにちは becomes こんにちh, which is how Google Japanese Input works. On, it takes the whole last kana with every letter that spelled it, so こんにちは becomes こんにち and がっこ becomes がっ. A letter still waiting for its vowel goes on its own.
 
 To clear everything the keyboard has learned from your CJK picks:
 
@@ -444,7 +508,7 @@ You don't have to know that in advance. Adding Chinese, Cantonese or Japanese pu
 
 | Language | Pack | Approx. size | Coverage |
 |---|---|---|---|
-| Chinese | Pinyin (also covers Zhuyin & T9 Pinyin) | ~2.6 MB | ~121k entries, CC-CEDICT-derived |
+| Chinese | Pinyin (also covers Zhuyin, T9 Pinyin & 14-key Pinyin) | ~2.6 MB | ~121k entries, CC-CEDICT-derived |
 | Chinese | Chinese word pairs (comes with Pinyin, for [ranking whole readings](#everyday-pairings)) | ~11 MB | ~85k words, 700k pairs |
 | Chinese | Stroke | ~450 KB | Stroke-order table |
 | Chinese | Cangjie (also covers Cangjie Quick) | ~350 KB | ~29k characters |
@@ -468,10 +532,14 @@ A list you import for Chinese, Cantonese or Japanese goes into the candidates, n
 - **CC-CEDICT** and **CC-Canto** (`關係 关系 [guan1 xi4] /relation/`). Chinese takes the Simplified form, the one the Pinyin pack lists, and **Traditional characters** turns it into the other; Cantonese takes the Traditional form and the Jyutping in braces.
 - **Rime** dictionaries (`.dict.yaml`), such as Luna Pinyin: `word`, the spaced reading, then a count or a percentage. The YAML header is skipped.
 - **Mozc and Google Japanese Input** user dictionaries: `reading`, `word`, part of speech. A katakana reading is read as hiragana.
+- **SKK dictionaries** such as `SKK-JISYO.L` from the [SKK dictionary project](https://github.com/skk-dev/dict): `reading /word/word;note/`. Every candidate of an okuri-nasi line becomes a word under its reading, without its note. Okuri-ari lines (`あきらk /明/`) only hold word stems, so they are skipped, and so are candidates SKK computes with a Lisp form. The files are usually EUC-JP, which is read as it is.
+- **Canna dictionaries** such as alt-cannadic's `gcanna.ctd` from [alt-cannadic](https://ftp.iij.ad.jp/pub/sourceforge.jp/alt-cannadic/50881/): `reading #T35*500 word word #JN word`. Nouns, names, places, adverbs and single kanji are read, with the `*` frequency of their part of speech if it has one. Verbs and adjectives are skipped, because Canna lists only their stems. EUC-JP is read as it is here too.
 - **Microsoft IME** and **ATOK** user dictionaries, exported as text from their dictionary tools: the same three columns. Microsoft IME writes UTF-16 and ATOK often Shift-JIS, and both are read as they are, with no converting first. The `!Microsoft IME Dictionary Tool` header line is skipped.
 - **Gboard's personal dictionary**, when you import it from the [personal dictionary](/reference/importing-other-keyboards/#gboards-personal-dictionary): its Japanese words filed under a kana reading land in a list called `Gboard.txt`.
 - The packs' own format, `reading`, `word`, `frequency`, one tab between each.
 - **Sogou's `.scel` cell dictionaries** (细胞词库), as Sogou publishes them: each word with its pinyin and Sogou's count.
+
+SKK-JISYO and alt-cannadic are licensed under the GPL, so WM Keyboard doesn't ship or download them. You fetch the file yourself and import it, and it stays on your phone as your own list.
 
 Tone numbers and tone marks are dropped and ü is spelt `v`, the same as in the packs. A line with no reading, such as a plain column of characters, is skipped, and the count on the Custom dictionaries screen is the number of lines that do have one.
 
@@ -491,6 +559,21 @@ fcitx5's `.dict` is compiled, and the keyboard can't read it: it is libime's bin
 
 Each file can be at most 32 MB. That rules out the whole-corpus builds, such as [fcitx5-pinyin-sougou-dict](https://github.com/blackteahamburger/fcitx5-pinyin-sougou-dict), whose `sougou.dict.yaml` is over 400 MB: the import refuses it, and splitting it wouldn't help, because the keyboard reads every list into memory when it builds the Chinese table. That project's release also carries `sougou_dict.tar.gz`, the raw Sogou cell dictionaries it was built from. Unpack it and import the `.scel` files for the topics you actually type, such as computing, place names or medicine. A few thematic lists of a few megabytes each give most of the benefit and load fast.
 
+### Words in your personal dictionary
+
+Since 0.6.8 a Chinese word in your [personal dictionary](/smart/personal-dictionary/) can be typed by its pinyin. Add 李明浩 and `liminghao` offers it, and so do Double Pinyin, Jianpin and the 9-key pad. It needs the Pinyin dictionary, which is where the readings come from.
+
+You don't type a reading for the word. The keyboard cuts it into words the Pinyin dictionary has and takes theirs: 重庆银行家 is read *chongqing yinhang jia*, though 重 on its own is usually *zhong* and 行 is usually *xing*. A character that isn't part of a longer word there is offered under each of its common readings. So are the characters of those longer words, further down the list, because a name such as 张长大 can look like 张 and 长大. A word gets six readings at most. If the dictionary lacks one of its characters, it can't be typed this way, and a surname's unusual reading may be missing. For those, import a [word list](#your-own-word-lists) with the reading on each line. A word the Pinyin dictionary already has stays where it ranks there.
+
+- Words of 2 to 10 Chinese characters count, up to 500 of them. Words you added by hand come first, then the ones with the highest weight.
+- A word filed under Chinese or under **All languages** is offered. One filed under another language isn't.
+- [Blocked words](/smart/blacklist/) and offensive words the keyboard hides stay hidden here too. A word you didn't add by hand has to reach **Learn a word after** first.
+- A word written in Traditional characters needs **Traditional characters** on, and comes out as you wrote it.
+
+Picking one of these words, or a sentence that contains one, isn't added to what the keyboard learns from your picks. Remove the word from your personal dictionary and it's no longer offered, starting with the next reading or the one after it. **Earlier** in a [candidate's menu](#earlier-later-never) moves one of these words up a step instead of counting it as picked.
+
+These words work with the built-in engine, not with RIME, and don't reach Zhuyin or the Cantonese layouts.
+
 ## The RIME engine
 
 <SettingsPath path="Languages & layouts / Chinese / Conversion engine / Engine" />
@@ -501,7 +584,7 @@ Chinese and Cantonese can convert on [RIME](https://rime.im/) instead of the key
 
 RIME needs three things before it takes over, and the group lists them as they arrive:
 
-1. **Its library**, about 3 MB. The Google Play edition fetches it from Play, the GitHub edition from the project's data repository, and the F-Droid edition from the same place once **Download feature libraries** is on under Privacy. Picking RIME asks for it, after the usual question on a metered connection.
+1. **Its library**, about 3 MB. The Google Play edition fetches it from Play, the GitHub edition from the project's data repository, and the F-Droid edition from the same place once **Download feature libraries** is on under Privacy. Picking RIME asks for it, after the usual question on a metered connection. If GitHub can't be reached from where you are, set a [GitHub mirror](/privacy/network/#where-github-cant-be-reached) first, or the library and the packs won't arrive. Until the library is here, the **RIME status** row says so and its **Compile** button stays greyed.
 2. **A schema pack.** Each row downloads one, together with **RIME essentials** (punctuation, symbols, a word-frequency table and the Simplified and Traditional tables every schema uses). Each pack is checked against a SHA-256 built into the app, like the conversion dictionaries.
 3. **Compiling.** RIME turns schemas into fast lookup tables on the phone, which it calls *deploying*. The **RIME status** row starts it by itself as soon as a download finishes and shows each schema as it goes. **Compile** runs it again. Luna Pinyin takes seconds; Rime Ice, with its far bigger vocabulary, can take a minute or more and a few hundred megabytes of memory while it runs.
 
@@ -544,7 +627,7 @@ Japanese can convert on [Mozc](https://github.com/google/mozc) instead of the ke
 Mozc needs two downloads before it takes over, and the group lists them as they arrive:
 
 1. **Its library**, about 3 MB. The Google Play edition fetches it from Play, the GitHub edition from the project's data repository, and the F-Droid edition from the same place once **Download feature libraries** is on under Privacy. Picking Mozc asks for it, after the usual question on a metered connection.
-2. **The Mozc dictionary**, about 19 MB: Mozc's own system dictionary, connection costs and segmenter, built from Mozc's sources at the same release as the library. Picking Mozc starts this download too, and it is checked against a SHA-256 built into the app like the other conversion dictionaries. A phone that can't download gets an import row under it, with a link to the file to fetch on another device. The same file installs offline through **Import** on the [Storage](/reference/settings/about/) screen.
+2. **The Mozc dictionary**: Mozc's own system dictionary, connection costs and segmenter, built from Mozc's sources at the same release as the library, in the size **Mozc dictionary** picks: about 20 MB for Standard and 51 MB for Extended (see [below](#mozcs-dictionary)). Picking Mozc starts this download too, and it is checked against a SHA-256 built into the app like the other conversion dictionaries. A phone that can't download gets an import row under it, with a link to the file to fetch on another device. The same file installs offline through **Import** on the [Storage](/reference/settings/about/) screen.
 
 **Mozc status** says where it stands. Until both are in place, and before the phone's first unlock, Japanese keeps typing on the built-in engine, so switching never leaves you unable to type. The built-in kana dictionary above is not needed for Mozc and can stay or go.
 
@@ -558,11 +641,55 @@ On a physical keyboard it works as on a desktop: <KeyCap>Shift</KeyCap>+<KeyCap>
 
 **Learning.** Mozc learns from each pick: which conversion a reading takes, where you put the boundaries, and what you type after what, which is how its predictions get better. Like the rest of the keyboard's learning, it learns nothing in incognito or a password field. What it learns is written to the app's credential-protected storage a few seconds after you pick. **Forget what Mozc learned** clears it and keeps the dictionary.
 
+### Mozc's dictionary
+
+Open-source Mozc is not quite the engine inside Google Japanese Input. Google keeps some of its data to itself, and Mozc's [own notes](https://github.com/google/mozc/blob/master/docs/about_branding.md) list what the public build lacks: the words Google mined from the web, the word pairs (collocations) that help it choose between words that sound alike, and the filter that keeps unwanted words out of predictions. The last two ship as placeholders a few lines long. WM Keyboard fills all three from open sources, and **Mozc dictionary** picks how big a file you download:
+
+- **Standard** is Mozc's own vocabulary, which is mostly IPAdic's, with the other two added.
+- **Extended** adds about two million words from the [Mozc UT dictionaries](https://github.com/utuhiro78/merge-ut-dictionaries): Japanese Wikipedia's article titles, [SudachiDict](https://github.com/WorksApplications/SudachiDict), [mecab-ipadic-NEologd](https://github.com/neologd/mecab-ipadic-neologd), [EDICT2](https://www.edrdg.org/jmdict/edict.html), and a list of place names. These are the people, places, products, titles and newer words the standard dictionary doesn't know. Words Mozc already has are left out, and the rest are ranked by how many Wikipedia titles they begin, the way the UT project ranks them. It's a larger download.
+
+Both replace the two placeholders. The collocations are pairs of phrases often written together, counted in the [Leipzig Corpora Collection](https://wortschatz.uni-leipzig.de/en)'s Japanese web corpus. The filter keeps sexual and abusive words from being offered as completions. Switching sizes keeps Mozc on the dictionary you have until the other one has downloaded, and the one not picked stays listed until you delete it.
+
+The UT dictionaries built from SKK-JISYO and alt-cannadic are left out, because those two are under the GPL, but you can import [SKK and Canna dictionaries yourself](#your-own-word-lists). Its list of personal names is left out for another reason: it doesn't say where the names come from.
+
+### Numbers in the reading
+
+**Numbers in the reading** (off by default) lets digits you type on a Japanese layout join the reading. Mozc then converts them like any other reading: `2026` offers ２０２６ and 二〇二六, and a postal code typed with its hyphen, such as `100-0001`, the address Japan Post files it under (東京都千代田区千代田). With it off, digits type as they are and end the reading, as on the built-in engine. It only applies while Mozc is converting.
+
+### Neural conversion
+
+Open-source Mozc has no neural model. Its source has hooks for one, but they do nothing in the public build. **Neural conversion** (off by default) doesn't fill those hooks. It adds a second converter beside Mozc, [zenz](https://huggingface.co/Miwa-Keita/zenz-v3.2-xsmall-gguf). zenz is Keita Miwa's kana-kanji conversion model from [azooKey](https://github.com/azooKey/AzooKeyKanaKanjiConverter), run on the phone with [llama.cpp](/tools/ai/#gguf-models-on-llamacpp). It reads the text before the caret together with the whole reading, writes its own conversion, and puts it first on the strip, with Mozc's list after it. Where its answer is one of Mozc's, Mozc's own candidate moves up, so picking it still teaches Mozc.
+
+A conversion takes a moment, so it never holds up typing: the strip shows Mozc's list first and zenz's answer joins it when it's ready. It's only asked about readings of four kana or more, and an answer whose kana don't follow the reading in order is dropped. Turning it on downloads two things if they aren't already on the phone. One is the model, 21 MB, from the project's data repository (CC BY-SA 4.0, by Keita Miwa, with two header fields changed so upstream llama.cpp reads it). The other is llama.cpp's library, which on-device AI uses too. Everything runs on the phone.
+
+
+## The Chewing engine
+
+<SettingsPath path="Languages & layouts / Chinese / Zhuyin conversion / Zhuyin engine" />
+
+The Zhuyin layout can convert on [Chewing](https://github.com/chewing/libchewing) (新酷音, libchewing) instead of the keyboard's own engine, since 0.6.8. Chewing is the open-source engine behind many of Taiwan's Zhuyin keyboards. Where the built-in engine converts a word at a time from the Pinyin dictionary, Chewing takes a whole sentence of bopomofo and converts it phrase by phrase, with its own Taiwanese dictionary: `ㄐㄧㄣㄊㄧㄢㄊㄧㄢㄑㄧˋㄏㄣˇㄏㄠˇ` comes out as 今天天氣很好 in one pick.
+
+**Zhuyin engine** picks **Built-in** or **Chewing**, and Built-in is the default. Only the Zhuyin layout converts through Chewing: the keys don't change, and the 12-key Zhuyin pad stays on the built-in engine, since each of its keys stands for several symbols. If you also switched Chinese to [RIME](#the-rime-engine), the Zhuyin layout uses Chewing and the other layouts use RIME.
+
+Chewing needs two downloads before it takes over, and the group lists them as they arrive:
+
+1. **Its library**, about 560 KB. The Google Play edition fetches it from Play, the GitHub edition from the project's data repository, and the F-Droid edition from the same place once **Download feature libraries** is on under Privacy. Picking Chewing asks for it, after the usual question on a metered connection. libchewing is LGPL-2.1, so it is a library of its own that you can replace with one built from its source (`native/chewing-jni` in the repository).
+2. **The Chewing dictionary**, about 4.5 MB: libchewing-data's characters and phrases, release 2026.3.22, compiled into libchewing's own format. Picking Chewing starts this download too, and it is checked against a SHA-256 built into the app like the other conversion dictionaries. A phone that can't download gets an import row under it, with a link to the file to fetch on another device. The same file installs offline through **Import** on the [Storage](/reference/settings/about/) screen.
+
+**Chewing status** says where it stands. Until both are in place, and before the phone's first unlock, Zhuyin keeps typing on the built-in engine, so switching never leaves you unable to type.
+
+**Typing.** Type the bopomofo of a whole sentence. The tone marks are optional, as on the built-in engine: the next initial ends a syllable typed without one, and it matches any tone, so `ㄐㄧㄣㄊㄧㄢ` finds 今天 as well. The text field shows the sentence converted as you go, with the syllable you are still typing as bopomofo at its end. Enter writes what the field shows.
+
+**The candidates.** The strip shows the whole sentence first, then Chewing's next two readings of it (台灣 and 臺灣, for instance), then the phrases the sentence can start with, the longest first, down to the first character's alternatives. Picking a phrase commits that much and leaves the rest of the sentence composing, with its own candidates already up. The expanded grid pages further down the same list.
+
+**Learning.** Chewing learns from each pick: a picked phrase moves up for that reading, and a picked sentence teaches its phrases and makes a new phrase of each run of single characters in it, the way Chewing learns when you press Enter on a desktop. A phrase picked without tones is learned under the tones the dictionary gives it, so typing it later with the tones finds it too. Like the rest of the keyboard's learning, it learns nothing in incognito or a password field. What it learns is written to the app's credential-protected storage a few seconds after you pick, and the settings backup carries it with your other learned words. **Forget what Chewing learned** clears it and keeps the dictionary.
+
+**Characters.** Chewing writes Traditional characters as Taiwan writes them, whatever **Traditional characters** is set to.
 
 ## Details & edge cases
 
 - **A Japanese word-list download exists but does nothing for typing.** Japanese has its own entry in the ordinary downloadable-dictionary catalog (see [Downloadable dictionaries](/languages/dictionaries/)), but because Japanese is a conversion input method, the regular suggestion engine never runs for it. That download currently has no effect on any of the three Japanese layouts. Korean's word list, by contrast, is fully active, since Korean isn't a conversion method.
 - **The Traditional/region toggles show on the Japanese screen but are inert there.** `JapaneseComposer` never applies the Han-variant conversion, so leave those settings alone if you're a Japanese-only typist. They were placed above the Chinese-specific options rather than gated per-language, but they have nothing to act on for Japanese.
 - **Cangjie Quick needs the same dictionary as full Cangjie.** With only one key typed, Quick behaves like an ordinary prefix search, since the "last" radical isn't known yet. The second key turns it into a first-and-last shape match, which usually narrows to a handful of candidates.
-- **The candidate depth differs by scheme.** Pinyin, Zhuyin, T9 Pinyin, Jyutping, and Japanese all rank up to 100 deep in the expanded grid. Cangjie and Stroke cap at 24, because they look candidates up from a fixed code table rather than a ranked lattice.
+- **The candidate depth differs by scheme.** Pinyin, Zhuyin, T9 Pinyin, 14-key Pinyin, Jyutping, and Japanese all rank up to 100 deep in the expanded grid. Cangjie and Stroke cap at 24, because they look candidates up from a fixed code table rather than a ranked lattice.
 - **There's no "lock" or "pin" on a candidate.** Once you commit one, it only affects future ranking through the learning history above. There's no separate pinning feature to hold a candidate in place.

@@ -42,7 +42,9 @@ import kotlin.math.roundToInt
  * be dragged by its title bar, resized from its corner and closed, and that
  * stays on screen when the keyboard goes.
  *
- * One box at a time; opening another tool swaps what it shows. An overlay
+ * Up to three boxes at a time, one tool each (#1708): the service keeps
+ * them, this is one. The one touched or opened last is in front and has the
+ * keys. Each [slot] keeps a place and size of its own. An overlay
  * window, through the "Display over other apps" grant the floating button
  * already holds, and never focusable: a touch on it never takes the focus
  * from the app's field, so the keyboard, when it is up, still belongs to that
@@ -61,16 +63,23 @@ import kotlin.math.roundToInt
  *
  * It moves by its title bar, its bottom bar, any part of the tool that a
  * drag does nothing to, or two fingers anywhere, which also pinch it bigger
- * or smaller (#1263, #1262). Let go moving, it carries on a little way and
- * settles; with
+ * or smaller (#1263, #1262). Let go moving, it slides on at the speed it
+ * was let go and slows to a stop, as a picture-in-picture video does (#1373);
+ * with
  * [com.wasimaster.wmkeyboard.core.settings.SummonButtonSettings.boxGestures]
  * a throw up closes it, a throw down moves the tool into the keyboard, and a
  * throw sideways tucks it (#1262). Its top never goes under the status bar,
  * where Android's shade would take every touch meant for it (#1263).
+ *
+ * A double tap on its title bar rolls it up to the bar and back (#1241), and
+ * its see-through button fades it and lets every touch through to the app
+ * under it, a small button left on its corner to make it solid again.
  */
 internal class FloatingApplet(
     private val context: Context,
     private val host: Host,
+    /** Which of the boxes this is (#1708): 0 for the first, whose place is the one kept from before. */
+    private val slot: Int = 0,
 ) {
 
     /** What the box asks of the keyboard. */
@@ -87,8 +96,14 @@ internal class FloatingApplet(
         /** The box's "open in the keyboard" button: the tool moves into the keyboard as its panel. */
         fun appletToKeyboard(panel: PanelMode)
 
-        /** The box went into the edge (true), or came back out (false). Its text box has no keys while tucked. */
-        fun appletTucked(tucked: Boolean)
+        /** The box showing [panel] went into the edge (true), or came back out (false). Its text box has no keys while tucked. */
+        fun appletTucked(panel: PanelMode, tucked: Boolean)
+
+        /** A finger came down on the box showing [panel]: it comes to the front, and its tool takes the keys (#1708). */
+        fun appletTouched(panel: PanelMode)
+
+        /** Whether ([x], [y]) on screen is on another of the boxes than [from] (#1708). */
+        fun appletOver(x: Float, y: Float, from: FloatingApplet): Boolean
     }
 
     private val box = FloatingAppletState()
@@ -99,7 +114,7 @@ internal class FloatingApplet(
     /** The docked keyboard's top edge on screen, which the box stays above; null while it is down. */
     private var ceilingPx: Int? = null
 
-    private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    private val prefs by lazy { context.getSharedPreferences(if (slot == 0) PREFS else "${PREFS}_$slot", Context.MODE_PRIVATE) }
 
     /** As [FloatingButton]'s: a window context of the overlay type from API 30. */
     private val windowContext: Context by lazy {
@@ -124,6 +139,15 @@ internal class FloatingApplet(
 
     /** The tool's panel the box shows, or null with the box closed. */
     val panel: PanelMode? get() = box.panel.takeIf { view != null }
+
+    /** Tucked into the screen's edge. */
+    val tucked: Boolean get() = box.tuckedLeft != null
+
+    /** Whether ([x], [y]) on screen is on this box, or its tab while tucked. */
+    fun contains(x: Float, y: Float): Boolean {
+        val layout = params ?: return false
+        return x >= layout.x && x < layout.x + layout.width && y >= layout.y && y < layout.y + layout.height
+    }
 
     /**
      * Shows [panel] in the box, putting the box up where it was last left,
@@ -156,6 +180,8 @@ internal class FloatingApplet(
                     onBodyDrag = ::onBodyDrag,
                     onResize = ::onResize,
                     onTuck = { tuck(nearLeft()) },
+                    onRollUp = ::toggleRolledUp,
+                    onSeeThrough = { seeThrough(true) },
                     onTabTouch = ::onTabTouch,
                     onRestore = ::untuck,
                     onClose = { close() },
@@ -193,9 +219,13 @@ internal class FloatingApplet(
     /** Closes the box. Safe to call with none open. */
     fun close() = close(notify = true)
 
+    /** Takes the box down without its tool's leaving work: the tool goes on elsewhere (the app's tool screen). */
+    fun dismiss() = close(notify = false)
+
     private fun close(notify: Boolean) {
         val current = view ?: return
         val shown = box.panel
+        removeSolidButton()
         view = null
         params = null
         glide?.cancel()
@@ -206,6 +236,8 @@ internal class FloatingApplet(
         lifecycle.onStop()
         box.panel = null
         box.tuckedLeft = null
+        box.rolledUp = false
+        box.seeThrough = false
         if (notify && shown != null) host.appletClosed(shown)
     }
 
@@ -221,6 +253,9 @@ internal class FloatingApplet(
             untuck()
             return
         }
+        // So does a see-through one, or a rolled-up one.
+        if (box.seeThrough) seeThrough(false)
+        if (box.rolledUp) toggleRolledUp()
         current.animate().cancel()
         current.scaleX = 1.04f
         current.scaleY = 1.04f
@@ -274,14 +309,20 @@ internal class FloatingApplet(
         val height = prefs.getInt(KEY_H, -1).takeIf { it > 0 }?.let(::dp)
             ?: dp(DEFAULT_HEIGHT_DP) + shadow
         return width.coerceIn(minOf(dp(MIN_WIDTH_DP), screenW), screenW) to
-            height.coerceIn(minOf(dp(MIN_HEIGHT_DP), screenH), screenH)
+            if (box.rolledUp) rolledHeight() else height.coerceIn(minOf(dp(MIN_HEIGHT_DP), screenH), screenH)
     }
+
+    /** A rolled-up box (#1241): its title bar and the shadow round it. */
+    private fun rolledHeight(): Int = dp(FLOATING_APPLET_BAR_DP) + 2 * dp(FLOATING_APPLET_SHADOW_DP)
 
     private fun positionFromPrefs(layout: WindowManager.LayoutParams) {
         val (roomX, roomY) = room(layout)
-        layout.x = (prefs.getFloat(KEY_X, 0.5f).coerceIn(0f, 1f) * roomX).roundToInt()
+        // A second or third box first opens a step down and across from the
+        // first, so it does not land exactly over it (#1708).
+        val defaultX = if (slot == 0) 0.5f else (0.5f + if (slot % 2 == 1) -SLOT_STEP else SLOT_STEP).coerceIn(0f, 1f)
+        layout.x = (prefs.getFloat(KEY_X, defaultX).coerceIn(0f, 1f) * roomX).roundToInt()
         val floor = topFloor()
-        val rest = (prefs.getFloat(KEY_Y, DEFAULT_Y).coerceIn(0f, 1f) * roomY).roundToInt().coerceAtLeast(floor)
+        val rest = (prefs.getFloat(KEY_Y, DEFAULT_Y + slot * SLOT_STEP).coerceIn(0f, 1f) * roomY).roundToInt().coerceAtLeast(floor)
         // Lifted clear of a docked keyboard, as the floating button is, without moving where it was left.
         val ceiling = ceilingPx?.let { it - layout.height }
         layout.y = if (ceiling != null && rest > ceiling) ceiling.coerceAtLeast(floor) else rest
@@ -313,6 +354,7 @@ internal class FloatingApplet(
         val onLeft = box.tuckedLeft
         if (onLeft != null) placeTab(layout, onLeft) else positionFromPrefs(layout)
         runCatching { windowManager.updateViewLayout(current, layout) }
+        placeSolidButton()
     }
 
     /** Keeps where the box was let go, as fractions of the room the screen leaves it. */
@@ -324,13 +366,117 @@ internal class FloatingApplet(
         }
     }
 
-    /** Keeps the box's size, in dp, for the next time it opens. */
+    /** Keeps the box's size, in dp, for the next time it opens; a rolled-up box's height is not its own. */
     private fun saveSize(layout: WindowManager.LayoutParams) {
         prefs.edit {
             putInt(KEY_W, (layout.width / density).roundToInt())
-            putInt(KEY_H, (layout.height / density).roundToInt())
+            if (!box.rolledUp) putInt(KEY_H, (layout.height / density).roundToInt())
         }
     }
+
+    // ---- rolled up and see-through (#1241) ----
+
+    /**
+     * Rolls the box up to its title bar, or back down to its size: the app
+     * under it in view without closing the tool. Its top stays where it is.
+     */
+    private fun toggleRolledUp() {
+        val layout = params ?: return
+        val current = view ?: return
+        if (box.tuckedLeft != null) return
+        box.rolledUp = !box.rolledUp
+        layout.height = size().second
+        val (_, roomY) = room(layout)
+        layout.y = layout.y.coerceIn(topFloor().coerceAtMost(roomY), roomY)
+        runCatching { windowManager.updateViewLayout(current, layout) }
+    }
+
+    /** The button left on a see-through box's corner that makes it solid again. */
+    private var solidButton: ComposeView? = null
+
+    /**
+     * See-through ([on]) or solid (#1241). See-through, the box is faded
+     * and takes no touch at all, so a tap anywhere on it lands on the app
+     * under it; the keys still type into its tool. Android lets touches pass
+     * an overlay only when it is faded past [SEE_THROUGH_ALPHA]'s ceiling,
+     * which is why the fade and the pass-through are one switch. A small
+     * button of its own, outside the faded window, brings it back.
+     */
+    private fun seeThrough(on: Boolean) {
+        val layout = params ?: return
+        val current = view ?: return
+        if (box.seeThrough == on) return
+        box.seeThrough = on
+        if (on) {
+            layout.flags = layout.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            layout.alpha = SEE_THROUGH_ALPHA
+        } else {
+            layout.flags = layout.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            layout.alpha = 1f
+        }
+        runCatching { windowManager.updateViewLayout(current, layout) }
+        if (on) addSolidButton() else removeSolidButton()
+    }
+
+    private fun addSolidButton() {
+        if (solidButton != null) return
+        val button = ComposeView(windowContext).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                val state by host.state.collectAsState()
+                SolidAgainButton(state, box) { seeThrough(false) }
+            }
+        }
+        lifecycle.attachTo(button)
+        val size = dp(SOLID_BUTTON_DP)
+        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        val layout = WindowManager.LayoutParams(size, size, type, flags, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.START
+            title = "WM Keyboard floating tool, solid again"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
+        }
+        if (runCatching { windowManager.addView(button, layout) }.isFailure) {
+            // No way back from see-through without it: stay solid.
+            params?.let { card ->
+                card.flags = card.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                card.alpha = 1f
+                view?.let { runCatching { windowManager.updateViewLayout(it, card) } }
+            }
+            box.seeThrough = false
+            return
+        }
+        solidButton = button
+        placeSolidButton()
+    }
+
+    /** On the card's top end corner, over its close button, where a hand reaching to close it finds it. */
+    private fun placeSolidButton() {
+        val button = solidButton ?: return
+        val card = params ?: return
+        val layout = button.layoutParams as? WindowManager.LayoutParams ?: return
+        val shadow = dp(FLOATING_APPLET_SHADOW_DP)
+        layout.x = card.x + card.width - shadow - layout.width
+        layout.y = card.y + shadow + (dp(FLOATING_APPLET_BAR_DP) - layout.height) / 2
+        runCatching { windowManager.updateViewLayout(button, layout) }
+    }
+
+    private fun removeSolidButton() {
+        val button = solidButton ?: return
+        solidButton = null
+        runCatching { windowManager.removeViewImmediate(button) }
+    }
+
+    /** When the title bar was last tapped, for the double tap that rolls the box up. */
+    private var lastBarTap = 0L
 
     /** Whether the box's middle is on the left half of the screen, the side a tuck goes to. */
     private fun nearLeft(): Boolean {
@@ -369,7 +515,12 @@ internal class FloatingApplet(
         current.scaleY = 1f
         current.translationX = if (onLeft) -layout.width.toFloat() else layout.width.toFloat()
         current.animate().translationX(0f).setInterpolator(DecelerateInterpolator()).setDuration(APPEAR_MS).start()
-        host.appletTucked(true)
+        box.panel?.let { host.appletTucked(it, true) }
+    }
+
+    /** Into the nearer edge, from outside the box: the app's tool screen, sending its tool to the side (#1571). */
+    fun tuckAway() {
+        if (view != null) tuck(nearLeft())
     }
 
     /** Out of the edge, at its size and place, as a tap on its tab asks. */
@@ -390,7 +541,7 @@ internal class FloatingApplet(
         current.scaleY = 0.92f
         current.animate().alpha(1f).scaleX(1f).scaleY(1f)
             .setInterpolator(OvershootInterpolator(1.2f)).setDuration(APPEAR_MS).start()
-        host.appletTucked(false)
+        box.panel?.let { host.appletTucked(it, false) }
     }
 
     /** The tab flat against its side, kept on screen and clear of a docked keyboard. */
@@ -446,6 +597,8 @@ internal class FloatingApplet(
         if (!host.state.value.settings.boxClosesOutside(box.tool)) return
         val keys = ceilingPx
         if (keys != null && event.rawY >= keys) return
+        // A touch on another of the boxes is a touch on the keyboard's own tools (#1708).
+        if (host.appletOver(event.rawX, event.rawY, this)) return
         close()
     }
 
@@ -487,7 +640,21 @@ internal class FloatingApplet(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> dragStart(event.rawX, event.rawY, event.eventTime)
             MotionEvent.ACTION_MOVE -> dragTo(event.rawX, event.rawY, event.eventTime)
-            MotionEvent.ACTION_UP -> dragEnd(event.rawX, event.rawY, event.eventTime, cancelled = false)
+            MotionEvent.ACTION_UP -> {
+                val config = ViewConfiguration.get(context)
+                val still = hypot(event.rawX - downRawX, event.rawY - downRawY) <= config.scaledTouchSlop
+                val tap = still && event.eventTime - downTime <= ViewConfiguration.getTapTimeout() * 3L
+                dragEnd(event.rawX, event.rawY, event.eventTime, cancelled = false)
+                if (tap) {
+                    // Two taps on the bar roll the box up, or back down (#1241).
+                    if (event.eventTime - lastBarTap <= ViewConfiguration.getDoubleTapTimeout()) {
+                        lastBarTap = 0L
+                        toggleRolledUp()
+                    } else {
+                        lastBarTap = event.eventTime
+                    }
+                }
+            }
             MotionEvent.ACTION_CANCEL -> dragEnd(event.rawX, event.rawY, event.eventTime, cancelled = true)
         }
         return true
@@ -600,10 +767,12 @@ internal class FloatingApplet(
     }
 
     /**
-     * The box carries on from the speed it was let go at, a short way and
-     * slowing, and stops inside the screen, below the status bar and above
-     * a docked keyboard: the floating button's feel (#1262). Kept where it
-     * stops.
+     * The box carries on from the speed it was let go at, slowing, and stops
+     * inside the screen, below the status bar and above a docked keyboard
+     * (#1262). It leaves at the finger's own speed and slows evenly over
+     * [GLIDE_MS], so a small throw still slides a fair way, as a
+     * picture-in-picture video does (#1373); before, it stopped a short way
+     * on and felt held back. Kept where it stops.
      */
     private fun settle(current: BoxHost, layout: WindowManager.LayoutParams, vx: Float, vy: Float) {
         val (roomX, roomY) = room(layout)
@@ -619,7 +788,8 @@ internal class FloatingApplet(
         }
         glide = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = GLIDE_MS
-            interpolator = DecelerateInterpolator(1.6f)
+            // Eases out from the finger's speed: 2 × [GLIDE_S] / [GLIDE_MS] is 1.
+            interpolator = DecelerateInterpolator(1f)
             addUpdateListener {
                 if (view !== current) return@addUpdateListener
                 val t = it.animatedValue as Float
@@ -717,7 +887,7 @@ internal class FloatingApplet(
         val (screenW, screenH) = screenSize()
         val scale = span(event) / pinchSpan
         val width = (pinchW * scale).roundToInt().coerceIn(minOf(dp(MIN_WIDTH_DP), screenW), screenW)
-        val height = (pinchH * scale).roundToInt().coerceIn(minOf(dp(MIN_HEIGHT_DP), screenH), screenH)
+        val height = if (box.rolledUp) pinchH else (pinchH * scale).roundToInt().coerceIn(minOf(dp(MIN_HEIGHT_DP), screenH), screenH)
         val cx = (rawX(event, 0) + rawX(event, 1)) / 2f
         val cy = (rawY(event, 0) + rawY(event, 1)) / 2f
         layout.width = width
@@ -771,6 +941,9 @@ internal class FloatingApplet(
             rawX = ev.rawX
             rawY = ev.rawY
             time = ev.eventTime
+            // Touched, the box comes to the front (#1708), before its tool
+            // sees the touch, so a tap on its text box types there.
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) box.panel?.let(host::appletTouched)
             return super.dispatchTouchEvent(ev)
         }
 
@@ -843,6 +1016,9 @@ internal class FloatingApplet(
 
         /** A fresh box sits a little below the top of the screen. */
         const val DEFAULT_Y = 0.12f
+
+        /** How far a second or third box first opens from the first, as a share of the room (#1708). */
+        const val SLOT_STEP = 0.12f
         const val APPEAR_MS = 220L
 
         /** The tab a tucked box leaves on its edge. */
@@ -860,11 +1036,25 @@ internal class FloatingApplet(
         const val THROW_MIN_MS = 120L
         const val THROW_MAX_MS = 280L
 
-        /** How far a let-go box carries on, as seconds of the speed it had, and how long it takes. */
-        const val GLIDE_S = 0.12f
-        const val GLIDE_MS = 320L
+        /**
+         * How far a let-go box carries on, as seconds of the speed it had, and
+         * how long it takes (#1373). The time is twice the distance's seconds,
+         * so the glide starts at the speed it was let go at: no jolt.
+         */
+        const val GLIDE_S = 0.3f
+        const val GLIDE_MS = 600L
 
         /** The status bar's height where Android will not say (#1263). */
         const val STATUS_BAR_FALLBACK_DP = 24
+
+        /**
+         * A see-through box's fade (#1241). Android passes touches through an
+         * overlay only at or under 0.8 opacity, its ceiling for windows of
+         * other apps; half lets the app under it read clearly.
+         */
+        const val SEE_THROUGH_ALPHA = 0.5f
+
+        /** The make-it-solid button on a see-through box's corner. */
+        const val SOLID_BUTTON_DP = 40
     }
 }

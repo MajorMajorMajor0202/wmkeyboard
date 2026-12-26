@@ -12,6 +12,8 @@
     <string name="notes_share_saved">Saved to your notes</string>
     <string name="notes_share_saved_page">Page saved to your notes, under Read later</string>
     <string name="notes_share_saved_link">Link saved to your notes. The page itself could not be read</string>
+    <string name="notes_share_saved_page_part">Only the first part of the page was saved to your notes, under Read later</string>
+    <string name="notes_share_too_long">This text is too long for your notes, so nothing was saved</string>
     <string name="notes_share_failed">Could not save to your notes</string>
     <string name="notes_share_read_later_tag">Read later</string>
 
@@ -21,12 +23,18 @@
     <string name="notes_filter_pinned">Pinned</string>
     <string name="notes_filter_archived">Archived</string>
     <string name="notes_filter_untagged">No tag</string>
+    <string name="notes_filter_coming_up">Coming up</string>
+    <string name="notes_empty_coming_up">No note has a deadline, a birthday or a timed plan ahead.</string>
+    <string name="notes_coming_up_reading">Reading your notes for dates…</string>
     <string name="notes_sort_desc">Sort</string>
     <string name="notes_add_action">New note</string>
     <string name="notes_untitled">Untitled</string>
     <string name="notes_locked_preview">Locked note</string>
     <string name="notes_locked_desc">Locked</string>
+    <string name="notes_unreadable_preview">Can\'t be opened on this phone</string>
+    <string name="notes_unreadable_toast">This locked note was encrypted on another phone, or before this phone was reset, and can\'t be opened here. You can still delete it.</string>
     <string name="notes_pinned_desc">Pinned</string>
+    <string name="notes_has_reminder_desc">Has a deadline or birthday ahead</string>
     <string name="notes_empty">You have no notes yet. Press the + button to write one, or select text in any app and press Save as note on the keyboard.</string>
     <!-- %1$s is what was searched for. -->
     <string name="notes_empty_search">No note matches “<xliff:g id="query" example="milk">%1$s</xliff:g>”.</string>
@@ -133,10 +141,10 @@
     <string name="notes_export_all_action">Export all as a zip</string>
     <string name="notes_export_all_subtitle">One Markdown file per note. Locked notes are left out.</string>
     <string name="notes_vault_action">Export to an Obsidian vault</string>
-    <string name="notes_vault_subtitle">Pick your vault. The notes go in a folder of their own, with their tags. Locked notes are left out.</string>
+    <string name="notes_vault_subtitle">Pick your vault. The notes go in a folder of their own, with their tags, and their pictures go in the vault\'s attachment folder. Locked notes are left out.</string>
     <string name="notes_export_button">Export</string>
     <string name="notes_import_action">Import text files</string>
-    <string name="notes_import_subtitle">Each .txt or .md file becomes a note</string>
+    <string name="notes_import_subtitle">Each .txt or .md file becomes a note, and a zip of them brings its pictures too</string>
     <string name="notes_import_button">Import</string>
     <plurals name="notes_exported_count">
         <item quantity="one">Saved %1$d note to the file</item>
@@ -155,6 +163,10 @@
         <item quantity="one">%1$d file skipped: not a text file</item>
         <item quantity="other">%1$d files skipped: not text files</item>
     </plurals>
+    <plurals name="notes_import_split">
+        <item quantity="one">%1$d long file came in as several notes, one per part</item>
+        <item quantity="other">%1$d long files came in as several notes, one per part</item>
+    </plurals>
     <!-- The notes assistant in the note editor (#1293) -->
     <string name="notes_assist_heading_busy">Thinking of a heading…</string>
     <string name="notes_assist_heading_suggestion">Heading: %1$s</string>
@@ -169,6 +181,7 @@
     <string name="notes_assist_reminders_label">Coming up</string>
     <string name="notes_assist_remind_chip">Remind me: %1$s · %2$s</string>
     <string name="notes_assist_details_label">Key details</string>
+    <string name="notes_assist_tags_label">Suggested tags</string>
     <string name="notes_assist_related_label">Related notes and pinned clips</string>
     <string name="notes_assist_deck_action">Make a study deck</string>
     <plurals name="notes_assist_deck_action_count">
@@ -193,5 +206,92 @@
     <string name="notes_assist_deck_error">The deck could not be saved</string>
     <string name="notes_assist_no_app">No app on this phone opens that</string>
     <string name="notes_assist_copied">Copied</string>
+
+    <!-- The rich-text editor (#1586) -->
+    <string name="notes_rich_write_below">Tap to write</string>
+    <string name="notes_rich_format">Format</string>
+    <string name="notes_rich_todo">To-do</string>
+    <string name="notes_rich_add">Add</string>
+    <string name="notes_rich_undo">Undo</string>
+    <string name="notes_rich_redo">Redo</string>
+    <string name="notes_rich_title">Title</string>
+    <string name="notes_rich_subtitle">Subtitle</string>
+    <string name="notes_rich_heading">Heading</string>
+    <string name="notes_rich_body">Body</string>
+    <string name="notes_rich_quote">Quote</string>
+    <string name="notes_rich_bullets">Bulleted list</string>
+    <string name="notes_rich_numbers">Numbered list</string>
+    <string name="notes_rich_todos">To-dos</string>
+    <string name="notes_rich_divider">Divider</string>
+    <string name="notes_rich_table">Table</string>
+    <string name="notes_rich_photos">Photos</string>
+    <string name="notes_rich_camera">Camera</string>
+    <string name="notes_rich_drawing">Drawing</string>
+    <string name="notes_rich_files">Files</string>
+    <string name="notes_rich_scan">Scan document</string>
+    <string name="notes_rich_scan_text">Scan text</string>
+    <string name="notes_rich_more">More</string>
+    <string name="notes_rich_rearrange">Rearrange</string>
+    <string name="notes_fold_all_action">Fold all sections</string>
+    <string name="notes_unfold_all_action">Unfold all sections</string>
+    <string name="notes_fold_action">Fold %1$s</string>
+    <string name="notes_unfold_action">Unfold %1$s</string>
+    <string name="notes_rich_rearrange_picture">Picture</string>
+    <string name="notes_rich_rearrange_code">Code</string>
+    <string name="notes_rich_rearrange_empty">Empty line</string>
+    <string name="notes_rich_bold">Bold</string>
+    <string name="notes_rich_italic">Italic</string>
+    <string name="notes_rich_underline">Underline</string>
+    <string name="notes_rich_strike">Strikethrough</string>
+    <string name="notes_rich_underline_style">Underline style</string>
+    <string name="notes_rich_wavy">Wavy</string>
+    <string name="notes_rich_dotted">Dotted</string>
+    <string name="notes_rich_dashed">Dashed</string>
+    <string name="notes_rich_double">Double</string>
+    <string name="notes_rich_text_colour">Text colour</string>
+    <string name="notes_rich_highlight">Highlight</string>
+    <string name="notes_rich_colour_none">None</string>
+    <string name="notes_rich_font">Font</string>
+    <string name="notes_rich_font_system">System</string>
+    <string name="notes_rich_font_serif">Serif</string>
+    <string name="notes_rich_font_mono">Monospace</string>
+    <string name="notes_rich_font_hand">Handwriting</string>
+    <string name="notes_rich_size">Size</string>
+    <string name="notes_rich_size_small">Small</string>
+    <string name="notes_rich_size_normal">Normal</string>
+    <string name="notes_rich_size_large">Large</string>
+    <string name="notes_rich_size_larger">Larger</string>
+    <string name="notes_rich_size_huge">Huge</string>
+    <string name="notes_rich_clear">Clear formatting</string>
+    <string name="notes_rich_pictures_stack">One per row</string>
+    <string name="notes_rich_pictures_side_by_side">Side by side</string>
+    <string name="notes_rich_picture_remove">Remove picture</string>
+    <string name="notes_rich_move_up">Move up</string>
+    <string name="notes_rich_move_down">Move down</string>
+    <string name="notes_rich_table_label">Table</string>
+    <string name="notes_rich_table_edit">Rows and columns</string>
+    <string name="notes_rich_table_add_row">Add row</string>
+    <string name="notes_rich_table_add_column">Add column</string>
+    <string name="notes_rich_table_remove_row">Remove this row</string>
+    <string name="notes_rich_table_remove_column">Remove this column</string>
+    <string name="notes_rich_table_delete">Delete table</string>
+    <string name="notes_rich_edit_markdown">Edit as Markdown</string>
+    <string name="notes_rich_edit_rich">Edit as rich text</string>
+    <!-- An edit in the note editor would make the note too long. %1$d is how many characters a note can have. -->
+    <string name="notes_full_message">There\'s no room for that. A note holds <xliff:g id="limit" example="100,000">%1$,d</xliff:g> characters, so nothing was changed.</string>
+    <string name="notes_rich_working">Adding to the note…</string>
+    <string name="notes_rich_picture_failed">Some pictures could not be added.</string>
+    <string name="notes_rich_camera_denied">The camera needs the camera permission.</string>
+    <string name="notes_rich_scan_unread">Some pages could not be read as text on this phone, so they were added as pictures. A text reader can be set up in the Scan text tool.</string>
+    <string name="notes_rich_drawing_clear">Clear</string>
+    <string name="notes_rich_pen_fine">Fine pen</string>
+    <string name="notes_rich_pen_medium">Medium pen</string>
+    <string name="notes_rich_pen_thick">Thick pen</string>
+    <string name="notes_rich_ink_black">Black</string>
+    <string name="notes_rich_ink_red">Red</string>
+    <string name="notes_rich_ink_blue">Blue</string>
+    <string name="notes_rich_ink_green">Green</string>
+    <string name="notes_rich_ink_orange">Orange</string>
+    <string name="notes_rich_ink_purple">Purple</string>
 
 </resources>

@@ -5,9 +5,12 @@ sidebar:
   order: 3.5
 ---
 
+import KeyCap from '@components/KeyCap.astro';
 import SettingsPath from '@components/SettingsPath.astro';
 
 Hindi ships five layouts. **हिन्दी** is the standard InScript keymap and it's what you get when you add Hindi. **Hindi phonetic** is a QWERTY grid that turns romanized Hindi into Devanagari as you type, so `kaise ho` commits कैसे हो. **हिन्दी वर्णमाला** puts the letters themselves on the keys, four pages of them, with the vowel signs and half forms on press and hold. **Remington (GAIL)** is the typewriter layout. **Hindi Flick A (Gboard)** is a phone-pad board where a key types another letter when you flick it upward. This page is mostly about the phonetic one, because it's the one with moving parts.
+
+On the InScript board a press and hold follows what the key types. With <KeyCap>Shift</KeyCap> off, the vowel keys hold more vowel signs, such as ॅ and ॆ on े. With <KeyCap>Shift</KeyCap> on they hold whole vowels: ऍ, ऎ and ॲ on ए. To change either list, see [Alternates with Shift on](/languages/custom-layouts/) in the layout editor.
 
 ## Turning it on
 
@@ -139,7 +142,7 @@ No transliteration, no keymap to learn: the Devanagari is printed on the keys, i
 
 ## Details & edge cases
 
-**Hinglish is a different language, not this layout.** Picking Hinglish · Hindi (Romanized) from the catalogue gives you a Latin QWERTY that stays Latin and suggests romanized words. It has a word-pair pack of its own (about 1.1&nbsp;MB, downloaded with its word list), counted from Hinglish web text with the English words left in, so after `karne ke` the strip offers `liye` and after `phone` it offers `me`. Hindi phonetic is the opposite: it converts what you type into Devanagari.
+**Hinglish is a different language, not this layout.** Picking Hinglish · Hindi (Romanized) from the catalogue gives you a Latin QWERTY that stays Latin and suggests romanized words. It has a word-pair pack of its own (about 1.1&nbsp;MB, downloaded with its word list), counted from Hinglish web text with the English words left in, so after `karne ke` the strip offers `liye` and after `phone` it offers `me`. Since 0.6.8 it also has a [context model](/smart/suggestions/#the-context-model) of its own (about 6.6 MB, from the language's screen), which reads the whole sentence, English words and Hinglish alike, rather than the last two words. If you type Hinglish on the English layout, with Hinglish under **Also suggest from**, the strip reads the sentence with that model too, as Hinglish or as English, whichever its last few words are in. Hindi phonetic is the opposite: it converts what you type into Devanagari.
 
 **The composing text can change its mind as you type.** `kar` reads कर, `karn` closes on a cluster and reads कर्न, and the `a` that makes it an infinitive opens it back up to करना. What you see at each point is what a space would commit at that point.
 

@@ -159,10 +159,14 @@ class ComposingResumeTest {
     }
 
     @Test
-    fun `an apostrophe ahead of the caret does not block a resume`() {
-        // Deliberately asymmetric with isComposingWordChar: "don|'t" keeps
-        // resuming "don" exactly as it did before combining marks were counted.
+    fun `an apostrophe ahead of the caret does not block a resume on its own`() {
+        // A quote or a trailing possessive mark ahead is not more of the word.
         assertFalse(continuesWordAhead('\''))
+        assertFalse(wordContinuesAhead("'"))
+        assertFalse(wordContinuesAhead("' and"))
+        // With a letter after it, it is: "don|'t" is a caret inside "don't".
+        assertTrue(wordContinuesAhead("'t"))
+        assertTrue(wordContinuesAhead("\u2019t go"))
         assertTrue(continuesWordAhead('া'))
         assertTrue(continuesWordAhead('2'))
         assertTrue(continuesWordAhead('a'))
@@ -223,7 +227,31 @@ class ComposingResumeTest {
         assertEquals("paid", resumableWordAt("well--paid", ""))
         assertEquals("paid", resumableWordAt("-paid", ""))
         assertNull(resumableWordAt("well-", ""))
-        assertEquals("don", resumableWordAt("i don", "'t"))
+        // A caret in front of the apostrophe is inside the word, not at the
+        // end of "don": resumed, a pick replaced "don" and left the "'t".
+        assertNull(resumableWordAt("i don", "'t"))
+        assertNull(resumableWordAt("i can", "\u2019t"))
+        assertEquals("dogs", resumableWordAt("the dogs", "' bowls"))
+    }
+
+    @Test
+    fun `a caret before or after a contraction's apostrophe takes the whole word`() {
+        assertEquals("don" to "'t", caretWordAt("i don", "'t know"))
+        assertEquals("can\u2019" to "t", caretWordAt("i can\u2019", "t go"))
+        assertEquals("doesn" to "\u2019t", caretWordAt("it doesn", "\u2019t"))
+    }
+
+    @Test
+    fun `a run that fills the whole read is not a word to take up`() {
+        // A key held down, or a code: only its last stretch was read, and
+        // that slice is not a word to arm as the composing region.
+        val before = "sbsbssbsbs".repeat(10).takeLast(RESUME_LOOKBEHIND)
+        val run = resumableWordAt(before, "")!!
+        assertTrue(outrunsRead(run, before))
+        // A word with text in front of it in the same read is one.
+        assertFalse(outrunsRead("hello", ("x ".repeat(40) + "hello").takeLast(RESUME_LOOKBEHIND)))
+        // So is a short field read whole.
+        assertFalse(outrunsRead("hello", "hello"))
     }
 
     // --- the word a caret is sitting inside --------------------------------
@@ -269,6 +297,32 @@ class ComposingResumeTest {
         // strip still answers about বাংলা.
         assertEquals("বাংল" to "া", caretWordAt("আমি বাংল", "া"))
         assertEquals("कि" to "या", caretWordAt("उसने कि", "या"))
+    }
+
+    // --- digits read back as number-row slips -------------------------------
+
+    @Test
+    fun `a slipped digit between letters stays in the word the caret comes back to`() {
+        assertEquals("hel9o", resumableWordAt("say hel9o", "", slipDigits = true))
+        assertEquals("y97u", resumableWordAt("y97u", null, slipDigits = true))
+        assertEquals("hel" to "9o", caretWordAt("say hel", "9o there", slipDigits = true))
+        assertEquals("hel9" to "o", caretWordAt("say hel9", "o", slipDigits = true))
+        // With slip fixing off the digit still splits it, as before.
+        assertEquals("o", resumableWordAt("say hel9o", "", slipDigits = false))
+        assertNull(caretWordAt("say hel", "9o", slipDigits = false))
+    }
+
+    @Test
+    fun `numbers keep their digits out of the word even with slips on`() {
+        assertNull(resumableWordAt("level 2", "", slipDigits = true))
+        assertNull(resumableWordAt("mp3", "", slipDigits = true))
+        assertEquals("th", resumableWordAt("4th", "", slipDigits = true))
+        assertEquals("am", resumableWordAt("10am", "", slipDigits = true))
+        assertNull(caretWordAt("level ", "2", slipDigits = true))
+        // A digit at the caret's edge of the word ends the answer.
+        assertNull(caretWordAt("say ", "9o", slipDigits = true))
+        // More digits than the engine ever reads as slips: letters only.
+        assertEquals("c", resumableWordAt("ab123c", "", slipDigits = true))
     }
 
     // --- carrying a word across a language switch (#522) -------------------

@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.ime
 
+import com.wasimaster.wmkeyboard.core.support.Site
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -15,6 +16,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.view.inputmethod.InputConnection
@@ -30,6 +32,7 @@ import com.wasimaster.wmkeyboard.core.netlog.NetLog
 import com.wasimaster.wmkeyboard.core.netlog.NetSource
 import com.wasimaster.wmkeyboard.core.plugins.PluginCall
 import com.wasimaster.wmkeyboard.core.plugins.PluginCallException
+import com.wasimaster.wmkeyboard.core.plugins.PluginCookieJar
 import com.wasimaster.wmkeyboard.core.plugins.PluginHost
 import com.wasimaster.wmkeyboard.core.plugins.PluginReminderAlarms
 import com.wasimaster.wmkeyboard.core.plugins.PluginSecrets
@@ -42,6 +45,7 @@ import com.wasimaster.wmkeyboard.core.todo.TodoTask
 import com.wasimaster.wmkeyboard.core.tools.DeviceCalendar
 import com.wasimaster.wmkeyboard.core.tools.AiClient
 import com.wasimaster.wmkeyboard.core.tools.AiThinking
+import com.wasimaster.wmkeyboard.core.util.safeString
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -137,9 +141,15 @@ internal class PluginKeyboardServices(
         "field.info" -> fieldInfo()
         "field.insert", "field.replace" -> edit { ic -> ic.commitText(text(call).take(MAX_INSERT), 1) }
         "field.delete" -> edit { ic ->
+            // Counted the way Python counts, an emoji as one: counted as the
+            // field does, a delete of one took half an emoji (#1857).
+            val before = ((call.args["before"] as? JsonPrimitive)?.intOrNull ?: 1).coerceIn(0, MAX_DELETE)
+            val after = ((call.args["after"] as? JsonPrimitive)?.intOrNull ?: 0).coerceIn(0, MAX_DELETE)
+            val behind = if (before > 0) ic.getTextBeforeCursor(before * 2, 0) else ""
+            val ahead = if (after > 0) ic.getTextAfterCursor(after * 2, 0) else ""
             ic.deleteSurroundingText(
-                ((call.args["before"] as? JsonPrimitive)?.intOrNull ?: 1).coerceIn(0, MAX_DELETE),
-                ((call.args["after"] as? JsonPrimitive)?.intOrNull ?: 0).coerceIn(0, MAX_DELETE),
+                behind?.let { codePointChars(it, before, fromEnd = true) } ?: before,
+                ahead?.let { codePointChars(it, after, fromEnd = false) } ?: after,
             )
         }
         "field.move" -> edit { ic -> moveCursor(ic, (call.args["by"] as? JsonPrimitive)?.intOrNull ?: 0) }
@@ -181,6 +191,7 @@ internal class PluginKeyboardServices(
         "device.battery" -> battery()
         "share.text" -> share(call)
         "share.open" -> open(call)
+        "share.visit" -> visit(call)
         "secrets.get" -> PluginSecrets.of(context, call.plugin.id).get(name(call))?.let(::JsonPrimitive) ?: JsonNull
         "secrets.set" -> {
             PluginSecrets.of(context, call.plugin.id).set(name(call), call.string("value").orEmpty())
@@ -217,7 +228,7 @@ internal class PluginKeyboardServices(
             JsonNull
         }
         "calendar.events" -> calendarEvents(call)
-        "calendar.calendars" -> calendars()
+        "calendar.calendars" -> calendars(call)
         "calendar.add" -> calendarAdd(call)
         "todo.list" -> todoList(call)
         "todo.add" -> todoAdd(call)
@@ -296,7 +307,7 @@ internal class PluginKeyboardServices(
             com.wasimaster.wmkeyboard.core.clock.ClockActions.addAlarm(data, template).second
         }
         val shown = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(at))
-        onMain { toast(context.getString(R.string.ime_plugin_clock_alarm_set, call.plugin.displayName, shown)) }
+        onMain { toast(context.safeString(R.string.ime_plugin_clock_alarm_set, call.plugin.displayName, shown)) }
         return JsonNull
     }
 
@@ -311,7 +322,7 @@ internal class PluginKeyboardServices(
             com.wasimaster.wmkeyboard.core.clock.ClockActions.startTimer(data, label, ms, now).second
         }
         val shown = android.text.format.DateUtils.formatElapsedTime(ms / 1000)
-        onMain { toast(context.getString(R.string.ime_plugin_clock_timer_set, call.plugin.displayName, shown)) }
+        onMain { toast(context.safeString(R.string.ime_plugin_clock_timer_set, call.plugin.displayName, shown)) }
         return JsonNull
     }
 
@@ -392,7 +403,10 @@ internal class PluginKeyboardServices(
 
     private fun moveCursor(ic: InputConnection, by: Int) {
         val extracted = ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0) ?: return
-        val at = (extracted.startOffset + extracted.selectionEnd + by).coerceAtLeast(0)
+        val steps = kotlin.math.abs(by).coerceAtMost(MAX_DELETE)
+        val beside = if (by < 0) ic.getTextBeforeCursor(steps * 2, 0) else ic.getTextAfterCursor(steps * 2, 0)
+        val chars = beside?.let { codePointChars(it, steps, fromEnd = by < 0) } ?: steps
+        val at = (extracted.startOffset + extracted.selectionEnd + if (by < 0) -chars else chars).coerceAtLeast(0)
         ic.setSelection(at, at)
     }
 
@@ -421,8 +435,10 @@ internal class PluginKeyboardServices(
 
     /**
      * One request, redirects followed by hand so each new host is checked
-     * against the plugin's list again. No cookies, the keyboard's own user
-     * agent, 1 MB at most, and a row in Network activity for each hop.
+     * against the plugin's list again. The keyboard's own user agent, 1 MB at
+     * most, and a row in Network activity for each hop. Cookies only for a
+     * server on the local network, and only while this session is open
+     * ([PluginCookieJar]): the script can neither set nor read them.
      */
     private fun http(call: PluginCall): JsonElement {
         val method = call.string("method")?.uppercase()?.takeIf { it in METHODS } ?: "GET"
@@ -431,7 +447,7 @@ internal class PluginKeyboardServices(
         var url = withParams(call.string("url").orEmpty(), call.args["params"] as? JsonObject)
         val headers = (call.args["headers"] as? JsonObject).orEmpty()
             .mapValues { (it.value as? JsonPrimitive)?.contentOrNull.orEmpty() }
-            .filterKeys { it.lowercase() !in FORBIDDEN_HEADERS }
+            .filterKeys { it.trim().lowercase() !in FORBIDDEN_HEADERS }
         val body = body(call)
         var currentMethod = method
         repeat(MAX_REDIRECTS + 1) {
@@ -449,6 +465,7 @@ internal class PluginKeyboardServices(
                 // ask each app to say who it is and how to contact it.
                 connection.setRequestProperty("User-Agent", "$USER_AGENT ${call.plugin.id}/${call.plugin.version} ($CONTACT)")
                 for ((k, v) in headers) connection.setRequestProperty(k, v)
+                call.cookies.header(url)?.let { connection.setRequestProperty("Cookie", it) }
                 if (body != null && currentMethod !in setOf("GET", "DELETE")) {
                     connection.doOutput = true
                     // The plugin's own type wins: a multipart form, a picture, XML.
@@ -459,9 +476,12 @@ internal class PluginKeyboardServices(
                     net.sent(body.first.size.toLong())
                 }
                 val status = connection.responseCode
+                call.cookies.accept(url, setCookies(connection))
                 val location = connection.getHeaderField("Location")
                 if (status in 300..399 && location != null) {
-                    url = URL(URL(url), location).toString()
+                    val next = URL(URL(url), location).toString()
+                    call.cookies.redirected(url, next)
+                    url = next
                     if (status == 303 || ((status == 301 || status == 302) && currentMethod == "POST")) currentMethod = "GET"
                     net.end()
                     return@repeat
@@ -470,6 +490,7 @@ internal class PluginKeyboardServices(
                 val bytes = stream?.use { readCapped(it, MAX_REPLY) } ?: ByteArray(0)
                 net.received(bytes.size.toLong())
                 net.end()
+                val hidden = if (call.cookies.hides(url)) COOKIE_REPLY_HEADERS else emptySet()
                 return buildJsonObject {
                     put("status", status)
                     put("reason", connection.responseMessage.orEmpty())
@@ -477,7 +498,9 @@ internal class PluginKeyboardServices(
                     put(
                         "headers",
                         buildJsonObject {
-                            for ((k, v) in connection.headerFields) if (k != null && v.isNotEmpty()) put(k, v.joinToString(", "))
+                            for ((k, v) in connection.headerFields) {
+                                if (k != null && v.isNotEmpty() && k.lowercase() !in hidden) put(k, v.joinToString(", "))
+                            }
                         },
                     )
                     put("text", if (binary) "" else bytes.decodeToString())
@@ -496,6 +519,12 @@ internal class PluginKeyboardServices(
         }
         throw PluginCallException("ConnectionError", "too many redirects")
     }
+
+    /** The reply's `Set-Cookie` lines, one for each cookie: joined, their dates' commas would split them. */
+    private fun setCookies(connection: HttpURLConnection): List<String> =
+        connection.headerFields.entries
+            .filter { (name, _) -> name.equals("Set-Cookie", ignoreCase = true) }
+            .flatMap { it.value }
 
     private class PluginTooLarge : IOException("too large")
 
@@ -629,6 +658,31 @@ internal class PluginKeyboardServices(
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         val chooser = Intent.createChooser(view, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         onMain { context.startActivity(chooser) }
+        return JsonNull
+    }
+
+    /**
+     * `share.open(url, ask=False)`: an http or https link straight to the app
+     * that handles it, no chooser. The interpreter lets this through only while
+     * the plugin answers the user's own tap, so a plugin can't open pages on
+     * its own; a saved link on the home network (http, an address) is allowed.
+     */
+    private fun visit(call: PluginCall): JsonElement {
+        val url = call.string("url").orEmpty().trim()
+        val uri = runCatching { java.net.URI(url) }.getOrNull()
+        val scheme = uri?.scheme?.lowercase()
+        if (uri == null || (scheme != "https" && scheme != "http") || uri.host.isNullOrEmpty() || uri.userInfo != null) {
+            throw PluginCallException("ValueError", "only http and https links can be opened")
+        }
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        onMain {
+            runCatching { context.startActivity(view) }.onFailure {
+                // Nothing claims the address: the chooser says so rather than nothing happening.
+                runCatching { context.startActivity(Intent.createChooser(view, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        }
         return JsonNull
     }
 
@@ -824,14 +878,26 @@ internal class PluginKeyboardServices(
      * Android's calendar permission, asked through the same screen the
      * Calendar tool uses the first time. Like the location, the call that
      * asks fails, and the next one works.
+     *
+     * Asked once a day per plugin and kind at most. A plugin that reads the
+     * calendar as it opens (Day Planner) otherwise brought the permission
+     * screen up on every open for someone using it without the calendar
+     * (Telegram 9940); now the call just fails until the user allows it in
+     * Settings, or a day has passed.
      */
-    private fun needCalendar(write: Boolean) {
+    private fun needCalendar(pluginId: String, write: Boolean) {
         val missing = when {
             !DeviceCalendar.canRead(context) -> CalendarPermissionActivity::class.java
             write && !DeviceCalendar.canWrite(context) -> CalendarWritePermissionActivity::class.java
             else -> return
         }
-        onMain { context.startActivity(Intent(context, missing).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        val key = pluginId + if (missing == CalendarPermissionActivity::class.java) "/read" else "/write"
+        val now = SystemClock.elapsedRealtime()
+        val ask = synchronized(calendarAsked) {
+            val last = calendarAsked[key]
+            (last == null || now - last > DAY_MS).also { if (it) calendarAsked[key] = now }
+        }
+        if (ask) onMain { context.startActivity(Intent(context, missing).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         throw PluginCallException(
             "PermissionError",
             if (write) "Android has not let the keyboard add calendar events yet: allow it, then try again"
@@ -844,7 +910,7 @@ internal class PluginKeyboardServices(
         val start = seconds(call, "start") ?: throw PluginCallException("ValueError", "calendar.events needs a start")
         val end = seconds(call, "end") ?: throw PluginCallException("ValueError", "calendar.events needs an end")
         if (end - start > MAX_CALENDAR_SPAN_S) throw PluginCallException("ValueError", "ask for at most 62 days of events at a time")
-        needCalendar(write = false)
+        needCalendar(call.plugin.id, write = false)
         if (end <= start) return JsonArray(emptyList())
         val events = DeviceCalendar.eventsBetween(context, (start * 1000).toLong(), (end * 1000).toLong())
             .sortedBy { if (it.allDay) localMidnightOf(it.begin) else it.begin }
@@ -865,8 +931,8 @@ internal class PluginKeyboardServices(
         )
     }
 
-    private fun calendars(): JsonElement {
-        needCalendar(write = false)
+    private fun calendars(call: PluginCall): JsonElement {
+        needCalendar(call.plugin.id, write = false)
         return JsonArray(
             DeviceCalendar.writableCalendars(context).map { c ->
                 buildJsonObject {
@@ -886,7 +952,7 @@ internal class PluginKeyboardServices(
         val start = seconds(call, "start") ?: throw PluginCallException("ValueError", "calendar.add needs a start")
         val end = seconds(call, "end") ?: throw PluginCallException("ValueError", "calendar.add needs an end")
         if (end < start) throw PluginCallException("ValueError", "an event cannot end before it starts")
-        needCalendar(write = true)
+        needCalendar(call.plugin.id, write = true)
         val writable = DeviceCalendar.writableCalendars(context)
         val asked = (call.args["calendar"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toLong()
         val calendar = if (asked != null) {
@@ -1183,13 +1249,20 @@ internal class PluginKeyboardServices(
     private fun JsonObject?.orEmpty(): JsonObject = this ?: JsonObject(emptyMap())
 
     companion object {
+        /** When each plugin last brought up the calendar permission screen, by `id/read` or `id/write`. */
+        private val calendarAsked = HashMap<String, Long>()
+
         private val METHODS = setOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")
         private val IMAGE_TYPES = setOf("image/png", "image/jpeg", "image/gif", "image/webp")
 
         /** Headers a plugin may not set: who the request is from, and how it is routed. */
-        private val FORBIDDEN_HEADERS = setOf("host", "cookie", "user-agent", "proxy-authorization", "connection", "content-length")
+        private val FORBIDDEN_HEADERS =
+            setOf("host", "cookie", "cookie2", "user-agent", "proxy-authorization", "connection", "content-length")
+
+        /** What a reply from the local network keeps from the script: its cookies are the jar's. */
+        private val COOKIE_REPLY_HEADERS = setOf("set-cookie", "set-cookie2")
         private const val USER_AGENT = "WMKeyboard-Plugin"
-        private const val CONTACT = "+https://wmkeyboard.pages.dev"
+        private val CONTACT: String get() = "+${Site.url()}"
         private const val MAX_REDIRECTS = 5
         private const val MAX_REPLY = 1024 * 1024
         private const val BUFFER = 8 * 1024

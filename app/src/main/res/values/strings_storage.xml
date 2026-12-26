@@ -67,15 +67,23 @@
     <string name="storage_rime_label">RIME schemas and learned words</string>
     <!-- One item in Word lists: what the Mozc engine learned from the user's picks. Mozc stays in Latin letters. -->
     <string name="storage_mozc_label">Mozc learned conversions</string>
+    <!-- One item in Word lists: the phrases the Chewing engine learned from the user's picks. Chewing stays in Latin letters. -->
+    <string name="storage_chewing_label">Chewing learned phrases</string>
     <string name="storage_wordlists_subtitle">Dictionaries you downloaded for prediction</string>
     <string name="storage_bundled_dicts_title">Built-in dictionaries</string>
     <string name="storage_bundled_dicts_subtitle">Unpacked from the app. They come back when you next type.</string>
     <string name="storage_emoji_dicts_title">Emoji words</string>
     <string name="storage_emoji_dicts_subtitle">Emoji search words in your languages</string>
+    <string name="storage_handwriting_models_title">Handwriting models</string>
+    <string name="storage_handwriting_models_subtitle">What the Handwriting tool reads your strokes with. A deleted model downloads again the next time you write in that script.</string>
     <string name="storage_voice_models_title">Voice models</string>
     <string name="storage_voice_models_subtitle">Speech recognition that runs on your device</string>
     <string name="storage_glide_models_title">Glide models</string>
     <string name="storage_glide_models_subtitle">FUTO Swipe, when it reads your glides</string>
+    <string name="storage_next_word_model_title">Next-word models</string>
+    <string name="storage_next_word_model_subtitle">What the Larger next-word model setting predicts with. Once deleted, download them again from that setting.</string>
+    <string name="storage_punct_model_title">Smart punctuation model</string>
+    <string name="storage_punct_model_subtitle">What the Smart punctuation key reads your sentence with. Once deleted, download it again from that setting.</string>
     <string name="storage_ai_models_title">AI models</string>
     <string name="storage_ai_models_subtitle">Language models that run on your device</string>
     <string name="storage_stickergen_title">Sticker generator</string>
@@ -95,6 +103,8 @@
     <string name="storage_play_modules_subtitle">Features the app fetched from the Play Store the first time you used them, such as voice typing, translation and on-device AI</string>
     <!-- Under a module the user removed: Play uninstalls it later, not at once. -->
     <string name="storage_play_module_removing">Play removes it later, usually within a day</string>
+    <string name="storage_help_pictures_title">Help pictures</string>
+    <string name="storage_help_pictures_subtitle">The pictures and clips shown above a setting\'s explanation, downloaded when you asked for them</string>
     <string name="storage_language_packs_title">Interface languages</string>
     <string name="storage_language_packs_subtitle">The app\'s menus and settings in languages other than English, downloaded when you picked them</string>
     <string name="storage_feature_libraries_subtitle">Native code that features such as voice typing, grammar checking, the scanner and on-device AI downloaded the first time you used them Press one to open the settings of the feature it belongs to.</string>
@@ -119,13 +129,17 @@
     <string name="storage_lib_ocr">Tesseract, for offline text scanning</string>
     <string name="storage_lib_rime">The RIME engine for Chinese</string>
     <string name="storage_lib_mozc">The Mozc engine for Japanese</string>
+    <string name="storage_lib_chewing">The Chewing engine for Zhuyin</string>
     <string name="storage_lib_langid">fastText and CLD3, which tell the Translate tool what language a text is in on builds without Google\'s</string>
     <string name="storage_lib_bergamot">Bergamot, the free on-device engine in the Translate tool</string>
     <string name="storage_lib_ct2">The NLLB engine in the Translate tool</string>
     <string name="storage_lib_zinnia">Offline handwriting for Chinese and Japanese</string>
+    <string name="storage_lib_lipi">vidyut-lipi, for Convert script on Indic text and Sanskrit written in another script</string>
     <string name="storage_lib_llama">On-device AI, for GGUF models</string>
     <string name="storage_lib_docscan">The built-in document scanner</string>
     <string name="storage_lib_zxing">The built-in QR code scanner</string>
+    <string name="storage_lib_skottie">The sticker template player</string>
+    <string name="storage_lib_numbat">Numbat, for sums with units, constants and dates in the calculator</string>
     <string name="storage_lib_imagegen">The sticker generator, and text scanning with PaddleOCR</string>
     <string name="storage_lib_npu">On-device AI on the phone\'s NPU</string>
     <string name="storage_lib_scanner">ML Kit\'s text and barcode readers, for the scanner tools</string>
@@ -263,8 +277,10 @@
     <!-- learned words -->
     <string name="storage_file_lexicon_label">Words the keyboard learned</string>
     <string name="storage_file_pending_learn_label">Words it is still counting</string>
+    <string name="storage_file_learning_buffer_label">Words waiting to be learned</string>
     <string name="storage_file_corrections_label">Corrections you accepted</string>
     <string name="storage_file_phonetic_picks_label">Phonetic words you picked</string>
+    <string name="storage_file_word_spellings_label">Words you capitalise in more than one way</string>
     <string name="storage_file_context_adapter_label">Context model record</string>
     <string name="storage_file_emoji_usage_label">Emoji you use most</string>
     <string name="storage_file_cjk_history_label">Chinese, Japanese and Cantonese picks</string>
@@ -283,6 +299,7 @@
     <!-- your own data -->
     <string name="storage_file_typing_stats_label">Your typing counts</string>
     <string name="storage_file_typing_stats_devices_label">Typing counts from your other devices</string>
+    <string name="storage_file_typing_stats_owner_label">Which device the typing counts are from</string>
     <string name="storage_file_clip_history_label">Clip history</string>
     <string name="storage_file_clip_images_label">Images you copied</string>
     <string name="storage_file_snippets_label">Saved phrases</string>
@@ -315,6 +332,8 @@
     <string name="storage_file_photo_device_label">Photo from your gallery</string>
     <string name="storage_file_photo_source_label">Photo from a search</string>
     <string name="storage_file_photo_pool_label">The list of saved photos</string>
+    <!-- #1417: the user's photo on the privacy shade -->
+    <string name="storage_file_privacy_shade_photo_label">Photo on the privacy shade</string>
 
     <!-- camera and scans -->
     <string name="storage_file_camera_shot_label">Photo you took</string>
@@ -366,6 +385,7 @@
     <string name="storage_file_smart_home_label">Smart home connections</string>
     <string name="storage_file_kdeconnect_label">KDE Connect pairings</string>
     <string name="storage_file_gif_collections_label">Your GIF collections</string>
+    <string name="storage_file_media_searches_label">Recent GIF and sticker searches</string>
     <string name="storage_file_send_history_label">What you sent and received</string>
     <string name="storage_file_clock_label">Your alarms, timers and clocks</string>
     <string name="storage_file_backup_staging_label">Backup being written</string>

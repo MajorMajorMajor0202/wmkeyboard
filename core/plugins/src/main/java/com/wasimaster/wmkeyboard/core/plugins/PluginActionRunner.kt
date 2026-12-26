@@ -129,7 +129,7 @@ class PluginActionRunner(
             !plugin.grants(PluginPermission.SelectedText) || plugin.actions.none { it.id == actionId } ->
                 PluginText.of(R.string.core_plugins_error_action_missing)
             store.script(pluginId) == null -> PluginText.of(R.string.core_plugins_error_script_missing)
-            !PythonNative.available -> PluginText.of(R.string.core_plugins_error_not_ready)
+            !PythonNative.available -> PythonNative.notReady()
             else -> null
         }
     }
@@ -138,7 +138,7 @@ class PluginActionRunner(
 
     @Suppress("TooGenericExceptionCaught")
     private fun execute(call: Call, script: String, input: String) {
-        val log = PluginLog(store.logFile(call.plugin.id))
+        val log = PluginLog(store.logFile(call.plugin.id), pluginId = call.plugin.id)
         val result = try {
             runPython(call, log, script, input)
         } catch (failure: Throwable) {
@@ -165,7 +165,7 @@ class PluginActionRunner(
                 modules = store.modules(plugin.id),
                 strings = store.strings(plugin.id),
             ),
-        ) ?: return PluginActionResult.Failed(PluginText.of(R.string.core_plugins_error_not_ready))
+        ) ?: return PluginActionResult.Failed(PythonNative.notReady())
         call.python = python
         // A cancel that came between the check in run() and the session existing.
         if (call.cancelled) python.cancel()
@@ -213,9 +213,10 @@ class PluginActionRunner(
             return PluginActionResult.Stopped(PluginText.of(reason.messageRes), disabled)
         }
         val text = error.message.take(MAX_ERROR)
-        log.add("error: ${text.ifEmpty { "the script failed" }}")
+        log.add("error: ${PluginRuntime.locatedText(text.ifEmpty { "the script failed" }, error.line, error.file)}")
+        PluginRuntime.tracebackLines(error).forEach(log::add)
         return PluginActionResult.Failed(
-            text.takeIf { it.isNotEmpty() }?.let { PluginText.Script(PluginRuntime.locatedText(it, error.line)) }
+            text.takeIf { it.isNotEmpty() }?.let { PluginText.Script(PluginRuntime.locatedText(it, error.line, error.file)) }
                 ?: PluginText.of(R.string.core_plugins_error_script_failed),
         )
     }

@@ -4,6 +4,9 @@ import com.wasimaster.wmkeyboard.core.clipboard.ClipEntities
 import com.wasimaster.wmkeyboard.core.clipboard.ClipEntityKind
 import com.wasimaster.wmkeyboard.core.notes.Note
 import com.wasimaster.wmkeyboard.core.selection.DateTimes
+import com.wasimaster.wmkeyboard.core.tools.CalendarSystems
+import com.wasimaster.wmkeyboard.core.tools.DatePhrases
+import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 
@@ -63,9 +66,12 @@ data class NoteHighlight(
  * which is why the AI features use it first and the model only for what
  * rules cannot do (a heading, a summary).
  *
- * Dates are found by shape here and read by [DateTimes], the parser the
- * selection bar's "Add to calendar" uses, so a date means the same thing in
- * both places. A phrase without a year, or a relative one ("tomorrow"),
+ * English dates are found by shape here and read by [DateTimes], the parser
+ * the selection bar's "Add to calendar" uses, so a date means the same thing
+ * in both places. Every other language's ("morgen", "২০শে নভেম্বর",
+ * "来週の金曜日") is read by [DatePhrases] from the phone's own ICU data, in
+ * the languages asked for and in that of any script the note is written in.
+ * A phrase without a year, or a relative one ("tomorrow"),
  * resolves against [find]'s `anchorMillis`: for a note, when it was last
  * edited, because "tomorrow" in a note written last week meant last week's
  * tomorrow.
@@ -81,6 +87,9 @@ object NoteHighlights {
     /** How far ahead of a date its deadline word may sit, in characters, on the same line. */
     private const val KEYWORD_REACH = 48
 
+    /** How far after a date phrase its clock time may start, in characters. */
+    private const val TIME_REACH = 24
+
     private const val MONTHS = "january|february|march|april|may|june|july|august|september|october|november|december|" +
         "jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec"
     private const val WEEKDAYS = "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
@@ -89,58 +98,75 @@ object NoteHighlights {
     /** A clock time that may follow a date: "at 5pm", ", 14:30". */
     private const val TIME_TAIL = """(?:,?\s*(?:at\s+|@\s*)?(?:\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}:\d{2}))?"""
 
-    private val DATE_SHAPES: List<Regex> = listOf(
-        // 2026-11-20
-        """(?<![\d/.-])\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?![\d/.-])""",
-        // 20/11/2026, 11-20-26
-        """(?<![\d/.-])\d{1,2}([/.\-])\d{1,2}\1(?:\d{4}|\d{2})(?![\d/.-])""",
-        // 20 Nov, 20th of November 2026
-        """(?<![\p{L}\d])\d{1,2}(?:st|nd|rd|th)?\s*(?:of\s+)?(?:$MONTHS)\.?(?![\p{L}])(?:,?\s+\d{4}(?!\d))?""",
-        // Nov 20, November 20th, 2026
-        """(?<![\p{L}])(?:$MONTHS)\.?\s+\d{1,2}(?:st|nd|rd|th)?(?![\d\p{L}])(?:,?\s+\d{4}(?!\d))?""",
-        // tomorrow, day after tomorrow, next week, next friday, this sat, friday
-        """(?<![\p{L}])(?:day after tomorrow|tomorrow|tonight|today|next week|next month|""" +
-            """(?:next|this|coming)\s+(?:$WEEKDAYS|$SHORT_WEEKDAYS)|(?:$WEEKDAYS))(?![\p{L}])""",
-    ).map { Regex(it + TIME_TAIL, RegexOption.IGNORE_CASE) }
+    // Built on first use: each compiled Regex holds native ICU sets for the
+    // life of the process, about 64 KB across this file's patterns.
+    private val DATE_SHAPES: List<Regex> by lazy {
+        listOf(
+            // 2026-11-20
+            """(?<![\d/.-])\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?![\d/.-])""",
+            // 20/11/2026, 11-20-26
+            """(?<![\d/.-])\d{1,2}([/.\-])\d{1,2}\1(?:\d{4}|\d{2})(?![\d/.-])""",
+            // 20 Nov, 20th of November 2026
+            """(?<![\p{L}\d])\d{1,2}(?:st|nd|rd|th)?\s*(?:of\s+)?(?:$MONTHS)\.?(?![\p{L}])(?:,?\s+\d{4}(?!\d))?""",
+            // Nov 20, November 20th, 2026
+            """(?<![\p{L}])(?:$MONTHS)\.?\s+\d{1,2}(?:st|nd|rd|th)?(?![\d\p{L}])(?:,?\s+\d{4}(?!\d))?""",
+            // tomorrow, day after tomorrow, next week, next friday, this sat, friday
+            """(?<![\p{L}])(?:day after tomorrow|tomorrow|tonight|today|next week|next month|""" +
+                """(?:next|this|coming)\s+(?:$WEEKDAYS|$SHORT_WEEKDAYS)|(?:$WEEKDAYS))(?![\p{L}])""",
+        ).map { Regex(it + TIME_TAIL, RegexOption.IGNORE_CASE) } +
+            // ২০/১১/২০২৬: DateTimes reads the digits of any script, but the
+            // shapes above only find ASCII ones. Bengali's words are DatePhrases'.
+            Regex("""(?<![\d০-৯/.-])[০-৯]{1,2}([/.\-])[০-৯]{1,2}\1(?:[০-৯]{4}|[০-৯]{2})(?![\d০-৯/.-])""")
+    }
+
+    /** A clock time right after a phrase [DatePhrases] found: "morgen 14:30", "আগামীকাল at 5pm". */
+    private val TIME_AFTER by lazy { Regex("^$TIME_TAIL", RegexOption.IGNORE_CASE) }
 
     /**
      * The words that make a date a deadline, read on the date's own line
      * before it. "by" and "before" are deliberately in: "pay by Friday" is
      * the commonest deadline there is.
      */
-    private val DEADLINE_WORDS = Regex(
-        """(?<![\p{L}])(?:due|deadline|deadlines|submit|submission|submissions|apply|application|applications|""" +
-            """last date|last day|closing date|closes|close|closing|expires|expire|expiry|expiring|renew|renewal|""" +
-            """pay|payment|by|before|until|till|no later than|ends|ending|cutoff|cut-off|register|registration)(?![\p{L}])""" +
-            """|শেষ তারিখ|জমা|মেয়াদ""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val DEADLINE_WORDS by lazy {
+        Regex(
+            """(?<![\p{L}])(?:due|deadline|deadlines|submit|submission|submissions|apply|application|applications|""" +
+                """last date|last day|closing date|closes|close|closing|expires|expire|expiry|expiring|renew|renewal|""" +
+                """pay|payment|by|before|until|till|no later than|ends|ending|cutoff|cut-off|register|registration)(?![\p{L}])""" +
+                """|শেষ তারিখ|জমা|মেয়াদ""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     /** Words that make every date on their line a birthday or an anniversary. */
-    private val BIRTHDAY_WORDS = Regex(
-        """(?<![\p{L}])(?:birthday|birthdays|bday|b'day|b-day|anniversary|born on|dob|date of birth)(?![\p{L}])""" +
-            """|জন্মদিন|বার্ষিকী|জন্ম তারিখ""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val BIRTHDAY_WORDS by lazy {
+        Regex(
+            """(?<![\p{L}])(?:birthday|birthdays|bday|b'day|b-day|anniversary|born on|dob|date of birth)(?![\p{L}])""" +
+                """|জন্মদিন|বার্ষিকী|জন্ম তারিখ""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     private const val CURRENCY_CODES = "usd|eur|gbp|inr|bdt|pkr|npr|lkr|jpy|cny|rmb|aud|cad|chf|sgd|aed|sar|myr|idr|php|thb|krw|try|rub|ngn|zar|brl|mxn"
     private const val CURRENCY_WORDS = "dollars|dollar|euros|euro|pounds|pound|rupees|rupee|taka|tk|yen|yuan|riyal|ringgit|baht|won|lira|rand|naira|pesos|peso"
 
-    private val AMOUNT = Regex(
-        // £12, $1,200.50, ৳ 500, Rs. 300, USD 40, 2.5k
-        """(?:[$€£¥₹৳₽₩₺₦₱]|(?<![\p{L}])(?:$CURRENCY_CODES|rs\.?|tk\.?)\s?)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|m|bn|million|billion|lakh|lakhs|crore|crores)(?![\p{L}]))?""" +
-            // 40 USD, 1,200 taka, 300 rupees
-            """|(?<![\d.,\p{L}])\d[\d,]*(?:\.\d+)?\s?(?:$CURRENCY_CODES|$CURRENCY_WORDS)(?![\p{L}])""" +
-            // 500 টাকা
-            """|(?<![\d.,])[\d০-৯][\d০-৯,]*(?:\.[\d০-৯]+)?\s?টাকা""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val AMOUNT by lazy {
+        Regex(
+            // £12, $1,200.50, ৳ 500, Rs. 300, USD 40, 2.5k
+            """(?:[$€£¥₹৳₽₩₺₦₱]|(?<![\p{L}])(?:$CURRENCY_CODES|rs\.?|tk\.?)\s?)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|m|bn|million|billion|lakh|lakhs|crore|crores)(?![\p{L}]))?""" +
+                // 40 USD, 1,200 taka, 300 rupees
+                """|(?<![\d.,\p{L}])\d[\d,]*(?:\.\d+)?\s?(?:$CURRENCY_CODES|$CURRENCY_WORDS)(?![\p{L}])""" +
+                // 500 টাকা
+                """|(?<![\d.,])[\d০-৯][\d০-৯,]*(?:\.[\d০-৯]+)?\s?টাকা""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     /**
      * Every highlight in [text], de-duplicated, ordered by [NoteHighlightKind]
      * then by where it sits, at most [limit]. Dates resolve against
      * [anchorMillis] in [zone]; numeric dates like `04/05/2026` are read in
-     * [locale]'s order.
+     * [locale]'s order, and date words in [languages] (locale tags) as well
+     * as English and the language of the note's script.
      */
     fun find(
         text: String,
@@ -148,8 +174,13 @@ object NoteHighlights {
         zone: TimeZone = TimeZone.getDefault(),
         locale: Locale = Locale.getDefault(),
         limit: Int = MAX_HIGHLIGHTS,
+        languages: List<String> = listOf(locale.toLanguageTag()),
     ): List<NoteHighlight> {
-        val scanned = if (text.length > MAX_SCANNED_CHARS) text.substring(0, MAX_SCANNED_CHARS) else text
+        // The rich editor's tags (#1586) as spaces: `#e53935` is no amount and
+        // `font-size:2em` no date, and every offset still points at its word.
+        val scanned = com.wasimaster.wmkeyboard.core.notes.rich.NoteMarkup.blank(
+            if (text.length > MAX_SCANNED_CHARS) text.substring(0, MAX_SCANNED_CHARS) else text,
+        )
         if (scanned.isBlank()) return emptyList()
         val claimed = ArrayList<IntRange>()
         val found = ArrayList<NoteHighlight>()
@@ -169,12 +200,12 @@ object NoteHighlights {
                 ClipEntityKind.EMAIL -> NoteHighlightKind.EMAIL
                 ClipEntityKind.PLACE -> NoteHighlightKind.PLACE
                 // A note is not where codes arrive; a six-digit number there is an order or a room.
-                ClipEntityKind.OTP, ClipEntityKind.PHONE -> continue
+                ClipEntityKind.OTP, ClipEntityKind.PHONE, ClipEntityKind.CUSTOM -> continue
             }
             claim(NoteHighlight(kind, entity.value, entity.start, entity.end, lineAt(scanned, entity.start)))
         }
 
-        for (date in dates(scanned, anchorMillis, zone, locale)) {
+        for (date in dates(scanned, anchorMillis, zone, locale, languages)) {
             if (free(date.start, date.end)) claim(date)
         }
 
@@ -198,7 +229,13 @@ object NoteHighlights {
     }
 
     /** The dated highlights of [text]; what [find] uses, and what a reminder needs. */
-    internal fun dates(text: String, anchorMillis: Long, zone: TimeZone, locale: Locale): List<NoteHighlight> {
+    internal fun dates(
+        text: String,
+        anchorMillis: Long,
+        zone: TimeZone,
+        locale: Locale,
+        languages: List<String> = listOf(locale.toLanguageTag()),
+    ): List<NoteHighlight> {
         val spans = ArrayList<NoteHighlight>()
         for (shape in DATE_SHAPES) {
             for (match in shape.findAll(text)) {
@@ -209,26 +246,81 @@ object NoteHighlights {
                 if (raw.length > DateTimes.MAX_LENGTH) continue
                 val hit = DateTimes.parse(raw, anchorMillis, zone, locale) ?: continue
                 if (!hit.hasDate) continue
-                val line = lineAt(text, start)
-                val lineStart = text.lastIndexOf('\n', start - 1) + 1
-                val kind = when {
-                    BIRTHDAY_WORDS.containsMatchIn(lineText(text, start)) -> NoteHighlightKind.BIRTHDAY
-                    deadlineBefore(text, lineStart, start) -> NoteHighlightKind.DEADLINE
-                    else -> NoteHighlightKind.DATE
-                }
                 spans += NoteHighlight(
-                    kind = kind,
+                    kind = kindAt(text, start),
                     text = raw,
                     start = start,
                     end = end,
-                    line = line,
+                    line = lineAt(text, start),
                     whenMillis = hit.startMillis,
                     hasTime = hit.hasTime,
                     zoneId = hit.zoneId,
                 )
             }
         }
+        for (phrase in phrases(text, anchorMillis, zone, locale, languages)) {
+            if (spans.none { phrase.start < it.end && it.start < phrase.end }) spans += phrase
+        }
         return spans.sortedBy { it.start }
+    }
+
+    /**
+     * The dates [DatePhrases] reads in [languages] and the note's scripts,
+     * each with a clock time when one follows it.
+     */
+    private fun phrases(
+        text: String,
+        anchorMillis: Long,
+        zone: TimeZone,
+        locale: Locale,
+        languages: List<String>,
+    ): List<NoteHighlight> {
+        val anchor = Calendar.getInstance(zone).apply { timeInMillis = anchorMillis }
+        val anchorJdn = CalendarSystems.gregorianToJdn(
+            anchor.get(Calendar.YEAR), anchor.get(Calendar.MONTH) + 1, anchor.get(Calendar.DAY_OF_MONTH),
+        )
+        return DatePhrases.findAll(text, anchorJdn, languages).mapNotNull { match ->
+            if (match.end - match.start > DateTimes.MAX_LENGTH) return@mapNotNull null
+            val date = CalendarSystems.jdnToGregorian(match.jdn)
+            val day = Calendar.getInstance(zone).apply {
+                clear()
+                set(date.year, date.month - 1, date.day, 0, 0, 0)
+            }
+            var end = match.end
+            var hasTime = false
+            TIME_AFTER.find(text.substring(end, minOf(text.length, end + TIME_REACH)))
+                ?.takeIf { it.value.isNotBlank() }
+                ?.let { time ->
+                    val clock = time.value.trim().trimStart(',', '@').trim().removePrefix("at ").trim()
+                    val hit = DateTimes.parse(clock, anchorMillis, zone, locale) ?: return@let
+                    if (hit.hasDate || !hit.hasTime) return@let
+                    val at = Calendar.getInstance(zone).apply { timeInMillis = hit.startMillis }
+                    day.set(Calendar.HOUR_OF_DAY, at.get(Calendar.HOUR_OF_DAY))
+                    day.set(Calendar.MINUTE, at.get(Calendar.MINUTE))
+                    hasTime = true
+                    end += time.value.trimEnd().length
+                }
+            NoteHighlight(
+                kind = kindAt(text, match.start),
+                text = text.substring(match.start, end),
+                start = match.start,
+                end = end,
+                line = lineAt(text, match.start),
+                whenMillis = day.timeInMillis,
+                hasTime = hasTime,
+                zoneId = zone.id,
+            )
+        }
+    }
+
+    /** Birthday, deadline or plain date, by the words on the line around [start]. */
+    private fun kindAt(text: String, start: Int): NoteHighlightKind {
+        val lineStart = text.lastIndexOf('\n', start - 1) + 1
+        return when {
+            BIRTHDAY_WORDS.containsMatchIn(lineText(text, start)) -> NoteHighlightKind.BIRTHDAY
+            deadlineBefore(text, lineStart, start) -> NoteHighlightKind.DEADLINE
+            else -> NoteHighlightKind.DATE
+        }
     }
 
     /** Whether a deadline word sits on the line before [start], close enough to be about this date. */

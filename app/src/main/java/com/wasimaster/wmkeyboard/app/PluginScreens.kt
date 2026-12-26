@@ -1,5 +1,10 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.requireOutputStream
+import androidx.activity.compose.BackHandler
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -7,28 +12,28 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.ArrowForward
-import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Block
-import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.CheckCircle
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Autorenew
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Code
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Preview
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.DeleteSweep
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Handyman
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.MoreVert
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PowerSettingsNew
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Public
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Settings
-import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ToggleOn
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Widgets
 import com.wasimaster.wmkeyboard.core.settings.PluginToolPlace
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.settings.providerChain
 import com.wasimaster.wmkeyboard.core.settings.pluginToolPlaceIn
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.ime.ui.PluginIcon
 import com.wasimaster.wmkeyboard.ime.ui.toolColor
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,13 +50,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.addons.AddonType
 import com.wasimaster.wmkeyboard.core.plugins.PluginFile
 import com.wasimaster.wmkeyboard.core.plugins.PluginImportResult
+import com.wasimaster.wmkeyboard.core.plugins.PluginDevMode
 import com.wasimaster.wmkeyboard.core.plugins.PluginLog
 import com.wasimaster.wmkeyboard.core.plugins.PluginManifestResult
 import com.wasimaster.wmkeyboard.core.plugins.ParkedPlugin
@@ -109,17 +114,99 @@ internal fun PluginsScreen(repository: SettingsRepository, settings: LiveSetting
     // Where each plugin is a tool, from the global lists (a mode's own order
     // only decides where it sits).
     val toolLists = settings.watch { Triple(it.toolbarTools, it.toolboxOrder, it.toolbox.folders) }
-    val toolPlaces = { id: String -> pluginToolPlaceIn(toolLists.first, toolLists.second, toolLists.third, id) }
+    val secondRow = settings.watch { it.toolbarBehavior.secondRowTools }
+    val toolPlaces = { id: String -> pluginToolPlaceIn(toolLists.first, toolLists.second, toolLists.third, id, secondRow) }
     var uninstalling by remember { mutableStateOf<InstalledPlugin?>(null) }
     val retired = remember(revision) { store.retiredNames() }
     val parked = remember(revision) { store.parked() }
     var importMessage by remember { mutableStateOf<String?>(null) }
-    var pending by remember { mutableStateOf<Uri?>(null) }
     val scope = rememberCoroutineScope()
 
+    // Several plugins in one zip (the pick bar's export): each is shown its
+    // own disclosure in turn, from a copy in the cache.
+    val installs = remember { PluginInstallQueue<Uri>() }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
-    ) { uri -> pending = uri }
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val parts = withContext(Dispatchers.IO) { unbundlePlugins(context, uri) }
+            installs.start(parts ?: listOf(uri))
+        }
+    }
+
+    // A long press on a plugin starts picking, as in the other lists of
+    // things the user installs: taps then tick plugins, and the dock exports
+    // or uninstalls every ticked one at once. The ⋮ keeps the row's menu.
+    var pickedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmBulkUninstall by remember { mutableStateOf(false) }
+    val livePicked = plugins.filter { it.id in pickedIds }
+    val picking = livePicked.isNotEmpty() && enabled
+    var pendingBulkExport by remember { mutableStateOf<List<InstalledPlugin>?>(null) }
+    val bulkExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(PackBundle.MIME_TYPE),
+    ) { uri ->
+        val picked = pendingBulkExport
+        pendingBulkExport = null
+        if (uri == null || picked == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val failed = withContext(Dispatchers.IO) {
+                val failed = ArrayList<String>()
+                runCatching {
+                    context.contentResolver.requireOutputStream(uri).use { out ->
+                        PackBundle.write(
+                            out,
+                            picked.map { plugin ->
+                                val name = "${plugin.displayName.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().ifBlank { plugin.id }}.${PluginFile.FILE_EXTENSION}"
+                                name to { stream: java.io.OutputStream -> if (!store.export(plugin.id, stream)) failed += plugin.displayName }
+                            },
+                        )
+                    }
+                }.onFailure { failed += picked.map { it.displayName } }
+                failed
+            }
+            pickedIds = emptySet()
+            importMessage = if (failed.isEmpty()) {
+                context.resources.safeQuantityString(R.plurals.plugins_exported_count, picked.size, picked.size)
+            } else {
+                context.safeString(R.string.plugins_export_failed, failed.joinToString(", "))
+            }
+        }
+    }
+    BackHandler(enabled = picking) { pickedIds = emptySet() }
+    if (picking) {
+        RegisterDock {
+            PickBar(
+                count = livePicked.size,
+                allPicked = livePicked.size == plugins.size,
+                onClear = { pickedIds = emptySet() },
+                onSelectAll = { pickedIds = plugins.mapTo(HashSet()) { it.id } },
+                onExport = {
+                    pendingBulkExport = livePicked
+                    bulkExportLauncher.launch(PackBundle.fileName("plugins"))
+                },
+                onDelete = { confirmBulkUninstall = true },
+            )
+        }
+    }
+    if (confirmBulkUninstall && picking) {
+        val count = livePicked.size
+        AlertDialog(
+            onDismissRequest = { confirmBulkUninstall = false },
+            title = { Text(pluralStringResource(R.plurals.plugins_uninstall_many_title, count, count)) },
+            text = { Text(stringResource(R.string.plugins_uninstall_confirm_body)) },
+            confirmButton = {
+                TextButton({
+                    confirmBulkUninstall = false
+                    val doomed = livePicked
+                    pickedIds = emptySet()
+                    scope.launch { for (plugin in doomed) repository.removePluginTool(plugin.id) }
+                    for (plugin in doomed) store.delete(plugin.id)
+                }) { Text(stringResource(CommonR.string.common_uninstall)) }
+            },
+            dismissButton = { TextButton({ confirmBulkUninstall = false }) { Text(stringResource(CommonR.string.common_cancel)) } },
+        )
+    }
 
     // No scroller of its own: SettingsScreen already wraps this content in a
     // Column(verticalScroll), and a scrollable inside a scrollable is measured
@@ -195,26 +282,13 @@ internal fun PluginsScreen(repository: SettingsRepository, settings: LiveSetting
         )
     }
 
-    PluginFactsGroups()
-
-    // Outside the master switch on purpose: writing and previewing a plugin runs
-    // nothing in the keyboard, and a plugin can be written before plugins are on.
-    SettingsGroup(stringResource(R.string.plugin_ide_group_title), level = SettingLevel.ADVANCED) {
-        item {
-            WmRow(
-                title = stringResource(R.string.plugin_ide_entry_title),
-                icon = SettingsRowIcons[R.string.plugin_ide_entry_title],
-                subtitle = stringResource(R.string.plugin_ide_entry_subtitle_python),
-                trailing = { Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null) },
-                onClick = { onNavigate("plugin_ide") },
-            )
-        }
-    }
-
     // Outside the master switch: the Lua plugins went whether or not plugins
     // are on now, and their data is the user's either way.
     if (retired.isNotEmpty() || parked.isNotEmpty()) RetiredPluginsGroup(store, retired, parked)
 
+    // The user's own plugins come straight after the switches (#1676): this
+    // screen is where they are managed, and the list of what a plugin can do
+    // is reference, closed below them.
     if (enabled) {
         SettingsGroup(stringResource(R.string.plugins_installed_title)) {
             if (plugins.isEmpty()) {
@@ -248,6 +322,9 @@ internal fun PluginsScreen(repository: SettingsRepository, settings: LiveSetting
                                 onPlace = { place -> scope.launch { repository.setPluginToolPlace(plugin.id, place) } },
                                 onNavigate = onNavigate,
                                 onUninstall = { uninstalling = plugin },
+                                picking = picking,
+                                picked = plugin.id in pickedIds,
+                                onPick = { pickedIds = pickedIds.toggled(plugin.id) },
                             )
                         }
                     }
@@ -259,7 +336,7 @@ internal fun PluginsScreen(repository: SettingsRepository, settings: LiveSetting
             stringResource(R.string.plugins_add_title),
             info = stringResource(R.string.plugins_install_repo_info),
         ) {
-            item { AddonStoreRow(AddonType.Plugin, onNavigate) }
+            item(visible = !OfflineBuild.isThisBuild, waitsOnSetting = false) { AddonStoreRow(AddonType.Plugin, onNavigate) }
             item {
                 WmRow(
                     title = stringResource(R.string.plugins_install_file_title),
@@ -271,18 +348,35 @@ internal fun PluginsScreen(repository: SettingsRepository, settings: LiveSetting
         }
     }
 
+    PluginFactsCard()
+
+    // Outside the master switch on purpose: writing and previewing a plugin runs
+    // nothing in the keyboard, and a plugin can be written before plugins are on.
+    SettingsGroup(stringResource(R.string.plugin_ide_group_title), level = SettingLevel.ADVANCED) {
+        item {
+            WmRow(
+                title = stringResource(R.string.plugin_ide_entry_title),
+                icon = SettingsRowIcons[R.string.plugin_ide_entry_title],
+                subtitle = stringResource(R.string.plugin_ide_entry_subtitle_python),
+                trailing = { Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null) },
+                onClick = { onNavigate("plugin_ide") },
+            )
+        }
+    }
+
+    PluginDeveloperModeGroup()
+
     // The same disclosure the file-manager path shows: what the plugin says it
     // is and what it may do, before a line of its code is on the device.
-    pending?.let { uri ->
-        PluginInstallDialog(
-            uri = uri,
-            onDismiss = { pending = null },
-            onDone = { message ->
-                pending = null
-                importMessage = message
-            },
-            scope = scope,
-        )
+    installs.current?.let { request ->
+        key(request) {
+            PluginInstallDialog(
+                uri = request.file,
+                onDismiss = { installs.finish(request) },
+                onDone = { message -> if (installs.finish(request)) importMessage = message },
+                scope = scope,
+            )
+        }
     }
 
     uninstalling?.let { plugin ->
@@ -305,6 +399,55 @@ internal fun PluginsScreen(repository: SettingsRepository, settings: LiveSetting
             confirmButton = {
                 TextButton({ importMessage = null }) { Text(stringResource(CommonR.string.common_ok)) }
             },
+        )
+    }
+}
+
+/**
+ * Plugin developer mode: while on, `wmpy` on a computer connected over adb
+ * installs and updates plugins without the confirmation screen, and plugin
+ * logs go to the system log ([PluginDevMode], [com.wasimaster.wmkeyboard.core.plugins.PluginDevProvider]).
+ *
+ * Outside the master switch, so a mode left on stays in view to be turned
+ * off even after plugins are. Turning it on asks first; turning it off does not.
+ */
+@Composable
+private fun PluginDeveloperModeGroup() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(PluginDevMode.isOn(context)) }
+    var confirm by remember { mutableStateOf(false) }
+    SettingsGroup(stringResource(R.string.plugin_dev_group_title), level = SettingLevel.STANDARD) {
+        item {
+            ToggleSetting(
+                R.string.plugin_dev_mode_title,
+                stringResource(if (on) R.string.plugin_dev_mode_subtitle_on else R.string.plugin_dev_mode_subtitle_off),
+                on,
+                info = stringResource(R.string.plugin_dev_mode_info),
+                icon = Icons.Outlined.Code,
+                default = false,
+            ) { wanted ->
+                if (wanted) {
+                    confirm = true
+                } else {
+                    PluginDevMode.setOn(context, false)
+                    on = false
+                }
+            }
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(stringResource(R.string.plugin_dev_mode_confirm_title)) },
+            text = { Text(stringResource(R.string.plugin_dev_mode_info)) },
+            confirmButton = {
+                TextButton({
+                    PluginDevMode.setOn(context, true)
+                    on = true
+                    confirm = false
+                }) { Text(stringResource(R.string.plugin_dev_mode_confirm_button)) }
+            },
+            dismissButton = { TextButton({ confirm = false }) { Text(stringResource(CommonR.string.common_cancel)) } },
         )
     }
 }
@@ -378,64 +521,10 @@ internal fun pluginCombinationWarning(
 ): String? {
     if (!PluginPermission.combinationRisk(permissions)) return null
     return if (PluginPermission.Network in permissions && hosts.isNotEmpty()) {
-        context.getString(com.wasimaster.wmkeyboard.plugins.R.string.core_plugins_permission_combination_warning, hosts.joinToString(", "))
+        context.safeString(com.wasimaster.wmkeyboard.plugins.R.string.core_plugins_permission_combination_warning, hosts.joinToString(", "))
     } else {
         context.getString(com.wasimaster.wmkeyboard.plugins.R.string.core_plugins_permission_combination_ai_warning)
     }
-}
-
-/**
- * What a plugin can and cannot do, built from [PluginPermission.all] so the
- * list cannot drift from what the sandbox enforces: what every plugin may do,
- * what one may do if it lists it before install, what waits for the user's
- * switch, and what none may do whatever it lists.
- */
-@Composable
-private fun PluginFactsGroups() {
-    val listed = PluginPermission.all.filter { !it.isRisky }
-    val risky = PluginPermission.all.filter { it.isRisky }
-    val yes = MaterialTheme.colorScheme.primary
-    SettingsGroup(
-        stringResource(R.string.plugins_facts_title),
-        info = stringResource(R.string.plugins_facts_info_v5),
-        level = SettingLevel.STANDARD,
-    ) {
-        item { PluginFact(stringResource(R.string.plugins_fact_always_panel), Icons.Outlined.CheckCircle, yes) }
-        item { PluginFact(stringResource(R.string.plugins_fact_always_tile), Icons.Outlined.CheckCircle, yes) }
-    }
-    SettingsGroup(stringResource(R.string.plugins_facts_listed_title), level = SettingLevel.STANDARD) {
-        for (permission in listed) {
-            item(key = "fact:${permission.wire}") { PluginFact(stringResource(permission.labelRes), Icons.Outlined.CheckCircle, yes) }
-        }
-    }
-    SettingsGroup(stringResource(R.string.plugins_facts_granted_title), level = SettingLevel.STANDARD) {
-        for (permission in risky) {
-            item(key = "fact:${permission.wire}") {
-                PluginFact(stringResource(permission.labelRes), Icons.Outlined.ToggleOn, MaterialTheme.colorScheme.tertiary)
-            }
-        }
-    }
-    SettingsGroup(stringResource(R.string.plugins_facts_never_title), level = SettingLevel.STANDARD) {
-        for (res in NeverFacts) {
-            item(key = "never:$res") { PluginFact(stringResource(res), Icons.Outlined.Block, MaterialTheme.colorScheme.error) }
-        }
-    }
-}
-
-private val NeverFacts = listOf(
-    R.string.plugins_fact_never_typing,
-    R.string.plugins_fact_never_watch,
-    R.string.plugins_fact_never_private,
-    R.string.plugins_fact_never_background,
-    R.string.plugins_fact_never_code,
-)
-
-@Composable
-private fun PluginFact(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color) {
-    WmRow(
-        title = text,
-        leading = { Icon(icon, contentDescription = null, tint = tint) },
-    )
 }
 
 /**
@@ -452,6 +541,9 @@ private fun PluginListRow(
     onPlace: (PluginToolPlace) -> Unit,
     onNavigate: (String) -> Unit,
     onUninstall: () -> Unit,
+    picking: Boolean = false,
+    picked: Boolean = false,
+    onPick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val store = remember { PluginStore.get(context) }
@@ -475,15 +567,21 @@ private fun PluginListRow(
             title = plugin.displayName,
             subtitle = subtitle,
             // The icon its tool wears on the toolbar and in the toolbox.
-            leading = { PluginIcon(plugin, tint = plugin.toolColor ?: MaterialTheme.colorScheme.onSurfaceVariant) },
-            swipeActions = swipes,
+            leading = {
+                if (picking) {
+                    androidx.compose.material3.Checkbox(checked = picked, onCheckedChange = null)
+                } else {
+                    PluginIcon(plugin, tint = plugin.toolColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            swipeActions = if (picking) emptyList() else swipes,
             trailing = {
                 IconButton(onClick = { menu = true }) {
                     Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(ImeR.string.ime_plugin_more, plugin.displayName))
                 }
             },
-            onLongClick = { menu = true },
-            onClick = { onNavigate(pluginRoute(plugin.id)) },
+            onLongClick = onPick ?: { menu = true },
+            onClick = if (picking && onPick != null) onPick else ({ onNavigate(pluginRoute(plugin.id)) }),
         )
         androidx.compose.material3.DropdownMenu(
             expanded = menu,
@@ -531,7 +629,7 @@ private suspend fun openPluginCode(context: android.content.Context, store: Plug
     if (draftId != null) {
         onNavigate("plugin_ide/$draftId")
     } else {
-        android.widget.Toast.makeText(context, context.getString(R.string.plugin_ide_edit_error), android.widget.Toast.LENGTH_LONG).show()
+        com.wasimaster.wmkeyboard.core.util.AppToast.makeText(context, context.getString(R.string.plugin_ide_edit_error), com.wasimaster.wmkeyboard.core.util.AppToast.LENGTH_LONG).show()
     }
 }
 
@@ -545,6 +643,98 @@ private fun UninstallPluginDialog(plugin: InstalledPlugin, onDismiss: () -> Unit
         dismissButton = { TextButton(onDismiss) { Text(stringResource(CommonR.string.common_cancel)) } },
     )
 }
+
+/**
+ * The provider lists this plugin can answer for. Each row says whether its
+ * list has it, and a tap adds it at the end: never added by itself, since a
+ * row sends what the list asks (a search, a word, a clip) to the plugin.
+ */
+@Composable
+private fun PluginProvidersGroup(plugin: InstalledPlugin, repository: SettingsRepository, settings: LiveSettings) {
+    val scope = rememberCoroutineScope()
+    SettingsGroup(stringResource(R.string.plugins_providers_title), info = stringResource(R.string.plugins_providers_info)) {
+        for (provider in plugin.providers) {
+            val tool = com.wasimaster.wmkeyboard.core.providers.ProviderTool.entries.firstOrNull { it.id == provider.tool } ?: continue
+            val key = com.wasimaster.wmkeyboard.core.plugins.PluginProviderRef.keyOf(plugin.id, provider.key)
+            item(key = "provider:$key") {
+                val listed = settings.watch { it.providerChain(tool).has(key) }
+                val list = stringResource(tool.labelRes)
+                WmRow(
+                    title = provider.name.ifBlank { plugin.displayName },
+                    subtitle = if (listed) {
+                        stringResource(R.string.plugins_providers_listed, list)
+                    } else {
+                        stringResource(R.string.plugins_providers_add, list)
+                    },
+                    icon = providerIcon(com.wasimaster.wmkeyboard.core.providers.ProviderTypes.PLUGIN),
+                    onClick = if (listed) {
+                        null
+                    } else {
+                        {
+                            scope.launch {
+                                repository.saveProviders(
+                                    com.wasimaster.wmkeyboard.core.settings.ProviderEdits.addEntry(
+                                        settings.value,
+                                        tool,
+                                        com.wasimaster.wmkeyboard.core.providers.PluginProviders.entry(key),
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The file types this plugin shows in the keyboard's file manager, and the
+ * ones it colours. Nothing to switch: a preview is offered as a "View with"
+ * chip on a file of its type, and a grammar colours that type's text.
+ */
+@Composable
+private fun PluginFileTypesGroup(plugin: InstalledPlugin) {
+    fun types(extensions: List<String>, names: List<String>, mimes: List<String> = emptyList()): String =
+        (extensions.map { ".$it" } + names + mimes).take(MAX_LISTED_TYPES).joinToString(", ") +
+            if (extensions.size + names.size + mimes.size > MAX_LISTED_TYPES) " …" else ""
+    SettingsGroup(stringResource(R.string.plugins_file_types_title), info = stringResource(R.string.plugins_file_types_info)) {
+        for (preview in plugin.previews) {
+            item(key = "preview:${preview.id}") {
+                val kinds = types(preview.extensions, preview.names, preview.mimes)
+                WmRow(
+                    title = preview.name.ifBlank { plugin.displayName },
+                    subtitle = if (preview.thumbnails) {
+                        stringResource(R.string.plugins_file_types_preview_thumbnails, kinds)
+                    } else {
+                        stringResource(R.string.plugins_file_types_preview, kinds)
+                    },
+                    icon = Icons.Outlined.Preview,
+                )
+            }
+        }
+        for (syntax in plugin.syntax) {
+            item(key = "syntax:${syntax.id}") {
+                WmRow(
+                    title = syntax.name.ifBlank { syntax.id },
+                    subtitle = stringResource(R.string.plugins_file_types_syntax, types(syntax.extensions, syntax.names)),
+                    icon = Icons.Outlined.Code,
+                )
+            }
+        }
+        for (converter in plugin.providers.filter(com.wasimaster.wmkeyboard.core.plugins.PluginConverters::isConverter)) {
+            item(key = "convert:${converter.providerId}") {
+                WmRow(
+                    title = converter.name.ifBlank { plugin.displayName },
+                    subtitle = stringResource(R.string.plugins_file_types_convert, types(converter.extensions, emptyList(), converter.mimes), converter.to),
+                    icon = Icons.Outlined.Autorenew,
+                )
+            }
+        }
+    }
+}
+
+private const val MAX_LISTED_TYPES = 12
 
 /** One plugin: what it may do, what it has stored, its log, and how to remove it. */
 @Composable
@@ -561,8 +751,13 @@ internal fun PluginDetailScreen(
     val plugin = remember(revision) { store.plugin(pluginId) }
     var refresh by remember { mutableIntStateOf(0) }
     var confirmUninstall by remember { mutableStateOf(false) }
+    var publishing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val place = settings.watch { pluginToolPlaceIn(it.toolbarTools, it.toolboxOrder, it.toolbox.folders, pluginId) }
+    val place = settings.watch {
+        pluginToolPlaceIn(it.toolbarTools, it.toolboxOrder, it.toolbox.folders, pluginId, it.toolbarBehavior.secondRowTools)
+    }
+    // Offered while the second toolbar is on, or while the plugin is already on it.
+    val secondRowOn = settings.watch { it.toolbarBehavior.secondRow }
 
     if (plugin == null) {
         Column { CaptionText(stringResource(R.string.plugins_detail_missing)) }
@@ -616,6 +811,7 @@ internal fun PluginDetailScreen(
                     stringResource(R.string.plugins_detail_subsystem_off_subtitle),
                     R.string.plugins_allow_title,
                 ),
+                info = stringResource(R.string.plugins_detail_enabled_info),
             ) { store.setEnabled(pluginId, it) }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -627,6 +823,24 @@ internal fun PluginDetailScreen(
                 onClick = { scope.launch { openPluginCode(context, store, pluginId, onNavigate) } },
             )
         }
+        // The installed copy, as Export writes it, to the community repository's review.
+        item(visible = !OfflineBuild.isThisBuild, waitsOnSetting = false) {
+            WmRow(
+                title = stringResource(R.string.community_publish_plugin_title),
+                icon = Icons.Outlined.Public,
+                subtitle = stringResource(R.string.community_publish_plugin_subtitle),
+                onClick = { publishing = true },
+            )
+        }
+    }
+
+    if (publishing) {
+        PublishPluginDialog(
+            name = plugin.displayName,
+            payload = {
+                java.io.ByteArrayOutputStream().also { out -> check(store.export(pluginId, out)) { "could not export $pluginId" } }.toByteArray()
+            },
+        ) { publishing = false }
     }
 
     // A plugin with a panel can be a tool of its own: pinned to the toolbar or
@@ -635,19 +849,20 @@ internal fun PluginDetailScreen(
     if (plugin.panel) {
         SettingsGroup(stringResource(R.string.plugins_tile_title), info = stringResource(R.string.plugins_tile_info)) {
             item {
-                SingleChoiceSegmentedButtonRow(modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
-                    val choices = listOf(
-                        PluginToolPlace.NONE to R.string.plugins_tile_none,
-                        PluginToolPlace.TOOLBAR to R.string.plugins_tile_toolbar,
-                        PluginToolPlace.TOOLBOX to R.string.plugins_tile_toolbox,
-                    )
-                    choices.forEachIndexed { index, (choice, label) ->
-                        SegmentedButton(
-                            selected = place == choice,
-                            onClick = { scope.launch { repository.setPluginToolPlace(pluginId, choice) } },
-                            shape = SegmentedButtonDefaults.itemShape(index, choices.size),
-                        ) { Text(stringResource(label), maxLines = 1) }
+                SettingsBlock {
+                    val choices = buildList {
+                        add(PluginToolPlace.NONE to R.string.plugins_tile_none)
+                        add(PluginToolPlace.TOOLBAR to R.string.plugins_tile_toolbar)
+                        if (secondRowOn || place == PluginToolPlace.SECOND_ROW) {
+                            add(PluginToolPlace.SECOND_ROW to R.string.plugins_tile_second_row)
+                        }
+                        add(PluginToolPlace.TOOLBOX to R.string.plugins_tile_toolbox)
                     }
+                    ChoiceControl(
+                        options = choices.map { (choice, label) -> choice to stringResource(label) },
+                        selected = place,
+                        title = stringResource(R.string.plugins_tile_title),
+                    ) { choice -> scope.launch { repository.setPluginToolPlace(pluginId, choice) } }
                 }
             }
         }
@@ -679,6 +894,14 @@ internal fun PluginDetailScreen(
         }
     }
 
+    // A converter is no provider list's row: it shows under Files, with the file types.
+    val converts = plugin.providers.any(com.wasimaster.wmkeyboard.core.plugins.PluginConverters::isConverter)
+    if (plugin.providers.any { !com.wasimaster.wmkeyboard.core.plugins.PluginConverters.isConverter(it) }) {
+        PluginProvidersGroup(plugin, repository, settings)
+    }
+
+    if (plugin.previews.isNotEmpty() || plugin.syntax.isNotEmpty() || converts) PluginFileTypesGroup(plugin)
+
     SettingsGroup(stringResource(R.string.plugins_storage_title), level = SettingLevel.STANDARD) {
         item {
             WmRow(
@@ -687,6 +910,7 @@ internal fun PluginDetailScreen(
                     usedBytes / 1024,
                     quota.maxTotal / 1024,
                 ),
+                icon = SettingsRowIcons[R.string.plugins_storage_used_label],
                 subtitle = stringResource(R.string.plugins_storage_subtitle),
             )
         }
@@ -781,7 +1005,9 @@ private fun PluginPermissionsGroup(store: PluginStore, plugin: InstalledPlugin, 
             item { WmRow(title = stringResource(R.string.plugins_permissions_none)) }
         }
         for (permission in declared.filter { !it.isRisky }) {
-            item(key = "perm:${permission.wire}") { WmRow(title = stringResource(permission.labelRes)) }
+            item(key = "perm:${permission.wire}") {
+                WmRow(title = stringResource(permission.labelRes), icon = SettingsRowIcons[permission.labelRes])
+            }
         }
         for (permission in declared.filter { it.isRisky }) {
             item(key = "risky:${permission.wire}") {
@@ -806,6 +1032,7 @@ private fun PluginPermissionsGroup(store: PluginStore, plugin: InstalledPlugin, 
             item {
                 WmRow(
                     title = stringResource(R.string.plugins_hosts_title),
+                    icon = SettingsRowIcons[R.string.plugins_hosts_title],
                     subtitle = (plugin.allowedHosts + plugin.localHosts).joinToString("\n"),
                 )
             }
@@ -977,6 +1204,7 @@ private fun PluginRemindersGroup(reminders: PluginReminders) {
             item {
                 WmRow(
                     title = stringResource(R.string.plugins_reminders_blocked_title),
+                    icon = SettingsRowIcons[R.string.plugins_reminders_blocked_title],
                     subtitle = stringResource(R.string.plugins_reminders_blocked_subtitle),
                     onClick = askPermission,
                 )
@@ -1015,25 +1243,29 @@ private fun PluginInstallDialog(
     scope: CoroutineScope,
 ) {
     val context = LocalContext.current
-    val read = remember(uri) {
-        runCatching {
-            context.contentResolver.requireInputStream(uri).use { PluginFile.readManifest(it) }
-        }.getOrNull()
-    }
+    val plugin = rememberPluginPackage(uri) { context.contentResolver.requireInputStream(uri) }
+    val read = plugin?.manifest
     val ok = read as? PluginManifestResult.Ok
+    // Once the install has begun the dialog stays until it is done, so its
+    // result can't land on the next plugin's.
+    var installing by remember { mutableStateOf(false) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!installing) onDismiss() },
         title = {
             Text(
-                if (ok != null) {
-                    stringResource(R.string.plugins_install_confirm_title, ok.manifest.name)
-                } else {
-                    stringResource(R.string.plugins_install_unreadable_title)
+                when {
+                    plugin == null -> stringResource(R.string.plugins_install_checking_title)
+                    ok != null -> stringResource(R.string.plugins_install_confirm_title, ok.manifest.name)
+                    else -> stringResource(R.string.plugins_install_unreadable_title)
                 },
             )
         },
-        text = {
+        text = text@{
+            if (plugin == null) {
+                CircularProgressIndicator()
+                return@text
+            }
             val defaultDescription = stringResource(R.string.plugins_install_default_description)
             val noPermissions = stringResource(R.string.plugins_install_no_permissions)
             val permissionsIntro = stringResource(R.string.plugins_install_permissions_intro)
@@ -1084,22 +1316,22 @@ private fun PluginInstallDialog(
             Text(body)
         },
         confirmButton = {
-            if (ok != null) {
-                TextButton(onClick = {
+            if (plugin != null && ok != null) {
+                TextButton(enabled = !installing, onClick = {
+                    if (installing) return@TextButton
+                    installing = true
                     scope.launch {
                         val store = PluginStore.get(context)
+                        // What the check above read, not the file again: it could have changed.
                         val result = withContext(Dispatchers.IO) {
-                            runCatching {
-                                context.contentResolver.requireInputStream(uri)
-                                    .use { PluginFile.import(it, store) }
-                            }.getOrDefault(PluginImportResult.Failed)
+                            runCatching { PluginFile.install(plugin, store) }.getOrDefault(PluginImportResult.Failed)
                         }
                         if (result is PluginImportResult.Imported && !result.replaced && result.plugin.panel && result.plugin.tool.tile) {
                             SettingsRepository(context).offerPluginTool(result.plugin.id)
                         }
                         onDone(
                             when (result) {
-                                is PluginImportResult.Imported -> context.getString(
+                                is PluginImportResult.Imported -> context.safeString(
                                     R.string.plugins_install_done_message,
                                     result.plugin.name,
                                 )
@@ -1111,7 +1343,7 @@ private fun PluginInstallDialog(
                                     context.getString(R.string.plugins_not_a_plugin_error)
 
                                 PluginImportResult.TooManyPlugins ->
-                                    context.resources.getQuantityString(
+                                    context.resources.safeQuantityString(
                                         R.plurals.plugins_too_many_error,
                                         PluginStore.MAX_PLUGINS,
                                         PluginStore.MAX_PLUGINS,
@@ -1126,7 +1358,28 @@ private fun PluginInstallDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(CommonR.string.common_cancel)) }
+            TextButton(onClick = onDismiss, enabled = !installing) { Text(stringResource(CommonR.string.common_cancel)) }
         },
     )
+}
+
+/**
+ * The plugins in a zip of `.wmplugin` files (the pick bar's export), copied
+ * out to the cache one file each so each install reads its own; null when
+ * [uri] is a single plugin rather than such a zip. Blocking.
+ */
+private fun unbundlePlugins(context: android.content.Context, uri: Uri): List<Uri>? {
+    if (!PackBundle.isBundle(context, uri, PluginFile.FILE_EXTENSION)) return null
+    val folder = java.io.File(context.cacheDir, "plugin-bundle").apply {
+        deleteRecursively()
+        mkdirs()
+    }
+    val out = ArrayList<Uri>()
+    PackBundle.forEachPack(context, uri, PluginFile.FILE_EXTENSION) { name, input ->
+        if (input == null) return@forEachPack
+        val file = java.io.File(folder, "${out.size}-" + name.replace('/', '_'))
+        input.use { i -> file.outputStream().use { i.copyTo(it) } }
+        out += Uri.fromFile(file)
+    }
+    return out
 }

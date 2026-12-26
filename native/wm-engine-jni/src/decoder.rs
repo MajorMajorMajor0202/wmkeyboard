@@ -20,7 +20,8 @@
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ptr::null_mut;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, TryLockError};
 
 use jni::objects::{JCharArray, JClass, JDoubleArray, JFloatArray, JIntArray, JLongArray, JObjectArray, JString};
 use jni::sys::{jdouble, jint, jlong, jobjectArray};
@@ -40,6 +41,11 @@ use crate::sources::{with_walkers_and_lexicons, KIND_DICTIONARY, KIND_LEXICON};
 /// costs a re-read.
 static RANKS: LazyLock<Mutex<HashMap<i64, Arc<Ranks>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 const RANK_CACHE: usize = 48;
+
+/// Drops the rank table of dictionary `handle`, which is closing.
+pub(crate) fn forget_ranks(handle: i64) {
+    RANKS.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle);
+}
 
 fn strings(env: &mut JNIEnv, array: &JObjectArray) -> Option<Vec<String>> {
     let len = env.get_array_length(array).ok()?;
@@ -207,6 +213,28 @@ fn inputs(
 
 /// The buffer's search, kept between keystrokes.
 static SESSION: LazyLock<Mutex<decoder::Session>> = LazyLock::new(|| Mutex::new(decoder::Session::default()));
+
+/// A trim that found the session in use: the decode holding it drops the
+/// search when it is done.
+static TRIM_SESSION: AtomicBool = AtomicBool::new(false);
+
+/// Drops the kept search (`NativeEngine.trimIdle`): the last buffer's states,
+/// over a megabyte after a long word, held until the next buffer starts. A
+/// session that starts over reads what the kept one would have
+/// ([`decoder::Session`]), so the next keystroke only decodes its buffer
+/// afresh. Whether it was dropped now rather than after the decode in hand.
+pub(crate) fn trim_session() -> bool {
+    TRIM_SESSION.store(true, Ordering::Release);
+    let session = match SESSION.try_lock() {
+        Ok(session) => Some(session),
+        Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    };
+    let Some(mut session) = session else { return false };
+    *session = decoder::Session::default();
+    TRIM_SESSION.store(false, Ordering::Release);
+    true
+}
 
 /// Everything a kept search depends on besides the taps: the lists (and
 /// how often a user lexicon has changed), the pairs, the words before, the
@@ -414,7 +442,12 @@ pub extern "system" fn Java_com_wasimaster_wmkeyboard_core_prediction_Prediction
             let key = session_key(&inp, before);
             match SESSION.try_lock() {
                 Ok(mut session) => {
-                    session.decode(key, &inp.taps, &inp.geometry, sources, context, before, &inp.params, &|_, _| false, 6)
+                    let decoded =
+                        session.decode(key, &inp.taps, &inp.geometry, sources, context, before, &inp.params, &|_, _| false, 6);
+                    if TRIM_SESSION.swap(false, Ordering::AcqRel) {
+                        *session = decoder::Session::default();
+                    }
+                    decoded
                 }
                 Err(_) => decoder::decode(&inp.taps, &inp.geometry, sources, context, before, &inp.params, &|_, _| false, 6),
             }
@@ -428,13 +461,9 @@ pub extern "system" fn Java_com_wasimaster_wmkeyboard_core_prediction_Prediction
                 }
             });
         }
-        let v = if confidence > 0.0 {
-            decoder::Gate::verdict(&decoded, &inp.typed, confidence)
-        } else {
-            // The accent bar moves with the slider as the other two do.
-            let accent_margin = margin * decoder::ACCENT_MARGIN / decoder::APPLY_MARGIN;
-            decoder::verdict_with(&decoded, &inp.typed, margin, known_margin, accent_margin)
-        };
+        // The accent bar moves with the slider as the other two do.
+        let accent_margin = margin * decoder::ACCENT_MARGIN / decoder::APPLY_MARGIN;
+        let v = decoder::decide(&decoded, &inp.typed, confidence, margin, known_margin, accent_margin);
         let best = v.apply.as_ref().or(v.offer.as_ref()).and_then(|t| decoded.readings.iter().find(|r| &r.text == t));
         stats(env, &out, v.lead, best)?;
         give_all(env, vec![v.apply.unwrap_or_default(), v.offer.unwrap_or_default()])

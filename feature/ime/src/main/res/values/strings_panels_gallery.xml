@@ -47,6 +47,20 @@
     <string name="ime_gallery_caption_hint">Add a caption</string>
     <string name="ime_gallery_search_hint">Search your photos by what they show</string>
     <string name="ime_gallery_search_desc">Search photos</string>
+    <string name="ime_gallery_search_name_hint">Search photos and videos by file name</string>
+    <string name="ime_gallery_search_name_album_hint">Search this album by file name</string>
+    <string name="ime_gallery_search_name_immich_hint">Search Immich by file name</string>
+    <string name="ime_gallery_search_name_none">Nothing here has that in its file name.</string>
+    <string name="ime_gallery_search_name_everywhere">Search all albums</string>
+    <string name="ime_gallery_search_by_meaning">What it shows</string>
+    <string name="ime_gallery_search_by_name">File name</string>
+    <string name="ime_gallery_search_albums_desc">Search albums</string>
+    <string name="ime_gallery_search_albums_hint">Search albums by name</string>
+    <string name="ime_gallery_search_albums_none">No album has that in its name.</string>
+    <string name="ime_gallery_sort_desc">Sort albums</string>
+    <string name="ime_gallery_sort_default">Default order</string>
+    <string name="ime_gallery_sort_name">Name</string>
+    <string name="ime_gallery_sort_date">Date modified</string>
     <string name="ime_gallery_search_clear_desc">Clear the search</string>
     <string name="ime_gallery_search_none">No photo shows that yet. Photos are searchable once they are indexed, a few dozen at a time while this panel is open.</string>
     <string name="ime_gallery_remove_desc">Remove from the selection</string>
@@ -70,6 +84,12 @@
     <string name="ime_gallery_send_as_link">Send as a link or to a phone nearby</string>
     <string name="ime_gallery_save">Save a copy to the gallery</string>
     <string name="ime_gallery_upload_immich">Upload to Immich</string>
+    <string name="ime_gallery_immich_upload_failed_title">Upload to Immich did not finish</string>
+    <string name="ime_gallery_immich_upload_refused_body">The server turned the API key down. Check that it has asset.upload under Tools › Gallery › Immich.</string>
+    <plurals name="ime_gallery_immich_upload_failed_body">
+        <item quantity="one">%d picture did not reach the server. Open the gallery and try again.</item>
+        <item quantity="other">%d pictures did not reach the server. Open the gallery and try again.</item>
+    </plurals>
     <string name="ime_gallery_clear_selection">Clear the selection</string>
 
     <!-- When the app does not take pictures from the keyboard -->
@@ -113,6 +133,18 @@
     <string name="ime_gallery_notice_save_failed">Could not save the photo</string>
     <string name="ime_gallery_notice_immich_failed">Could not reach your Immich server</string>
     <string name="ime_gallery_notice_immich_refused">Immich turned the API key down; check its permissions</string>
+    <!-- #1366: deleting a picture on the user's Immich server from the gallery viewer. -->
+    <string name="ime_gallery_immich_delete_desc">Delete from Immich</string>
+    <string name="ime_gallery_immich_delete_title">Delete this picture from your Immich server?</string>
+    <string name="ime_gallery_immich_delete_body">It goes to Immich\'s trash, for every device and app that uses the server, and is deleted for good when the trash empties (after 30 days, unless the server says otherwise). If the server\'s trash is turned off, it is deleted for good at once. The phone\'s own pictures are not touched.</string>
+    <string name="ime_gallery_immich_delete_cancel">Keep it</string>
+    <string name="ime_gallery_immich_delete_confirm">Delete</string>
+    <string name="ime_gallery_immich_deleting">Deleting…</string>
+    <string name="ime_gallery_notice_immich_deleted">Moved to Immich\'s trash</string>
+    <string name="ime_gallery_notice_immich_delete_refused">Immich would not delete it: give the API key the asset.delete permission</string>
+    <!-- #1374: saving data off Wi-Fi with an Immich server. -->
+    <string name="ime_gallery_notice_immich_upload_waits">Saving data: uploads to Immich wait for Wi-Fi</string>
+    <string name="ime_gallery_notice_immich_video_waits">Saving data: Immich videos wait for Wi-Fi</string>
     <plurals name="ime_gallery_notice_uploaded">
         <item quantity="one">Uploaded %d picture to Immich</item>
         <item quantity="other">Uploaded %d pictures to Immich</item>

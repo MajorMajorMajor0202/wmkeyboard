@@ -81,8 +81,10 @@ object AutoBackupRunner {
      * How much embedded file data one export may carry: an eighth of the heap
      * this process may grow to, never under [MIN_EMBEDDED_BYTES]. The bundle is
      * written a section at a time and sealed a piece at a time (#1080), so
-     * what this bounds is the one section being built, which for stickers is
-     * a tree of base64 strings several times the files' size.
+     * what this bounds in memory is the one section being built, word lists
+     * or vocabulary. Stickers and icons never sit in memory
+     * ([BackupFiles]): for them it is only how much an upload to a server may
+     * carry on every run, and a folder on the phone has no such limit.
      */
     private fun maxEmbeddedBytes(): Long = maxOf(MIN_EMBEDDED_BYTES, Runtime.getRuntime().maxMemory() / 8)
 
@@ -113,18 +115,17 @@ object AutoBackupRunner {
     /**
      * The heavy sections a file export from the settings screen leaves out.
      *
-     * The same rule as the automatic backup's with twice the room: the export
-     * is written as it is encoded rather than built as a string first, and it
-     * runs while the user waits for it rather than inside a keyboard that is
-     * typing. Without any ceiling a large sticker collection made the export
-     * run out of memory and report only that the file could not be written
-     * (#693).
+     * Never the stickers or the icons, however many: they go from disk to the
+     * file one by one. Word lists and vocabulary are built in memory, so for
+     * them the automatic backup's rule holds with twice the room, as the
+     * export runs while the user waits for it rather than inside a keyboard
+     * that is typing (#693).
      */
     fun exportSectionsToDrop(
         repository: SettingsRepository,
         requested: Set<ConfigBackup.Section>,
     ): Set<ConfigBackup.Section> =
-        sectionsToDrop(requested, maxEmbeddedBytes() * 2) { repository.embeddedByteEstimate(setOf(it)) }
+        sectionsToDrop(requested - BackupFiles.SECTIONS, maxEmbeddedBytes() * 2) { repository.embeddedByteEstimate(setOf(it)) }
 
     /** Sections that carry whole files, and so are the ones worth dropping. */
     private val HEAVY_SECTIONS = setOf(
@@ -132,6 +133,7 @@ object AutoBackupRunner {
         ConfigBackup.Section.ICONS,
         ConfigBackup.Section.WORDLISTS,
         ConfigBackup.Section.VOCAB,
+        ConfigBackup.Section.DYNAMIC_STICKERS,
     )
 
     private const val STAGING_DIR = "backup"
@@ -209,7 +211,12 @@ object AutoBackupRunner {
         if (!force && !settings.enabled) return Outcome.Skipped
         if (frequent && !settings.frequent.enabled) return Outcome.Skipped
         if (all.isEmpty()) return Outcome.Skipped
-        if (!force && frequent && !isDue(settings.frequent.lastRunAtMs, settings.frequent.intervalHours, nowMs)) {
+        if (!force && frequent && !isDue(
+                settings.frequent.lastRunAtMs,
+                settings.frequent.intervalHours,
+                nowMs + AutoBackupScheduler.flexMs(settings.frequent.intervalHours),
+            )
+        ) {
             return Outcome.Skipped
         }
         // Each location on its own schedule: the job fires as often as the
@@ -329,6 +336,7 @@ object AutoBackupRunner {
                 baseUrl = location.webDavUrl,
                 user = location.webDavUser,
                 password = location.webDavPassword,
+                certPin = location.webDavCertPin,
             )
             BackupDestination.DRIVE -> DriveAuth.provider?.let {
                 DriveSink(it, location.driveSpace, location.driveFolder)
@@ -353,13 +361,25 @@ object AutoBackupRunner {
                 .dir(context, location.nearbyDeviceId)
                 ?.let { dir ->
                     MailboxSink(dir, "nearby:${location.nearbyDeviceId}") { name, bytes ->
-                        com.wasimaster.wmkeyboard.core.settings.sink.NearbySync.transport
-                            ?.send(location.nearbyDeviceId, name, bytes)
+                        // Queued for the device as well as sent, so a file that
+                        // finds it out of reach counts as waiting (#308).
+                        com.wasimaster.wmkeyboard.core.settings.sink.NearbySyncQueue
+                            .push(context, location.nearbyDeviceId, name, bytes)
                     }
                 }
             BackupDestination.PROFILE -> MailboxSink(ProfileLink.mailbox(context), "profile", ProfileLink::send)
             BackupDestination.BOX -> BackupClients.box()?.let {
-                BoxSink(location.refreshToken, it, location.box) { rotated ->
+                BoxSink(
+                    location.refreshToken,
+                    it,
+                    location.box,
+                    storedRefreshToken = {
+                        kotlinx.coroutines.runBlocking {
+                            SettingsRepository(context.applicationContext).settings.first().autoBackup.locations
+                                .firstOrNull { saved -> saved.id == location.id }?.refreshToken?.takeIf { t -> t.isNotEmpty() }
+                        }
+                    },
+                ) { rotated ->
                     storeRefreshToken(context, location.id, rotated)
                 }
             }
@@ -385,7 +405,7 @@ object AutoBackupRunner {
      * one is held to it, as [storeHostKey] does for SFTP. Only fills an empty
      * slot.
      */
-    private fun storeCertPin(context: Context, id: String, pin: String) {
+    internal fun storeCertPin(context: Context, id: String, pin: String) {
         storeLocation(context, id, "NAS certificate") {
             if (it.nas.certPin.isEmpty()) it.copy(nas = it.nas.copy(certPin = pin)) else it
         }
@@ -395,7 +415,7 @@ object AutoBackupRunner {
      * Saves what a sink learned mid-run: a rotated token, a new session.
      * Blocking for the reason [storeRefreshToken] gives.
      */
-    private fun storeLocation(context: Context, id: String, what: String, change: (BackupLocation) -> BackupLocation) {
+    internal fun storeLocation(context: Context, id: String, what: String, change: (BackupLocation) -> BackupLocation) {
         runCatching {
             runBlocking { SettingsRepository(context.applicationContext).updateBackupLocation(id, change) }
         }.onFailure { BackupLog.w("could not store the $what for $id", it) }
@@ -406,7 +426,7 @@ object AutoBackupRunner {
      * held to it. Blocking for the same reason as [storeRefreshToken]. Only
      * fills an empty slot: a key already there is never replaced from here.
      */
-    private fun storeHostKey(context: Context, id: String, key: String) {
+    internal fun storeHostKey(context: Context, id: String, key: String) {
         runCatching {
             runBlocking {
                 SettingsRepository(context.applicationContext).updateBackupLocation(id) {
@@ -425,7 +445,7 @@ object AutoBackupRunner {
      * nothing at once, but three months later it is a location that has to be
      * signed in to again.
      */
-    private fun storeRefreshToken(context: Context, id: String, token: String) {
+    internal fun storeRefreshToken(context: Context, id: String, token: String) {
         runCatching {
             runBlocking {
                 SettingsRepository(context.applicationContext).updateBackupLocation(id) {
@@ -459,7 +479,14 @@ object AutoBackupRunner {
         val last = settings.locationStatus[location.id]?.backupAtMs ?: 0L
         if (last <= 0L || last > nowMs) return true
         val jobHours = AutoBackupScheduler.jobIntervalHours(settings)
-        val slackMs = if (interval > jobHours) jobHours * 60L * 60L * 1000L / 2 else 0L
+        // A location on the job's own schedule still gets the job's flex: the
+        // job may fire that much early, and without it a run a few minutes
+        // short of the interval skipped the copy for a whole period (#1471).
+        val slackMs = if (interval > jobHours) {
+            jobHours * 60L * 60L * 1000L / 2
+        } else {
+            AutoBackupScheduler.flexMs(jobHours)
+        }
         return nowMs - last + slackMs >= interval * 60L * 60L * 1000L
     }
 
@@ -484,10 +511,21 @@ object AutoBackupRunner {
         // One bundle per distinct choice of contents, in the locations' order:
         // most installs have one, and it is built and checked once however
         // many places get it.
-        val plans: Map<Plan, List<BackupLocation>> = if (frequent) {
+        val chosen: Map<Plan, List<BackupLocation>> = if (frequent) {
             mapOf(Plan.frequent(settings) to targets)
         } else {
             targets.groupBy { Plan.of(settings, settings.contentsOf(it)) }
+        }
+        // A folder on the phone gets the stickers however many there are. A
+        // server's copy has a ceiling, so where that leaves something out the
+        // two are separate files.
+        val plans = chosen.flatMap { (plan, locations) ->
+            val (here, away) = locations.partition { it.type == BackupDestination.FOLDER }
+            if (here.isEmpty() || away.isEmpty() || dropped(repository, plan, away).isEmpty()) {
+                listOf(plan to locations)
+            } else {
+                listOf(plan to here, plan to away)
+            }
         }
         var firstName: String? = null
         val skipped = LinkedHashSet<ConfigBackup.Section>()
@@ -524,6 +562,17 @@ object AutoBackupRunner {
         return Outcome.Done(landed, skipped, failed)
     }
 
+    /** What a bundle of [plan] for [locations] has to leave out. */
+    private fun dropped(
+        repository: SettingsRepository,
+        plan: Plan,
+        locations: List<BackupLocation>,
+    ): Set<ConfigBackup.Section> {
+        val onPhone = locations.all { it.type == BackupDestination.FOLDER }
+        val bounded = if (onPhone) plan.sections - BackupFiles.SECTIONS else plan.sections
+        return sectionsToDrop(bounded, maxEmbeddedBytes()) { repository.embeddedByteEstimate(setOf(it)) }
+    }
+
     /**
      * Builds one bundle of [plan] and copies it to [locations]. The name it
      * got at the first location that took it and the sections it left out,
@@ -546,9 +595,7 @@ object AutoBackupRunner {
         // Drop the bulky sections before building anything, not after: the
         // failure being avoided is an allocation, so noticing it in the
         // finished string would be noticing it too late.
-        val skipped = sectionsToDrop(requested, maxEmbeddedBytes()) { section ->
-            repository.embeddedByteEstimate(setOf(section))
-        }
+        val skipped = dropped(repository, plan, locations)
         val sections = requested - skipped
         if (sections.isEmpty()) return null
 
@@ -574,6 +621,8 @@ object AutoBackupRunner {
                 // the passwords and sign-ins for all of them would hand every one
                 // of them to whoever can open that one.
                 excludeKeys = setOf(SettingsBackup.AUTO_BACKUP_LOCATIONS),
+                // Locked notes ride only in an encrypted file (#560).
+                encrypted = encrypt,
             )
         }
         try {

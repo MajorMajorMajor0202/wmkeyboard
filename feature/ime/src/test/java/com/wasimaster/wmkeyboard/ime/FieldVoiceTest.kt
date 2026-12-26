@@ -20,7 +20,7 @@ class FieldVoiceTest {
             CaptureTarget.AI_CHAT, CaptureTarget.AI_CUSTOM, CaptureTarget.EMOJI_SEARCH,
             CaptureTarget.MEDIA_SEARCH, CaptureTarget.DICTIONARY_SEARCH, CaptureTarget.CLIPBOARD_SEARCH,
             CaptureTarget.CLIP_EDIT, CaptureTarget.FIND_QUERY, CaptureTarget.FIND_REPLACEMENT,
-            CaptureTarget.PLUGIN, CaptureTarget.KDE_COMPOSE,
+            CaptureTarget.PLUGIN, CaptureTarget.KDE_COMPOSE, CaptureTarget.GALLERY_TEXT, CaptureTarget.GALLERY_SEARCH,
         )) {
             assertTrue(target.name, target.takesDictation)
         }
@@ -30,7 +30,7 @@ class FieldVoiceTest {
     fun `one-word, scored and numeric fields do not`() {
         for (target in listOf(
             CaptureTarget.TYPING_TEST, CaptureTarget.WORD_SPELL, CaptureTarget.LEARN_EDIT,
-            CaptureTarget.CALC, CaptureTarget.CONVERTER, CaptureTarget.KDE_HOST,
+            CaptureTarget.CALC, CaptureTarget.CALC_SHEET, CaptureTarget.CONVERTER, CaptureTarget.KDE_HOST,
         )) {
             assertFalse(target.name, target.takesDictation)
         }
@@ -40,6 +40,8 @@ class FieldVoiceTest {
     fun `only search boxes drop the phrase's full stop`() {
         assertTrue(CaptureTarget.EMOJI_SEARCH.isSearch)
         assertTrue(CaptureTarget.FIND_QUERY.isSearch)
+        assertTrue(CaptureTarget.GALLERY_SEARCH.isSearch)
+        assertFalse(CaptureTarget.GALLERY_TEXT.isSearch)
         assertFalse(CaptureTarget.AI_CHAT.isSearch)
         assertFalse(CaptureTarget.CLIP_EDIT.isSearch)
         // What goes in the replacement is text, not a query.

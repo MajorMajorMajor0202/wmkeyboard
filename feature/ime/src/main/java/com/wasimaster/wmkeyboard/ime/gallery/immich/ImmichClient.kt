@@ -10,6 +10,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSink
 import okio.source
@@ -22,8 +23,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The few calls the gallery makes to the user's own Immich server (#1205):
- * the timeline and albums to browse, a picture's thumbnail and its original to
- * send, and an upload of a phone picture the server does not have yet.
+ * the timeline and albums to browse, a search by file name, a picture's
+ * thumbnail and its original to send, and an upload of a phone picture the
+ * server does not have yet.
  *
  * Every request carries the API key in `x-api-key`, never in the address, and
  * goes through the network activity log as [NetSource.IMMICH] with the asset
@@ -43,10 +45,31 @@ class ImmichClient(server: String, private val apiKey: String) {
     /** One month of the timeline: its key (`2026-11-01T00:00:00.000Z`) and how many assets it holds. */
     data class Bucket(val key: String, val count: Int)
 
-    /** One asset of a bucket, as the timeline lists it. */
-    data class Asset(val id: String, val image: Boolean, val ratio: Float, val createdMs: Long, val trashed: Boolean)
+    /** One asset, as the timeline or a search lists it. */
+    data class Asset(
+        val id: String,
+        val image: Boolean,
+        /** Width over height; 0 when not given, as in a search. */
+        val ratio: Float,
+        val createdMs: Long,
+        val trashed: Boolean,
+        /** A video's length, from the timeline's `duration` (`0:00:12.345`); 0 for a picture or when not given. */
+        val durationMs: Long = 0,
+        /** The file's name, which only a search gives. */
+        val name: String = "",
+    )
 
-    data class Album(val id: String, val name: String, val count: Int, val coverId: String?)
+    data class Album(
+        val id: String,
+        val name: String,
+        val count: Int,
+        val coverId: String?,
+        /** When the server last changed one of the album's pictures, or an empty album itself; 0 when not given. */
+        val changedMs: Long = 0,
+    )
+
+    /** One page of a search, newest first, and the number of the next; null at the end. */
+    data class Found(val assets: List<Asset>, val nextPage: Int?)
 
     /** Who the key belongs to, for the settings page's check. */
     data class Me(val name: String, val email: String)
@@ -88,6 +111,7 @@ class ImmichClient(server: String, private val apiKey: String) {
         val ratios = o.optJSONArray("ratio")
         val trashed = o.optJSONArray("isTrashed")
         val created = o.optJSONArray("fileCreatedAt")
+        val durations = o.optJSONArray("duration")
         val month = parseTime(key)
         return (0 until ids.length()).map { i ->
             Asset(
@@ -96,6 +120,7 @@ class ImmichClient(server: String, private val apiKey: String) {
                 ratio = ratios?.optDouble(i, 1.0)?.toFloat()?.takeIf { it > 0f && !it.isNaN() } ?: 1f,
                 createdMs = created?.optString(i)?.let(::parseTime)?.takeIf { it > 0 } ?: month,
                 trashed = trashed?.optBoolean(i, false) ?: false,
+                durationMs = durations?.takeUnless { it.isNull(i) }?.optString(i)?.let { parseDuration(it) } ?: 0,
             )
         }.filter { it.id.isNotEmpty() }
     }
@@ -110,8 +135,32 @@ class ImmichClient(server: String, private val apiKey: String) {
                 name = o.optString("albumName"),
                 count = o.optInt("assetCount"),
                 coverId = o.optString("albumThumbnailAssetId").takeIf { it.isNotBlank() && it != "null" },
+                changedMs = parseTime(o.optString("lastModifiedAssetTimestamp")).takeIf { it > 0 }
+                    ?: parseTime(o.optString("updatedAt")),
             )
         }.filter { it.id.isNotEmpty() }
+    }
+
+    /**
+     * Page [page], from 1, of the files whose name holds [name] (#1638): in
+     * [albumId] when given, else in the whole timeline, and pictures or videos
+     * only with [image]. `POST /search/metadata`, which the `asset.read`
+     * permission covers. How names match is the server's business: it ignores
+     * case and accents. Servers before 1.135 do not know `albumIds` and look
+     * everywhere.
+     */
+    fun searchNames(name: String, albumId: String?, image: Boolean?, page: Int): Found {
+        val body = JSONObject()
+            .put("originalFileName", name)
+            .put("order", "desc")
+            .put("page", page)
+            .put("size", SEARCH_PAGE)
+        if (albumId != null) body.put("albumIds", JSONArray().put(albumId))
+        if (image != null) body.put("type", if (image) "IMAGE" else "VIDEO")
+        val req = Request.Builder().url(url("search/metadata"))
+            .post(body.toString().toRequestBody("application/json".toMediaTypeOrNull()))
+            .header("x-api-key", apiKey).header("Accept", "application/json").build()
+        return readFound(text(call(req)))
     }
 
     /** The server's own small picture of [id]: `thumbnail` (about 250 px) or `preview` (about 1440 px). */
@@ -168,6 +217,22 @@ class ImmichClient(server: String, private val apiKey: String) {
         return Uploaded(o.optString("id"), o.optString("status") == "duplicate")
     }
 
+    /**
+     * Deletes [ids] on the server (#1366): `DELETE /assets` without `force`,
+     * so they go to Immich's trash, from which the server's own apps can
+     * restore them until it empties (30 days unless changed). A server with
+     * its trash switched off deletes them for good. The key needs Immich's
+     * `asset.delete` permission, or the server answers 403.
+     */
+    fun delete(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val body = JSONObject().put("ids", JSONArray(ids)).put("force", false).toString()
+            .toRequestBody("application/json".toMediaTypeOrNull())
+        val req = Request.Builder().url(url("assets")).delete(body)
+            .header("x-api-key", apiKey).header("Accept", "application/json").build()
+        call(req).close()
+    }
+
     // ---- Plumbing -----------------------------------------------------------
 
     private fun url(path: String, query: HttpUrl.Builder.() -> Unit = {}): HttpUrl =
@@ -191,6 +256,46 @@ class ImmichClient(server: String, private val apiKey: String) {
     private fun text(r: Response): String = r.use { it.body?.string().orEmpty() }
 
     companion object {
+        /** How many files a page of [searchNames] asks for: one page of the grid. */
+        private const val SEARCH_PAGE = 120
+
+        /** What `POST /search/metadata` answered. */
+        internal fun readFound(json: String): Found {
+            val found = JSONObject(json).optJSONObject("assets") ?: return Found(emptyList(), null)
+            val items = found.optJSONArray("items") ?: JSONArray()
+            val assets = (0 until items.length()).mapNotNull { i ->
+                val o = items.optJSONObject(i) ?: return@mapNotNull null
+                Asset(
+                    id = o.optString("id"),
+                    image = o.optString("type") != "VIDEO",
+                    ratio = 0f,
+                    createdMs = parseTime(o.optString("fileCreatedAt")),
+                    trashed = o.optBoolean("isTrashed", false),
+                    durationMs = readDuration(o.opt("duration")),
+                    name = o.optString("originalFileName"),
+                )
+            }.filter { it.id.isNotEmpty() }
+            // The next page's number, as text; null, which reads as "null", at the end.
+            return Found(assets, found.optString("nextPage").toIntOrNull())
+        }
+
+        /** A duration as servers give it: `0:00:12.345`, or milliseconds from version 3. */
+        private fun readDuration(value: Any?): Long = when (value) {
+            is Number -> value.toLong().coerceAtLeast(0)
+            is String -> parseDuration(value)
+            else -> 0
+        }
+
+        /** `0:00:12.345` (hours, minutes, seconds) in milliseconds; 0 for anything else. */
+        internal fun parseDuration(text: String): Long {
+            val parts = text.trim().split(':')
+            if (parts.size != 3) return 0
+            val h = parts[0].toLongOrNull() ?: return 0
+            val m = parts[1].toLongOrNull() ?: return 0
+            val s = parts[2].toDoubleOrNull() ?: return 0
+            return ((h * 3600 + m * 60) * 1000 + (s * 1000).toLong()).coerceAtLeast(0)
+        }
+
         /** What uploads name as the device; the server lists it on the asset. */
         const val DEVICE_ID = "WM Keyboard"
 
@@ -204,7 +309,9 @@ class ImmichClient(server: String, private val apiKey: String) {
                 .build()
         }
 
-        private val UUID_SEGMENT = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+        // Built on first use: each compiled Regex holds native ICU sets for the
+        // life of the process, about 8 KB across this file's patterns.
+        private val UUID_SEGMENT by lazy { Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$") }
 
         /** `/api/assets/{id}/thumbnail`: the call's shape, with no asset or album named. */
         fun route(url: HttpUrl): String =

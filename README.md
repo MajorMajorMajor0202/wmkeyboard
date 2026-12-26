@@ -3,7 +3,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/media/banner-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset=".github/media/banner-light.svg">
-  <img alt="WM Keyboard. Type anything. Share nothing." src=".github/media/banner-dark.svg" width="1000">
+  <img alt="WM Keyboard" src=".github/media/banner-dark.svg" width="1000">
 </picture>
 
 ### Private. Offline. Yours.
@@ -22,6 +22,15 @@ emoji search and an 89-tool toolbox that all run on the phone and never phone ho
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-1f6feb?style=flat-square&logo=spdx&logoColor=white" alt="MIT license"></a>
 
 <a href="#install">Install</a> · <a href="#the-tour">Tour</a> · <a href="#languages">Languages</a> · <a href="#privacy">Privacy</a> · <a href="#builds">Builds</a> · <a href="#faq">FAQ</a> · <a href="#build-it-yourself">Build</a> · <a href="https://wmkeyboard.pages.dev"><b>Read the docs</b></a>
+
+<br>
+
+<a href="https://play.google.com/store/apps/details?id=com.wasimaster.wmkeyboard"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/available/google-play/cozy.svg" alt="Get it on Google Play" height="55"></a>
+<a href="https://f-droid.org/packages/com.wasimaster.wmkeyboard/"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/available/f-droid/cozy.svg" alt="Get it on F-Droid" height="55"></a>
+<a href="https://github.com/wasi-master/wmkeyboard/releases/latest"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/available/github/cozy.svg" alt="Get it on GitHub" height="55"></a>
+
+<a href="https://fmhy.net/mobile#keyboard-tools"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/available/fmhy/cozy.svg" alt="Featured on FMHY" height="55"></a>
+<a href="https://trendshift.io/repositories/241479?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-241479"><img src="https://trendshift.io/api/badge/repositories/241479" alt="wasi-master%2Fwmkeyboard | Trendshift" width="250" height="55"></a>
 
 <br>
 
@@ -107,15 +116,15 @@ The features the keyboard has
 
 ### Languages
 
-- **1,556 languages, 3,732 layouts** from one data-driven registry: native scripts, InScript
+- **1,556 languages, 4,180 layouts** from one data-driven registry: native scripts, InScript
   variants, romanised entries, CJK, minority Cyrillic alphabets, and a dozen constructed ones. A
   fresh install starts in whatever your phone is already set to.
 - **Bangla, done properly.** Avro phonetic, Probhat with aspirates on shift, Jatiya, Khipro Classic and Dark,
   conjunct-aware backspace, and Bangla-English mixing in one field.
 - **CJK input** with composers for pinyin, jyutping, kana and hangul, plus Vietnamese Telex.
-  RIME for Chinese and Mozc for Japanese are there as optional engines.
+  RIME for Chinese, Mozc for Japanese and Chewing for Zhuyin are there as optional engines.
 - **Layouts you can edit**, build from JSON, or import from FlorisBoard, HeliBoard, FUTO, and Keyman.
-- **Odd ones too:** musical notation, braille chording, Morse, fancy-text alphabets, and a
+- **Odd ones too:** musical notation, braille chording, Morse, SignWriting, fancy-text alphabets, and a
   T9 keypad for languages that had one.
 
 [Languages overview](https://wmkeyboard.pages.dev/languages/overview/) · [Bengali](https://wmkeyboard.pages.dev/languages/bengali/) · [CJK](https://wmkeyboard.pages.dev/languages/cjk/) · [Custom layouts](https://wmkeyboard.pages.dev/languages/custom-layouts/)
@@ -133,7 +142,7 @@ The features the keyboard has
 
 ### The toolbox
 
-89 tools sit one tap behind the toolbar, and you drag the ones you use onto it. Most of them
+116 tools sit one tap behind the toolbar, and you drag the ones you use onto it. Most of them
 work in airplane mode.
 
 | | |
@@ -152,7 +161,7 @@ work in airplane mode.
 
 - A full theme editor: palettes, fonts per script, key shapes, textures, decals, particles,
   photo backgrounds, per-key styles, with a live preview while you edit.
-- Material You, AMOLED, and 32 built-in themes, among them frosted glass and ports of Dracula,
+- Material You, AMOLED, and 49 built-in themes, among them frosted glass and ports of Dracula,
   Nord, Solarized, Catppuccin and Tokyo Night.
 - Icon packs, sound packs, and themes that export as files you can share.
 
@@ -170,9 +179,11 @@ learning behave identically with the radio off.
 - Every tool that touches the network says so on its own settings page and stays off until you
   open it. A network activity log shows every request the keyboard has made.
 - Backups can be encrypted with a passphrase and written wherever you point them.
-- The one exception worth naming: in the standard build, handwriting and the scanners run on
-  Google's ML Kit, which reports its own diagnostics to Google. The F-Droid build carries no
-  Google library at all, and the offline build has no internet permission.
+- In the standard build, handwriting and the scanners run on Google's ML Kit. The app switches
+  off ML Kit's usage reports to Google; ML Kit still downloads its models from Google.
+  **Privacy › Google libraries › Off** keeps every Google library from running and uses the
+  F-Droid build's free software instead. The F-Droid build carries no Google library at all,
+  and the offline build has no internet permission.
 
 [Privacy at a glance](https://wmkeyboard.pages.dev/privacy/overview/) · [Network policy](https://wmkeyboard.pages.dev/privacy/network/) · [Your data on device](https://wmkeyboard.pages.dev/privacy/data/)
 
@@ -473,8 +484,10 @@ the same files.
 - [Bergamot](https://github.com/browsermt/bergamot-translator) (Firefox Translations) and [CTranslate2](https://github.com/OpenNMT/CTranslate2) with NLLB-200 for on-device translation.
 - [Tesseract](https://github.com/tesseract-ocr/tesseract) and Leptonica, and PaddleOCR on [MNN](https://github.com/alibaba/MNN), for OCR beyond the languages ML Kit covers. [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp) for codes and [OpenCV](https://opencv.org/) for the built-in document scanner.
 - [zinnia](https://taku910.github.io/zinnia/) with Tegaki's models for Chinese and Japanese handwriting, and PaddleOCR's per-script recognisers for handwriting in other scripts without ML Kit.
-- [librime](https://github.com/rime/librime) and [Mozc](https://github.com/google/mozc) for the optional Chinese and Japanese engines.
+- [librime](https://github.com/rime/librime), [Mozc](https://github.com/google/mozc) and [libchewing](https://github.com/chewing/libchewing) for the optional Chinese, Japanese and Zhuyin engines.
+- [vidyut-lipi](https://github.com/ambuda-org/vidyut) for converting between Indic scripts and IAST, ITRANS and the other romanisations.
 - [Hunspell](https://hunspell.github.io/), [divvunspell](https://github.com/divvun/divvunspell) and [Voikko](https://voikko.puimula.org/) for spell checking with imported dictionaries.
+- [libwebp](https://chromium.googlesource.com/webm/libwebp) for encoding animated stickers, and [Skia](https://skia.org)'s Skottie with [HarfBuzz](https://github.com/harfbuzz/harfbuzz) and [FreeType](https://freetype.org) for drawing sticker templates.
 - [Gemoji](https://github.com/github/gemoji), [KEmoji](https://invent.kde.org/libraries/kemoji) and Unicode CLDR for emoji names and keywords. [Noto](https://notofonts.github.io/) for fonts and animated emoji.
 - [Keyman](https://keyman.com) for the keyboard import format, and [Khipro](https://khipro.khiproteam.com/) for the Bangla layout of the same name.
 - [LuaJ](https://github.com/luaj/luaj) for the plugin sandbox. [Bouncy Castle](https://www.bouncycastle.org/) for backup encryption.

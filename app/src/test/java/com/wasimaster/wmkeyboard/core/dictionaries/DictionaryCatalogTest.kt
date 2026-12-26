@@ -25,6 +25,17 @@ class DictionaryCatalogTest {
         }
     }
 
+    /** The system's language list names a layout after its list's region (#1832). */
+    @Test
+    fun aListForOneRegionNamesIt() {
+        for (entry in DictionaryCatalog.entries) {
+            assertEquals("variant and region of ${entry.id}", entry.variantRes != null, entry.region != null)
+        }
+        assertEquals("AU", DictionaryCatalog.byId("en_au_aosp")?.region)
+        assertEquals("BR", DictionaryCatalog.byId("pt_br")?.region)
+        assertEquals(setOf("en", "pt"), DictionaryCatalog.regionalLanguageIds)
+    }
+
     @Test
     fun idsAreUniqueAndFilesystemSafe() {
         assertEquals(
@@ -102,6 +113,8 @@ class DictionaryCatalogTest {
         for (size in DictionaryCatalog.DictionarySize.entries) {
             assertEquals(DictionaryCatalog.keptWords(ta), DictionaryCatalog.wordCap(ta, size))
         }
+        // Cebuano's was measured at no words at all, so its download failed.
+        assertEquals(383_153, DictionaryCatalog.keptWords(DictionaryCatalog.byId("ceb")!!))
         // The quote for a size scales with the words it keeps, and never
         // passes the whole file.
         for (entry in DictionaryCatalog.entries) {
@@ -138,6 +151,17 @@ class DictionaryCatalogTest {
         assertEquals("pt_aosp", DictionaryCatalog.preferred("pt")?.id)
         assertEquals("th", DictionaryCatalog.preferred("th")?.id)
         assertEquals(null, DictionaryCatalog.preferred("zzz"))
+    }
+
+    @Test
+    fun russianAospListIsTheOneWithSpokenWordsLifted() {
+        // AOSP's own list rated `привет` 81 against `пример` 128, so a clean
+        // stroke for the one glided as the other. The v2 file lifts spoken
+        // Russian from the counted list; the old name stays for packs.
+        val ru = DictionaryCatalog.preferred("ru")
+        assertEquals("ru_aosp", ru?.id)
+        assertEquals("ru_aosp_v2.txt.gz", ru?.fileName)
+        assertEquals(listOf("ru_aosp.txt.gz"), ru?.legacyFileNames)
     }
 
     @Test

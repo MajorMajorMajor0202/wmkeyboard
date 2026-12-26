@@ -30,6 +30,7 @@ The Emoji screen collects every setting behind emoji access, suggestions, the pa
 | Panel layout | Nav row | n/a | opens the emoji panel's layout editor |
 | Emoji panel | Nav row | n/a | opens the [Emoji panel](#emoji-panel) page |
 | Emoji mixes | Nav row | n/a | opens the [Emoji mixes](/emoji/mixes/) page: its sources and where mixes show |
+| Dynamic stickers | Nav row | n/a | opens the [Dynamic stickers](/emoji/dynamic-stickers/) page: templates drawn with your words |
 
 The emoji button on the suggestion strip, and any other tool you keep there, is set under [Appearance / Toolbar / Beside the suggestions](/reference/settings/appearance/#beside-the-suggestions). It used to be on this screen.
 
@@ -38,6 +39,8 @@ The emoji button on the suggestion strip, and any other tool you keep there, is 
 **Panel layout** and **Emoji panel** are the two doors to the panel itself, side by side: the first edits the panel's grid of tabs, search and rows, the second holds every other panel setting. They sit together in this group so that everything about the panel starts from one place.
 
 **Emoji mixes** opens the page for two-emoji stickers. The keyboard ships no source for them; the page takes one you add and sets where its mixes show. See [Emoji mixes](/emoji/mixes/).
+
+**Dynamic stickers** opens the page for templates drawn with the words you type: when the sticker row offers them, how they are sent, their fonts, packs and feeds, and the builder. See [Dynamic stickers](/emoji/dynamic-stickers/).
 
 Two more emoji-access toggles live on a different screen. See [Details & edge cases](#details--edge-cases) below.
 
@@ -77,6 +80,7 @@ This group is a page of its own, opened from the Emoji panel row in the Access g
 | Switch to GIFs and stickers | Choice | Off / Top / Bottom | Bottom |
 | Open the last used panel | Toggle | On / Off | Off |
 | One long list | Toggle | On / Off | Off |
+| Suggested tab | Toggle | On / Off | Off |
 | Panel height | Slider | Same as keyboard to +400 dp | Same as keyboard |
 | History tab | Choice | Recent / Most used / Both / Off | Recent |
 | Clear recents button *(shown only when History tab is Recent or Both)* | Toggle | On / Off | Off |
@@ -92,7 +96,7 @@ This group is a page of its own, opened from the Emoji panel row in the Access g
   <Shot id="reference/settings/emoji-panel-group" alt="The Emoji panel group, with the Emoji keywords row at the bottom." />
 </PhoneFrame>
 
-**Grid size** is the least each cell of the emoji grid may be. A smaller size fits more columns. When **Emoji size** needs more room than that, the cells grow to fit it.
+**Grid size** is the least each cell of the emoji grid may be. A smaller size fits more columns. When **Emoji size** needs more room than that, the cells grow to fit it. They also share out any width left over, with each emoji in the middle of its cell.
 
 **Emoji size** is how large each emoji is drawn, on every tab and in search results. The long-press popup keeps its own size regardless.
 
@@ -112,7 +116,9 @@ This group is a page of its own, opened from the Emoji panel row in the Access g
 
 **One long list** turns the panel into a single list you scroll from top to bottom, with each category's name as a short heading over it, instead of a page per category that you swipe sideways through. A swipe runs from one category into the next. The tabs still jump: tap one and the list moves to that heading, and the tab bar follows the list as you scroll. Your history comes first, and with **Kaomoji and Emoticons** on, those two come last. Only the rows on screen are drawn, so the whole catalog in one list scrolls as smoothly as one page.
 
-**Panel height** makes the emoji, GIF and sticker panels open taller than the keyboard, so more of them fit on screen at once, while the letters keep their own, more compact height. The three panels share it, so going from one to another never moves the top of the keyboard. The bar across the top of the emoji, GIF and sticker panels drags this same setting, and the GIF and sticker tool pages show it too. The panel never covers more than most of the screen, so on a short screen or a phone held sideways it can stay shorter than you set. While you type a search, the panel shrinks as before so the keys fit under it.
+**Suggested tab** puts a tab before your history with emoji for the words before the cursor, found the way the suggestion strip finds an emoji for a word. See [Emoji for what you wrote](/emoji/picker/#emoji-for-what-you-wrote). Off by default. Added in 0.6.8 (#1554).
+
+**Panel height** makes the emoji, GIF and sticker panels open taller than the keyboard, so more of them fit on screen at once, while the letters keep their own, more compact height. The three panels share it, so going from one to another never moves the top of the keyboard. The bar across the top of the emoji, GIF and sticker panels drags this same setting, and the GIF and sticker tool pages show it too. The panel never covers more than most of the screen, so on a short screen or a phone held sideways it can stay shorter than you set. While you type a search, the panel shrinks so the keys fit under it, and its bar sets **Height over the keys** instead.
 
 **History tab** sets what the panel's first tab shows. **Recent** lists emoji in the order you last used them, and **Most used** ranks by frequency. **Both** puts your 16 most used at the top under their own heading, then the recents. Favourited emoji are pinned to the front of either list. **Off** removes the tab, and the panel opens on the first emoji category.
 
@@ -135,7 +141,7 @@ This group is a page of its own, opened from the Emoji panel row in the Access g
 | Setting | Control | Options / range | Default |
 |---|---|---|---|
 | Emoji row | Choice | Off / Button / Own row | Off |
-| Emoji row content *(hidden when Emoji row is Off)* | Choice | Most used / Recent / Favourites | Most used |
+| Emoji row content *(hidden when Emoji row is Off)* | Choice | Most used / Recent / Favourites / For what you type | Most used |
 | Emoji in the row *(same visibility gate)* | Slider | 3–16 | 8 |
 | Scroll the emoji row *(same visibility gate)* | Toggle | On / Off | On |
 
@@ -174,6 +180,7 @@ When Emoji row is set to **Own row**, a caption on this screen points to **Rows 
 |---|---|---|---|
 | Emoji font | Choice | System / Google / Installed / Custom | System |
 | Get the newest emoji *(only while there's something to download)* | Card with a Download button | n/a | n/a |
+| Emoji fonts from your addon repositories | Cards with a sample and an install arrow | The ones you don't have yet | n/a |
 | Download more | Opens the addon catalogue, filtered to emoji fonts | n/a | n/a |
 | Hide emoji that your device cannot show | Toggle | On / Off | On |
 | Find any character by its Unicode name *(advanced)* | Toggle | On / Off | Off |
@@ -229,10 +236,9 @@ The emoji panel ships its categories in the order Unicode defines them, which is
 
 **Arranging the emoji inside a category.** Press a category to open its grid, then press and hold an emoji and drag it where you want it. Dragging to the top or bottom edge scrolls. The order you leave is the order that category's page shows. **Reset** in the top bar puts one category back on its own.
 
-Three tabs are deliberately not listed here:
+**Recent** (or **Most used**) is deliberately not listed here: it orders itself by what you use, with your favourites pinned to the front. Reorder those from any favourited emoji's long-press popup.
 
-- **Recent** (or **Most used**) orders itself by what you use, with your favourites pinned to the front. Reorder those from any favourited emoji's long-press popup.
-- **Kaomoji** (and **Emoticons**, when split off) is switched on and off by the **Kaomoji tab** toggle above and always sits at the end of the strip. Its own tags are sorted on the Kaomoji page.
+**Kaomoji** (and **Emoticons**, when split off) is listed while the **Kaomoji tab** toggle above is on. It starts at the end of the strip and moves like a category, so you can drag it to the front. It has no eye, because that toggle shows and hides it, and pressing it opens the Kaomoji page, where its own tags are sorted. Picking an **Arrange like** order or **Reset every order** puts it back at the end.
 
 ## Added emoji
 
@@ -289,7 +295,7 @@ Each enabled language's own settings screen also carries a matching **Emoji** gr
 - **Two more emoji-access shortcuts live on a different screen.** **Emoji key instead of 🌐** (on by default) turns the <KeyCap>🌐</KeyCap> key into an emoji-panel launcher. **Comma key opens emoji** (off by default) does the same to the comma key. Both are under <SettingsPath path="Layout & size / Bottom row keys" />, not here. Turning on the comma-key version also removes the emoji tool from the toolbar, per its own info text.
 - **Inline `:word:` emoji search is a Typing setting, not an Emoji one.** <SettingsPath path="Typing / Suggestions / Inline emoji search" /> (on by default) turns a colon at a word boundary into a live emoji search in the suggestion strip, and auto-commits exact shortcode matches like `:tada:`. It's unrelated to the **Emoji suggestions** toggle above.
 - **Press an emoji suggestion only appears while Emoji suggestions is on.** Turning suggestions off hides the choice entirely rather than disabling it.
-- **Clear recents button only appears while History tab is Recent.** The Most used tab is a computed ranking rather than a remembered list, so there's nothing on it to clear.
+- **Clear recents button only appears while History tab is Recent or Both.** Most used is a computed ranking rather than a remembered list, so there's nothing in it to clear. With Both, the button clears the recents and leaves the most used emoji alone.
 - **Emoji row content, count, and scrolling only appear while Emoji row is not Off.**
 - **Installed and Custom emoji fonts each reveal their own extra controls.** A font list pulled from Addons for Installed, an import button for Custom, shows only while that choice is selected.
 - **Kaomoji and emoticons insert as plain text.** Tapping one types it directly. It counts for the Kaomoji tab's own Recent tag and never joins your emoji recents or most-used history.

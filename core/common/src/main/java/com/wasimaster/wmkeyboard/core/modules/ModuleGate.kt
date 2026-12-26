@@ -31,11 +31,26 @@ sealed interface ModuleState {
      * install Play did not make, or a large download on mobile data. Play
      * shows that question only from an app screen, never from a keyboard, so
      * the settings app asks it the next time it comes to the front.
+     *
+     * [error] is Play's own error code for a failed fetch, when it gave one:
+     * what a message shows so a report says why, rather than a "downloading"
+     * that never ends (Telegram, 10216).
+     *
+     * [fault] is why a download of the library itself failed, on a build that
+     * fetches its own ([DownloadedModuleGate]), when it was something other
+     * than the connection; [faultCode] the HTTP status that came with it.
+     * Without them every failure read "check the connection", which sent
+     * people round in circles when the server or the file was the trouble.
+     * [faultHost] is the server it could not reach ([LibraryFault.UNREACHABLE]).
      */
     data class Missing(
         val failed: Boolean = false,
         val consent: String? = null,
         val confirm: Boolean = false,
+        val error: Int? = null,
+        val fault: LibraryFault? = null,
+        val faultCode: Int? = null,
+        val faultHost: String? = null,
     ) : ModuleState
 
     /** On its way from Play. Both figures are 0 before Play reports any. */
@@ -73,6 +88,21 @@ interface ModuleGate {
     val bytesToFetch: Long get() = 0L
 }
 
+/**
+ * Asks for this gate's part again and returns the state a message should be
+ * chosen from: the failure the last fetch ended in, when there was one,
+ * else the state the request leaves. Reading the state after the request
+ * instead used to read "downloading" every time, since the request turns a
+ * failure back into a download before anything looks at it (Telegram 12443).
+ * Every "the part is not here yet" message goes through this, or reads the
+ * state itself before it asks.
+ */
+fun ModuleGate.askAgain(): ModuleState {
+    val before = state.value
+    requestInstall()
+    return before.takeIf { it is ModuleState.Missing && (it.failed || it.consent != null) } ?: state.value
+}
+
 /** The gate of every channel that compiles its runtimes into the base APK. */
 object AlwaysInstalled : ModuleGate {
     override val state: StateFlow<ModuleState> = MutableStateFlow(ModuleState.Installed)
@@ -86,7 +116,8 @@ object AlwaysInstalled : ModuleGate {
  * and failed, so nothing waits for it, and there is nothing to fetch.
  */
 object NotInBuild : ModuleGate {
-    override val state: StateFlow<ModuleState> = MutableStateFlow(ModuleState.Missing(failed = true))
+    override val state: StateFlow<ModuleState> =
+        MutableStateFlow(ModuleState.Missing(failed = true, fault = LibraryFault.NOT_IN_BUILD))
 
     override fun requestInstall() = Unit
 }

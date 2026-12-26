@@ -22,9 +22,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.script.LanguageDef
 import com.wasimaster.wmkeyboard.core.script.LanguageRegistry
@@ -32,6 +32,7 @@ import com.wasimaster.wmkeyboard.core.script.RomanizedSpeech
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import com.wasimaster.wmkeyboard.core.settings.VoiceChoiceRef
 import com.wasimaster.wmkeyboard.core.settings.isWhisperEnabled
+import com.wasimaster.wmkeyboard.core.settings.geminiVoice
 import com.wasimaster.wmkeyboard.core.settings.serverFor
 import com.wasimaster.wmkeyboard.core.voice.VoiceChoice
 import com.wasimaster.wmkeyboard.core.voice.VoiceChoices
@@ -49,6 +50,10 @@ import kotlinx.coroutines.launch
 internal fun voiceLanguages(languages: List<LanguageDef>): List<LanguageDef> =
     languages.map { language -> RomanizedSpeech.spokenAs(language.id)?.let(LanguageRegistry::byId) ?: language }
         .distinctBy { it.id }
+
+/** An engine's name as the voice settings write it, for the engines-shown list (#1477). */
+@Composable
+internal fun voiceEngineTitle(engine: String): String = voiceEngineLabel(engine)
 
 /**
  * The engine, and the model, for each of the user's languages: English on the
@@ -80,6 +85,7 @@ internal fun VoiceEngineLanguagesRow(repository: SettingsRepository, settings: L
             byLang = byLang,
             globalEngine = settings.value.whisper.engine,
             serverConfigured = { id -> settings.value.whisper.serverFor(id).url.isNotBlank() },
+            geminiConfigured = settings.value.geminiVoice() != null,
             onPick = { id, choice -> scope.launch { repository.setVoiceForLanguage(id, choice) } },
             onDismiss = { open = false },
         )
@@ -96,6 +102,7 @@ private fun VoiceEngineLanguagesDialog(
     byLang: Map<String, String>,
     globalEngine: String,
     serverConfigured: (String) -> Boolean,
+    geminiConfigured: Boolean,
     onPick: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -149,6 +156,7 @@ private fun VoiceEngineLanguagesDialog(
                             context.filesDir, id,
                             whisperEnabled = isWhisperEnabled(),
                             serverConfigured = serverConfigured(id),
+                            geminiConfigured = geminiConfigured,
                         )
                     }
                     val current = byLang[id].orEmpty()
@@ -214,8 +222,10 @@ private fun voiceEngineLabel(engine: String): String = stringResource(
         "moonshine" -> R.string.voice_engine_moonshine
         "sherpa" -> R.string.voice_engine_sherpa
         "omnilingual" -> R.string.voice_engine_omnilingual
+        "qwen3" -> R.string.voice_engine_qwen3
         "vosk" -> R.string.voice_engine_vosk
         "server" -> R.string.voice_engine_server
+        "gemini" -> R.string.voice_engine_gemini
         else -> R.string.voice_engine_system
     },
 )

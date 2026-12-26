@@ -5,9 +5,9 @@ import kotlinx.serialization.Serializable
 /*
  * Ways a theme can look like more than flat colour: what the keys are made
  * of ([KeyMaterialSpec]), what moves on the board behind them
- * ([BoardEffectSpec]), how they light up ([KeyLightingSpec]) and how the board
- * answers the finger ([TouchBloomSpec]). Hand-drawn key art is [KeySkinSpec]
- * in KeySkin.kt.
+ * ([BoardEffectSpec]), how they light up ([KeyLightingSpec]), how the board
+ * answers the finger ([TouchBloomSpec]) and how the glide trail looks
+ * ([GlideTrailSpec]). Hand-drawn key art is [KeySkinSpec] in KeySkin.kt.
  *
  * Every kind travels as a string rather than an enum, for the reason spelled
  * out above [PhotoAttribution]: a kind from a later build costs that one field
@@ -170,7 +170,8 @@ val MATERIAL_SKIRT_RANGE = 0f..0.6f
 val MATERIAL_GLOSS_RANGE = 0f..1f
 val MATERIAL_LIGHT_RANGE = -60f..60f
 val MATERIAL_TEXTURE_OPACITY_RANGE = 0f..1f
-val MATERIAL_EDGE_WIDTH_RANGE = 0.5f..6f
+/** Down to 0.1 dp: a hairline edge on glass keys was asked for (Telegram, 2026-11-16, 0.2 dp). */
+val MATERIAL_EDGE_WIDTH_RANGE = 0.1f..6f
 val MATERIAL_IRIDESCENCE_RANGE = 0f..1f
 val MATERIAL_SOFT_SHADOW_RANGE = 0f..1f
 
@@ -488,7 +489,38 @@ enum class KeyLightingColorMode {
     RANDOM,
     /** Soft pale colours, a different one each time. */
     PASTEL,
+    /**
+     * The colours of [KeyLightingSpec.palette], one of them each time (#1930):
+     * a ready [LightingPalette], or up to [MAX_LIGHTING_COLORS] of the user's
+     * own. A build that does not know it lights in the one colour.
+     */
+    PALETTE,
 }
+
+/**
+ * Ready sets of colours for [KeyLightingColorMode.PALETTE] (#1930), four each.
+ * Picking one writes its colours into [KeyLightingSpec.palette], where they
+ * can be changed one by one; a palette changed that way is the user's own.
+ */
+enum class LightingPalette(val colors: List<Long>) {
+    SKY(listOf(0xFF6EC1E4, 0xFF7FD6D0, 0xFF9AD9B0, 0xFFCFE6A8)),
+    CANDY(listOf(0xFF8FD6DA, 0xFFE9A6C9, 0xFF8ED3B5, 0xFFFFC94D)),
+    OCEAN(listOf(0xFF3F51D9, 0xFF4A8FE8, 0xFF16C7C4, 0xFF4FE0B0)),
+    PEACH(listOf(0xFF74B9E6, 0xFFF6CC9A, 0xFFF5B49A, 0xFFF6957F)),
+    SPRING(listOf(0xFF9BDDAE, 0xFFC9E7A8, 0xFFEADFA6, 0xFFF0B8BE)),
+    FESTIVAL(listOf(0xFF2A9D9F, 0xFFF4D35E, 0xFFF26B3A, 0xFFB0226E)),
+    DUSK(listOf(0xFF7B2AB3, 0xFFC45BDA, 0xFFFFB85C, 0xFFFFE0A8)),
+    LAGOON(listOf(0xFF2F9E8F, 0xFF26B39C, 0xFF56B6D6, 0xFFBDEBFF)),
+    ;
+
+    companion object {
+        /** The palette [colors] are, if they are one exactly. */
+        fun matching(colors: List<Long>): LightingPalette? = entries.firstOrNull { it.colors == colors }
+    }
+}
+
+/** The most colours a key lighting palette holds (#1930). */
+const val MAX_LIGHTING_COLORS = 4
 
 @Serializable
 data class KeyLightingSpec(
@@ -510,6 +542,11 @@ data class KeyLightingSpec(
     val decayMs: Int = 700,
     /** A [KeyLightingColorMode] name; null is [KeyLightingColorMode.FIXED]. */
     val colorMode: String? = null,
+    /**
+     * The colours [KeyLightingColorMode.PALETTE] picks from, ARGB, at most
+     * [MAX_LIGHTING_COLORS] (#1930). Empty lights in [color].
+     */
+    val palette: List<Long> = emptyList(),
 )
 
 val LIGHTING_INTENSITY_RANGE = 0f..1f
@@ -586,3 +623,105 @@ val TOUCH_BLOOM_LIGHT_RANGE = 0f..1f
 val TOUCH_BLOOM_RADIUS_RANGE = 40f..240f
 val TOUCH_BLOOM_DIP_RANGE = 0f..1f
 val TOUCH_BLOOM_WOBBLE_RANGE = 0f..1f
+
+// ---- glide trail ------------------------------------------------------------
+
+/**
+ * What the glide trail throws off as it moves. Drawn shapes rather than emoji,
+ * so they take the trail's own colours.
+ */
+enum class TrailSparkleKind {
+    /** Four-point stars that twinkle as they fade. */
+    SPARKLES,
+
+    /** Short bright streaks flung off the line. */
+    SPARKS,
+
+    /** Small turning flakes in the trail's colours. */
+    CONFETTI,
+
+    /** Fine glittering dust that hangs in the air. */
+    DUST,
+
+    /** All four together. */
+    MIXED,
+}
+
+/** Where a ring spreads out from the finger. */
+enum class TouchRingMode {
+    /** Where a finger touches down, a tap or the start of a glide. */
+    PRESS,
+
+    /** Where a finger lifts. */
+    LIFT,
+
+    /** Both. */
+    BOTH,
+    ;
+
+    val onPress: Boolean get() = this != LIFT
+    val onLift: Boolean get() = this != PRESS
+}
+
+/**
+ * How the glide trail looks beyond its one colour ([ThemeSpec.gestureTrailColor]),
+ * and what a glide does to the board around it.
+ *
+ * [colors] run along the trail from its tail to its head; empty keeps the one
+ * colour. [flow] moves them along the trail, in turns a second, so the colours
+ * run toward the finger; 0 holds a still gradient. [glow] is a soft halo round
+ * the line. [sparkles] names a [TrailSparkleKind] the trail sheds as it moves,
+ * [sparkleAmount] how many. [liftBurst] throws a burst of them where a glide
+ * ends. [ring] names a [TouchRingMode]: a ring that spreads out from a touch,
+ * [ringSizeDp] across at its widest. [lightsKeys] has every key the glide
+ * passes over answer as if it were pressed: the key lighting, the press
+ * splashes and a board that reacts to typing all follow the finger.
+ *
+ * Kinds travel as strings, like the other looks, so a kind from a later build
+ * costs only itself on an older one.
+ */
+@Serializable
+data class GlideTrailSpec(
+    val colors: List<Long> = emptyList(),
+    val flow: Float = 0f,
+    val glow: Float = 0f,
+    /** A [TrailSparkleKind] name; null sheds nothing. */
+    val sparkles: String? = null,
+    val sparkleAmount: Float = 1f,
+    val liftBurst: Boolean = false,
+    /** A [TouchRingMode] name; null draws no ring. */
+    val ring: String? = null,
+    val ringSizeDp: Float = 72f,
+    val lightsKeys: Boolean = true,
+)
+
+/** Most colours a trail runs through. */
+const val MAX_TRAIL_COLORS = 6
+
+val TRAIL_FLOW_RANGE = 0f..2f
+val TRAIL_GLOW_RANGE = 0f..1f
+val TRAIL_SPARKLE_AMOUNT_RANGE = 0.25f..3f
+val TRAIL_RING_SIZE_RANGE = 24f..200f
+
+fun trailSparkleKindOrNull(name: String?): TrailSparkleKind? = enumOrNull<TrailSparkleKind>(name)
+fun touchRingModeOrNull(name: String?): TouchRingMode? = enumOrNull<TouchRingMode>(name)
+
+/**
+ * Ready colour runs for the trail, tail to head. The editor writes the colours
+ * themselves into [GlideTrailSpec.colors], so a theme never depends on this
+ * list and a later change to a palette changes no theme already made.
+ */
+enum class TrailPalette(val colors: List<Long>) {
+    RAINBOW(listOf(0xFFFF3B30, 0xFFFF9500, 0xFFFFCC00, 0xFF34C759, 0xFF0A84FF, 0xFFAF52DE)),
+    NEON(listOf(0xFF00E5FF, 0xFF2979FF, 0xFFD500F9, 0xFFFF2D95)),
+    FIRE(listOf(0xFFB71C1C, 0xFFFF3D00, 0xFFFF9100, 0xFFFFE082)),
+    GALAXY(listOf(0xFF283593, 0xFF7B1FA2, 0xFFE040FB, 0xFF80DEEA)),
+    PASTEL(listOf(0xFFFFB3BA, 0xFFFFDFBA, 0xFFFFFFBA, 0xFFBAFFC9, 0xFFBAE1FF)),
+    OCEAN(listOf(0xFF01579B, 0xFF0097A7, 0xFF26C6DA, 0xFFB2EBF2)),
+    ;
+
+    companion object {
+        /** The palette [colors] are, if they are one exactly. */
+        fun matching(colors: List<Long>): TrailPalette? = entries.firstOrNull { it.colors == colors }
+    }
+}

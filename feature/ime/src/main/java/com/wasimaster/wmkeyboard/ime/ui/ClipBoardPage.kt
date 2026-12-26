@@ -36,13 +36,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wasimaster.wmkeyboard.core.theme.FrostSurface
 import com.wasimaster.wmkeyboard.core.clipboard.ClipItem
 import com.wasimaster.wmkeyboard.core.clipboard.board.BoardEntry
+import com.wasimaster.wmkeyboard.core.clipboard.shownName
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Add
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Check
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.CloudUpload
@@ -51,6 +54,7 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Dashboard
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Edit
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Sync
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.board.ClipBoardAction
@@ -58,7 +62,10 @@ import com.wasimaster.wmkeyboard.ime.board.ClipBoardNotice
 import com.wasimaster.wmkeyboard.ime.board.ClipBoardUi
 import com.wasimaster.wmkeyboard.ime.ui.clock.EmptyState
 import com.wasimaster.wmkeyboard.ime.ui.clock.PillButton
-import com.wasimaster.wmkeyboard.ime.ui.clock.RoundButton
+import com.wasimaster.wmkeyboard.ime.ui.kit.LocalPanelHeader
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderButton
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderGap
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelMetrics
 
 /**
  * The clipboard panel's Board view (#1201): the clips on the shared board,
@@ -109,7 +116,7 @@ internal fun ClipBoardPage(state: KeyboardUiState, ui: ClipBoardUi, act: (ClipBo
 @Composable
 private fun RowScope.BoardHeader(ui: ClipBoardUi, act: (ClipBoardAction) -> Unit) {
     val kb = LocalKbTheme.current
-    Column(Modifier.weight(1f).padding(start = 6.dp)) {
+    Column(Modifier.weight(1f).padding(start = PanelMetrics.TitleInset)) {
         Text(
             stringResource(if (ui.sending) R.string.ime_board_send_title else R.string.ime_board_title),
             color = kb.suggestionText,
@@ -128,22 +135,22 @@ private fun RowScope.BoardHeader(ui: ClipBoardUi, act: (ClipBoardAction) -> Unit
     }
     if (ui.sending) {
         ToolPanelChip(stringResource(R.string.ime_board_send_done), selected = true) { act(ClipBoardAction.HideSend) }
+        PanelHeaderGap()
     } else {
-        RoundButton(icon = Icons.Outlined.Add, description = stringResource(R.string.ime_board_send_desc), size = 34.dp) {
+        PanelHeaderButton(Icons.Outlined.Add, stringResource(R.string.ime_board_send_desc)) {
             act(ClipBoardAction.ShowSend)
         }
-        Spacer(Modifier.width(4.dp))
+        PanelHeaderGap()
         if (ui.syncing) {
-            Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(LocalPanelHeader.current.control), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(16.dp), color = kb.secondaryText, strokeWidth = 2.dp)
             }
         } else {
-            RoundButton(icon = Icons.Outlined.Sync, description = stringResource(R.string.ime_board_sync_desc), size = 34.dp) {
+            PanelHeaderButton(Icons.Outlined.Sync, stringResource(R.string.ime_board_sync_desc)) {
                 act(ClipBoardAction.Refresh)
             }
         }
     }
-    Spacer(Modifier.width(4.dp))
 }
 
 @Composable
@@ -203,11 +210,13 @@ private fun EntryCard(entry: BoardEntry, act: (ClipBoardAction) -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(shape)
+            .frostGlass(kb, shape, FrostSurface.CARDS)
             .background(kb.chip)
             .chipBorder(kb, shape)
             .clickable { act(ClipBoardAction.Paste(entry)) }
             .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
     ) {
+        EntryName(entry.name, Modifier.padding(end = 8.dp))
         Text(
             entry.text,
             color = kb.suggestionText,
@@ -230,6 +239,22 @@ private fun EntryCard(entry: BoardEntry, act: (ClipBoardAction) -> Unit) {
             EntryButton(Icons.Outlined.Delete, stringResource(R.string.ime_board_delete_desc)) { act(ClipBoardAction.AskDelete(entry)) }
         }
     }
+}
+
+/** What its sender calls an entry, over its text; nothing when it has no [name]. */
+@Composable
+private fun EntryName(name: String, modifier: Modifier = Modifier) {
+    if (name.isEmpty()) return
+    val description = stringResource(R.string.ime_clip_name_desc, name)
+    Text(
+        name,
+        color = LocalKbTheme.current.suggestionText,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.semantics { contentDescription = description },
+    )
 }
 
 @Composable
@@ -269,14 +294,16 @@ private fun SendList(items: List<ClipItem>, sent: Set<Long>, act: (ClipBoardActi
                     .padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    clip.text,
-                    color = kb.suggestionText,
-                    fontSize = 14.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(Modifier.weight(1f)) {
+                    EntryName(clip.shownName)
+                    Text(
+                        clip.text,
+                        color = kb.suggestionText,
+                        fontSize = 14.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Spacer(Modifier.width(10.dp))
                 Icon(
                     if (done) Icons.Outlined.Check else Icons.Outlined.CloudUpload,
@@ -298,6 +325,7 @@ private fun DeleteQuestion(act: (ClipBoardAction) -> Unit) {
         Modifier
             .padding(horizontal = 24.dp)
             .clip(shape)
+            .frostGlass(kb, shape, FrostSurface.CARDS)
             .background(kb.popup)
             .chipBorder(kb, shape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
@@ -361,6 +389,7 @@ internal fun ClipBoardEntryRow(ui: ClipBoardUi, act: (ClipBoardAction) -> Unit) 
             .fillMaxWidth()
             .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp)
             .clip(shape)
+            .frostGlass(kb, shape, FrostSurface.CARDS)
             .background(kb.chip)
             .chipBorder(kb, shape)
             .clickable { act(ClipBoardAction.Open) }

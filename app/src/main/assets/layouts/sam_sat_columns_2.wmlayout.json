@@ -3,8 +3,8 @@
   "version": 1,
   "layout": {
     "id": "asset_sam_sat_columns_2",
-    "name": "ᱥᱟᱱᱛᱟᱲᱤ columns (Samsung)",
-    "langId": "sat",
+    "name": "Santali (Devanagari) columns (Samsung)",
+    "langId": "sat-Deva",
     "version": 2,
     "layers": {
       "letters": {

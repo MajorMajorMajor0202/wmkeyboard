@@ -1,19 +1,28 @@
 package com.wasimaster.wmkeyboard.ime.send
 
+import com.wasimaster.wmkeyboard.core.support.Site
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.webkit.MimeTypeMap
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import com.wasimaster.wmkeyboard.core.notify.NotificationIds
 import com.wasimaster.wmkeyboard.core.notify.WmNotifications
 import com.wasimaster.wmkeyboard.core.send.SendSink
 import com.wasimaster.wmkeyboard.core.send.SendSinkFile
-import com.wasimaster.wmkeyboard.ime.ClipboardWriteGate
+import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.util.AppName
+import com.wasimaster.wmkeyboard.ime.KeyboardClipboard
+import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.kdeconnect.KdeReceivedFiles
 import java.io.OutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Where a received file is written: Downloads/WM Keyboard, the same place a
@@ -43,6 +52,43 @@ internal class SendFileSink(context: Context) : SendSink {
     }
 }
 
+/** How long [copySendLink] waits for the settings. A broadcast has about ten seconds in all. */
+private const val SETTINGS_WAIT_MS = 5_000L
+
+/**
+ * Copies the link to an upload as the keyboard's panels copy: it stays off the
+ * system clipboard while copies are private.
+ *
+ * A notification's button or a share can start the app before the keyboard is
+ * running, and only the keyboard says whether copies are private. Until it has
+ * said they are, the settings are asked, and no answer counts as yes. Nothing
+ * could paste a private copy yet then, so the link isn't copied: a message
+ * says so, and this returns false.
+ */
+suspend fun copySendLink(context: Context, url: String): Boolean {
+    val app = context.applicationContext
+    if (!KeyboardClipboard.isPrivate && asksForPrivateCopies(app) && !KeyboardClipboard.isPrivate) {
+        Toast.makeText(app, R.string.ime_send_copy_private, Toast.LENGTH_LONG).show()
+        return false
+    }
+    KeyboardClipboard.copy(app, url, "Send link")
+    // Android says so itself only for a copy it was given.
+    if (KeyboardClipboard.isPrivate) Toast.makeText(app, R.string.ime_applet_copied, Toast.LENGTH_SHORT).show()
+    return true
+}
+
+private suspend fun asksForPrivateCopies(app: Context): Boolean = try {
+    val settings = withTimeoutOrNull(SETTINGS_WAIT_MS) { SettingsRepository(app).settings.first() }
+    // Whether incognito is on here and now is the keyboard's to say once it runs.
+    val keyboardRunning = KeyboardClipboard.onPrivateCopy != null
+    settings == null || settings.clipboard.privateCopies ||
+        (!keyboardRunning && settings.incognito && settings.incognitoPrivateClipboard)
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    true
+}
+
 /**
  * The buttons on the tool's notifications: copy the link an upload ended
  * with, open the file a download ended with. Not exported.
@@ -52,8 +98,16 @@ class SendActionReceiver : BroadcastReceiver() {
         when (intent?.action) {
             ACTION_COPY_LINK -> {
                 val url = intent.getStringExtra(EXTRA_URL) ?: return
-                ClipboardWriteGate.writeText(context, url, "Send link")
-                WmNotifications.cancel(context, NotificationIds.SEND_UPLOAD)
+                val app = context.applicationContext
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.Main.immediate).launch {
+                    try {
+                        // With the link not copied, the button stays for another try.
+                        if (copySendLink(app, url)) WmNotifications.cancel(app, NotificationIds.SEND_UPLOAD)
+                    } finally {
+                        pending?.finish()
+                    }
+                }
             }
             ACTION_OPEN_FILE -> {
                 val location = intent.getStringExtra(EXTRA_LOCATION) ?: return
@@ -86,29 +140,21 @@ class SendActionReceiver : BroadcastReceiver() {
  * The same dance as the KDE Connect tool's "Send to computer".
  */
 object SendShareAlias {
-    /** The manifest's alias; never rename it, launchers and share targets remember component names. */
-    const val ALIAS = "com.wasimaster.wmkeyboard.app.SendShareAlias"
-
-
     /** The settings app's screens for the tool. */
     const val HISTORY_ROUTE = "send/history"
     const val INSTANCES_ROUTE = "send/instances"
 
     /** The documentation site, whose `/open/#` page hands a `wmkeyboard://` link to the app from a camera scan. */
-    const val DOCS_BASE = "https://wmkeyboard.pages.dev"
+    val DOCS_BASE: String get() = Site.url()
 
-    private var lastState: Int? = null
+    private var lastWanted: Boolean? = null
 
+    /** Under whichever name the app goes by; a name change moves the entry itself ([AppName.follow]). */
     fun sync(context: Context, wanted: Boolean) {
-        val desired = if (wanted) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-        if (lastState == desired) return
-        val pm = context.packageManager
-        val component = ComponentName(context.packageName, ALIAS)
+        if (lastWanted == wanted) return
         runCatching {
-            if (pm.getComponentEnabledSetting(component) != desired) {
-                pm.setComponentEnabledSetting(component, desired, PackageManager.DONT_KILL_APP)
-            }
-            lastState = desired
+            AppName.set(context, AppName.Entry.SEND, wanted)
+            lastWanted = wanted
         }
     }
 }

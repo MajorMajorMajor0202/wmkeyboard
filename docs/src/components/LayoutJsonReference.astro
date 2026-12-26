@@ -18,9 +18,11 @@ const ANCHORS: Record<string, string> = {
 	Key: 'json-key',
 	KeyAction: 'json-actions',
 	KeyAlternate: 'json-alternate',
+	LabelledText: 'json-labelled-text',
 	LayoutAppearance: 'json-appearance',
 	InputMethodBinding: 'json-appearance',
 	KeymanBinding: 'json-appearance',
+	SequenceRule: 'json-rules',
 	PanelLayoutSpec: 'json-panels',
 	PanelKind: 'json-panels',
 	PanelFieldKind: 'json-panels',
@@ -30,6 +32,8 @@ const ANCHORS: Record<string, string> = {
 	ClipboardKeyAction: 'json-small-enums',
 	KeyRole: 'json-small-enums',
 	FlickDirection: 'json-small-enums',
+	ShiftHintMode: 'json-small-enums',
+	CornerHintSource: 'json-small-enums',
 	InputMethodKind: 'json-small-enums',
 	ComposerType: 'json-composers',
 	ScriptId: 'json-scripts',
@@ -63,6 +67,8 @@ const smallEnums = [
 	{ title: 'clipboardAction', note: 'Key.clipboardAction', values: s.enums.ClipboardKeyAction },
 	{ title: 'role', note: 'Key.role', values: s.enums.KeyRole },
 	{ title: 'Flick directions', note: 'the keys of flick, flickShift and flickActions', values: s.enums.FlickDirection },
+	{ title: 'shiftCornerHintMode', note: 'LayoutSpec and LayerSpec', values: s.enums.ShiftHintMode },
+	{ title: 'cornerHintSource', note: 'LayoutSpec, LayerSpec and Key.hintSource', values: s.enums.CornerHintSource },
 	{ title: 'mod key', note: 'the key of a "mod" action', values: s.enums.ModifierKey },
 	{ title: 'inputMethod.kind', note: 'InputMethodBinding.kind', values: s.enums.InputMethodKind },
 ];
@@ -78,10 +84,22 @@ const tables = [
 		props: s.objects.KeyAlternate,
 	},
 	{
+		id: 'json-labelled-text',
+		title: 'A text with a label',
+		note: 'What an entry of longPress, or a value of flick or flickShift, can be instead of a string.',
+		props: s.objects.LabelledText,
+	},
+	{
 		id: 'json-appearance',
 		title: 'appearance, keyman and inputMethod',
 		note: 'The small objects a layout can carry.',
 		props: [...s.objects.LayoutAppearance, ...s.objects.KeymanBinding, ...s.objects.InputMethodBinding],
+	},
+	{
+		id: 'json-rules',
+		title: 'A typing rule',
+		note: 'Each entry of sequenceRules. See Typing rules above for the placeholders.',
+		props: s.objects.SequenceRule,
 	},
 ];
 const tablesBeforeActions = tables.slice(0, 3);

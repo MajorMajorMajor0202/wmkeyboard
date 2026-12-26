@@ -32,10 +32,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.emoji.EmoticArchive
 import com.wasimaster.wmkeyboard.core.emoji.Kaomoji
@@ -87,6 +88,7 @@ internal fun KaomojiSettings(
                 stringResource(R.string.langemoji_kaomoji_split_subtitle),
                 settings.watch { it.emoji.kaomoji.splitEmoticons },
                 default = SettingsDefaults.emoji.kaomoji.splitEmoticons,
+                info = stringResource(R.string.langemoji_kaomoji_split_info),
             ) { scope.launch { repository.setKaomojiSplitEmoticons(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -95,6 +97,7 @@ internal fun KaomojiSettings(
                 stringResource(R.string.langemoji_kaomoji_tag_tabs_subtitle),
                 settings.watch { it.emoji.kaomoji.tagTabs },
                 default = SettingsDefaults.emoji.kaomoji.tagTabs,
+                info = stringResource(R.string.langemoji_kaomoji_tag_tabs_info),
             ) { scope.launch { repository.setKaomojiTagTabs(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -109,6 +112,7 @@ internal fun KaomojiSettings(
                 ),
                 selected = settings.watch { it.emoji.kaomoji.startView },
                 default = SettingsDefaults.emoji.kaomoji.startView,
+                info = stringResource(R.string.langemoji_kaomoji_start_info),
             ) { scope.launch { repository.setKaomojiStartView(it) } }
         }
     }
@@ -156,6 +160,7 @@ internal fun KaomojiSettings(
                 stringResource(R.string.langemoji_kaomoji_in_search_subtitle),
                 settings.watch { it.emoji.kaomoji.inSearch },
                 default = SettingsDefaults.emoji.kaomoji.inSearch,
+                info = stringResource(R.string.langemoji_kaomoji_in_search_info),
             ) { scope.launch { repository.setKaomojiInSearch(it) } }
         }
     }
@@ -187,7 +192,7 @@ private fun KaomojiLibraryGroup(model: KaomojiModel, context: Context, onNavigat
                 }.isSuccess
             }
             message = if (ok) {
-                context.resources.getQuantityString(R.plurals.langemoji_kaomoji_exported, library.items.size, library.items.size)
+                context.resources.safeQuantityString(R.plurals.langemoji_kaomoji_exported, library.items.size, library.items.size)
             } else {
                 context.getString(R.string.langemoji_kaomoji_export_error)
             }
@@ -198,14 +203,14 @@ private fun KaomojiLibraryGroup(model: KaomojiModel, context: Context, onNavigat
         item {
             NavRow(
                 R.string.langemoji_kaomoji_faces_title,
-                context.resources.getQuantityString(R.plurals.langemoji_kaomoji_faces_count, library.items.size, library.items.size),
+                context.resources.safeQuantityString(R.plurals.langemoji_kaomoji_faces_count, library.items.size, library.items.size),
                 route = "kaomoji/faces",
             ) { onNavigate("kaomoji/faces") }
         }
         item {
             NavRow(
                 R.string.langemoji_kaomoji_tags_title,
-                context.resources.getQuantityString(R.plurals.langemoji_kaomoji_tags_count, library.tags.size, library.tags.size),
+                context.resources.safeQuantityString(R.plurals.langemoji_kaomoji_tags_count, library.tags.size, library.tags.size),
                 route = "kaomoji/tags",
             ) { onNavigate("kaomoji/tags") }
         }
@@ -463,7 +468,7 @@ internal fun KaomojiTagsScreen(repository: SettingsRepository) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(tag, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            LocalContext.current.resources.getQuantityString(
+                            LocalContext.current.resources.safeQuantityString(
                                 R.plurals.langemoji_kaomoji_faces_count, counts[tag] ?: 0, counts[tag] ?: 0,
                             ),
                             style = MaterialTheme.typography.bodySmall,
@@ -624,14 +629,14 @@ private fun java.io.InputStream.readNBytesCompat(cap: Int): ByteArray {
 private fun KaomojiImportDialog(found: KaomojiImportPreview, onDismiss: () -> Unit, onImport: (replace: Boolean) -> Unit) {
     val context = LocalContext.current
     val body = buildString {
-        append(context.resources.getQuantityString(R.plurals.langemoji_kaomoji_import_faces, found.faces.size, found.faces.size))
+        append(context.resources.safeQuantityString(R.plurals.langemoji_kaomoji_import_faces, found.faces.size, found.faces.size))
         if (found.tags.isNotEmpty()) {
             append(' ')
-            append(context.resources.getQuantityString(R.plurals.langemoji_kaomoji_import_tags, found.tags.size, found.tags.size))
+            append(context.resources.safeQuantityString(R.plurals.langemoji_kaomoji_import_tags, found.tags.size, found.tags.size))
         }
         if (found.images.isNotEmpty()) {
             append("\n\n")
-            append(context.resources.getQuantityString(R.plurals.langemoji_kaomoji_import_images, found.images.size, found.images.size))
+            append(context.resources.safeQuantityString(R.plurals.langemoji_kaomoji_import_images, found.images.size, found.images.size))
         }
     }
     AlertDialog(
@@ -693,10 +698,10 @@ internal suspend fun applyKaomojiImport(
     }
     File(context.cacheDir, "emotic-import").deleteRecursively()
     return buildString {
-        append(context.resources.getQuantityString(R.plurals.langemoji_kaomoji_import_done, added, added))
+        append(context.resources.safeQuantityString(R.plurals.langemoji_kaomoji_import_done, added, added))
         when {
             stickers > 0 -> append("\n\n").append(
-                context.resources.getQuantityString(R.plurals.langemoji_kaomoji_import_stickers_done, stickers, EMOTIC_PACK_NAME, stickers),
+                context.resources.safeQuantityString(R.plurals.langemoji_kaomoji_import_stickers_done, stickers, EMOTIC_PACK_NAME, stickers),
             )
             stickers < 0 -> append("\n\n").append(context.getString(R.string.langemoji_kaomoji_import_stickers_full))
         }

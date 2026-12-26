@@ -56,6 +56,14 @@ data class BackupLocation(
     val webDavServer: String = "",
     /** The preset's `{folder}` part. */
     val webDavFolder: String = "",
+    /**
+     * The one certificate the user trusted for this server, as
+     * [com.wasimaster.wmkeyboard.core.settings.sink.CertPin.of] writes it, or
+     * empty for a server Android already trusts. Only the user puts one here,
+     * after seeing its fingerprint. With one set, no other certificate is
+     * accepted, so a changed one is asked about again (#1834).
+     */
+    val webDavCertPin: String = "",
     val s3: S3Config = S3Config(),
     val ftp: FtpConfig = FtpConfig(),
     val sftp: SftpConfig = SftpConfig(),
@@ -76,6 +84,12 @@ data class BackupLocation(
      * [com.wasimaster.wmkeyboard.core.settings.sink.ProfileCode].
      */
     val profileCode: String = "",
+    /**
+     * [BackupDestination.PROFILE]: every text clip copied here goes to the
+     * copy in the other profile at once, over the link, rather than with the
+     * next sync pass (#1556). Off by default.
+     */
+    val profileClips: Boolean = false,
     val box: BoxConfig = BoxConfig(),
     val pcloud: PCloudConfig = PCloudConfig(),
     /** [BackupDestination.SYNOLOGY] and [BackupDestination.QNAP] both. */
@@ -196,6 +210,7 @@ data class BackupLocation(
                 webDavPreset = o.str("webDavPreset"),
                 webDavServer = o.str("webDavServer"),
                 webDavFolder = o.str("webDavFolder"),
+                webDavCertPin = o.str("webDavCertPin"),
                 s3 = if (s3 == null) {
                     S3Config()
                 } else {
@@ -279,6 +294,7 @@ data class BackupLocation(
                 refreshToken = o.str("refreshToken"),
                 nearbyDeviceId = o.str("nearbyDeviceId"),
                 profileCode = o.str("profileCode"),
+                profileClips = o.str("profileClips") == "true",
                 box = o.serialized("box", BoxConfig.serializer(), BoxConfig()),
                 pcloud = o.serialized("pcloud", PCloudConfig.serializer(), PCloudConfig()),
                 nas = o.serialized("nas", NasConfig.serializer(), NasConfig()),
@@ -346,6 +362,7 @@ data class BackupLocation(
                         put("webDavServer", JsonPrimitive(l.webDavServer))
                         put("webDavFolder", JsonPrimitive(l.webDavFolder))
                     }
+                    if (l.webDavCertPin.isNotEmpty()) put("webDavCertPin", JsonPrimitive(l.webDavCertPin))
                 }
                 BackupDestination.S3 -> put(
                     "s3",
@@ -442,7 +459,10 @@ data class BackupLocation(
                 BackupDestination.ICLOUD -> put("icloud", sections.encodeToJsonElement(ICloudConfig.serializer(), l.icloud))
                 BackupDestination.PROTON -> put("proton", sections.encodeToJsonElement(ProtonConfig.serializer(), l.proton))
                 BackupDestination.NEARBY -> put("nearbyDeviceId", JsonPrimitive(l.nearbyDeviceId))
-                BackupDestination.PROFILE -> put("profileCode", JsonPrimitive(l.profileCode))
+                BackupDestination.PROFILE -> {
+                    put("profileCode", JsonPrimitive(l.profileCode))
+                    if (l.profileClips) put("profileClips", JsonPrimitive(true))
+                }
                 BackupDestination.DRIVE -> {
                     put("driveSpace", JsonPrimitive(l.driveSpace.id))
                     if (l.driveSpace == DriveSpace.FOLDER) put("driveFolder", JsonPrimitive(l.driveFolder))

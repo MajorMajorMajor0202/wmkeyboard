@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.core.settings
 
+import com.wasimaster.wmkeyboard.core.layout.LayoutAppearance
 import com.wasimaster.wmkeyboard.core.layout.PanelLayoutSpec
 import com.wasimaster.wmkeyboard.core.layout.resolveLayout
 import com.wasimaster.wmkeyboard.core.theme.DEFAULT_THEME_ID
@@ -133,22 +134,28 @@ fun KeyboardSettings.applyLayoutTheme(themeId: String?): KeyboardSettings {
  */
 fun KeyboardSettings.applyThemeOverrides(spec: ThemeSpec?): KeyboardSettings {
     if (spec == null) return this
-    val untouched = spec.toolbarHeightDp == null && spec.keyHeightDp == null &&
+    val untouched = spec.toolbarHeightDp == null && spec.keyHeightDp == null && spec.numberRowHeightDp == null &&
         spec.keyGapScale == null && spec.sidePadScale == null &&
         spec.sidePadLeftScale == null && spec.sidePadRightScale == null &&
         spec.fontScale == null && spec.boldKeyLabels == null &&
         spec.hintFontScale == null && spec.gestureTrailWidthDp == null &&
         spec.gestureTrailOpacity == null && spec.toolWidthDp == null &&
-        spec.keyIcons.isEmpty()
+        spec.keyIcons.isEmpty() && spec.keyIconPack == null
     // Instance-stable in the no-override case: the caller remembers on the
     // result, and a fresh-but-equal copy per frame would defeat that.
     if (untouched) return this
     return copy(
         // A theme's own key glyphs, which a Gboard theme is as likely to carry
-        // as a colour. The weakest icon layer: see [IconSettings.themeIcons].
-        icons = if (spec.keyIcons.isEmpty()) icons else icons.copy(themeIcons = spec.keyIcons),
+        // as a colour, and the icon set it names for its keys (#1488). See
+        // [IconSettings.themeIcons] and [IconSettings.themePackId] for who wins.
+        icons = if (spec.keyIcons.isEmpty() && spec.keyIconPack == null) {
+            icons
+        } else {
+            icons.copy(themeIcons = spec.keyIcons, themePackId = spec.keyIconPack)
+        },
         toolbarHeightDp = spec.toolbarHeightDp ?: toolbarHeightDp,
         keyHeightDp = spec.keyHeightDp ?: keyHeightDp,
+        numberRowHeightDp = spec.numberRowHeightDp?.takeIf { it > 0 } ?: numberRowHeightDp,
         keyGapScale = spec.keyGapScale ?: keyGapScale,
         fontScale = spec.fontScale ?: fontScale,
         accessibility = spec.boldKeyLabels
@@ -158,7 +165,8 @@ fun KeyboardSettings.applyThemeOverrides(spec: ThemeSpec?): KeyboardSettings {
             ?.let { toolbarBehavior.copy(toolWidthDp = it) } ?: toolbarBehavior,
         layoutBehavior = if (
             spec.sidePadScale != null || spec.sidePadLeftScale != null ||
-            spec.sidePadRightScale != null || spec.hintFontScale != null
+            spec.sidePadRightScale != null || spec.hintFontScale != null ||
+            spec.numberRowHeightDp != null
         ) {
             layoutBehavior.copy(
                 // The per-edge overrides beat the legacy symmetric one, which
@@ -168,6 +176,10 @@ fun KeyboardSettings.applyThemeOverrides(spec: ThemeSpec?): KeyboardSettings {
                 sidePadRightScale = spec.sidePadRightScale ?: spec.sidePadScale
                     ?: layoutBehavior.sidePadRightScale,
                 hintFontScale = spec.hintFontScale ?: layoutBehavior.hintFontScale,
+                // A theme's number row height, or its "same as keys" (0),
+                // decides over the user's (#1376).
+                numberRowFollowsKeys = spec.numberRowHeightDp?.let { it == 0 }
+                    ?: layoutBehavior.numberRowFollowsKeys,
             )
         } else {
             layoutBehavior
@@ -262,4 +274,103 @@ fun KeyboardSettings.themePins(sharedPanels: List<PanelLayoutSpec>): List<ThemeP
         }
     }
     return pins
+}
+
+/**
+ * [this] with the number row at the key height when it is set to follow it
+ * (#1376; [LayoutBehaviorSettings.numberRowFollowsKeys]). Runs last, after
+ * the theme and the screen shape have settled the key height it follows.
+ * The same instance when there is nothing to change, as the overlays above.
+ */
+fun KeyboardSettings.withNumberRowFollowingKeys(): KeyboardSettings =
+    if (!layoutBehavior.numberRowFollowsKeys || numberRowHeightDp == keyHeightDp) this
+    else copy(numberRowHeightDp = keyHeightDp)
+
+/**
+ * Which of the resize tool's sizes a theme's own layout holds (#1690). On the
+ * upright board [applyThemeOverrides] lays these over the stored settings, so
+ * a size the tool wrote to the settings came back as the theme's the moment
+ * Done closed it: they are written into the theme instead.
+ *
+ * A number row at 0 ("same as the keys") is not held: it follows whatever key
+ * height wins, which the stored number is no part of.
+ */
+data class ThemeSizePins(
+    val keyHeight: Boolean = false,
+    val numberRow: Boolean = false,
+    val sidePadLeft: Boolean = false,
+    val sidePadRight: Boolean = false,
+    val toolbar: Boolean = false,
+) {
+    val any: Boolean get() = keyHeight || numberRow || sidePadLeft || sidePadRight || toolbar
+}
+
+fun ThemeSpec.sizePins(): ThemeSizePins = ThemeSizePins(
+    keyHeight = keyHeightDp != null,
+    numberRow = (numberRowHeightDp ?: 0) > 0,
+    sidePadLeft = sidePadLeftScale != null || sidePadScale != null,
+    sidePadRight = sidePadRightScale != null || sidePadScale != null,
+    toolbar = toolbarHeightDp != null,
+)
+
+/**
+ * The same question of a layout with sizes of its own ([LayoutAppearance]),
+ * which are laid over the theme's and the settings'. Null-safe, since most
+ * layouts have no appearance at all.
+ */
+fun LayoutAppearance?.sizePins(): ThemeSizePins = ThemeSizePins(
+    keyHeight = this?.keyHeightDp != null,
+    sidePadLeft = this?.sidePadLeftScale != null,
+    sidePadRight = this?.sidePadRightScale != null,
+)
+
+/** [ThemeSpec.withResizedSizes] for a layout's own sizes. */
+fun LayoutAppearance.withResizedSizes(
+    keyHeightDp: Int?,
+    sidePadLeftScale: Float?,
+    sidePadRightScale: Float?,
+): LayoutAppearance {
+    val pins = sizePins()
+    return copy(
+        keyHeightDp = keyHeightDp?.takeIf { pins.keyHeight } ?: this.keyHeightDp,
+        sidePadLeftScale = sidePadLeftScale?.takeIf { pins.sidePadLeft } ?: this.sidePadLeftScale,
+        sidePadRightScale = sidePadRightScale?.takeIf { pins.sidePadRight } ?: this.sidePadRightScale,
+    )
+}
+
+/** The layout's appearance without the sizes the resize tool sets, or null when that was all it said. */
+fun LayoutAppearance.withoutResizeSizes(): LayoutAppearance? =
+    copy(keyHeightDp = null, sidePadLeftScale = null, sidePadRightScale = null).takeUnless { it.isEmpty }
+
+/** The theme without the sizes the resize tool sets, so the settings decide them again. */
+fun ThemeSpec.withoutResizeSizes(): ThemeSpec = copy(
+    keyHeightDp = null,
+    numberRowHeightDp = numberRowHeightDp?.takeIf { it == 0 },
+    sidePadScale = null,
+    sidePadLeftScale = null,
+    sidePadRightScale = null,
+    toolbarHeightDp = null,
+)
+
+/**
+ * The theme with the resize tool's sizes in place of the ones it holds
+ * ([sizePins]); a null size, or one the theme leaves to the settings, keeps
+ * what the theme has. An edge pad lands on its own field, which beats the
+ * legacy both-sides one standing in for the other edge.
+ */
+fun ThemeSpec.withResizedSizes(
+    keyHeightDp: Int?,
+    numberRowHeightDp: Int?,
+    sidePadLeftScale: Float?,
+    sidePadRightScale: Float?,
+    toolbarHeightDp: Int?,
+): ThemeSpec {
+    val pins = sizePins()
+    return copy(
+        keyHeightDp = keyHeightDp?.takeIf { pins.keyHeight } ?: this.keyHeightDp,
+        numberRowHeightDp = numberRowHeightDp?.takeIf { pins.numberRow } ?: this.numberRowHeightDp,
+        sidePadLeftScale = sidePadLeftScale?.takeIf { pins.sidePadLeft } ?: this.sidePadLeftScale,
+        sidePadRightScale = sidePadRightScale?.takeIf { pins.sidePadRight } ?: this.sidePadRightScale,
+        toolbarHeightDp = toolbarHeightDp?.takeIf { pins.toolbar } ?: this.toolbarHeightDp,
+    )
 }

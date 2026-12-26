@@ -64,6 +64,18 @@ data class InstalledPlugin(
      * reading the files. The script's own strings stay on disk ([PluginStore.strings]).
      */
     val labels: Map<String, Map<String, String>> = emptyMap(),
+    /** The providers it declared, copied here so the provider lists can name them without reading `plugin.json`. */
+    val providers: List<PluginProviderSpec> = emptyList(),
+    /** The file previews it declared, for the file manager to match files against. */
+    val previews: List<PluginPreviewSpec> = emptyList(),
+    /** Its grammars, each read in from its asset at install, so colouring never opens the plugin's folder. */
+    val syntax: List<PluginSyntaxSpec> = emptyList(),
+    /**
+     * The entry file plugin.json names, as errors and tracebacks name it. The
+     * script is kept as [PluginStore.SCRIPT_FILE] whatever this says; an index
+     * from before this field says main.py until the plugin is updated.
+     */
+    val entry: String = PluginManifestCodec.DEFAULT_ENTRY,
 ) {
     val isPython: Boolean
         get() = language == PluginManifestCodec.LANGUAGE_PYTHON
@@ -148,6 +160,32 @@ data class PluginActionRef(val plugin: InstalledPlugin, val action: PluginAction
     }
 }
 
+/** One provider a plugin offers, with the plugin. */
+data class PluginProviderRef(val plugin: InstalledPlugin, val provider: PluginProviderSpec) {
+    /** Stable across launches and unique across plugins: what a provider list's row keys on. */
+    val key: String
+        get() = keyOf(plugin.id, provider.key)
+
+    /** What the row is called: the provider's own name, else the plugin's. */
+    val name: String
+        get() = provider.name.ifBlank { plugin.name }
+
+    companion object {
+        const val PREFIX = "plugin:"
+
+        /** `plugin:<pluginId>/<tool>/<id>`. */
+        fun keyOf(pluginId: String, providerKey: String): String = "$PREFIX$pluginId/$providerKey"
+
+        /** The plugin id and the provider's `tool/id` in [key], or null when it is not a provider key. */
+        fun parse(key: String): Pair<String, String>? {
+            if (!key.startsWith(PREFIX)) return null
+            val parts = key.removePrefix(PREFIX).split('/')
+            if (parts.size != 3 || parts.any { it.isEmpty() }) return null
+            return parts[0] to (parts[1] + "/" + parts[2])
+        }
+    }
+}
+
 /**
  * The saved data of a plugin that was removed without the user asking: a Lua
  * plugin, retired when plugins became Python only. Installing a plugin with the
@@ -165,8 +203,11 @@ data class ParkedPlugin(
 
 /** The outcome of writing a plugin into the store. */
 sealed interface PluginAdoptResult {
-    /** [replaced] is true when this overwrote an install of the same id. */
-    data class Adopted(val plugin: InstalledPlugin, val replaced: Boolean) : PluginAdoptResult
+    /**
+     * [replaced] is true when this overwrote an install of the same id;
+     * [reloaded] when a panel that had the old version open loads the new one.
+     */
+    data class Adopted(val plugin: InstalledPlugin, val replaced: Boolean, val reloaded: Boolean = false) : PluginAdoptResult
 
     data object TooManyPlugins : PluginAdoptResult
 
@@ -434,6 +475,29 @@ class PluginStore(
         return true
     }
 
+    /**
+     * Told a plugin's id when an update replaced it ([adopt]) or adb asked
+     * for a reload ([PluginDevProvider]). True from a listener whose panel
+     * has that plugin open and loads it again.
+     */
+    private val updateListeners = java.util.concurrent.CopyOnWriteArrayList<(String) -> Boolean>()
+
+    fun addUpdateListener(listener: (String) -> Boolean) {
+        updateListeners.addIfAbsent(listener)
+    }
+
+    fun removeUpdateListener(listener: (String) -> Boolean) {
+        updateListeners.remove(listener)
+    }
+
+    /**
+     * Tells every open panel of [id] to load it again; true when one had it
+     * open. Never under the store's lock: a listener reaches the runtime,
+     * which takes its own and then reads the store.
+     */
+    fun announceUpdate(id: String): Boolean =
+        updateListeners.fold(false) { any, listener -> runCatching { listener(id) }.getOrDefault(false) || any }
+
     /** The plugin's page has shown what the last update added. */
     @Synchronized
     fun dismissNewSinceUpdate(id: String) {
@@ -489,6 +553,51 @@ class PluginStore(
     }
 
     /**
+     * Every provider of every installed plugin, the ones switched off too, in
+     * install order: a provider list shows a row whose plugin is off as off,
+     * rather than forgetting it.
+     */
+    @Synchronized
+    fun providers(): List<PluginProviderRef> =
+        pluginList.flatMap { plugin -> plugin.providers.map { PluginProviderRef(plugin, it) } }
+
+    /**
+     * Every file preview that may run right now, in install order: the
+     * subsystem is on, the plugin is on and declares `previews` (a listed
+     * permission, so declaring is granting).
+     */
+    @Synchronized
+    fun previews(): List<PluginPreviewRef> {
+        if (!subsystem) return emptyList()
+        return pluginList
+            .filter { it.enabled && it.grants(PluginPermission.Previews) }
+            .flatMap { plugin -> plugin.previews.map { PluginPreviewRef(plugin, it) } }
+    }
+
+    /** The preview [key] names when it may run right now. */
+    @Synchronized
+    fun runnablePreview(key: String): PluginPreviewRef? {
+        val (pluginId, previewId) = PluginPreviewRef.parse(key) ?: return null
+        return previews().firstOrNull { it.plugin.id == pluginId && it.preview.id == previewId }
+    }
+
+    /** Every grammar of every plugin that is on, in install order. */
+    @Synchronized
+    fun syntaxes(): List<PluginSyntaxRef> {
+        if (!subsystem) return emptyList()
+        return pluginList.filter { it.enabled }.flatMap { plugin -> plugin.syntax.map { PluginSyntaxRef(plugin, it) } }
+    }
+
+    /** The provider [key] names when it may run right now: subsystem on, plugin on. */
+    @Synchronized
+    fun runnableProvider(key: String): PluginProviderRef? {
+        if (!subsystem) return null
+        val (pluginId, providerKey) = PluginProviderRef.parse(key) ?: return null
+        val plugin = pluginList.firstOrNull { it.id == pluginId && it.enabled } ?: return null
+        return plugin.providers.firstOrNull { it.key == providerKey }?.let { PluginProviderRef(plugin, it) }
+    }
+
+    /**
      * The plugin's own directory, or null when the id is not a safe path segment
      * or there is nowhere to write. Never creates it.
      */
@@ -520,6 +629,39 @@ class PluginStore(
         val file = dirFor(id)?.let { File(it, MODULES_FILE) } ?: return emptyMap()
         if (!file.isFile) return emptyMap()
         return runCatching { json.decodeFromString<Map<String, String>>(file.readText()) }.getOrDefault(emptyMap())
+    }
+
+    /** Every bundled asset, by its name after `assets/`; empty when it has none. */
+    fun assets(id: String): Map<String, ByteArray> {
+        val root = dirFor(id)?.let { File(it, ASSETS_DIR) }?.takeIf { it.isDirectory } ?: return emptyMap()
+        return root.walkTopDown()
+            .filter { it.isFile }
+            .mapNotNull { file ->
+                val name = file.relativeTo(root).invariantSeparatorsPath
+                if (!PluginFile.isAssetName(name)) return@mapNotNull null
+                runCatching { name to file.readBytes() }.getOrNull()
+            }
+            .toMap()
+    }
+
+    /** Every translation file, by language tag; empty when it has none. */
+    fun locales(id: String): Map<String, String> {
+        val dir = dirFor(id) ?: return emptyMap()
+        return localeTags(id).mapNotNull { tag ->
+            val file = File(File(dir, PluginLocales.DIR), tag + PluginLocales.SUFFIX)
+            runCatching { tag to file.readText() }.getOrNull()
+        }.toMap()
+    }
+
+    /**
+     * Everything installed besides the manifest and the entry script, by its
+     * name in a `.wmplugin`: `helpers.py`, `assets/logo.png`, `locales/fr.json`.
+     * What the plugin editor copies into a draft of this plugin.
+     */
+    fun files(id: String): Map<String, ByteArray> = buildMap {
+        for ((name, source) in modules(id)) put(name, source.toByteArray())
+        for ((name, bytes) in assets(id)) put(PluginFile.ASSETS_PREFIX + name, bytes)
+        for ((tag, text) in locales(id)) put(PluginLocales.PREFIX + tag + PluginLocales.SUFFIX, text.toByteArray())
     }
 
     /** One bundled asset's bytes, or null. [name] is the part after `assets/`. */
@@ -597,8 +739,11 @@ class PluginStore(
      *
      * A plugin with the id of a retired one gets the retired one's parked data
      * back, unless it already has data of its own.
+     *
+     * An update is announced ([announceUpdate]) once it is written and the
+     * lock is let go, so a panel that has the plugin open loads the new
+     * version.
      */
-    @Synchronized
     fun adopt(
         manifest: PluginManifest,
         script: String,
@@ -607,6 +752,22 @@ class PluginStore(
         modules: Map<String, String> = emptyMap(),
         assets: Map<String, ByteArray> = emptyMap(),
         locales: Map<String, String> = emptyMap(),
+    ): PluginAdoptResult {
+        val result = synchronized(this) { adoptLocked(manifest, script, now, keepState, modules, assets, locales) }
+        if (result is PluginAdoptResult.Adopted && result.replaced) {
+            return result.copy(reloaded = announceUpdate(result.plugin.id))
+        }
+        return result
+    }
+
+    private fun adoptLocked(
+        manifest: PluginManifest,
+        script: String,
+        now: Long,
+        keepState: Boolean,
+        modules: Map<String, String>,
+        assets: Map<String, ByteArray>,
+        locales: Map<String, String>,
     ): PluginAdoptResult {
         if (baseDir == null) return PluginAdoptResult.Failed
         val dir = dirFor(manifest.id) ?: return PluginAdoptResult.Failed
@@ -643,6 +804,10 @@ class PluginStore(
             settings = manifest.settings,
             settingValues = existing?.settingValues.orEmpty().filterKeys { key -> manifest.settings.any { it.key == key } },
             newSinceUpdate = added,
+            providers = manifest.providers,
+            previews = manifest.previews,
+            syntax = manifest.syntax.map { spec -> inlineGrammar(spec, assets) },
+            entry = manifest.entry.ifBlank { PluginManifestCodec.DEFAULT_ENTRY },
             labels = locales.mapNotNull { (tag, text) ->
                 PluginLocales.parse(text)?.let { tag to PluginLocales.labels(it) }?.takeIf { it.second.isNotEmpty() }
             }.toMap(),
@@ -673,6 +838,19 @@ class PluginStore(
         val added = risky.filter { it !in existing.permissions || (it == PluginPermission.Network.wire && newHosts.isNotEmpty()) } +
             newHosts
         return kept to added.distinct()
+    }
+
+    /**
+     * [spec] with its grammar read in from `assets/` when it names a file
+     * there. A file that is missing or is not a JSON object leaves no grammar,
+     * and the type stays uncoloured.
+     */
+    private fun inlineGrammar(spec: PluginSyntaxSpec, assets: Map<String, ByteArray>): PluginSyntaxSpec {
+        val asset = spec.grammarAsset ?: return spec
+        val parsed = assets[asset]?.let { bytes ->
+            runCatching { json.parseToJsonElement(bytes.decodeToString()) as? kotlinx.serialization.json.JsonObject }.getOrNull()
+        }
+        return spec.copy(grammar = parsed ?: kotlinx.serialization.json.JsonNull)
     }
 
     /** `modules.json`, or none for a one-file plugin. */
@@ -749,6 +927,21 @@ class PluginStore(
         }
         runCatching { from.deleteRecursively() }
         parkedList.removeAll { it.id == id }
+    }
+
+    /**
+     * Plugin [id] as a `.wmplugin` again, written to [out]: its manifest,
+     * script, modules, assets and translations as installed, so the file
+     * installs on another phone the way the original did. Not its storage,
+     * log or secrets, which are the user's data rather than the plugin.
+     * False when something of it is missing.
+     */
+    fun export(id: String, out: java.io.OutputStream): Boolean {
+        val dir = dirFor(id)?.takeIf { it.isDirectory } ?: return false
+        val manifestText = runCatching { File(dir, MANIFEST_FILE).readText() }.getOrNull() ?: return false
+        val manifest = (PluginManifestCodec.read(manifestText) as? PluginManifestResult.Ok)?.manifest ?: return false
+        val script = script(id) ?: return false
+        return runCatching { PluginFile.write(out, manifest, script, modules(id), assets(id), locales(id)) }.isSuccess
     }
 
     /** Plugin [id]'s secrets, `wm.secrets` and its secret settings rows; null without a folder. */

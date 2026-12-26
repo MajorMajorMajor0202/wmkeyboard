@@ -37,6 +37,9 @@
     <string name="core_content_clip_entity_place_label">Place</string>
     <!-- Tag drawn on the chip. The app prints it in capital letters. -->
     <string name="core_content_clip_entity_place_tag">PLACE</string>
+    <!-- A part of a clip one of the user's own detects found (#612). -->
+    <string name="core_content_clip_entity_custom_label">Your detect</string>
+    <string name="core_content_clip_entity_custom_tag">MATCH</string>
 
     <!-- ================================================================== -->
     <!-- Snippet variables.                                                 -->
@@ -135,6 +138,10 @@
 
     <!-- %1$s is the name of the sticker, as the pack file spells it. -->
     <string name="core_content_sticker_repair_image_missing">The app dropped \"<xliff:g id="sticker" example="happy">%1$s</xliff:g>\". Its image is missing.</string>
+
+    <!-- %1$s is the name of the sticker. Said of a sticker in an online set
+         whose download still failed after the app tried it several times. -->
+    <string name="core_content_sticker_repair_not_downloaded">The app dropped \"<xliff:g id="sticker" example="happy">%1$s</xliff:g>\". It could not be downloaded.</string>
 
     <!-- %1$s is the name of the sticker, as the pack file spells it. -->
     <string name="core_content_sticker_repair_image_unreadable">The app dropped \"<xliff:g id="sticker" example="happy">%1$s</xliff:g>\". The app cannot read its image.</string>
@@ -353,6 +360,8 @@
     <string name="core_content_selection_macro_case_snake" translatable="false">snake_case</string>
     <string name="core_content_selection_macro_case_kebab" translatable="false">kebab-case</string>
     <string name="core_content_selection_macro_case_constant" translatable="false">CONSTANT_CASE</string>
+    <!-- Format option that takes out the spaces between the selected words: "some text" becomes "sometext". -->
+    <string name="core_content_selection_macro_no_spaces">No spaces</string>
     <string name="core_content_selection_macro_find">Find</string>
     <string name="core_content_selection_macro_replace">Replace</string>
     <string name="core_content_selection_macro_lines_sort">Sort</string>
@@ -375,6 +384,8 @@
     <string name="core_content_selection_macro_add_tashkeel">Add tashkeel</string>
     <string name="core_content_selection_macro_add_furigana">Add furigana</string>
     <string name="core_content_selection_macro_switch_script">Switch script</string>
+    <!-- Selection action: rewrite Indic text in another script, or in a romanisation such as IAST. -->
+    <string name="core_content_selection_macro_convert_script">Convert script</string>
     <string name="core_content_selection_macro_restore_yo">Restore ё</string>
     <string name="core_content_selection_macro_persian_spacing">Fix half-spaces</string>
     <string name="core_content_selection_macro_zawgyi">Zawgyi ⇄ Unicode</string>
@@ -389,6 +400,7 @@
     <string name="core_content_selection_macro_chat_strike">Strike</string>
     <string name="core_content_selection_macro_chat_mono">Mono</string>
     <string name="core_content_selection_macro_read_aloud">Speak</string>
+    <string name="core_content_selection_macro_stats">Count</string>
     <string name="core_content_selection_macro_edit_word">Edit word</string>
     <string name="core_content_selection_macro_time_zones">Zones</string>
     <string name="core_content_selection_macro_add_contact">Contact</string>
@@ -407,6 +419,8 @@
     <!-- To-do reminders (#995): a task's notification when it falls due. -->
     <string name="core_content_todo_reminder_title">To-do</string>
     <string name="core_content_todo_reminder_done">Done</string>
+    <!-- The button that closes a to-do reminder kept until dismissed (#1905). -->
+    <string name="core_content_todo_reminder_dismiss">Dismiss</string>
     <string name="core_content_todo_reminders_channel_title">To-do reminders</string>
     <string name="core_content_todo_reminders_channel_body">A task from the keyboard\'s to-do list, when it falls due</string>
 </resources>

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">Vaše zaznano</string>
+    <string name="core_content_clip_entity_custom_tag">UJEMANJE</string>
     <string name="core_content_clip_entity_email_label">E-poštni naslov</string>
     <string name="core_content_clip_entity_email_tag">E-POŠTA</string>
     <string name="core_content_clip_entity_otp_label">Enkratna koda</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Mono</string>
     <string name="core_content_selection_macro_chat_strike">Prečrtano</string>
     <string name="core_content_selection_macro_colour">Barva</string>
+    <string name="core_content_selection_macro_convert_script">Pretvori skripto</string>
     <string name="core_content_selection_macro_copy">Kopiraj</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">Številke</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Deli</string>
     <string name="core_content_selection_macro_sms">Sporočilo</string>
     <string name="core_content_selection_macro_snippet">Izsek</string>
+    <string name="core_content_selection_macro_stats">Štetje</string>
     <string name="core_content_selection_macro_strip_trackers">Odstrani sledilnike</string>
     <string name="core_content_selection_macro_switch_script">Preklopi pisavo</string>
     <string name="core_content_selection_macro_time_zones">Časovni pasovi</string>
@@ -207,7 +213,7 @@
         <item quantity="one">Aplikacija je odstranila %1$d sprožilec, ki ga tipkovnica ne more spremljati. Njegov izrez ostane na seznamu.</item>
         <item quantity="other">Aplikacija je odstranila %1$d sprožilcev, ki jih tipkovnica ne more spremljati. Njihovi izrezki ostanejo na seznamu.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">Se začne z ===, vendar ni celotna sprožilna vrstica ===. Če želite začeti vrstico besedila z ===, namesto tega napišite \===</string>
+    <string name="core_content_snippet_text_bad_header">Se začne z ===, vendar ni celotna sprožilna vrstica ===. Če želite začeti vrstico besedila z ===, namesto tega napišite \\===</string>
     <string name="core_content_snippet_text_bad_pattern">Vzorca ni mogoče uporabiti: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s ne more biti %2$s</string>
     <string name="core_content_snippet_text_before_header">Besedilo pred prvo vrstico sprožilca 222 222. Začnite blok z enim ali začnite vrstico z #</string>
@@ -220,7 +226,7 @@
     <string name="core_content_snippet_text_skipped_line">Preskočen izrezek v vrstici %1$d, ki vsebuje napako</string>
     <string name="core_content_snippet_text_unknown_link">Povezava @link imenuje %1$s in noben izrez tukaj nima tega sprožilca</string>
     <string name="core_content_snippet_text_unknown_picture">Slika @picture ima ime %1$s, ki je ne uporablja noben izrezek. Dodajte slike v lastnem urejevalniku izrezka</string>
-    <string name="core_content_snippet_text_unknown_setting">Tipkovnica ne pozna nastavitve %1$s. Če želite besedilo izrezka začeti z znakiem @, namesto tega napišite \@</string>
+    <string name="core_content_snippet_text_unknown_setting">Tipkovnica ne pozna nastavitve %1$s. Če želite besedilo izrezka začeti z znakiem @, namesto tega napišite \\@</string>
     <string name="core_content_snippet_var_app_info">Ime aplikacije, v kateri tipkate</string>
     <string name="core_content_snippet_var_battery_info">Stanje napolnjenosti baterije, na primer 85 %</string>
     <string name="core_content_snippet_var_clip_info">Najnovejši vnos v odložišču</string>
@@ -256,6 +262,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">Aplikacija je opustila nalepko. Nalepka ne poimenuje nobene slikovne datoteke.</string>
     <string name="core_content_sticker_repair_none_listed">Datoteka paketa ne navaja nobenih nalepk.</string>
+    <string name="core_content_sticker_repair_not_downloaded">Aplikacija je opustila \"%1$s\". Ni je bilo mogoče prenesti.</string>
     <string name="core_content_sticker_repair_not_saved">Aplikacija je opustila \"%1$s\". Aplikacija je ne more shraniti.</string>
     <string name="core_content_todo_reminder_done">Dokončano</string>
     <string name="core_content_todo_reminder_title">Opravilo</string>

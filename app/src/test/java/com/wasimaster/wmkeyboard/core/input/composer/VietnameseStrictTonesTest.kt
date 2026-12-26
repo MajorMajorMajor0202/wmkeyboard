@@ -42,7 +42,7 @@ class VietnameseStrictTonesTest {
             assertEquals("đt", c.composeBuffer("ddt"))
             assertEquals("đh", c.composeBuffer("ddh"))
             assertEquals("đcd", c.composeBuffer("ddcd"))
-            assertEquals("dđ", c.composeBuffer("dddd"))
+            assertEquals("ddd", c.composeBuffer("dddd"))
         }
     }
 
@@ -137,6 +137,40 @@ class VietnameseStrictTonesTest {
             // was unreachable.
             assertEquals("has", c.composeBuffer("hass"))
             assertEquals("hasr", c.composeBuffer("hassr"))
+        }
+    }
+
+    /** #1785: the `w` gave the raw keys back, and the cancelled press with them. */
+    @Test
+    fun aKeyDoubledForItsLetterStaysOneLetterWhenAMarkKeyFollows() {
+        strict {
+            val c = VietnameseTelexComposer
+            assertEquals("Rust", c.composeBuffer("Russt"))
+            assertEquals("Rustw", c.composeBuffer("Russtw"))
+            assertEquals("Rustwood", c.composeBuffer("Russtwood"))
+            assertEquals("SurfaceVie", c.composeBuffer("SurrfaceVie"))
+            assertEquals("SurfaceView", c.composeBuffer("SurrfaceView"))
+            assertEquals("SurfaceView", c.composeBuffer("SurfaceView"))
+            // Three presses for a double letter: the pair and the letter itself.
+            assertEquals("coffee", c.composeBuffer("cofffee"))
+        }
+    }
+
+    @Test
+    fun aDoubleLetterOfAnEnglishWordIsGivenBackWhole() {
+        strict {
+            val c = VietnameseTelexComposer
+            assertEquals("coffee", c.composeBuffer("coffee"))
+            assertEquals("password", c.composeBuffer("password"))
+        }
+    }
+
+    @Test
+    fun backspaceAfterACancelledKeyTakesOneLetter() {
+        strict {
+            val c = VietnameseTelexComposer
+            assertEquals("Rust", c.composeBuffer(c.backspaceBuffer("Russtw")))
+            assertEquals("SurfaceVie", c.composeBuffer(c.backspaceBuffer("SurrfaceView")))
         }
     }
 

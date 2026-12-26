@@ -1,6 +1,7 @@
 package com.wasimaster.wmkeyboard.core.voice
 
 import com.wasimaster.wmkeyboard.core.script.ScriptRegistry
+import com.wasimaster.wmkeyboard.core.script.WordParts
 
 /**
  * The capital the recognizer puts on every utterance, judged against where
@@ -51,8 +52,57 @@ object VoiceCasing {
      * nothing hand over lower case, and the phrase after a dictated full stop
      * then went in as "Done. and then".
      */
-    fun apply(text: String, sentenceStart: Boolean, raise: Boolean = true): String =
+    fun apply(
+        text: String,
+        sentenceStart: Boolean,
+        raise: Boolean = true,
+        everyWord: Boolean = false,
+        /** With [everyWord]: the parts of a hyphenated word and the like open with a capital too ([WordParts]). */
+        wordParts: Boolean = false,
+    ): String = if (everyWord) {
+        raisedWords(text, wordParts)
+    } else {
         capitalizeInnerSentences(openingCase(text, sentenceStart, raise))
+    }
+
+    /**
+     * [text] with every word opened with a capital, for Capitalize every word
+     * (#1534): what the shift key does for each typed word in that mode, so a
+     * dictated "new york city" lands as "New York City" too. Only a small first
+     * letter is raised, behind any opening quote or bracket, and not in a word
+     * spelled with a capital further in (iPhone); the rest of each word is the
+     * recognizer's to case. With [parts], so is the letter after a mark
+     * inside a word: "well-known" lands as "Well-Known" (#1621).
+     */
+    private fun raisedWords(text: String, parts: Boolean): String {
+        var out: StringBuilder? = null
+        var atStart = true
+        for (i in text.indices) {
+            val c = text[i]
+            when {
+                c.isWhitespace() || (parts && WordParts.opensPart(text, i + 1)) -> atStart = true
+                atStart && c in OPENERS -> Unit
+                else -> {
+                    if (atStart && c.isLowerCase() && !innerCapital(text, i, parts)) {
+                        val sb = out ?: StringBuilder(text).also { out = it }
+                        sb.setCharAt(i, c.titlecaseChar())
+                    }
+                    atStart = false
+                }
+            }
+        }
+        return out?.toString() ?: text
+    }
+
+    /** Whether the word starting at [start], or with [parts] the part of one, has a capital after its first letter. */
+    private fun innerCapital(text: String, start: Int, parts: Boolean): Boolean {
+        var i = start + 1
+        while (i < text.length && !text[i].isWhitespace() && !(parts && WordParts.opensPart(text, i + 1))) {
+            if (text[i].isUpperCase()) return true
+            i++
+        }
+        return false
+    }
 
     /** [text] with only its opening capital judged against [sentenceStart]. */
     private fun openingCase(text: String, sentenceStart: Boolean, raise: Boolean): String {
@@ -138,6 +188,26 @@ object VoiceCasing {
     }
 
     /**
+     * [text] without the full stop a recognizer closes every phrase with, when
+     * the phrase goes into the middle of a sentence (#1922): what follows the
+     * caret, [after], carries on in lower case, so the stop would cut that
+     * sentence in two. Only a stop the recognizer wrote, which [recognized],
+     * the phrase as it came back before spoken punctuation, ends with: one
+     * said as "period" is the user's own. Never an ellipsis, nor the stop of
+     * an initial or an abbreviation with dots in it (`a.m.`, `e.g.`).
+     */
+    fun withoutMidSentenceStop(text: String, recognized: String, after: CharSequence?): String {
+        val core = text.trimEnd()
+        if (!core.endsWith('.') || core.endsWith("..")) return text
+        if (!recognized.trimEnd().endsWith('.')) return text
+        val next = after?.firstOrNull { !it.isWhitespace() } ?: return text
+        if (!next.isLowerCase()) return text
+        val lastWord = core.substringAfterLast(' ')
+        if (lastWord.dropLast(1).contains('.') || isAbbreviationDot(core, core.length - 1)) return text
+        return core.dropLast(1) + text.substring(core.length)
+    }
+
+    /**
      * Whether a phrase landing at the caret opens a sentence, judged from
      * [before] — the last [CONTEXT_CHARS] characters in front of it, or fewer
      * when the field holds fewer.
@@ -174,6 +244,9 @@ object VoiceCasing {
         ScriptRegistry.all.forEach { def -> def.fullStop.lastOrNull()?.let { add(it) } }
         addAll(listOf('!', '?', '…', '！', '？'))
     }
+
+    /** Opens a quote or a bracket, and so can stand in front of a word's first letter. */
+    private val OPENERS = setOf('"', '\'', '“', '‘', '«', '‹', '(', '[', '{', '¿', '¡')
 
     /** Closes a quote or a bracket, and so can stand between the terminator and the caret. */
     private val CLOSERS = setOf('"', '\'', '”', '’', '»', '›', ')', ']', '}')

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">Jūsu noteiktais</string>
+    <string name="core_content_clip_entity_custom_tag">ATBILSTĪBA</string>
     <string name="core_content_clip_entity_email_label">E-pasta adrese</string>
     <string name="core_content_clip_entity_email_tag">E-PASTS</string>
     <string name="core_content_clip_entity_otp_label">Vienreizējs kods</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Mono</string>
     <string name="core_content_selection_macro_chat_strike">Pārsvītrot</string>
     <string name="core_content_selection_macro_colour">Krāsa</string>
+    <string name="core_content_selection_macro_convert_script">Konvertēt skriptu</string>
     <string name="core_content_selection_macro_copy">Kopēt</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">Cipari</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Kopīgot</string>
     <string name="core_content_selection_macro_sms">Ziņa</string>
     <string name="core_content_selection_macro_snippet">Kopums</string>
+    <string name="core_content_selection_macro_stats">Skaits</string>
     <string name="core_content_selection_macro_strip_trackers">Noņemt izsekotājus</string>
     <string name="core_content_selection_macro_switch_script">Mainīt skriptu</string>
     <string name="core_content_selection_macro_time_zones">Zonas</string>
@@ -207,7 +213,7 @@
         <item quantity="one">Lietotne noņēma %1$d aktivizētāju, kuru tastatūra nevar uzraudzīt. Tā fragments paliek sarakstā.</item>
         <item quantity="other">Lietotne noņēma %1$d aktivizētājus, kurus tastatūra nevar uzraudzīt. To fragmenti paliek sarakstā.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">Sākas ar ===, bet nav pilna === aktivizētāja === rinda. Lai sāktu teksta rindu ar ===, tā vietā ierakstiet \===</string>
+    <string name="core_content_snippet_text_bad_header">Sākas ar ===, bet nav pilna === aktivizētāja === rinda. Lai sāktu teksta rindu ar ===, tā vietā ierakstiet \\===</string>
     <string name="core_content_snippet_text_bad_pattern">Šo šablonu nevar izmantot: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s nevar būt %2$s</string>
     <string name="core_content_snippet_text_before_header">Teksts pirms pirmās === aktivizētāja === rindiņas. Sāciet bloku ar vienu vai sāciet rindiņu ar #</string>
@@ -220,7 +226,7 @@
     <string name="core_content_snippet_text_skipped_line">Izlaists fragments rindā %1$d, kurā ir kļūda</string>
     <string name="core_content_snippet_text_unknown_link">Saite @link nosauc %1$s, un neviens fragments šeit neaktivizē šo sprūdu</string>
     <string name="core_content_snippet_text_unknown_picture">\@picture nosaukumi %1$s, ko neizmanto neviena frāze. Pievienojiet attēlus frāzes savā redaktorā</string>
-    <string name="core_content_snippet_text_unknown_setting">Tastatūra neatpazīst iestatījumu %1$s. Lai fragmenta tekstu sāktu ar @, tā vietā ierakstiet \@</string>
+    <string name="core_content_snippet_text_unknown_setting">Tastatūra neatpazīst iestatījumu %1$s. Lai fragmenta tekstu sāktu ar @, tā vietā ierakstiet \\@</string>
     <string name="core_content_snippet_var_app_info">Lietotnes nosaukums, kurā rakstāt</string>
     <string name="core_content_snippet_var_battery_info">Akumulatora uzlāde, piemēram, 85%</string>
     <string name="core_content_snippet_var_clip_info">Jaunākais starpliktuves ieraksts</string>
@@ -256,6 +262,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">Lietotne pazaudēja uzlīmi. Uzlīmes nosaukums nenorāda uz attēla failu.</string>
     <string name="core_content_sticker_repair_none_listed">Pakotnes failā nav uzskaitītas uzlīmes.</string>
+    <string name="core_content_sticker_repair_not_downloaded">Lietotne atmeta \"%1$s\". To nevarēja lejupielādēt.</string>
     <string name="core_content_sticker_repair_not_saved">Lietotne noraidīja \"%1$s\". Lietotne to nevar saglabāt.</string>
     <string name="core_content_todo_reminder_done">Gatavs</string>
     <string name="core_content_todo_reminder_title">Darāmie darbi</string>

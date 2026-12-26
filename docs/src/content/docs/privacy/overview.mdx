@@ -13,8 +13,8 @@ import Shot from '@components/Shot.astro';
 
 Typing never touches the network on this keyboard, in any language and on any layout. That covers composing, prediction, autocorrect, gesture typing, spell check and learning. A short list of optional tools does reach the network. This page names every one of them, what sets it off, and how to switch it off.
 
-<PhoneFrame caption="The Privacy screen: On-device learning, Android backup, and Your data groups.">
-  <Shot id="privacy/privacy-screen-groups" alt="The Privacy screen: On-device learning, Android backup, and Your data groups." />
+<PhoneFrame caption="The Privacy screen and its groups.">
+  <Shot id="privacy/privacy-screen-groups" alt="The Privacy screen and its groups." />
 </PhoneFrame>
 
 ## The short version
@@ -23,13 +23,13 @@ Everything the keyboard needs to type, predict, autocorrect and learn from you r
 
 No analytics, crash-reporting, or telemetry SDK is built into the app: there's no Firebase, Crashlytics, Mixpanel, Sentry, Bugsnag, or Amplitude anywhere in the source tree, and no first-party WM Keyboard server that the app phones home to for any reason.
 
-There is one thing that reports without being a tool you pressed: Google's ML Kit, which is what handwriting, OCR, QR scanning, document scanning and sticker background removal are built on in every build but F-Droid's. Google [documents](https://developers.google.com/ml-kit/android-data-disclosure) that its SDK sends device and app information, a per-install identifier, and timing and error data to Google for diagnostics and usage analytics whenever one of those features runs. It never sees what you type, and it can't be switched off from inside the app. The only control you have is whether you use those features. The lite edition ships no ML Kit at all. [Network policy](/privacy/network/#google-components-and-what-they-report) has the full table, alongside the two smaller Google paths (downloadable fonts, and the Play Store libraries).
+Google's ML Kit, which handwriting, OCR, QR scanning, document scanning and sticker background removal are built on in every build but F-Droid's, would report on its own. Google [documents](https://developers.google.com/ml-kit/android-data-disclosure) that its SDK sends device and app information, a per-install identifier, and timing and error data to Google for diagnostics and usage analytics whenever one of those features runs. From 0.6.8 the app switches those reports off when it is built, so they never leave the phone, and refuses its on-device translator's requests to Firebase. ML Kit still downloads its models from Google, and the parts that run from Google Play services are Google's code. None of it sees what you type. <SettingsPath path="Privacy / Google libraries" /> set to **Off** keeps ML Kit and Google's other libraries from running at all, with the free software of the F-Droid build doing their work; the F-Droid build ships no ML Kit in the first place. [Network policy](/privacy/network/#google-components-and-what-they-report) has the full table, alongside the two smaller Google paths (downloadable fonts, and the Play Store libraries).
 
 Play's own in-app update check is the other non-tool request, and it exists only in builds installed from Google Play: opening the settings app asks the Play Store whether a newer version exists, and nothing about you goes with the question. The same builds can ask Play to show its [rating card](/reference/settings/about/#being-asked-for-a-rating), now and then. Builds from any other channel (F-Droid, GitHub, sideload) don't contain those libraries at all and never check or ask. Every other network call the app makes is a request you can trace to one specific, named tool, and you don't have to take that on trust: <SettingsPath path="Privacy / Network activity" /> logs each one as it happens, with the feature, the server and the size. See [Network activity](/privacy/network-activity/).
 
 A fresh install asks for no permissions at all. Each one belongs to a single optional feature: microphone to voice input, camera to the camera tool, and so on. The app asks for it the first time you use that feature, and it explains itself before Android's prompt appears. There's an inventory of the lot at <SettingsPath path="Privacy / Permissions" />, where you can see what's granted and hand something back. The full list, along with what refusing does, is on [Permissions](/privacy/permissions/).
 
-If somebody else picks up your unlocked phone, the [App lock](/reference/settings/app-lock/) at <SettingsPath path="Privacy / App lock" /> is what stands in their way: your fingerprint, or a PIN, password or pattern set in the app, in front of the settings screens and the delete buttons you pick. Be clear about its limits, because they are the point of this page. It hides screens inside the settings app and encrypts nothing, so an export file, the Android backup, USB debugging and a rooted phone all still read the same data.
+If somebody else picks up your unlocked phone, the [App lock](/reference/settings/app-lock/) at <SettingsPath path="Privacy / App lock" /> is what stands in their way: your fingerprint, or a PIN, password or pattern set in the app, in front of the settings screens, the delete buttons and the keyboard's tools you pick, such as the clipboard or your notes. Be clear about its limits, because they are the point of this page. It hides screens and tools and encrypts nothing, so an export file, the Android backup, USB debugging and a rooted phone all still read the same data.
 
 :::note[The in-app caption gets you most of the way]
 The Privacy screen's own caption names the network side by hand: translate, weather, web search, image search, GIFs, stickers, dictionary lookup and the AI tools, each one only on the tap that uses it. What a one-paragraph caption can't fit is the handful of fetches that happen without you pressing a tool. The list below covers that part.
@@ -45,11 +45,13 @@ Every one of these is a distinct, optional tool. Most fetch only while you have 
 | Translate | Google Cloud Translation (or the free `translate.googleapis.com` endpoint). None with the on-device engines | Optional |
 | Dictionary | `kaikki.org`, `en.wiktionary.org`, `api.dictionaryapi.dev`, `api.urbandictionary.com` if you turn it on | No |
 | Synonyms, from the word menu | `api.datamuse.com`, `kaikki.org`, `api.dictionaryapi.dev` | No |
-| Encyclopedia | Wikipedia | No |
+| Encyclopedia | Wikipedia. None for your offline files | No |
+| On this day in the calendar, off by default | Wikipedia | No |
 | Currency converter | `open.er-api.com`, falling back to `api.frankfurter.dev` (F-Droid edition: currency-api on `cdn.jsdelivr.net`, then Frankfurter) | No |
 | Cryptocurrency prices | `api.coinbase.com`, falling back to `cdn.jsdelivr.net` (F-Droid edition: `cdn.jsdelivr.net` alone) | No |
 | GIF & sticker search | KLIPY and/or GIPHY | Yes |
-| Web & image search | Brave Search, Tavily with your own key, or Mwmbl if you add it | Yes |
+| Web & image search | Brave Search, Tavily with your own key, Mwmbl, Wiby, Marginalia Search or Wikipedia if you add them, and the Built-in search, which asks Mwmbl, Marginalia Search, Wikipedia and Wiby (Wikimedia Commons for pictures, or Openverse when Commons doesn't answer) | Yes |
+| Browser | the sites you open, and the servers their pages load from | No |
 | Photo backgrounds | Unsplash and/or Pexels | Yes |
 | AI writing tools | Anthropic, OpenAI, Gemini, Grok (xAI), DeepSeek, Brave, any other OpenAI-compatible service you name, or a self-hosted Ollama/LM Studio server on your own network | Yes (bring your own key) |
 
@@ -91,11 +93,10 @@ Whether any particular build of the app ships with a working built-in key for Tr
 
 <SettingsPath path="Privacy" />
 
-The Privacy screen has four groups, each documented in full on its own page:
+The Privacy screen has these groups, each documented in full on its own page. What the keyboard learns from your typing is set under <SettingsPath path="Typing / Suggestions / Learning on this device" />, beside the personal dictionary, and Android's own backup under <SettingsPath path="Data / Backup & restore / Android backup" />; both lived on this screen before 0.6.6. See [Your data on device](/privacy/data/) and [Backup & restore](/privacy/backup/).
 
-- **Permissions and the lock** (an unnamed group at the top, holding two rows). The first opens the inventory of everything the keyboard can reach, and what it currently holds. See [Permissions](/privacy/permissions/) and, field by field, [Permissions settings](/reference/settings/permissions/). The second opens the **App lock**, which puts your fingerprint, or a PIN, password or pattern set in the app, in front of the settings screens and delete buttons you choose. It is off until you turn it on, and turning it on or off both ask for a check. See [App lock](/reference/settings/app-lock/).
-- **On-device learning** covers what gets learned, incognito mode, and private-browsing detection. See [Your data on device](/privacy/data/) and [Incognito & secure fields](/privacy/incognito/).
-- **Android backup** folds the keyboard into Android's own backup system, off by default. See [Backup & restore](/privacy/backup/).
+- **Permissions and the lock** (an unnamed group at the top, holding two rows). The first opens the inventory of everything the keyboard can reach, and what it currently holds. See [Permissions](/privacy/permissions/) and, field by field, [Permissions settings](/reference/settings/permissions/). The second opens the **App lock**, which puts your fingerprint, or a PIN, password or pattern set in the app, in front of the settings screens, delete buttons and keyboard tools you choose. It is off until you turn it on, and turning it on or off both ask for a check. See [App lock](/reference/settings/app-lock/).
+- **Incognito** holds incognito mode and private-browsing detection. See [Incognito & secure fields](/privacy/incognito/).
 - **Your data** holds one row, **Learned words**, whose delete button sits behind a confirmation. See [Your data on device](/privacy/data/#clearing-whats-stored).
 
 Every per-tool network toggle mentioned above lives on that tool's own settings screen rather than on Privacy. See [Network policy](/privacy/network/) for the full list, or the [tool settings reference](/reference/settings/tools/) for a screen-by-screen field list.

@@ -60,6 +60,101 @@ object KeyboardIcons {
     }
 
     /**
+     * The tie (⁀) of the No space key: one arc joining what is on either side
+     * of it. The character itself sits at the top of its line, so drawn as
+     * text it read as a corner hint (issue #863); this one is centred, and its
+     * stroke is heavier than its neighbours' because it is the only line the
+     * key has. It is its own mirror image.
+     */
+    val NoSpace: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "NoSpace",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = VIEWPORT,
+            viewportHeight = VIEWPORT,
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                // The curve only reaches halfway to its control point, so the
+                // arc runs from y 9 to y 15.
+                moveTo(3.5f, 15f)
+                quadTo(12f, 3f, 20.5f, 15f)
+            }
+        }.build()
+    }
+
+    /**
+     * The tie with a chevron after it, for No space after the next key. After
+     * is the way the text runs, so it mirrors with the layout direction.
+     */
+    val NoSpaceNext: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "NoSpaceNext",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = VIEWPORT,
+            viewportHeight = VIEWPORT,
+            autoMirror = true,
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(2.5f, 15f)
+                quadTo(8.1f, 3f, 13.7f, 15f)
+                moveTo(18f, 8.5f)
+                lineTo(21.5f, 12f)
+                lineTo(18f, 15.5f)
+            }
+        }.build()
+    }
+
+    /**
+     * The zero-width non-joiner, Persian's half-space: a dashed bar with a
+     * triangle either side pointing away from it, the letters held apart, the
+     * way Gboard draws the key (#1737). The layouts spell the key `◌│◌`, which
+     * drew as two stray circles. It is its own mirror image.
+     */
+    val ZeroWidthNonJoiner: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "ZeroWidthNonJoiner",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = VIEWPORT,
+            viewportHeight = VIEWPORT,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(8.6f, 7.8f)
+                lineTo(3.4f, 12f)
+                lineTo(8.6f, 16.2f)
+                close()
+                moveTo(15.4f, 7.8f)
+                lineTo(20.6f, 12f)
+                lineTo(15.4f, 16.2f)
+                close()
+            }
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(12f, 4.6f)
+                verticalLineTo(7.4f)
+                moveTo(12f, 10.6f)
+                verticalLineTo(13.4f)
+                moveTo(12f, 16.6f)
+                verticalLineTo(19.4f)
+            }
+        }.build()
+    }
+
+    /**
      * Incognito glyph (hat + glasses), for the toolbar indicator — the
      * material set has no incognito icon and the 🕶 emoji ignored theming.
      */

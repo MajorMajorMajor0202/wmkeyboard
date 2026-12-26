@@ -8,6 +8,7 @@ import com.wasimaster.wmkeyboard.core.settings.LocalLlmBackend
 import com.wasimaster.wmkeyboard.intelligence.R
 import java.io.File
 import java.io.IOException
+import com.wasimaster.wmkeyboard.core.modules.GoogleLibraries
 
 /**
  * Full-flavor facade over the LiteRT-LM runtime. The runtime implementation
@@ -46,7 +47,7 @@ object LocalLlmEngine {
 
     private fun runtime(context: Context): LlmRuntime {
         runtime?.let { return it }
-        if (!BuildConfig.ENABLE_LITERT_LM) {
+        if (!BuildConfig.ENABLE_LITERT_LM || !GoogleLibraries.usable) {
             throw IOException(context.getString(R.string.core_intel_llm_litert_unavailable))
         }
         if (!LlmModule.gate.installed()) {
@@ -62,15 +63,22 @@ object LocalLlmEngine {
                 }
                 throw IOException(context.getString(message))
             }
+            // Read before the retry below, which clears it while Play tries
+            // again: a fetch that failed says so, with Play's code, instead
+            // of "downloading" on every try (Telegram, 10216).
+            // A GitHub build's failed download likewise, with its reason (#1518).
+            val failed = LlmModule.gate.lastError()
+            val before = LlmModule.gate.state()
             LlmModule.gate.requestInstall()
             // Play may be waiting for a yes it can ask only in the settings
             // app; "try again in a moment" never came true then (Telegram, 4529).
-            val message = if (LlmModule.gate.waitingForConfirmation()) {
-                R.string.core_intel_llm_module_confirm
-            } else {
-                R.string.core_intel_llm_module_downloading
-            }
-            throw IOException(context.getString(message))
+            throw LlmLibraryState.notHere(
+                context,
+                before,
+                LlmModule.gate.state(),
+                LlmModule.gate.waitingForConfirmation(),
+                failed,
+            )
         }
         // LiteRT-LM loads its library by name; a delivered one goes in first.
         if (!NativeDelivery.preload("litertlm_jni")) {
@@ -93,6 +101,10 @@ object LocalLlmEngine {
      * Runs one system+user exchange on the local model, blocking until the
      * full response is ready. Call on an IO dispatcher only. When [onPartial]
      * is set, the accumulated response text is forwarded as it streams.
+     * [thinking] false asks a reasoning model to answer straight away, through
+     * its chat template's own `enable_thinking` switch (#1799): for work whose
+     * answer is a few words, or that has a deadline. A model that does not
+     * reason, or one that always does, ignores it.
      *
      * Throws [IOException] with a user-presentable message on any failure.
      */
@@ -104,8 +116,9 @@ object LocalLlmEngine {
         system: String,
         user: String,
         onPartial: ((String) -> Unit)? = null,
+        thinking: Boolean = true,
     ): String = runtimeFor(context, modelFile, backend)
-        .generate(context, modelFile, backend, contextTokens, system, user, onPartial)
+        .generate(context, modelFile, backend, contextTokens, system, user, onPartial, thinking)
 
     /**
      * [generate] with pictures on the user turn (#234: a chat screenshot for
@@ -124,8 +137,9 @@ object LocalLlmEngine {
         user: String,
         images: List<ByteArray>,
         onPartial: ((String) -> Unit)? = null,
+        thinking: Boolean = true,
     ): String = runtimeFor(context, modelFile, backend)
-        .generateWithImages(context, modelFile, backend, contextTokens, system, user, images, onPartial)
+        .generateWithImages(context, modelFile, backend, contextTokens, system, user, images, onPartial, thinking)
 
     /**
      * Opens a chat whose context lives across [ChatSession.sendMessage] calls
@@ -133,7 +147,8 @@ object LocalLlmEngine {
      * which starts over every call. Creating the session needs the runtime,
      * so on a Play install this is the call that can throw the
      * still-downloading [IOException]; the engine and the native conversation
-     * are built on the first message.
+     * are built on the first message. [thinking] is [generate]'s, for every
+     * answer of the session.
      */
     fun chatSession(
         context: Context,
@@ -141,8 +156,9 @@ object LocalLlmEngine {
         backend: LocalLlmBackend,
         contextTokens: Int,
         system: String,
+        thinking: Boolean = true,
     ): ChatSession = ChatSession(
-        runtimeFor(context, modelFile, backend).chatSession(context, modelFile, backend, contextTokens, system),
+        runtimeFor(context, modelFile, backend).chatSession(context, modelFile, backend, contextTokens, system, thinking),
     )
 
     /** Wrapper keeping the public session type stable across channels. */
@@ -161,6 +177,16 @@ object LocalLlmEngine {
          */
         fun sendMessage(user: String, images: List<ByteArray>, onPartial: ((String) -> Unit)? = null): String =
             delegate.sendMessage(user, images, onPartial)
+
+        /**
+         * Asks [question] at the end of the conversation without it, or its
+         * answer, becoming part of it, and without the model reasoning first:
+         * a chat's title. The model has the conversation in its cache, so
+         * only the question is read, and the next message finds the cache as
+         * it was. Null where the runtime or the model cannot go back like
+         * that; a separate [generate] is the cheaper way then.
+         */
+        fun aside(question: String, maxTokens: Int): String? = delegate.aside(question, maxTokens)
 
         fun seed(transcript: List<ChatReplay.Turn>) = delegate.seed(transcript)
 

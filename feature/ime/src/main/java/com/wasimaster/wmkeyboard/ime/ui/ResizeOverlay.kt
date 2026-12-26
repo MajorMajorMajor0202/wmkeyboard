@@ -37,7 +37,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -53,7 +56,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +63,8 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wasimaster.wmkeyboard.core.debug.DebugLog
+import com.wasimaster.wmkeyboard.core.layout.LayoutAppearance
+import com.wasimaster.wmkeyboard.core.layout.LayoutSpec
 import com.wasimaster.wmkeyboard.core.settings.ScreenVariant
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import com.wasimaster.wmkeyboard.core.settings.SidePadScaleRange
@@ -68,6 +72,10 @@ import com.wasimaster.wmkeyboard.core.settings.ToolbarHeightRange
 import com.wasimaster.wmkeyboard.core.settings.OneHandedProfile
 import com.wasimaster.wmkeyboard.core.settings.bounds
 import com.wasimaster.wmkeyboard.core.settings.oneHandedModeFor
+import com.wasimaster.wmkeyboard.core.settings.sizePins
+import com.wasimaster.wmkeyboard.core.theme.ThemeSpec
+import com.wasimaster.wmkeyboard.core.theme.findThemeFamily
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.SizingAction
@@ -138,6 +146,8 @@ internal class ResizeSession(
     val onMatchNormalHeight: (() -> Unit)? = null,
     val keyHeightRange: IntRange = SettingsRepository.KEY_HEIGHT_MIN_DP..SettingsRepository.KEY_HEIGHT_MAX_DP,
     val numberHeightRange: IntRange = SettingsRepository.KEY_HEIGHT_MIN_DP..SettingsRepository.KEY_HEIGHT_MAX_DP,
+    /** Defaults (#1415): forgets the stored sizes, where Reset only drops this session's drags. */
+    val onDefaults: () -> Unit = {},
 ) {
     val reservedPx: MutableIntState = mutableIntStateOf(0)
     val entryPx: MutableIntState = mutableIntStateOf(0)
@@ -327,6 +337,10 @@ internal fun resizeCommitAction(
     variant: ScreenVariant,
     entry: ResizeValues,
     result: ResizeValues?,
+    /** [resizeSizeTheme]'s answer: where the sizes its layout holds are written. */
+    themeId: String? = null,
+    /** [resizeSizeLayout]'s answer, the same for a layout's own sizes. */
+    layoutId: String? = null,
 ): SizingAction = if (result == null) {
     SizingAction.ResizeCancel
 } else {
@@ -339,6 +353,50 @@ internal fun resizeCommitAction(
         sidePadRightScale = result.sidePadRight.takeIf { it != entry.sidePadRight },
         fullWidthBars = result.fullWidthBars.takeIf { it != entry.fullWidthBars },
         toolbarHeightDp = result.toolbarHeightDp.takeIf { it != entry.toolbarHeightDp },
+        themeId = themeId,
+        layoutId = layoutId,
+    )
+}
+
+/**
+ * The custom layout on the board when it has sizes of its own, or null. They
+ * are laid over the theme's and the settings', so a size Done wrote anywhere
+ * else sprang back to the layout's. Upright only, as [resizeSizeTheme].
+ */
+internal fun List<LayoutSpec>.resizeSizeLayout(variant: ScreenVariant, layoutId: String): LayoutSpec? =
+    if (variant.isOverride) null else find { it.id == layoutId && it.appearance.sizePins().any }
+
+/** [heldBy] for the sizes a layout holds. */
+internal fun ResizeValues.heldBy(layout: LayoutAppearance?): ResizeValues = if (layout == null) this else copy(
+    keyHeightDp = layout.keyHeightDp ?: keyHeightDp,
+    sidePadLeft = layout.sidePadLeftScale ?: sidePadLeft,
+    sidePadRight = layout.sidePadRightScale ?: sidePadRight,
+)
+
+/**
+ * The custom theme whose own layout holds some of the tool's sizes on this
+ * screen (#1690), or null. Only the upright board: a screen shape of its own
+ * keeps its sizes in its own override, which beats the theme already. Only a
+ * theme in the custom store, the one kind Done can write to.
+ */
+internal fun ThemeSpec?.resizeSizeTheme(variant: ScreenVariant, customThemes: List<ThemeSpec>): ThemeSpec? =
+    this?.takeIf { spec ->
+        !variant.isOverride && spec.sizePins().any && customThemes.findThemeFamily(spec.id) != null
+    }
+
+/**
+ * [this] with the sizes [theme]'s layout holds in place of the stored ones,
+ * so the tool opens on what the board shows and a first drag starts there
+ * rather than jumping to settings the theme was covering (#1690).
+ */
+internal fun ResizeValues.heldBy(theme: ThemeSpec?): ResizeValues {
+    if (theme == null) return this
+    val pins = theme.sizePins()
+    return copy(
+        keyHeightDp = theme.keyHeightDp?.takeIf { pins.keyHeight } ?: keyHeightDp,
+        numberRowHeightDp = theme.numberRowHeightDp?.takeIf { pins.numberRow } ?: numberRowHeightDp,
+        sidePadLeft = (theme.sidePadLeftScale ?: theme.sidePadScale)?.takeIf { pins.sidePadLeft } ?: sidePadLeft,
+        sidePadRight = (theme.sidePadRightScale ?: theme.sidePadScale)?.takeIf { pins.sidePadRight } ?: sidePadRight,
     )
 }
 
@@ -758,6 +816,19 @@ internal fun BoxScope.ResizeOverlay(
                         onClick = { haptic(); match() },
                     )
                 }
+                // Two taps, the first only arming it: unlike Reset it throws
+                // away sizes that were stored before this session (#1415).
+                var defaultsArmed by remember { mutableStateOf(false) }
+                ResizePill(
+                    icon = Icons.Outlined.RestartAlt,
+                    label = stringResource(
+                        if (defaultsArmed) R.string.ime_resize_defaults_confirm else R.string.ime_resize_defaults,
+                    ),
+                    onClick = {
+                        haptic()
+                        if (defaultsArmed) session.onDefaults() else defaultsArmed = true
+                    },
+                )
                 // Only once the keys are narrower than the window: at full width
                 // the bars already span it and the chip would change nothing. It
                 // previews like the drags, and only Done stores it.

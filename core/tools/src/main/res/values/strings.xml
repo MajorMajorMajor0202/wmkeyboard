@@ -66,6 +66,7 @@
     <string name="core_tools_ai_action_explain_label">Explain</string>
     <!-- Write more text that carries on from what is already in the field. -->
     <string name="core_tools_ai_action_continue_label">Continue</string>
+    <string name="core_tools_ai_action_emoji_label">Emoji</string>
 
     <!-- ================================================================== -->
     <!-- AI reply tool: the tone a drafted reply is written in. Renaming one -->
@@ -216,8 +217,25 @@
     <string name="core_tools_calc_error_unknown_function">Unknown function “<xliff:g id="name" example="sin">%1$s</xliff:g>”</string>
     <!-- %1$s is a function name. The function has no value for that input. -->
     <string name="core_tools_calc_error_function_undefined"><xliff:g id="name" example="sqrt">%1$s</xliff:g> is undefined there</string>
+    <!-- Brackets nested too deep, or functions that use each other without end. -->
+    <string name="core_tools_calc_error_too_complex">Too complex to work out</string>
+    <!-- The next three are about a function the user wrote. %1$s is its name. -->
+    <string name="core_tools_calc_error_call_brackets">Put brackets after <xliff:g id="name" example="f">%1$s</xliff:g>, with its values inside</string>
+    <string name="core_tools_calc_error_too_few_values"><xliff:g id="name" example="f">%1$s</xliff:g> needs more values, with commas between them</string>
+    <string name="core_tools_calc_error_too_many_values"><xliff:g id="name" example="f">%1$s</xliff:g> has too many values</string>
     <!-- nPr and nCr count picks out of a set, as in "5p3". -->
     <string name="core_tools_calc_error_bad_counts">nPr and nCr need whole numbers, and r cannot be more than n</string>
+    <!-- Sums with units (Numbat). %1$s is a word the calculator does not know
+         as a unit, constant or function, such as "flurbs". -->
+    <string name="core_tools_calc_error_unknown_name">Unknown unit or name “<xliff:g id="name" example="flurbs">%1$s</xliff:g>”</string>
+    <!-- Units that cannot be added or converted into each other, such as metres and seconds. -->
+    <string name="core_tools_calc_error_units_mismatch">Those units do not go together</string>
+    <!-- Temperatures in a sum: the unit converter tool converts them instead. -->
+    <string name="core_tools_calc_error_temperature">For temperatures, use the unit converter</string>
+    <!-- The library that works out sums with units is downloading. -->
+    <string name="core_tools_calc_error_units_fetching">Getting the calculator units library…</string>
+    <!-- The library that works out sums with units is not on the phone and cannot come yet. -->
+    <string name="core_tools_calc_error_units_missing">Sums with units need the calculator units library, under Feature libraries</string>
 
     <!-- ================================================================== -->
     <!-- Network tools: what a failed request tells the user.               -->
@@ -231,6 +249,10 @@
     <string name="core_tools_error_http_key_rejected">The API key was rejected (HTTP <xliff:g id="status" example="403">%1$d</xliff:g>)</string>
     <!-- %1$d is the HTTP status code. The user must wait before trying again. -->
     <string name="core_tools_error_http_rate_limit">The rate limit or the daily quota is used up (HTTP <xliff:g id="status" example="429">%1$d</xliff:g>)</string>
+    <!-- The built-in image search, when the free picture libraries it asks turned the phone away for too many requests. They count by network address, which a mobile network or a VPN shares between many people. %1$d is the HTTP status code. "Settings › Tools › Web search" is a path in the app. -->
+    <string name="core_tools_error_images_rate_limit">Wikimedia Commons and Openverse are not taking more requests from your network right now (HTTP <xliff:g id="status" example="429">%1$d</xliff:g>). A mobile network or a VPN shares its address with many people. Try again in a few minutes, or add another provider in Settings › Tools › Web search.</string>
+    <!-- The Wikipedia tool, when Wikipedia turned the phone away for too many requests. It counts by network address, which a mobile network or a VPN shares between many people. %1$d is the HTTP status code. -->
+    <string name="core_tools_error_wikipedia_rate_limit">Wikipedia is not taking more requests from your network right now (HTTP <xliff:g id="status" example="429">%1$d</xliff:g>). A mobile network or a VPN shares its address with many people. Try again in a few minutes, or switch the VPN off.</string>
     <!-- %1$d is the HTTP status code. -->
     <string name="core_tools_error_http_failed">The request failed (HTTP <xliff:g id="status" example="500">%1$d</xliff:g>)</string>
     <string name="core_tools_error_file_too_large">The file is larger than the maximum size</string>
@@ -267,6 +289,8 @@
     <string name="core_tools_photo_source_commons">Wikimedia Commons</string>
     <!-- The Internet Archive's GeoCities GIF search. A proper name. -->
     <string name="core_tools_gif_source_gifcities" translatable="false">GifCities</string>
+    <!-- The stickers panel's chip for dynamic stickers: the words typed, drawn into sticker and meme templates. -->
+    <string name="core_tools_gif_source_dynamic">Text</string>
 
     <!-- ================================================================== -->
     <!-- Synonyms (#321): the places a held word's synonyms come from, as   -->

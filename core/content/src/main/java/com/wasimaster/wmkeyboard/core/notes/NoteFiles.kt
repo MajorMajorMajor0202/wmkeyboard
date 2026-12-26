@@ -1,5 +1,7 @@
 package com.wasimaster.wmkeyboard.core.notes
 
+import com.wasimaster.wmkeyboard.core.notes.rich.NoteMarkup
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.text.SimpleDateFormat
@@ -46,19 +48,28 @@ object NoteFiles {
 
     const val ZIP_MIME = "application/zip"
 
+    /**
+     * Most notes one long file becomes. A note holds [NoteStore.MAX_BODY_CHARS];
+     * a book imported whole was cut at that length and lost the rest, so a
+     * longer file is split into numbered parts instead ([fromTextParts]).
+     */
+    const val MAX_IMPORT_PARTS = 40
+
     /** Most files one zip import reads, and most bytes one entry may hold: both zip-bomb guards. */
     const val MAX_IMPORT_FILES = 1_000
-    const val MAX_IMPORT_BYTES = 4L * NoteStore.MAX_BODY_CHARS
+    const val MAX_IMPORT_BYTES = 4L * MAX_IMPORT_PARTS * NoteStore.MAX_BODY_CHARS
 
     /** File names this reads as notes, by extension, ignoring case. */
     val IMPORT_EXTENSIONS: Set<String> = setOf("md", "markdown", "txt", "text")
 
-    private val TAGS_LINE = Regex("""^tags:\s*(.+)$""", RegexOption.IGNORE_CASE)
-    private val HEADING = Regex("""^#{1,6}\s+(.*?)(\s+#+\s*)?$""")
-    private val SLUG_KEEP = Regex("""[^\p{L}\p{N}]+""")
-    private val OBSIDIAN_TAG_DROP = Regex("""[^\p{L}\p{N}_/-]+""")
-    private val FRONT_KEY = Regex("""^(\w+):\s*(.*)$""")
-    private val FRONT_ITEM = Regex("""^\s*-\s+(.+)$""")
+    // Built on first use: each compiled Regex holds native ICU sets for the
+    // life of the process, about 126 KB across this file's patterns.
+    private val TAGS_LINE by lazy { Regex("""^tags:\s*(.+)$""", RegexOption.IGNORE_CASE) }
+    private val HEADING by lazy { Regex("""^#{1,6}\s+(.*?)(\s+#+\s*)?$""") }
+    private val SLUG_KEEP by lazy { Regex("""[^\p{L}\p{N}]+""") }
+    private val OBSIDIAN_TAG_DROP by lazy { Regex("""[^\p{L}\p{N}_/-]+""") }
+    private val FRONT_KEY by lazy { Regex("""^(\w+):\s*(.*)$""") }
+    private val FRONT_ITEM by lazy { Regex("""^\s*-\s+(.+)$""") }
     private const val FRONT_DATE = "yyyy-MM-dd'T'HH:mm:ss"
 
     /** [note] as text, see the class note for the shape. */
@@ -85,7 +96,19 @@ object NoteFiles {
      * it is. Obsidian takes letters, digits, `_`, `-` and `/` in a tag, so a space
      * in one becomes a dash; the app's own tag is unchanged.
      */
-    fun toObsidian(note: Note): String {
+    fun toObsidian(note: Note): String = toObsidian(note, picture = null)
+
+    /**
+     * [toObsidian] with the note's pictures (#1586) pointed where [picture]
+     * says the vault keeps each one, by file name; an address it gives null
+     * for stays as the note has it.
+     */
+    fun toObsidian(note: Note, picture: ((String) -> String?)?): String {
+        if (picture != null) return toObsidianText(note.copy(body = NoteAttachments.relink(note.body, picture)))
+        return toObsidianText(note)
+    }
+
+    private fun toObsidianText(note: Note): String {
         val out = StringBuilder("---\n")
         val tags = note.tags.map { it.replace(OBSIDIAN_TAG_DROP, "-").trim('-') }.filter { it.isNotEmpty() }
         if (tags.isNotEmpty()) {
@@ -179,6 +202,66 @@ object NoteFiles {
     }
 
     /**
+     * [fromText], split into numbered parts when the body is longer than a
+     * note holds: "Moby Dick (1/3)", "(2/3)", "(3/3)", each with the file's
+     * tags, cut at a blank line where one falls near the limit, else at a
+     * line break, else at a space. Past [MAX_IMPORT_PARTS] parts the rest is
+     * left out, as the store would have cut it.
+     */
+    fun fromTextParts(fileName: String, text: String, modifiedAt: Long = System.currentTimeMillis()): List<Note> =
+        split(fromText(fileName, text, modifiedAt))
+
+    /** [note] as parts no longer than [limit] each; the note itself when it fits. */
+    fun split(note: Note, limit: Int = NoteStore.MAX_BODY_CHARS): List<Note> = parts(note, limit).first
+
+    /**
+     * [split], or null when [MAX_IMPORT_PARTS] parts would leave some of the
+     * text out: for text that is kept whole or not at all (#1588).
+     */
+    fun splitWhole(note: Note, limit: Int = NoteStore.MAX_BODY_CHARS): List<Note>? =
+        parts(note, limit).takeIf { (_, whole) -> whole }?.first
+
+    /** The parts [split] makes, and whether they hold all of the text. */
+    private fun parts(note: Note, limit: Int): Pair<List<Note>, Boolean> {
+        if (note.body.length <= limit) return listOf(note) to true
+        val chunks = ArrayList<String>()
+        var rest = note.body
+        while (rest.isNotEmpty() && chunks.size < MAX_IMPORT_PARTS) {
+            if (rest.length <= limit) {
+                chunks += rest
+                rest = ""
+                break
+            }
+            val cut = cutPoint(rest, limit)
+            chunks += rest.substring(0, cut).trimEnd()
+            rest = rest.substring(cut).trimStart('\n', ' ')
+        }
+        val base = note.title.ifBlank { note.displayTitle() }.trim()
+        val parts = chunks.mapIndexed { i, body ->
+            val part = "(${i + 1}/${chunks.size})"
+            note.copy(
+                body = body,
+                title = (if (base.isEmpty()) part else "$base $part").take(NoteStore.MAX_TITLE_LENGTH),
+            )
+        }
+        return parts to rest.isEmpty()
+    }
+
+    /**
+     * Where to end a part of [text] at most [limit] long: the last blank line
+     * in the last quarter, else the last line break there, else the last
+     * space, else [limit] itself, moved off the middle of a surrogate pair.
+     */
+    private fun cutPoint(text: String, limit: Int): Int {
+        val floor = limit - limit / 4
+        val window = text.substring(0, limit)
+        window.lastIndexOf("\n\n").takeIf { it >= floor }?.let { return it + 2 }
+        window.lastIndexOf('\n').takeIf { it >= floor }?.let { return it + 1 }
+        window.lastIndexOf(' ').takeIf { it >= floor }?.let { return it + 1 }
+        return if (Character.isHighSurrogate(text[limit - 1])) limit - 1 else limit
+    }
+
+    /**
      * A file name for [note]: the title as a slug, the id when the title gives
      * nothing, and a `-2`, `-3` suffix while [taken] already holds the name.
      * The chosen name is added to [taken].
@@ -194,16 +277,33 @@ object NoteFiles {
         return candidate
     }
 
-    /** [notes] as one zip, one file each, named by [fileName]. */
-    fun writeZip(notes: List<Note>, format: Format, out: OutputStream) {
+    /**
+     * [notes] as one zip, one file each, named by [fileName]. As Markdown,
+     * the pictures the notes show (#1586) go along in an `attachments/`
+     * folder beside them, where the notes' own addresses point, when
+     * [attachment] finds their files; as plain text, the rich editor's tags
+     * are taken out and a picture is its description.
+     */
+    fun writeZip(notes: List<Note>, format: Format, out: OutputStream, attachment: ((String) -> File?)? = null) {
         val taken = HashSet<String>()
         ZipOutputStream(out).use { zip ->
             for (note in notes) {
                 val entry = ZipEntry(fileName(note, format, taken))
                 if (note.updatedAt > 0) entry.time = note.updatedAt
                 zip.putNextEntry(entry)
-                zip.write(toText(note).toByteArray())
+                val written = if (format == Format.TEXT) note.copy(body = NoteMarkup.strip(note.body)) else note
+                zip.write(toText(written).toByteArray())
                 zip.closeEntry()
+            }
+            if (format == Format.MARKDOWN && attachment != null) {
+                val names = notes.flatMapTo(sortedSetOf()) { NoteAttachments.referenced(it.body) }
+                for (name in names) {
+                    val file = attachment(name)?.takeIf { it.isFile && it.length() <= NoteAttachments.MAX_BYTES } ?: continue
+                    val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+                    zip.putNextEntry(ZipEntry(NoteAttachments.URL_PREFIX + name).apply { time = file.lastModified() })
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
             }
         }
     }
@@ -211,22 +311,42 @@ object NoteFiles {
     /**
      * The notes in a zip: every `.md`/`.txt` entry at any depth, folders and
      * other files skipped, capped by [MAX_IMPORT_FILES] and [MAX_IMPORT_BYTES].
+     *
+     * With [onAttachment], the pictures in an `attachments/` folder at any
+     * depth (#1586) go to it, which keeps each one and says the name it went
+     * under; a note's address of a picture kept under another name is
+     * rewritten to it, so the note still shows it. A zip this app wrote
+     * carries its own names and comes back unchanged.
      */
-    fun readZip(input: InputStream): List<Note> {
+    fun readZip(input: InputStream, onAttachment: ((name: String, bytes: ByteArray) -> String?)? = null): List<Note> {
         val out = ArrayList<Note>()
+        val renamed = HashMap<String, String>()
         ZipInputStream(input).use { zip ->
+            var pictures = 0
             while (true) {
                 val entry = zip.nextEntry ?: break
                 if (entry.isDirectory) continue
                 val name = entry.name.substringAfterLast('/')
+                if (onAttachment != null && entry.name.substringBeforeLast('/', "").substringAfterLast('/') == "attachments" &&
+                    name.substringAfterLast('.', "").lowercase(Locale.ROOT) in NoteAttachments.IMAGE_EXTENSIONS
+                ) {
+                    if (pictures++ >= MAX_IMPORT_FILES) continue
+                    val bytes = readCapped(zip, NoteAttachments.MAX_BYTES) ?: continue
+                    onAttachment(name, bytes)?.let { kept -> if (kept != name) renamed[name] = kept }
+                    continue
+                }
                 if (!isNoteFile(name)) continue
                 if (out.size >= MAX_IMPORT_FILES) break
                 val bytes = readCapped(zip, MAX_IMPORT_BYTES) ?: continue
                 val time = entry.time.takeIf { it > 0 } ?: System.currentTimeMillis()
-                out += fromText(name, String(bytes), time)
+                out += fromTextParts(name, String(bytes), time)
             }
         }
-        return out
+        if (renamed.isEmpty()) return out
+        return out.map { note ->
+            val body = NoteAttachments.relink(note.body) { name -> renamed[name]?.let { NoteAttachments.URL_PREFIX + it } }
+            if (body == note.body) note else note.copy(body = body)
+        }
     }
 
     /** Whether [fileName] is one this reads as a note. */
@@ -257,7 +377,7 @@ object NoteFiles {
     }
 
     /** The name [fileName] gives a note whose title spells nothing: `note-12`. */
-    private val NOTE_ID_NAME = Regex("note-\\d+(-\\d+)?")
+    private val NOTE_ID_NAME by lazy { Regex("note-\\d+(-\\d+)?") }
 
     private fun stem(fileName: String): String =
         fileName.substringAfterLast('/').substringBeforeLast('.').trim()

@@ -2,6 +2,8 @@ package com.wasimaster.wmkeyboard.core.voice.executorch
 
 import com.wasimaster.wmkeyboard.core.download.FileDownloader
 import com.wasimaster.wmkeyboard.core.voice.sherpa.OmnilingualLanguages
+import com.wasimaster.wmkeyboard.core.voice.sherpa.Qwen3Languages
+import com.wasimaster.wmkeyboard.core.voice.sherpa.SherpaLanguages
 import com.wasimaster.wmkeyboard.core.voice.sherpa.SherpaNative
 import com.wasimaster.wmkeyboard.core.voice.sherpa.SherpaQnnNative
 import com.wasimaster.wmkeyboard.core.voice.vosk.VoskNative
@@ -32,14 +34,14 @@ enum class EtEngine(val id: String, val dirName: String, val languages: Set<Stri
     MOONSHINE("moonshine", "moonshine", setOf("en")),
 
     /**
-     * Sherpa: k2-fsa's sherpa-onnx running streaming Zipformer transducers,
-     * one model per language (one covers eight), decoded while the user
-     * speaks, with Silero to hear the end of a phrase.
+     * Sherpa: k2-fsa's sherpa-onnx. Streaming transducers (Zipformers, one
+     * per language or a few, and NVIDIA's Nemotron for 28 languages at once),
+     * decoded while the user speaks, with Silero to hear the end of a phrase;
+     * and models decoded a phrase at a time ([SherpaKind]: Dolphin's 39
+     * Eastern languages, Moonshine's other languages, SenseVoice and a few
+     * single-language ones), with Silero cutting the phrases.
      */
-    SHERPA(
-        "sherpa", "sherpa",
-        setOf("en", "bn", "ru", "ko", "fr", "de", "es", "zh", "ar", "id", "ja", "th", "vi"),
-    ),
+    SHERPA("sherpa", "sherpa", SherpaLanguages.codes),
 
     /**
      * Meta's Omnilingual ASR, 300M CTC, on the same sherpa-onnx runtime: one
@@ -48,6 +50,14 @@ enum class EtEngine(val id: String, val dirName: String, val languages: Set<Stri
      * so Silero cuts the audio at each pause and the phrase before it goes in.
      */
     OMNILINGUAL("omnilingual", "omnilingual", OmnilingualLanguages.codes),
+
+    /**
+     * Alibaba's Qwen3-ASR (#1437) on the same sherpa-onnx runtime: an audio
+     * encoder in front of a Qwen3 language model, 30 languages and 22 Chinese
+     * dialects in one model, with punctuation of its own. Like Omnilingual it
+     * decodes a whole phrase at a time, cut at each pause by Silero.
+     */
+    QWEN3("qwen3", "qwen3", Qwen3Languages.codes),
 
     /**
      * Vosk (#1165): Alpha Cephei's small Kaldi models on their own library
@@ -64,7 +74,10 @@ enum class EtEngine(val id: String, val dirName: String, val languages: Set<Stri
     ;
 
     /** Whether the engine runs on ONNX Runtime (the `onnx` gate) rather than ExecuTorch. */
-    val onnx: Boolean get() = this == SHERPA || this == OMNILINGUAL
+    val onnx: Boolean get() = this == SHERPA || this == OMNILINGUAL || this == QWEN3
+
+    /** Whether the user can bring models of their own to it ([EtCustomModels]). */
+    val takesCustomModels: Boolean get() = this == SHERPA || this == QWEN3
 
     /** Whether this build has the runtime the engine needs, counting a module not fetched yet. */
     val runtimeShipped: Boolean
@@ -76,11 +89,13 @@ enum class EtEngine(val id: String, val dirName: String, val languages: Set<Stri
 
     /**
      * Whether the engine decodes while the user speaks rather than when the
-     * clip ends. Omnilingual counts: it decodes each phrase at the pause after
-     * it. So does Parakeet (#1168), which passes over the clip as it grows.
+     * clip ends. Omnilingual and Qwen3-ASR count: they decode each phrase at
+     * the pause after it. So does Parakeet (#1168), which passes over the clip
+     * as it grows.
      */
     val live: Boolean
-        get() = this == ASR4ALL || this == SHERPA || this == OMNILINGUAL || this == VOSK || this == PARAKEET
+        get() = this == ASR4ALL || this == SHERPA || this == OMNILINGUAL || this == QWEN3 || this == VOSK ||
+            this == PARAKEET
 
     /** The one thread the engine's model calls run on. */
     val dispatcher: CoroutineDispatcher
@@ -90,14 +105,50 @@ enum class EtEngine(val id: String, val dirName: String, val languages: Set<Stri
             else -> EtNative.dispatcher
         }
 
-    /** Whether [languageId] (a keyboard language id such as `en_GB` or `de`) is one this engine transcribes. */
+    /**
+     * Whether [languageId] (a keyboard language id such as `en_GB` or `de`) is
+     * one this engine transcribes on this phone: one of [languages], one a
+     * custom model brings, or one only an NPU build offered on this phone's
+     * chip brings (Parakeet's Japanese, on a Snapdragon with a build for it).
+     */
     fun supports(languageId: String): Boolean =
         languageId.trim().lowercase().substringBefore('-').substringBefore('_') in languages ||
-            (this == SHERPA && EtCustomModels.models.any { it.supports(languageId) })
+            (takesCustomModels && EtCustomModels.models.any { it.engine == this && it.supports(languageId) }) ||
+            EtCatalog.forEngine(this).any { it.npu != null && it.supports(languageId) }
 
     companion object {
         fun byId(id: String): EtEngine? = entries.firstOrNull { it.id == id }
     }
+}
+
+/**
+ * How sherpa-onnx runs a Sherpa model. [STREAMING] decodes while the user
+ * speaks (a transducer, or a Paraformer when there is no joiner); the others
+ * are its offline families, each phrase decoded whole once Silero hears the
+ * pause after it. [native] is the family's number for [SherpaNative.nativeOffline].
+ */
+enum class SherpaKind(val native: Int) {
+    STREAMING(-1),
+
+    /** DataoceanAI's Dolphin: model.int8.onnx. */
+    DOLPHIN(SherpaNative.OFFLINE_DOLPHIN),
+
+    /** Moonshine v2: encoder_model.ort and decoder_model_merged.ort. */
+    MOONSHINE(SherpaNative.OFFLINE_MOONSHINE),
+
+    /** SenseVoice: one model, which tells its languages apart. */
+    SENSE_VOICE(SherpaNative.OFFLINE_SENSE_VOICE),
+    ZIPFORMER_CTC(SherpaNative.OFFLINE_ZIPFORMER_CTC),
+    WENET_CTC(SherpaNative.OFFLINE_WENET_CTC),
+
+    /** NeMo CTC. */
+    NEMO_CTC(SherpaNative.OFFLINE_NEMO_CTC),
+
+    /** An offline transducer: encoder, decoder and joiner. */
+    TRANSDUCER(SherpaNative.OFFLINE_TRANSDUCER),
+    ;
+
+    val offline: Boolean get() = this != STREAMING
 }
 
 /** A Hugging Face repo at a pinned revision. */
@@ -185,14 +236,63 @@ class EtModel(
      * one into pieces no longer than it.
      */
     val npuSeconds: Int = 0,
+    /**
+     * For an ExecuTorch program set exported for an NPU delegate rather than
+     * k2-fsa's sherpa-onnx binaries: [EtNpu.QNN] (a Snapdragon, through
+     * `libwmexecutorch_qnn`) or [EtNpu.NEURON] (a Dimensity 9300 or 9400,
+     * through `libwmexecutorch_neuron`), with [npu] naming the chip and
+     * [npuSeconds] the clip length its encoder was compiled for. Null for
+     * every other model. See [EtNpuCatalog].
+     */
+    val etNpu: String? = null,
+    /**
+     * For a Sherpa model, how sherpa-onnx runs it: a streaming model, or one
+     * of the offline families it decodes a phrase at a time. Every other
+     * engine ignores it.
+     */
+    val sherpaKind: SherpaKind = SherpaKind.STREAMING,
+    /**
+     * For a model told the language of each dictation (Nemotron 3.5's
+     * prompts): keyboard base code to the model's own tag
+     * ([SherpaLanguages.tagFor]). Null for a model that takes none.
+     */
+    val languageTags: Map<String, String>? = null,
+    /**
+     * Silence a streaming Sherpa model is fed before the microphone's audio,
+     * in milliseconds. Nemotron 3.5 needs some: given speech from the first
+     * sample it left out the opening words ("Alles hat ein Ende", "No",
+     * 今日は), and with a second of silence in front it wrote them.
+     */
+    val leadMs: Int = 0,
+    /**
+     * A model fine-tuned for its [languages]: used for them over any general
+     * model on the device, whatever the sizes, since a fine-tune of a small
+     * model beats a large one that was never trained hard on the language.
+     */
+    val specialist: Boolean = false,
+    /**
+     * Weights under a licence that allows personal use but not every
+     * commercial one (Moonshine's Community License for its languages other
+     * than English): the model's row says so before it is downloaded.
+     */
+    val nonCommercial: Boolean = false,
 ) {
     val bytes: Long get() = files.sumOf { it.bytes }
+
+    /** An NPU build that runs on sherpa-onnx's QNN library ([com.wasimaster.wmkeyboard.core.voice.sherpa.QnnSpeech]). */
+    val sherpaNpu: Boolean get() = npu != null && etNpu == null
 
     /** Whether an engine runs this rather than [other] when both are on the device. */
     fun outranks(other: EtModel): Boolean = ORDER.compare(this, other) > 0
 
     /** For an [npu] model, the longest piece of audio one decode takes, in 16 kHz samples. */
     val npuSamples: Int get() = npuSeconds * 16_000
+
+    /**
+     * For an [npu] model, what every bucket of the same model for the same
+     * chip shares: its id without the clip length. Null for any other model.
+     */
+    val npuFamily: String? get() = npu?.let { id.removeSuffix("-${npuSeconds}s") }
 
     /** A Sherpa transducer has one; a Paraformer does not, and hears no hotwords. */
     val hasJoiner: Boolean get() = files.any { it.name.startsWith("joiner") }
@@ -220,12 +320,14 @@ class EtModel(
          * CPU one wins unless the user picks the GPU one), then a CPU build
          * before an NPU one (a downloaded NPU build is used, being several
          * times faster, even over a post-trained CPU model such as Parakeet
-         * Ultra), then the one superseded first, then the NPU build for the
-         * longer clip first.
+         * Ultra), then of two NPU builds an ExecuTorch one before sherpa-onnx's
+         * (which runs the same weights and was there first), then the one
+         * superseded first, then the NPU build for the longer clip first.
          */
         val ORDER: Comparator<EtModel> = compareBy<EtModel> { it.millions }
             .thenBy { !it.gpu }
             .thenBy { it.npu != null }
+            .thenBy { it.etNpu == null }
             .thenBy { it.supersedes != null }
             .thenByDescending { it.npuSeconds }
     }
@@ -238,39 +340,97 @@ object EtCatalog {
     private const val QNN_RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 
     /**
-     * k2-fsa's QNN context binaries of Parakeet TDT 0.6B v3 for [soc]'s NPU,
-     * compiled for clips of [seconds] (release asr-models-qnn-binary-2, built
-     * with QAIRT 2.40.0.251030): one tar.bz2 of encoder.bin, decoder.bin,
-     * joiner.bin and tokens.txt, pinned by the SHA-256 GitHub lists for it.
+     * One set of k2-fsa's QNN context binaries for [soc]'s NPU, compiled for
+     * clips of [seconds]: the tar.bz2 `sherpa-onnx-qnn-<soc>-binary-<archive>`
+     * from [release], pinned by the size and SHA-256 GitHub lists for it.
+     * [id] and [dirName] get the chip and the clip length appended, so every
+     * bucket of a model has a folder of its own and they share [EtModel.npuFamily].
      */
-    private fun parakeetNpu(soc: String, seconds: Int, bytes: Long, sha256: String): EtModel {
-        val name = "sherpa-onnx-qnn-$soc-binary-parakeet-tdt-0.6b-v3-${seconds}s-transducer"
+    @Suppress("detekt.LongParameterList")
+    private fun qnnBuild(
+        engine: EtEngine,
+        release: String,
+        archive: String,
+        id: String,
+        dirName: String,
+        label: String,
+        millions: Int,
+        soc: String,
+        seconds: Int,
+        bytes: Long,
+        sha256: String,
+        cpuTwin: String? = null,
+        languages: Set<String>? = null,
+        supersedes: String? = null,
+    ): EtModel {
+        val name = "sherpa-onnx-qnn-$soc-binary-$archive"
         val tag = soc.lowercase()
         return EtModel(
-            "parakeet-v3-npu-$tag-${seconds}s", EtEngine.PARAKEET, "tdt-0.6b-v3-npu-$tag-${seconds}s",
-            "Parakeet TDT 0.6B v3 (NPU, $seconds s)", 600,
-            "github.com/k2-fsa/sherpa-onnx", "asr-models-qnn-binary-2",
-            listOf(EtFile("$name.tar.bz2", bytes, sha256, url = "$QNN_RELEASES/asr-models-qnn-binary-2/$name.tar.bz2", archive = true)),
-            cpuTwin = "parakeet-v3",
+            "$id-npu-$tag-${seconds}s", engine, "$dirName-npu-$tag-${seconds}s",
+            "$label (NPU, $seconds s)", millions,
+            "github.com/k2-fsa/sherpa-onnx", release,
+            listOf(EtFile("$name.tar.bz2", bytes, sha256, url = "$QNN_RELEASES/$release/$name.tar.bz2", archive = true)),
+            languages = languages,
+            supersedes = supersedes,
+            cpuTwin = cpuTwin,
             npu = soc,
             npuSeconds = seconds,
         )
     }
 
-    /** The same for Moonshine Tiny English, from asr-models-qnn-binary-3: encoder.bin, decoder.bin and tokens.txt. */
-    private fun moonshineNpu(soc: String, seconds: Int, bytes: Long, sha256: String): EtModel {
-        val name = "sherpa-onnx-qnn-$soc-binary-moonshine-tiny-en-${seconds}s"
-        val tag = soc.lowercase()
-        return EtModel(
-            "moonshine-tiny-npu-$tag-${seconds}s", EtEngine.MOONSHINE, "tiny-npu-$tag-${seconds}s",
-            "Moonshine Tiny (NPU, $seconds s)", 27,
-            "github.com/k2-fsa/sherpa-onnx", "asr-models-qnn-binary-3",
-            listOf(EtFile("$name.tar.bz2", bytes, sha256, url = "$QNN_RELEASES/asr-models-qnn-binary-3/$name.tar.bz2", archive = true)),
-            cpuTwin = "moonshine-tiny",
-            npu = soc,
-            npuSeconds = seconds,
-        )
-    }
+    /**
+     * Parakeet TDT 0.6B v3 (release asr-models-qnn-binary-2, built with
+     * QAIRT 2.40.0.251030): encoder.bin, decoder.bin, joiner.bin and tokens.txt.
+     */
+    private fun parakeetNpu(soc: String, seconds: Int, bytes: Long, sha256: String): EtModel = qnnBuild(
+        EtEngine.PARAKEET, "asr-models-qnn-binary-2", "parakeet-tdt-0.6b-v3-${seconds}s-transducer",
+        "parakeet-v3", "tdt-0.6b-v3", "Parakeet TDT 0.6B v3", 600, soc, seconds, bytes, sha256,
+        cpuTwin = "parakeet-v3",
+    )
+
+    /**
+     * NVIDIA's Parakeet TDT 0.6B v2 (CC-BY-4.0), English only, the same files
+     * from the same release. No CPU build of it here, so no twin. For English
+     * it is the more accurate of the two, so it is used over v3's NPU build
+     * when both are on the phone; v3 keeps every other language.
+     */
+    private fun parakeetV2Npu(soc: String, seconds: Int, bytes: Long, sha256: String): EtModel = qnnBuild(
+        EtEngine.PARAKEET, "asr-models-qnn-binary-2", "parakeet-tdt-0.6b-v2-${seconds}s-transducer",
+        "parakeet-v2", "tdt-0.6b-v2", "Parakeet TDT 0.6B v2", 600, soc, seconds, bytes, sha256,
+        languages = setOf("en"),
+        supersedes = "parakeet-v3",
+    )
+
+    /** NVIDIA's Parakeet TDT-CTC 110M (CC-BY-4.0), English only, its transducer half; the same files. */
+    private fun parakeet110mNpu(soc: String, seconds: Int, bytes: Long, sha256: String): EtModel = qnnBuild(
+        EtEngine.PARAKEET, "asr-models-qnn-binary-2", "parakeet-tdt_ctc-110m-${seconds}s-transducer",
+        "parakeet-110m", "tdt-ctc-110m", "Parakeet TDT-CTC 110M", 110, soc, seconds, bytes, sha256,
+        languages = setOf("en"),
+    )
+
+    /**
+     * NVIDIA's Parakeet TDT-CTC 0.6B Japanese (CC-BY-4.0), its transducer
+     * half; the same files. Japanese is a Parakeet language only on a phone
+     * offered one of these ([EtEngine.supports]).
+     */
+    private fun parakeetJaNpu(soc: String, seconds: Int, bytes: Long, sha256: String): EtModel = qnnBuild(
+        EtEngine.PARAKEET, "asr-models-qnn-binary-2", "parakeet-tdt_ctc-0.6b-ja-${seconds}s-transducer",
+        "parakeet-ja", "tdt-ctc-0.6b-ja", "Parakeet TDT-CTC 0.6B Japanese", 600, soc, seconds, bytes, sha256,
+        languages = setOf("ja"),
+    )
+
+    /** Moonshine Tiny English, from asr-models-qnn-binary-3: encoder.bin, decoder.bin and tokens.txt. */
+    private fun moonshineNpu(soc: String, seconds: Int, bytes: Long, sha256: String): EtModel = qnnBuild(
+        EtEngine.MOONSHINE, "asr-models-qnn-binary-3", "moonshine-tiny-en-${seconds}s",
+        "moonshine-tiny", "tiny", "Moonshine Tiny", 27, soc, seconds, bytes, sha256,
+        cpuTwin = "moonshine-tiny",
+    )
+
+    /** Useful Sensors' Moonshine Base (MIT), English, the same files from the same release. No CPU build of it here. */
+    private fun moonshineBaseNpu(soc: String, seconds: Int, bytes: Long, sha256: String): EtModel = qnnBuild(
+        EtEngine.MOONSHINE, "asr-models-qnn-binary-3", "moonshine-base-${seconds}s",
+        "moonshine-base", "base", "Moonshine Base", 61, soc, seconds, bytes, sha256,
+    )
 
     /** Where Alpha Cephei keeps the Vosk models, each `<name>.zip`. */
     private const val VOSK_MODELS = "https://alphacephei.com/vosk/models"
@@ -295,6 +455,111 @@ object EtCatalog {
         "vosk-$dirName", EtEngine.VOSK, dirName, label, rank, "alphacephei.com/vosk/models", name,
         listOf(EtFile("$name.zip", bytes, sha256, url = "$VOSK_MODELS/$name.zip", archive = true)),
         languages = setOf(language),
+    )
+
+    /** Where Addis AI keeps its sherpa-onnx export of the Amharic model, 320 ms chunk, int8. */
+    private const val ADDIS_AM_ONNX = "xbec3714bf3b2/asr/onnx/320ms/int8"
+
+    /**
+     * One of Addis AI's Nemotron 3.5 fine-tunes (OpenMDW-1.1) that Addis AI
+     * publishes as a NeMo checkpoint only, as tools/speech-exports converted
+     * it for sherpa-onnx (320 ms chunk, int8) into
+     * `wasi-master/addis-scribe-<name>-streaming-sherpa-onnx`: the prompt the
+     * model was trained under is the encoder's default, so it is told
+     * nothing. Bare words.
+     */
+    @Suppress("detekt.LongParameterList")
+    private fun addis(
+        code: String,
+        name: String,
+        label: String,
+        revision: String,
+        tokens: Pair<Long, String>,
+        joiner: Pair<Long, String>,
+        decoder: Pair<Long, String>,
+        encoder: Pair<Long, String>,
+    ) = EtModel(
+        "sherpa-$code-addis", EtEngine.SHERPA, "$code-addis", "Addis Scribe Streaming $label", 600,
+        "wasi-master/addis-scribe-$name-streaming-sherpa-onnx", revision,
+        listOf(
+            EtFile("tokens.txt", tokens.first, tokens.second),
+            EtFile("joiner.int8.onnx", joiner.first, joiner.second),
+            EtFile("decoder.int8.onnx", decoder.first, decoder.second),
+            SILERO_VAD,
+            EtFile("encoder.int8.onnx", encoder.first, encoder.second),
+        ),
+        languages = setOf(code),
+        specialist = true,
+    )
+
+    /**
+     * One of the WAXAL ASR Benchmark's fine-tunes of Omnilingual ASR CTC 300M
+     * (CC-BY-4.0), each on conversations in one African language, which
+     * tools/speech-exports converted into
+     * `wasi-master/omniasr-ctc-300m-waxal-<iso3>-sherpa-onnx`. The base
+     * model's tokens.txt, so the same script mask.
+     *
+     * It goes ahead of the 300M it came from and behind the 1B, which is why
+     * it is no [EtModel.specialist]. On 12 FLEURS clips of read speech each,
+     * words wrong for the 300M, the fine-tune and the 1B: Amharic 40, 36 and
+     * 26%, Oromo 76, 65 and 63%, Luganda 44, 45 and 35%.
+     */
+    private fun waxal(
+        iso3: String,
+        code: String,
+        name: String,
+        revision: String,
+        modelBytes: Long,
+        modelSha: String,
+    ) = EtModel(
+        "omnilingual-waxal-$code", EtEngine.OMNILINGUAL, "waxal-$code", "Omnilingual WAXAL $name", 300,
+        "wasi-master/omniasr-ctc-300m-waxal-$iso3-sherpa-onnx", revision,
+        listOf(
+            EtFile("tokens.txt", 86_423L, "a7a044c52cb29cbe8b0dc1953e92cefd4ca16b0ed968177b6beab21f9a7d0b31"),
+            SILERO_VAD,
+            EtFile("model.int8.onnx", modelBytes, modelSha),
+        ),
+        languages = setOf(code),
+        supersedes = "omnilingual-300m",
+    )
+
+    /** The tokens.txt every Moonshine language model but the Spanish one shares. */
+    private val MOONSHINE_TOKENS = EtFile("tokens.txt", 549_350L, "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049")
+
+    /**
+     * One of Moonshine's models for a language other than English, from k2-fsa's
+     * `sherpa-onnx-moonshine-<size>-<code>-quantized-2026-02-27` at [revision]:
+     * its encoder and merged decoder in ONNX Runtime's own format, decoded by
+     * Sherpa a phrase at a time. [nonCommercial], since the Moonshine AI
+     * Community License is not an open-source one.
+     */
+    @Suppress("detekt.LongParameterList")
+    private fun moonshineLanguage(
+        code: String,
+        name: String,
+        size: String,
+        millions: Int,
+        revision: String,
+        encoderBytes: Long,
+        encoderSha: String,
+        decoderBytes: Long,
+        decoderSha: String,
+        tokens: EtFile = MOONSHINE_TOKENS,
+        punctuated: Boolean = true,
+    ) = EtModel(
+        "sherpa-moonshine-$size-$code", EtEngine.SHERPA, "moonshine-$size-$code",
+        "Moonshine ${size.replaceFirstChar(Char::uppercaseChar)} $name", millions,
+        "csukuangfj2/sherpa-onnx-moonshine-$size-$code-quantized-2026-02-27", revision,
+        listOf(
+            tokens,
+            SILERO_VAD,
+            EtFile("encoder_model.ort", encoderBytes, encoderSha),
+            EtFile("decoder_model_merged.ort", decoderBytes, decoderSha),
+        ),
+        languages = setOf(code),
+        writesPunctuation = punctuated,
+        sherpaKind = SherpaKind.MOONSHINE,
+        nonCommercial = true,
     )
 
     private const val ASR4ALL_PTE = "executorch/xnnpack_int8/asr_encoder.pte"
@@ -426,20 +691,57 @@ object EtCatalog {
                 ),
             ),
         ),
-        // k2-fsa's QNN context binaries of the two models above, for the
-        // Snapdragon chips the `npu` gate has a runtime for (8 Gen 3, 8 Elite,
-        // 8 Elite Gen 5), each offered only on its own chip. Parakeet for 10 s
-        // and 30 s clips (k2-fsa compiles 3 to 30 s), Moonshine for 10 s, the
-        // longest they compile it for.
+        // k2-fsa's QNN context binaries of the two models above, of three
+        // English models with no CPU build here (Parakeet TDT 0.6B v2,
+        // Parakeet TDT-CTC 110M, Moonshine Base) and of Parakeet TDT-CTC 0.6B
+        // Japanese, for the Snapdragon chips
+        // the `npu` gate has a runtime for (8 Gen 2, 8 Gen 3, 8 Elite, 8 Elite
+        // Gen 5), each offered only on its own chip. Parakeet for 10 s and
+        // 30 s clips (k2-fsa compiles 3 to 30 s), Moonshine for 10 s, the
+        // longest they compile it for. Their other builds take engines this
+        // app does not have (SenseVoice, Paraformer, Zipformer CTC, Whisper,
+        // Nemotron streaming), or are Moonshine's other languages, which are
+        // not MIT-licensed.
+        parakeetNpu("SM8550", 10, 441_099_774L, "439843adb24406bfc620381750a48be9aee6cf0d253f8870a0c46f04aa174814"),
+        parakeetNpu("SM8550", 30, 451_431_213L, "925a05f17d090e4f7ed2023531617dd2e322b2d0988d8235ba05b4d11b0c4d91"),
         parakeetNpu("SM8650", 10, 441_106_642L, "78342bad3ca5d380d5a7d34b730fefd58e1bd8fa55d133fec0e3256eaf056263"),
         parakeetNpu("SM8650", 30, 449_334_315L, "8ad2bb5902cbde3b922c53f4a119fcac47730b53e90ad1dff726b3ff0f7607df"),
         parakeetNpu("SM8750", 10, 440_771_028L, "48a8b6db3f5749697a2a6e5331aecd314ed092d3621b7e5b3c17bc49c78cafeb"),
         parakeetNpu("SM8750", 30, 449_456_731L, "2efa5ccd76b1b21d0b41310a21114eabbd8ed62d573333b74f7598bdc90c1fbb"),
         parakeetNpu("SM8850", 10, 440_901_766L, "ff072c4ef523d4af64766e75b6ad1f1b6a02315ead681b0f506f46edbe0704dc"),
         parakeetNpu("SM8850", 30, 449_680_863L, "604c9a55d66e0355cd475ecccbc581d5432b19e3d419eadafdd89d3664b60c36"),
+        parakeetV2Npu("SM8550", 10, 432_620_882L, "f53e36f3ed93f3e70d1305091d6a4e2221677521f5f9c8c9e561b1a96ab400ec"),
+        parakeetV2Npu("SM8550", 30, 444_187_280L, "68b0810d051377bb1f29ff4a5521c012f4b1d4e3988ec79636d003eaada35679"),
+        parakeetV2Npu("SM8650", 10, 432_629_307L, "4d2164e1a062f1921417f25875680fbff357c6db457c2fc7f46f4e7ddc353b36"),
+        parakeetV2Npu("SM8650", 30, 442_257_541L, "1ef5d147a00410ca8fbafae0daf24e2f4c0d61e551ea4a24bf6845f12a150bbb"),
+        parakeetV2Npu("SM8750", 10, 432_313_918L, "b68468a46beedb4557c7c68068c84992bfba0531b69e015c182ab9fb1e92cc29"),
+        parakeetV2Npu("SM8750", 30, 444_483_302L, "5c25c28f6aa8c63a3da1b3b87bf752ccdae52095bcadd4d81fe4f4096ec2b9b4"),
+        parakeetV2Npu("SM8850", 10, 432_453_011L, "554d2b2fd361f7e000870dfaffd93b43ce36d6bfde8f3705a8b198e75549b9c5"),
+        parakeetV2Npu("SM8850", 30, 442_868_556L, "b761763d824685c31eba0245f5e2d3c4b01258d37fae7f007a0ab06c4012146f"),
+        parakeet110mNpu("SM8550", 10, 92_452_121L, "358faae9f72908194069ce04fcd2075d73049083ec159291f29240106218408d"),
+        parakeet110mNpu("SM8550", 30, 95_542_938L, "9278ffec4174f8ec527019583e6b91e6b5edd753e2fc158463897e502258270b"),
+        parakeet110mNpu("SM8650", 10, 92_421_816L, "54a27a7bef3787d2c962b162afef60952c881d136777b8dcce7b1448f2de7581"),
+        parakeet110mNpu("SM8650", 30, 95_550_804L, "0fc230be7a9d05d747869d8961223b52374ce8228111e11960877e6dd8e5213d"),
+        parakeet110mNpu("SM8750", 10, 92_464_623L, "0105a65822e952416f0032da56a6b8e1346c045e5e08c809ed55f2fa98d5a498"),
+        parakeet110mNpu("SM8750", 30, 95_513_715L, "77f319e45646cd63d1948925dad6532815c8ec8fd29b4205d5b35d3eb6c9f939"),
+        parakeet110mNpu("SM8850", 10, 92_421_720L, "9f54b0eb0dfc3416f6e4705a9cda671988a038ab19a5ab4099d48267ce71fb90"),
+        parakeet110mNpu("SM8850", 30, 96_017_730L, "cd399fdb530fada8afb94d935b7458a314b9b7cd2c063e5b46d97b399b7881d4"),
+        parakeetJaNpu("SM8550", 10, 452_599_839L, "c4f603a439242cf47cf2a72db3791afc209159906db0831ea7bcb1b18f47e2f2"),
+        parakeetJaNpu("SM8550", 30, 460_030_026L, "3aa3ca43680f9ed1e6c9f6408298ec7c8b1c4e8cdad421760455c6bacfa51fca"),
+        parakeetJaNpu("SM8650", 10, 452_389_543L, "9080dc6d4e263542cdebcb886c81df4d017eaa348fb5aa26c01cb41ef10dcbb3"),
+        parakeetJaNpu("SM8650", 30, 460_098_007L, "74845a9e6f71856588104c1f97c23a63e4e11480bf38ced6439bb716aa172e6f"),
+        parakeetJaNpu("SM8750", 10, 452_098_262L, "6f5b8e1784242ac0ce8e04727f3fc04c71d259084fd9588c764c5cde2a81d0e5"),
+        parakeetJaNpu("SM8750", 30, 460_301_371L, "2051a97119900d841f1b8a4e00267c13e94bb018b3f3d212c97d363ad3841636"),
+        parakeetJaNpu("SM8850", 10, 452_316_824L, "d33a0358c4ee66717792606a848a5ccb44306e8f072a611ddc675b4136bd4ddd"),
+        parakeetJaNpu("SM8850", 30, 460_424_832L, "2f4edcd3a8c5206059ac0f77c99cfa1afa3aedc53cc49085f35b0bb638657287"),
+        moonshineNpu("SM8550", 10, 57_745_688L, "514d2c9317f47494ad8f629b771490c3aeb97b87342d0d79ba822e050bbffd41"),
         moonshineNpu("SM8650", 10, 57_759_597L, "f092d5c95eeaf8b06866a4e124a39956aa311ec585dec1ecd64cc342a244786f"),
         moonshineNpu("SM8750", 10, 57_726_276L, "8657f68fab42978040b5979ffa560699cac427645b1dcbc573457362d2943524"),
         moonshineNpu("SM8850", 10, 57_758_480L, "e40bd70eea0b7bc798c6565ce7fd9b8498c625bf948aba7b4047c5562022d7ae"),
+        moonshineBaseNpu("SM8550", 10, 112_110_655L, "8c95949235923773903f6b14682a591cf91cc1c81cf31dfe0a2e6991999e11bb"),
+        moonshineBaseNpu("SM8650", 10, 112_110_577L, "299d0de22ac5c862c7695dee42d4c99a7c7c04c73de98d193f323754cdf3b0a2"),
+        moonshineBaseNpu("SM8750", 10, 112_083_814L, "d49a2bfb6a1f35a9d04b700d498262ef3acd2fa3ad514eb4f0afad7ce748d723"),
+        moonshineBaseNpu("SM8850", 10, 112_165_690L, "1a750b0489608bf2b72dbbc18bd77e57b32faa74f1cc5f7b55a8744a5d7b4015"),
         // Sherpa (sherpa-onnx on ONNX Runtime): streaming Zipformer
         // transducers, one per language unless said otherwise. Each carries
         // its own copy of Silero VAD (2 MB), so a model is whole on its own.
@@ -628,6 +930,203 @@ object EtCatalog {
             languages = setOf("ar", "en", "id", "ja", "ru", "th", "vi", "zh"),
             writesPunctuation = true,
         ),
+        // NVIDIA's Nemotron 3.5 ASR Streaming 0.6B (OpenMDW-1.1), int8,
+        // exported for sherpa-onnx by k2-fsa at the 560 ms chunk: 28 keyboard
+        // languages in one streaming model, told which one by a prompt, with
+        // punctuation and capitals of its own.
+        EtModel(
+            "sherpa-nemotron", EtEngine.SHERPA, "nemotron-3.5", "Nemotron 3.5 ASR Streaming 0.6B", 600,
+            "csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11",
+            "ab43d895f5985b1bbab8b6eac8607fcdc05343f3",
+            listOf(
+                EtFile("tokens.txt", 131_440L, "729cc103155bafa785f9cd45746cd41cabe97eab7182fc04d594129587958f8a"),
+                EtFile("joiner.int8.onnx", 9_504_438L, "4101c7c679a0bc30483794b27a059e34e79232aa2068d78d51231a22c8b0d7ce"),
+                EtFile("decoder.int8.onnx", 14_978_075L, "19f9c98fc6d0a2c33a65a43b36fdb2e914c26c0aa9764be3aebc502a1e982fb0"),
+                SILERO_VAD,
+                EtFile("encoder.int8.onnx", 657_601_403L, "012e9321373af99021415e0b0eb3ec827b4be3153be6f30d9b448fe65e896e68"),
+            ),
+            languages = SherpaLanguages.NEMOTRON.keys,
+            writesPunctuation = true,
+            languageTags = SherpaLanguages.NEMOTRON,
+            leadMs = 1_000,
+        ),
+        // SCB 10X's Typhoon ASR Streaming, Nemotron 3.5 fine-tuned for Thai
+        // (OpenMDW-1.1), int8, exported for sherpa-onnx by ohmeet-com at the
+        // 560 ms chunk. It has to be told th-TH: under the default prompt,
+        // `auto`, which it was never trained on, 94% of three FLEURS clips'
+        // characters came out wrong, against 5% when told.
+        EtModel(
+            "sherpa-th-typhoon", EtEngine.SHERPA, "th-typhoon", "Typhoon ASR Thai Streaming", 600,
+            "ohmeet-com/typhoon-asr-streaming-nemotron-0.6b-sherpa-onnx-560ms-int8",
+            "e25c2ea82cd1c87e610c243d62a2786811ae00e8",
+            listOf(
+                EtFile("tokens.txt", 169_681L, "70300c69129e0e67469d25fd8c39a486f342439be3a56eb62f656c32a26e21c4"),
+                EtFile("joiner.int8.onnx", 10_823_352L, "969393fcebe70a41cab9606388d5ec28733a05cf6ee6456573e267a5c26577e9"),
+                EtFile("decoder.int8.onnx", 16_288_794L, "2cb9826010b98d99adc201eb69646c12bc0f6020a53ab3b70e9335ed2262da78"),
+                SILERO_VAD,
+                EtFile("encoder.int8.onnx", 657_573_660L, "b4289839619253d60b758105fa1e38025829c80439a41019ee396f65651b3717"),
+            ),
+            languages = setOf("th"),
+            writesPunctuation = true,
+            languageTags = mapOf("th" to "th-TH"),
+            specialist = true,
+        ),
+        // NVIDIA's English Nemotron fine-tuned for Farsi by mehdi-hf
+        // (OpenMDW-1.1), int8, exported for sherpa-onnx by mentisialog at the
+        // 1,120 ms chunk. Bare words: the punctuation model adds the marks.
+        EtModel(
+            "sherpa-fa-nemotron", EtEngine.SHERPA, "fa-nemotron", "Nemotron Farsi Streaming", 600,
+            "mentisialog/sherpa-onnx-nemotron-asr-streaming-farsi-1120ms-int8",
+            "773e3d8f6ce043100a5dff6083271aa7811299bd",
+            listOf(
+                EtFile("tokens.txt", 15_037L, "7ace7d33f3784d50f9a46156cce7c411f39faab64b43df17bd5796abc56a3057"),
+                EtFile("joiner.int8.onnx", 1_735_861L, "e5e365bd22a7f678899674ecad00a9fae23323973de73b508e54ea79eb56b3cc"),
+                EtFile("decoder.int8.onnx", 7_257_753L, "548a4763366e3ba4ba5272f3d68465425f5c62b207922ee2d617be920a921b06"),
+                SILERO_VAD,
+                EtFile("encoder.int8.onnx", 657_573_705L, "13c1d630f1c82a3534c76ff36a38b4823bdc2413254d5cf7489927b000d57aa2"),
+            ),
+            languages = setOf("fa"),
+            specialist = true,
+        ),
+        // Addis AI's Addis Scribe Streaming for Amharic, Nemotron 3.5 trained on
+        // 5,000 hours of Amharic (OpenMDW-1.1), int8 at the 320 ms chunk, as
+        // Addis AI exported it for sherpa-onnx: its prompt (am-ET) is the
+        // model's default, so it is told nothing. Bare words; the encoder's
+        // weights sit in encoder.onnx.data beside it, which has to come after
+        // encoder.onnx here (the engine takes the first encoder file).
+        EtModel(
+            "sherpa-am-addis", EtEngine.SHERPA, "am-addis", "Addis Scribe Streaming Amharic", 600,
+            "addisai/addis-scribe-streaming",
+            "1acb8b93c58155709c5831523432a1cb2a0e0ac6",
+            listOf(
+                EtFile("$ADDIS_AM_ONNX/tokens.txt", 25_807L, "2b673612995f890122f5e2ca237a91d87ff4038db643a1fcbe971d81b44c16c7"),
+                EtFile("$ADDIS_AM_ONNX/joiner.onnx", 2_395_318L, "ed19f12dcac0bee2e7e454e3ee495a5b931d291dd89a0d5ca37a52913a8d670a"),
+                EtFile("$ADDIS_AM_ONNX/decoder.onnx", 7_913_112L, "92bbe2fc616b562914b8f03d90b0cfeb76b937cfd967af9feb442584d848bb53"),
+                SILERO_VAD,
+                EtFile("$ADDIS_AM_ONNX/encoder.onnx", 2_036_663L, "7b6f5ae89d3f89c5e2d9a6e4b64abf42b5f66b5bd02aea5564b9eb00f9a47966"),
+                EtFile("$ADDIS_AM_ONNX/encoder.onnx.data", 655_605_504L, "50038e6420fe9071ff444c88c2960562e1d52481fc032955f8e158e02e95c0f6"),
+            ),
+            languages = setOf("am"),
+            specialist = true,
+        ),
+        // Addis AI's Tigrinya, Afaan Oromo and Swahili models, converted by
+        // tools/speech-exports at the 320 ms chunk. Addis AI gives no score
+        // for Tigrinya, and 21.5% WER for Oromo at this chunk; its Swahili
+        // figures are for the 1,120 ms one.
+        addis(
+            "ti", "tigrinya", "Tigrinya", "e8d51474abbd9541a8ef56f16eedf3263057f0fe",
+            25_807L to "2b673612995f890122f5e2ca237a91d87ff4038db643a1fcbe971d81b44c16c7",
+            2_395_319L to "bd056e525a55b8b6397fd809f25de5a1a3af6e464e79b41ec848944ab3e07617",
+            7_913_112L to "d3d480dfc45c81675650d97d98278612b0d6dda327f39881e29f3d5208a24733",
+            657_572_254L to "2ab368970327bdb086f5c1e40d8b0b796ce847a5d3d231a2dd69d90e28618e6d",
+        ),
+        addis(
+            "om", "oromo", "Afaan Oromo", "593fd7286a3be98c0eda9140e37598c68aa49f96",
+            10_801L to "1f204fda41d6d04d9038dd99eecaef1dfb942f07eaa49d83a6f4196c17252301",
+            1_735_861L to "37676dbecdffa76d50f020b1eea4238d2fb7de080347d77009359f1b869ef2db",
+            7_257_753L to "a1586704e8b0d6282e8ad140d97f8b4c745fefa592e69b577a5fe5f035ab5d53",
+            657_572_251L to "4b305ad571ba9b1d40b9b8ce501cef33c2ab67410299bd1a82a80a1d342e08f1",
+        ),
+        addis(
+            "sw", "swahili", "Swahili", "82ba678c46d3178362672181b88da4c6d665ad8b",
+            131_440L to "729cc103155bafa785f9cd45746cd41cabe97eab7182fc04d594129587958f8a",
+            9_504_438L to "939a3c98c4887d9d37ae5b3691d8081d2c2281f78d3cc7e78af53217e1617c9b",
+            14_978_075L to "76c2c77917df6d7ebd90799156e88b6b59e7f5d9fd0649d434379e064cb38eca",
+            657_572_257L to "2f6b26cb29cb890741b87273e08675e8f2d16565d224e8b6408311d2b2e6e252",
+        ),
+        // The models below are not streaming ones: Silero cuts the audio at
+        // each pause and the phrase before it is decoded whole ([SherpaKind]).
+        // DataoceanAI's Dolphin (Apache-2.0), CTC, int8, exported by k2-fsa:
+        // 39 keyboard languages and 22 Chinese dialects. Hardly any marks
+        // and no capitals, so the punctuation model runs over it.
+        EtModel(
+            "sherpa-dolphin-base", EtEngine.SHERPA, "dolphin-base", "Dolphin Base", 140,
+            "csukuangfj/sherpa-onnx-dolphin-base-ctc-multi-lang-int8-2025-04-02",
+            "1f3a53d0ecf658f8b0974e2cfde368eee40732fa",
+            listOf(
+                EtFile("tokens.txt", 504_662L, "c3788261a51df1899ea4b210b552cd42139204de72c0ad60f6cebb199078872e"),
+                SILERO_VAD,
+                EtFile("model.int8.onnx", 103_729_802L, "a3aa46c97f3f60f135ff949793cb05fabe7a0b3c484dc2e3cc699d354ee11b76"),
+            ),
+            languages = SherpaLanguages.DOLPHIN,
+            sherpaKind = SherpaKind.DOLPHIN,
+        ),
+        EtModel(
+            "sherpa-dolphin-small", EtEngine.SHERPA, "dolphin-small", "Dolphin Small", 372,
+            "csukuangfj/sherpa-onnx-dolphin-small-ctc-multi-lang-int8-2025-04-02",
+            "c8b6689509acfcd744c04e5e169164f9ac4cae32",
+            listOf(
+                EtFile("tokens.txt", 504_662L, "c3788261a51df1899ea4b210b552cd42139204de72c0ad60f6cebb199078872e"),
+                SILERO_VAD,
+                EtFile("model.int8.onnx", 249_658_954L, "c1afcb9265de0ebd853eb8f570b371f399a6f9b2b9af9a3cb17c2e509171e697"),
+            ),
+            languages = SherpaLanguages.DOLPHIN,
+            sherpaKind = SherpaKind.DOLPHIN,
+        ),
+        // Alibaba's SenseVoice Small (FunASR model licence, free to use with
+        // attribution), int8, exported by k2-fsa: Chinese, English, Japanese,
+        // Korean and Cantonese, punctuated through its own text normalisation.
+        // It tells them apart itself: sherpa-onnx takes no language for it per
+        // phrase. k2-fsa's 2025-09-09 build of the same name is not this
+        // model but a Cantonese fine-tune, which writes the others badly.
+        EtModel(
+            "sherpa-sense-voice", EtEngine.SHERPA, "sense-voice", "SenseVoice Small", 234,
+            "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+            "2365baeacb507f821a0c8120fcee3d484dba7a07",
+            listOf(
+                EtFile("tokens.txt", 315_894L, "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"),
+                SILERO_VAD,
+                EtFile("model.int8.onnx", 239_233_841L, "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"),
+            ),
+            languages = SherpaLanguages.SENSE_VOICE,
+            writesPunctuation = true,
+            sherpaKind = SherpaKind.SENSE_VOICE,
+        ),
+        // WenetSpeech-Yue's U2++ Conformer for Cantonese (Apache-2.0), CTC,
+        // int8, exported by k2-fsa. Bare characters.
+        EtModel(
+            "sherpa-yue-wenet", EtEngine.SHERPA, "yue-wenet", "WenetSpeech-Yue Cantonese", 120,
+            "csukuangfj/sherpa-onnx-wenetspeech-yue-u2pp-conformer-ctc-zh-en-cantonese-int8-2025-09-10",
+            "c911764e8227cf372ee60adc75f7f407e5b8c905",
+            listOf(
+                EtFile("tokens.txt", 85_361L, "c7750677a1183606d2fd6f16d792e06e70d9843dba8a0c6e23a9dec78e06977a"),
+                SILERO_VAD,
+                EtFile("model.int8.onnx", 134_698_500L, "201bfd9e12ec4ac9ee3b23c5e071d9fa2381a8b21df317e2e08a170d6f1f55d3"),
+            ),
+            languages = setOf("yue"),
+            sherpaKind = SherpaKind.WENET_CTC,
+            specialist = true,
+        ),
+        // Moonshine's models for languages other than English, quantised and
+        // converted for sherpa-onnx by k2-fsa. The Moonshine AI Community
+        // License covers them: free for personal and research use and for
+        // organisations under US $1 million a year in revenue. The Arabic,
+        // Ukrainian and Vietnamese ones write bare words.
+        moonshineLanguage("ar", "Arabic", "base", 61, "00c1062f1b70e4da96658486f4fd79552d8bc22b",
+            31_326_824L, "68e50ebe0317ce909f098044a5dda2a76e6b86dc882829a317771fbafc5826ae",
+            109_424_552L, "8f272cb50818e28ad86bbffc21e1450a4d57155e95f099ca6a236f38f4d9eafb", punctuated = false),
+        moonshineLanguage("es", "Spanish", "base", 61, "59e235a505b7372eb7f896471a74c776f6f6e061",
+            20_964_320L, "331aafa2fc7f7e55ba28376eef08eaf919ae105bb719cd64ba6875505dca72b3",
+            43_612_200L, "8e6513ad66a3a71ca86824746a09051eeb60468940eaf8201ce758e8919e2b5d",
+            tokens = EtFile("tokens.txt", 532_090L, "c6e35883ba038f70ceea8b4a21cf79742adbda7e6730cbff27460857e0667a02")),
+        moonshineLanguage("ja", "Japanese", "base", 61, "cf95fc9c3a55a240892c80c501e80b35603d20bc",
+            31_326_816L, "3230cafb84d5f08800e60de6f932aad7c69c649a37fa6997fe04fe25f808b56b",
+            109_424_424L, "35a522052d2d8695d0dd2870666f088d633111e08cfbed0418f61c4122b4ba25"),
+        moonshineLanguage("zh", "Chinese", "base", 61, "19042e30b8680b101d0db3b0b8cabc84ae954b7f",
+            31_326_816L, "c725a24b58595905921ea2a47e2bcf0f18c78f4d171d96136f2dcbc8c77a58a6",
+            109_424_520L, "bf79fce626e123739ec37eceb2b2a010a93d720da266dd5d8ef9a47ef9a7dc36"),
+        moonshineLanguage("uk", "Ukrainian", "base", 61, "336649c4c1cd81d066c586163381fe8bb65d9145",
+            31_326_816L, "ea37ff7a2c308b566def1fd6e6860e23db4968590f192d5cc0fbc494666e30f9",
+            109_424_424L, "2c0c1ebc20ba75a21ff5315fd039e53d2fc9ba77a9ca9ad3bc4c7c1c1de93cbc", punctuated = false),
+        moonshineLanguage("vi", "Vietnamese", "base", 61, "2946c5272fcb2d92f5cd99edb6e828c66be94f2e",
+            31_326_816L, "5a63cf0e248ef463776fbad50784813b4185eb73136f1fb062c5722e667130dc",
+            109_424_520L, "0a4f007e9d585348d94124d8de47f7aefbc3e2d3fa44152646af7b94c639770d", punctuated = false),
+        moonshineLanguage("ja", "Japanese", "tiny", 27, "550e2eb0a8b33092f3b394f64649ee1b3d9eb506",
+            13_238_184L, "86ece73812604b9b5f1274b4d1e6eec0d783b96088ff46d49e30a53f881cad73",
+            58_327_272L, "9fcd9b71323a496b307e20dd305c4e9a1b533c7bedd6e4f660e974967dd60bb6"),
+        moonshineLanguage("ko", "Korean", "tiny", 27, "3f2e79d6fe04ae0009fcb150a035586c12ac742f",
+            13_238_176L, "947260d46252f48eada86a34986b3f70c01d68a343959949a77375b94debd055",
+            58_327_336L, "95aa9f2e764b80625d2889d6ec9f05c965808e540ac50c16abd10c7ea33fe44b"),
         // The sherpa-onnx project's online punctuation model for English:
         // punctuation and capitals in one pass. Not on k2-fsa's own Hugging
         // Face; this copy is the same bytes as their GitHub release, pinned by
@@ -653,6 +1152,61 @@ object EtCatalog {
                 EtFile("tokens.txt", 86_423L, "a7a044c52cb29cbe8b0dc1953e92cefd4ca16b0ed968177b6beab21f9a7d0b31"),
                 SILERO_VAD,
                 EtFile("model.int8.onnx", 365_352_120L, "e7c4e54ee4c4c47829cc6667d5d00ed8ea7bef1dcfeef0fce766f77752a2726c"),
+            ),
+        ),
+        // The 1B CTC model of Omnilingual ASR's v2 release (Apache-2.0), int8,
+        // exported by k2-fsa. On a Mac it peaked at 2.0 GB to the 300M's 0.8
+        // and took 1.9 times its instructions on the same four clips.
+        EtModel(
+            "omnilingual-1b", EtEngine.OMNILINGUAL, "1b-ctc-v2", "Omnilingual ASR 1B v2", 1000,
+            "csukuangfj2/sherpa-onnx-omnilingual-asr-1600-languages-1B-ctc-v2-int8-2026-02-05",
+            "5243e02858d1428b8fbeeb5f7f1cc6fccf4d9433",
+            listOf(
+                EtFile("tokens.txt", 90_630L, "7d99997ef207ff14c2cfe825f2aa037528ea250113cc3c6392bfe49326884ba6"),
+                SILERO_VAD,
+                EtFile("model.int8.onnx", 1_032_239_439L, "8af72da192fc2c8567c328d4f8059bdf47f182a0369077893c295ef39740c637"),
+            ),
+        ),
+        waxal("tir", "ti", "Tigrinya", "6e470e41489efea6329c9b541075bb6711c36621",
+            365_352_163L, "90d7efa468d4f30e3ff5489fc9090c29431e4a0f572b4f575007ed4bcc773f56"),
+        waxal("amh", "am", "Amharic", "884e7aa97a6bcd6a1f5f756d8760056892efa2ed",
+            365_352_164L, "94ec3d0fb976877ed49ddd18d7e0bd14d323fbfe88af7e36bcde4386f1aa1c58"),
+        waxal("orm", "om", "Afaan Oromo", "d44511e73f5b2bcd0b37a65b4953639b9ed3ec8a",
+            365_352_164L, "c5c8f1732902784a366814d9db865f55881aeb342c1902fc8e6b91e47d0f13b2"),
+        waxal("lug", "lg", "Luganda", "6d76b0b23dc064f5db06c4a07e251e587cbfc37a",
+            365_352_163L, "a61320f1b25489bf667a85bc5349eb563769585a9a6888207e07cdcb96ad479e"),
+        waxal("aka", "ak", "Akan", "171903866f9c347bf977e0445aac25484b4b7fc3",
+            365_352_164L, "5f800cc8784aaf78be788e0acc3ccede33b807a2e0595c6a0c106b0efd4db6b2"),
+        waxal("dag", "dag", "Dagbani", "42e4304ed1a43b2a8e81f10a02c80d1a72366a2c",
+            365_352_163L, "f86be25d43bd6f674adc2b236b7b35c529098c972c188862f86faf1e70af9465"),
+        waxal("dga", "dga", "Dagaare", "99f069849c02dea42973beba5c7803df9637e1d6",
+            365_352_164L, "79e033fa8c18de266cfb1d3564e1bc96479d637fb99db168b03045f6a2b98620"),
+        waxal("ewe", "ee", "Ewe", "42ade0ada1416f958bd3fdb7455ff3a2ce51e63b",
+            365_352_164L, "882d74a126e33b10f6ada00207a594e0c17a2feb072210ccaafeb91c9ad2af31"),
+        waxal("ful", "ff", "Fula", "e1bfdd3bfa0ce13ca6f046ac1d6899aafa0e8c23",
+            365_352_164L, "d3b79bc3cb6ae97eb85b3181622e61b7ad2f2f4dd859ad3b080bc6833f2587a1"),
+        waxal("lin", "ln", "Lingala", "13b058affee7ae088d723b5dfa7d0aa8b93da311",
+            365_352_164L, "0e16c6a2dc1e31341649503d947d50a706b746ba456bcd62735c333af5b8edd3"),
+        waxal("mlg", "mg", "Malagasy", "8606738e44d407c3901c5d38017f22cbae9cb5dc",
+            365_352_163L, "1c7210ff00d72f07bce7076978733fc19bf37112ea7a0835f6f253f3b07a8770"),
+        waxal("sna", "sn", "Shona", "16a3a53edce0ac651b3d7fe769ab01f939951b15",
+            365_352_164L, "9fe11b30781ab39dcce509d6797705b87b8d85223686d5ebc7197d3120173010"),
+        // Alibaba's Qwen3-ASR 0.6B (Apache-2.0), int8 encoder and decoder,
+        // exported for sherpa-onnx by Wasser1462 and published by k2-fsa
+        // (#1437). The tokenizer's three files sit beside the graphs, which
+        // is where the engine points sherpa-onnx's tokenizer folder.
+        EtModel(
+            "qwen3-asr-0.6b", EtEngine.QWEN3, "0.6b", "Qwen3-ASR 0.6B", 600,
+            "csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
+            "68818b2313fe77bd06f6a7c5068ff3ef59d02b8a",
+            listOf(
+                EtFile("tokenizer/tokenizer_config.json", 12_487L, "4942d005604266809309cabc9f4e9cb89ce855d59b14681fdc0e1cc62ea26c4c"),
+                EtFile("tokenizer/merges.txt", 1_671_853L, "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"),
+                EtFile("tokenizer/vocab.json", 2_776_833L, "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"),
+                SILERO_VAD,
+                EtFile("conv_frontend.onnx", 44_148_281L, "d22dc4423e0940e49884e903d2ea2f7e5567c14fc1aed97e4e26d6b8f208ef9e"),
+                EtFile("encoder.int8.onnx", 182_491_662L, "60748d3e6744a57c9c91e1b17424a6c2990567e8adceb0783940c03ed98fa9d9"),
+                EtFile("decoder.int8.onnx", 755_914_231L, "4f6885be5959ae26af3089d38ee7972c5fafbeeb1cf8d5e76eab6d8b61ca5771"),
             ),
         ),
         // Alpha Cephei's small Vosk models (#1165), every one their list did
@@ -818,7 +1372,7 @@ object EtCatalog {
             "vi", "Vosk Vietnamese", 34, "vosk-model-small-vn-0.4", 33_656_337L,
             "efe5c8494212110471a79befc48c79da679e5b1fc52a4ffb500222ff86d622e5", "vi",
         ),
-    )
+    ) + EtNpuCatalog.models
 
     fun byId(id: String): EtModel? = models.firstOrNull { it.id == id } ?: EtCustomModels.models.firstOrNull { it.id == id }
 
@@ -828,13 +1382,16 @@ object EtCatalog {
     /**
      * [engine]'s models this phone can run: a GPU build only where the GPU
      * speaks Vulkan 1.1, an NPU build only on its own chip in a build that
-     * has sherpa-onnx's QNN library.
+     * has the library that runs it (sherpa-onnx's QNN library, or the
+     * ExecuTorch build with that NPU's delegate).
      */
     fun forEngine(engine: EtEngine): List<EtModel> =
         models.filter {
-            it.engine == engine && (!it.gpu || EtNative.vulkanPossible()) &&
-                (it.npu == null || (it.npu == EtNative.qnnSoc() && SherpaQnnNative.shipped))
+            it.engine == engine && (!it.gpu || EtNative.vulkanPossible()) && (it.npu == null || npuOffered(it))
         }
+
+    private fun npuOffered(model: EtModel): Boolean =
+        if (model.etNpu != null) EtNpu.offered(model) else model.npu == EtNative.qnnSoc() && SherpaQnnNative.shipped
 }
 
 /**
@@ -876,18 +1433,43 @@ object EtStore {
 
     /** The dictation models of [engine] on the device; never a helper such as punctuation. */
     fun downloaded(filesDir: File, engine: EtEngine): List<EtModel> =
-        (EtCatalog.forEngine(engine) + if (engine == EtEngine.SHERPA) EtCustomModels.load(filesDir) else emptyList())
+        (
+            EtCatalog.forEngine(engine) +
+                if (engine.takesCustomModels) EtCustomModels.load(filesDir).filter { it.engine == engine } else emptyList()
+            )
             .filter { !it.punctuation && isDownloaded(filesDir, it) }
 
     /**
      * The model an engine dictates with: the largest one on the device that
      * transcribes every one of [languageIds], since that is the one kept on
-     * purpose ([EtModel.ORDER]). Any language when [languageIds] is empty.
+     * purpose ([EtModel.ORDER]), except that a [EtModel.specialist] for them
+     * comes first. Any language when [languageIds] is empty, and then a
+     * general model before a specialist.
      */
     fun active(filesDir: File, engine: EtEngine, languageIds: List<String> = emptyList()): EtModel? =
-        downloaded(filesDir, engine)
-            .filter { model -> languageIds.all(model::supports) }
-            .maxWithOrNull(EtModel.ORDER)
+        pick(downloaded(filesDir, engine), languageIds)
+
+    /** [active]'s choice among [models]. */
+    fun pick(models: List<EtModel>, languageIds: List<String>): EtModel? {
+        val fits = models.filter { model -> languageIds.all(model::supports) }
+        val (specialists, general) = fits.partition { it.specialist }
+        val first = if (languageIds.isEmpty()) {
+            // A one-language copy of a general model never stands in for it.
+            general.filterNot { it.supersedes != null && it.languages?.size == 1 }
+                .ifEmpty { general }
+                .ifEmpty { specialists }
+        } else {
+            specialists.ifEmpty { general }
+        }
+        return first.maxWithOrNull(EtModel.ORDER)
+    }
+
+    /**
+     * Whether [model] dictates for at least one of its languages while
+     * [downloaded] are on the device, as [pick] would decide for each.
+     */
+    fun inUse(model: EtModel, downloaded: List<EtModel>): Boolean =
+        (model.languages ?: model.engine.languages).any { pick(downloaded, listOf(it)) === model }
 
     fun bytesOnDisk(filesDir: File, model: EtModel): Long =
         FileDownloader.bytesUnder(dir(filesDir, model))

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">Din registrering</string>
+    <string name="core_content_clip_entity_custom_tag">MATCH</string>
     <string name="core_content_clip_entity_email_label">E-mailadresse</string>
     <string name="core_content_clip_entity_email_tag">E-MAIL</string>
     <string name="core_content_clip_entity_otp_label">Engangskode</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Mono</string>
     <string name="core_content_selection_macro_chat_strike">Gennemstreget</string>
     <string name="core_content_selection_macro_colour">Farve</string>
+    <string name="core_content_selection_macro_convert_script">Konverter script</string>
     <string name="core_content_selection_macro_copy">Kopiér</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">Cifre</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Del</string>
     <string name="core_content_selection_macro_sms">Besked</string>
     <string name="core_content_selection_macro_snippet">Udsnit</string>
+    <string name="core_content_selection_macro_stats">Antal</string>
     <string name="core_content_selection_macro_strip_trackers">Fjern trackere</string>
     <string name="core_content_selection_macro_switch_script">Skift script</string>
     <string name="core_content_selection_macro_time_zones">Tidszoner</string>
@@ -207,7 +213,7 @@
         <item quantity="one">Appen fjernede %1$d udløser, som tastaturet ikke kan overvåge. Dens snippet bliver i listen.</item>
         <item quantity="other">Appen fjernede %1$d udløsere, som tastaturet ikke kan overvåge. Deres snippets bliver i listen.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">Starter med ===, men er ikke en hel ===-udløserlinje. Hvis du vil starte en tekstlinje med ===, skal du skrive \=== i stedet</string>
+    <string name="core_content_snippet_text_bad_header">Starter med ===, men er ikke en hel ===-udløserlinje. Hvis du vil starte en tekstlinje med ===, skal du skrive \\=== i stedet</string>
     <string name="core_content_snippet_text_bad_pattern">Mønsteret kan ikke bruges: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s kan ikke være %2$s</string>
     <string name="core_content_snippet_text_before_header">Tekst før den første === udløser === linje. Start en blok med én, eller start linjen med #</string>
@@ -220,7 +226,7 @@
     <string name="core_content_snippet_text_skipped_line">Sprang uddraget over ved linje %1$d, som indeholder en fejl</string>
     <string name="core_content_snippet_text_unknown_link">\@link hedder %1$s, og intet uddrag her har den udløser</string>
     <string name="core_content_snippet_text_unknown_picture">\@picture navngiver %1$s, som intet uddrag bruger. Tilføj billeder i uddragets egen editor</string>
-    <string name="core_content_snippet_text_unknown_setting">Tastaturet kender ikke indstillingen %1$s. For at starte en tekststump med @ skal du skrive \@ i stedet</string>
+    <string name="core_content_snippet_text_unknown_setting">Tastaturet kender ikke indstillingen %1$s. For at starte en tekststump med @ skal du skrive \\@ i stedet</string>
     <string name="core_content_snippet_var_app_info">Navnet på den app, du skriver i</string>
     <string name="core_content_snippet_var_battery_info">Batteriopladningen, for eksempel 85%</string>
     <string name="core_content_snippet_var_clip_info">Den nyeste post i udklipsholderen</string>
@@ -256,6 +262,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">Appen mistede et klistermærke. Klistermærket angiver ingen billedfil.</string>
     <string name="core_content_sticker_repair_none_listed">Pakkefilen indeholder ingen klistermærker.</string>
+    <string name="core_content_sticker_repair_not_downloaded">Appen mistede \"%1$s\". Den kunne ikke hentes.</string>
     <string name="core_content_sticker_repair_not_saved">Appen droppede \"%1$s\". Appen kan ikke gemme den.</string>
     <string name="core_content_todo_reminder_done">Udført</string>
     <string name="core_content_todo_reminder_title">Opgaver</string>

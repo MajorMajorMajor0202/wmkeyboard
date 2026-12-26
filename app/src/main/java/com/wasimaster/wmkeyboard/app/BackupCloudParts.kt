@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
@@ -38,6 +37,7 @@ import com.wasimaster.wmkeyboard.core.settings.sink.PCloudLogin
 import com.wasimaster.wmkeyboard.core.settings.sink.SinkError
 import com.wasimaster.wmkeyboard.core.settings.sink.WebDavSink
 import com.wasimaster.wmkeyboard.core.settings.sink.proton.ProtonLogin
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import kotlinx.coroutines.launch
 
 /*
@@ -169,6 +169,7 @@ internal fun PCloudPart(draft: BackupLocation, onChange: (BackupLocation) -> Uni
             ),
             selected = pcloud.region,
             default = PCloudRegion.US,
+            info = stringResource(R.string.backup_pcloud_region_info),
         ) { onChange(draft.copy(pcloud = pcloud.copy(region = it))) }
         StoredTextField(
             label = stringResource(R.string.backup_cloud_email_label),
@@ -247,6 +248,7 @@ internal fun NasPart(draft: BackupLocation, onForgetCertificate: () -> Unit, onC
         stringResource(R.string.backup_nas_own_cert_subtitle),
         nas.ownCertificate,
         default = false,
+        info = stringResource(R.string.backup_nas_own_cert_info),
     ) { on -> edit { it.copy(ownCertificate = on, certPin = "") } }
     if (nas.ownCertificate) {
         WmRow(

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">Ваше обнаружение</string>
+    <string name="core_content_clip_entity_custom_tag">СОВПАДЕНИЕ</string>
     <string name="core_content_clip_entity_email_label">Адрес электронной почты</string>
     <string name="core_content_clip_entity_email_tag">ЭЛ. ПОЧТА</string>
     <string name="core_content_clip_entity_otp_label">Одноразовый код</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Моноширинный</string>
     <string name="core_content_selection_macro_chat_strike">Зачеркнутый</string>
     <string name="core_content_selection_macro_colour">Цвет</string>
+    <string name="core_content_selection_macro_convert_script">Конвертировать скрипт</string>
     <string name="core_content_selection_macro_copy">Копировать</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">Цифры</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Поделиться</string>
     <string name="core_content_selection_macro_sms">Сообщение</string>
     <string name="core_content_selection_macro_snippet">Фрагмент</string>
+    <string name="core_content_selection_macro_stats">Количество</string>
     <string name="core_content_selection_macro_strip_trackers">Удалить трекеры</string>
     <string name="core_content_selection_macro_switch_script">Переключить алфавит</string>
     <string name="core_content_selection_macro_time_zones">Часовые пояса</string>
@@ -207,7 +213,6 @@
         <item quantity="one">Приложение удалило %1$d триггер, который клавиатура не может отслеживать. Его фрагмент остается в списке.</item>
         <item quantity="other">Приложение удалило %1$d триггеров, которые клавиатура не может отслеживать. Их фрагменты остаются в списке.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">Начинается с 555, но не является полноценной строкой триггера 555. Чтобы начать строку текста с 555, напишите вместо этого \555</string>
     <string name="core_content_snippet_text_bad_pattern">Шаблон не может быть использован: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s не может быть %2$s</string>
     <string name="core_content_snippet_text_before_header">Текст перед первой строкой триггера 555. Начните блок с одного символа или начните строку с #</string>
@@ -220,7 +225,7 @@
     <string name="core_content_snippet_text_skipped_line">Пропущен фрагмент в строке %1$d, в котором есть ошибка</string>
     <string name="core_content_snippet_text_unknown_link">\@link ссылается на %1$s, и здесь нет ни одного фрагмента с таким триггером</string>
     <string name="core_content_snippet_text_unknown_picture">\@picture ссылается на %1$s, который не используется ни одним фрагментом. Добавьте изображения в собственном редакторе фрагмента</string>
-    <string name="core_content_snippet_text_unknown_setting">Клавиатура не распознает настройку %1$s. Чтобы начать текст сниппета с символа @, напишите \@</string>
+    <string name="core_content_snippet_text_unknown_setting">Клавиатура не распознает настройку %1$s. Чтобы начать текст сниппета с символа @, напишите \\@</string>
     <string name="core_content_snippet_var_app_info">Название приложения, в котором вы печатаете</string>
     <string name="core_content_snippet_var_battery_info">Заряд батареи, например 85%</string>
     <string name="core_content_snippet_var_clip_info">Последняя запись в буфере обмена</string>
@@ -256,6 +261,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">Приложение удалило стикер. У стикера нет названия файла изображения.</string>
     <string name="core_content_sticker_repair_none_listed">Файл пакета не содержит стикеров.</string>
+    <string name="core_content_sticker_repair_not_downloaded">Приложение удалило \"%1$s\". Не удалось загрузить.</string>
     <string name="core_content_sticker_repair_not_saved">Приложение отбросило \"%1$s\". Приложение не может его сохранить.</string>
     <string name="core_content_todo_reminder_done">Готово</string>
     <string name="core_content_todo_reminder_title">Задачи</string>

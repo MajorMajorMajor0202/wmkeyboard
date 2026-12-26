@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">Η ανίχνευσή σας</string>
+    <string name="core_content_clip_entity_custom_tag">ΑΝΤΙΣΤΟΙΧΙΑ</string>
     <string name="core_content_clip_entity_email_label">Διεύθυνση email</string>
     <string name="core_content_clip_entity_email_tag">EMAIL</string>
     <string name="core_content_clip_entity_otp_label">Κωδικός μίας χρήσης</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Μονοφωνικό</string>
     <string name="core_content_selection_macro_chat_strike">Διακριτική γραμμή</string>
     <string name="core_content_selection_macro_colour">Χρώμα</string>
+    <string name="core_content_selection_macro_convert_script">Μετατροπή σεναρίου</string>
     <string name="core_content_selection_macro_copy">Αντιγραφή</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">Ψηφία</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Κοινοποίηση</string>
     <string name="core_content_selection_macro_sms">Μήνυμα</string>
     <string name="core_content_selection_macro_snippet">Απόσπασμα</string>
+    <string name="core_content_selection_macro_stats">Αριθμός</string>
     <string name="core_content_selection_macro_strip_trackers">Αφαίρεση ιχνηλατών</string>
     <string name="core_content_selection_macro_switch_script">Εναλλαγή γραφής</string>
     <string name="core_content_selection_macro_time_zones">Ζώνες</string>
@@ -207,7 +213,7 @@
         <item quantity="one">Η εφαρμογή αφαίρεσε %1$d έναυσμα που το πληκτρολόγιο δεν μπορεί να παρακολουθήσει. Το απόσπασμά του παραμένει στη λίστα.</item>
         <item quantity="other">Η εφαρμογή αφαίρεσε %1$d εναύσματα που το πληκτρολόγιο δεν μπορεί να παρακολουθήσει. Τα αποσπάσματά τους παραμένουν στη λίστα.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">Ξεκινά με === αλλά δεν είναι μια ολόκληρη γραμμή ενεργοποίησης ===. Για να ξεκινήσετε μια γραμμή κειμένου με ===, γράψτε \=== αντί αυτού</string>
+    <string name="core_content_snippet_text_bad_header">Ξεκινά με === αλλά δεν είναι μια ολόκληρη γραμμή ενεργοποίησης ===. Για να ξεκινήσετε μια γραμμή κειμένου με ===, γράψτε \\=== αντί αυτού</string>
     <string name="core_content_snippet_text_bad_pattern">Το μοτίβο δεν μπορεί να χρησιμοποιηθεί: %1$s</string>
     <string name="core_content_snippet_text_bad_value">Το %1$s δεν μπορεί να είναι %2$s</string>
     <string name="core_content_snippet_text_before_header">Κείμενο πριν από την πρώτη γραμμή ενεργοποίησης 111. Ξεκινήστε ένα μπλοκ με μία, ή αρχίστε τη γραμμή με #</string>
@@ -220,7 +226,7 @@
     <string name="core_content_snippet_text_skipped_line">Παραλείφθηκε το απόσπασμα στη γραμμή %1$d, το οποίο περιέχει ένα σφάλμα</string>
     <string name="core_content_snippet_text_unknown_link">Το @link ονομάζει %1$s και κανένα απόσπασμα εδώ δεν έχει αυτήν την ενεργοποίηση</string>
     <string name="core_content_snippet_text_unknown_picture">Το @picture ονομάζει %1$s, το οποίο δεν χρησιμοποιείται από κανένα απόσπασμα. Προσθέστε εικόνες στο πρόγραμμα επεξεργασίας του αποσπάσματος</string>
-    <string name="core_content_snippet_text_unknown_setting">Το πληκτρολόγιο δεν γνωρίζει τη ρύθμιση %1$s. Για να ξεκινήσει το κείμενο ενός αποσπάσματος με @, γράψτε \@ αντί αυτού</string>
+    <string name="core_content_snippet_text_unknown_setting">Το πληκτρολόγιο δεν γνωρίζει τη ρύθμιση %1$s. Για να ξεκινήσει το κείμενο ενός αποσπάσματος με @, γράψτε \\@ αντί αυτού</string>
     <string name="core_content_snippet_var_app_info">Το όνομα της εφαρμογής στην οποία πληκτρολογείτε</string>
     <string name="core_content_snippet_var_battery_info">Η φόρτιση της μπαταρίας, για παράδειγμα 85%</string>
     <string name="core_content_snippet_var_clip_info">Η νεότερη καταχώρηση στο πρόχειρο</string>
@@ -256,6 +262,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">Η εφαρμογή απέρριψε ένα αυτοκόλλητο. Το αυτοκόλλητο δεν ονομάζει κανένα αρχείο εικόνας.</string>
     <string name="core_content_sticker_repair_none_listed">Το αρχείο του πακέτου δεν περιλαμβάνει αυτοκόλλητα.</string>
+    <string name="core_content_sticker_repair_not_downloaded">Η εφαρμογή απέρριψε το \"%1$s\". Δεν ήταν δυνατή η λήψη του.</string>
     <string name="core_content_sticker_repair_not_saved">Η εφαρμογή απέρριψε το \"%1$s\". Η εφαρμογή δεν μπορεί να το αποθηκεύσει.</string>
     <string name="core_content_todo_reminder_done">Ολοκληρώθηκε</string>
     <string name="core_content_todo_reminder_title">Εκκρεμότητες</string>

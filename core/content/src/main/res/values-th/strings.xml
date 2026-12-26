@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">การตรวจจับของคุณ</string>
+    <string name="core_content_clip_entity_custom_tag">ตรงกัน</string>
     <string name="core_content_clip_entity_email_label">ที่อยู่อีเมล</string>
     <string name="core_content_clip_entity_email_tag">อีเมล</string>
     <string name="core_content_clip_entity_otp_label">รหัสผ่านใช้ครั้งเดียว</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">โมโน</string>
     <string name="core_content_selection_macro_chat_strike">ขีดฆ่า</string>
     <string name="core_content_selection_macro_colour">สี</string>
+    <string name="core_content_selection_macro_convert_script">สคริปต์แปลง</string>
     <string name="core_content_selection_macro_copy">คัดลอก</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">ตัวเลข</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">แชร์</string>
     <string name="core_content_selection_macro_sms">ข้อความ</string>
     <string name="core_content_selection_macro_snippet">ข้อมูลย่อ</string>
+    <string name="core_content_selection_macro_stats">จำนวน</string>
     <string name="core_content_selection_macro_strip_trackers">ลบตัวติดตาม</string>
     <string name="core_content_selection_macro_switch_script">สลับสคริปต์</string>
     <string name="core_content_selection_macro_time_zones">โซนเวลา</string>
@@ -207,7 +213,6 @@
         <item quantity="one">แอปได้ลบตัวกระตุ้น %1$d รายการที่แป้นพิมพ์ไม่สามารถตรวจสอบได้ ข้อความสั้นของมันยังคงอยู่ในรายการ</item>
         <item quantity="other">แอปได้ลบตัวกระตุ้น %1$d รายการที่แป้นพิมพ์ไม่สามารถตรวจสอบได้ ข้อความสั้นของพวกมันยังคงอยู่ในรายการ</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">เริ่มต้นด้วย 333 แต่ไม่ใช่บรรทัดทริกเกอร์ 333 ทั้งหมด หากต้องการเริ่มต้นบรรทัดข้อความด้วย 333 ให้เขียนเป็น \333 แทน</string>
     <string name="core_content_snippet_text_bad_pattern">ไม่สามารถใช้รูปแบบนี้ได้: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s ไม่สามารถเป็น %2$s ได้</string>
     <string name="core_content_snippet_text_before_header">ข้อความก่อนบรรทัดทริกเกอร์ === แรก เริ่มต้นบล็อกด้วยเครื่องหมายหนึ่ง หรือเริ่มบรรทัดด้วย #</string>
@@ -220,7 +225,7 @@
     <string name="core_content_snippet_text_skipped_line">ข้ามข้อความสัเน็ปที่บริเวณบรุท %1$d ซิ่งมีข้อผิดพลิด</string>
     <string name="core_content_snippet_text_unknown_link">\@link ตั้งชื่อว่า %1$s และไม่มีสนิปเป็ตใดที่นี่ที่มีทริกเกอร์นั้น</string>
     <string name="core_content_snippet_text_unknown_picture">\@picture มีชื่อว่า %1$s ซึ่งไม่มีข้อความสั้นใดใช้งาน เพิ่มรูปภาพในตัวแก้ไขข้อความสั้น</string>
-    <string name="core_content_snippet_text_unknown_setting">แป้นพิมพ์ไม่รู้จักการตั้งค่า %1$s หากต้องการเริ่มต้นข้อความข้อความสั้นด้วย @ ให้เขียนเป็น \@ แทน</string>
+    <string name="core_content_snippet_text_unknown_setting">แป้นพิมพ์ไม่รู้จักการตั้งค่า %1$s หากต้องการเริ่มต้นข้อความข้อความสั้นด้วย @ ให้เขียนเป็น \\@ แทน</string>
     <string name="core_content_snippet_var_app_info">ชื่อของแอปที่คุณกำลังพิมพ์อยู่</string>
     <string name="core_content_snippet_var_battery_info">ประจุแบตเตอรี่ เช่น 85%</string>
     <string name="core_content_snippet_var_clip_info">รายการคลิปบอร์ดล่าสุด</string>
@@ -256,6 +261,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">แอปทำสติกเกอร์หาย ชื่อสติกเกอร์ไม่มีไฟล์รูปภาพ</string>
     <string name="core_content_sticker_repair_none_listed">ไฟล์แพ็กไม่มีรายการสติกเกอร์</string>
+    <string name="core_content_sticker_repair_not_downloaded">แอปได้ลบ \"%1$s\" ออก ไม่สามารถดาวน์โหลดได้</string>
     <string name="core_content_sticker_repair_not_saved">แอปวาง \"%1$s\" ไม่ได้ แอปไม่สามารถบันทึกรายการดังกล่าว</string>
     <string name="core_content_todo_reminder_done">เสร็จสิ้น</string>
     <string name="core_content_todo_reminder_title">สิ่งที่ต้องทำ</string>

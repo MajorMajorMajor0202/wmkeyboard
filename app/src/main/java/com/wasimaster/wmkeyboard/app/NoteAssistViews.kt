@@ -6,7 +6,10 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.CalendarContract
 import android.text.format.DateUtils
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -41,8 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,7 @@ import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.config.BuildConfig
 import com.wasimaster.wmkeyboard.core.clipboard.ClipboardStore
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Add
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.AutoAwesome
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Cake
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Call
@@ -76,6 +78,7 @@ import com.wasimaster.wmkeyboard.core.notes.assist.NoteRelated
 import com.wasimaster.wmkeyboard.core.notes.assist.NoteReminder
 import com.wasimaster.wmkeyboard.core.notes.assist.NoteReminders
 import com.wasimaster.wmkeyboard.core.notes.assist.NoteStudyCards
+import com.wasimaster.wmkeyboard.core.notes.assist.NoteTagSuggestions
 import com.wasimaster.wmkeyboard.core.notes.assist.RelatedHit
 import com.wasimaster.wmkeyboard.core.notes.assist.RelatedKind
 import com.wasimaster.wmkeyboard.core.notes.assist.RelatedSource
@@ -127,8 +130,10 @@ internal fun NotesAssistSettingsGroup(repository: SettingsRepository, settings: 
                 default = d.enabled,
             ) { on -> change { it.copy(enabled = on) } }
         }
-        if (assist.enabled) {
-            if (!modelReady) {
+        // Its parts wait on the switch rather than vanish behind it, so Show
+        // switched-off settings greys them in while it is off (#1112).
+        dependsOn(assist.enabled) {
+            if (assist.enabled && !modelReady) {
                 item {
                     NavRow(
                         R.string.tooldetail_notes_assist_model_title,
@@ -145,6 +150,7 @@ internal fun NotesAssistSettingsGroup(repository: SettingsRepository, settings: 
                     enabled = modelReady,
                     disabledReason = needsModel,
                     default = d.headings,
+                    info = stringResource(R.string.tooldetail_notes_assist_headings_info),
                 ) { on -> change { it.copy(headings = on) } }
             }
             item {
@@ -155,9 +161,10 @@ internal fun NotesAssistSettingsGroup(repository: SettingsRepository, settings: 
                     enabled = modelReady,
                     disabledReason = needsModel,
                     default = d.summaries,
+                    info = stringResource(R.string.tooldetail_notes_assist_summaries_info),
                 ) { on -> change { it.copy(summaries = on) } }
             }
-            if (assist.summaries && modelReady) {
+            if (assist.enabled && assist.summaries && modelReady) {
                 item {
                     ChoiceSetting(
                         R.string.tooldetail_notes_assist_summary_words_title,
@@ -165,6 +172,7 @@ internal fun NotesAssistSettingsGroup(repository: SettingsRepository, settings: 
                         options = NoteAssistPrompts.SUMMARY_WORD_CHOICES.map { it to pluralStringResource(R.plurals.tooldetail_notes_assist_words, it, it) },
                         selected = assist.summaryWords.let { words -> NoteAssistPrompts.SUMMARY_WORD_CHOICES.minByOrNull { kotlin.math.abs(it - words) } ?: words },
                         default = d.summaryWords,
+                        info = stringResource(R.string.tooldetail_notes_assist_summary_words_info),
                     ) { words -> change { it.copy(summaryWords = words) } }
                 }
             }
@@ -174,6 +182,7 @@ internal fun NotesAssistSettingsGroup(repository: SettingsRepository, settings: 
                     stringResource(R.string.tooldetail_notes_assist_highlights_subtitle),
                     assist.highlights,
                     default = d.highlights,
+                    info = stringResource(R.string.tooldetail_notes_assist_highlights_info),
                 ) { on -> change { it.copy(highlights = on) } }
             }
             item {
@@ -182,6 +191,7 @@ internal fun NotesAssistSettingsGroup(repository: SettingsRepository, settings: 
                     stringResource(R.string.tooldetail_notes_assist_reminders_subtitle),
                     assist.reminders,
                     default = d.reminders,
+                    info = stringResource(R.string.tooldetail_notes_assist_reminders_info),
                 ) { on -> change { it.copy(reminders = on) } }
             }
             item {
@@ -199,7 +209,26 @@ internal fun NotesAssistSettingsGroup(repository: SettingsRepository, settings: 
                     stringResource(R.string.tooldetail_notes_assist_decks_subtitle),
                     assist.decks,
                     default = d.decks,
+                    info = stringResource(R.string.tooldetail_notes_assist_decks_info),
                 ) { on -> change { it.copy(decks = on) } }
+            }
+            item {
+                ToggleSetting(
+                    R.string.tooldetail_notes_assist_organise_title,
+                    stringResource(R.string.tooldetail_notes_assist_organise_subtitle),
+                    assist.organise,
+                    default = d.organise,
+                    info = stringResource(R.string.tooldetail_notes_assist_organise_info),
+                ) { on -> change { it.copy(organise = on) } }
+            }
+            item {
+                ToggleSetting(
+                    R.string.tooldetail_notes_assist_tags_title,
+                    stringResource(R.string.tooldetail_notes_assist_tags_subtitle),
+                    assist.tags,
+                    default = d.tags,
+                    info = stringResource(R.string.tooldetail_notes_assist_tags_info),
+                ) { on -> change { it.copy(tags = on) } }
             }
         }
     }
@@ -224,6 +253,8 @@ private class RuleFindings(
     val reminders: List<NoteReminder> = emptyList(),
     val related: List<RelatedHit> = emptyList(),
     val cards: List<FlashcardImport.Card> = emptyList(),
+    /** Tags offered for the note (#1540). */
+    val tags: List<String> = emptyList(),
 )
 
 /**
@@ -248,6 +279,10 @@ internal fun NoteAssistCard(
     onUseHeading: (String) -> Unit,
     onOpenNote: (Long) -> Unit,
     onNavigate: (String) -> Unit,
+    /** The tags the editor holds for the note now, for the offered ones to leave out (#1540). */
+    tags: List<String> = emptyList(),
+    /** An offered tag tapped: it goes on the note in the editor. */
+    onAddTag: (String) -> Unit = {},
 ) {
     if (!assist.enabled || locked) return
     val context = LocalContext.current
@@ -255,7 +290,7 @@ internal fun NoteAssistCard(
     val cache = remember { NoteAssistCache(NoteAssistCache.fileIn(context.noBackupFilesDir)) }
     val model = remember(ai.localModelId) { noteModel(context, ai.localModelId) }
     // The note as the model and the rules read it: the draft, not the stored copy.
-    val note = Note(id = noteId, body = body, title = title, updatedAt = updatedAt)
+    val note = Note(id = noteId, body = body, title = title, tags = tags, updatedAt = updatedAt)
     var heading by remember(noteId) { mutableStateOf<String?>(null) }
     var summary by remember(noteId) { mutableStateOf<String?>(null) }
     var headingBusy by remember { mutableStateOf(false) }
@@ -263,7 +298,7 @@ internal fun NoteAssistCard(
     var error by remember { mutableStateOf<String?>(null) }
     var deckOpen by remember { mutableStateOf(false) }
 
-    val findings by produceState(RuleFindings(), body, title, assist, state.active) {
+    val findings by produceState(RuleFindings(), body, title, assist, state.active, tags) {
         // The typing settles before the rules run again.
         delay(RULES_DEBOUNCE_MS)
         value = withContext(Dispatchers.Default) { ruleFindings(context, note, assist, state) }
@@ -286,13 +321,13 @@ internal fun NoteAssistCard(
             try {
                 if (wantHeading) {
                     heading = withContext(Dispatchers.IO) {
-                        LocalLlmEngine.generate(context.applicationContext, file, ai.localBackend, ai.localContextTokens, NoteAssistPrompts.headingSystem(), input)
+                        LocalLlmEngine.generate(context.applicationContext, file, ai.localBackend, ai.localContextTokens, NoteAssistPrompts.headingSystem(), input, thinking = false)
                     }.let(NoteAssistPrompts::cleanHeading)?.also { cache.putHeading(current, it) }
                     headingBusy = false
                 }
                 if (wantSummary) {
                     val written = withContext(Dispatchers.IO) {
-                        LocalLlmEngine.generate(context.applicationContext, file, ai.localBackend, ai.localContextTokens, NoteAssistPrompts.summarySystem(), input)
+                        LocalLlmEngine.generate(context.applicationContext, file, ai.localBackend, ai.localContextTokens, NoteAssistPrompts.summarySystem(), input, thinking = false)
                     }.let(NoteAssistPrompts::cleanSummary)
                     if (written != null) {
                         summary = written
@@ -377,6 +412,20 @@ internal fun NoteAssistCard(
                             leadingIcon = {
                                 Icon(if (reminder.kind == NoteHighlightKind.BIRTHDAY) Icons.Outlined.Cake else Icons.Outlined.Event, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize))
                             },
+                        )
+                    }
+                }
+            }
+            // Offered, never put on by themselves (#1540): a tap adds the tag in the editor.
+            val offered = findings.tags.filter { name -> tags.none { it.equals(name, ignoreCase = true) } }
+            if (assist.tags && offered.isNotEmpty()) {
+                SectionLabel(stringResource(R.string.notes_assist_tags_label))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (name in offered) {
+                        AssistChip(
+                            onClick = { onAddTag(name) },
+                            label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
                         )
                     }
                 }
@@ -501,6 +550,7 @@ private fun StudyDeckDialog(
                                     LocalLlmEngine.generate(
                                         context.applicationContext, model, ai.localBackend, ai.localContextTokens,
                                         NoteAssistPrompts.deckSystem(), NoteAssistPrompts.noteInput(note.title, note.body),
+                                        thinking = false,
                                     )
                                 }
                                 val written = NoteStudyCards.fromModel(AiThinking.stripped(answer))
@@ -529,7 +579,7 @@ private fun StudyDeckDialog(
                             runCatching { VocabPacks.write(context.filesDir, pack, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME) }.isSuccess
                         }
                         if (ok) {
-                            made = context.resources.getQuantityString(R.plurals.notes_assist_deck_made, pack.words.size, pack.words.size, pack.meta.name)
+                            made = context.resources.safeQuantityString(R.plurals.notes_assist_deck_made, pack.words.size, pack.words.size, pack.meta.name)
                         } else {
                             error = context.getString(R.string.notes_assist_deck_error)
                         }
@@ -560,6 +610,7 @@ private fun ruleFindings(context: Context, note: Note, assist: NotesAssistSettin
         reminders = if (assist.reminders) NoteReminders.upcoming(found, now, zone) else emptyList(),
         related = related,
         cards = if (assist.decks) NoteStudyCards.fromText(note.body) else emptyList(),
+        tags = if (assist.tags) NoteTagSuggestions.suggest(note, state.active, state.tags.map { it.name }) else emptyList(),
     )
 }
 

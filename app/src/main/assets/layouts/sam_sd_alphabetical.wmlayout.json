@@ -3,8 +3,8 @@
   "version": 1,
   "layout": {
     "id": "asset_sam_sd_alphabetical",
-    "name": "سنڌي alphabetical (Samsung)",
-    "langId": "sd",
+    "name": "Sindhi (Devanagari) alphabetical (Samsung)",
+    "langId": "sd-Deva",
     "version": 2,
     "layers": {
       "letters": {

@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -58,6 +57,7 @@ import com.wasimaster.wmkeyboard.core.tools.AltCalendar
 import com.wasimaster.wmkeyboard.core.tools.DeviceCalendarEvent
 import com.wasimaster.wmkeyboard.core.tools.calendar.EventDate
 import com.wasimaster.wmkeyboard.core.tools.calendar.EventTimes
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.FocusRegion
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
@@ -74,7 +74,6 @@ import com.wasimaster.wmkeyboard.ime.ui.clock.EmptyState
 import com.wasimaster.wmkeyboard.ime.ui.clock.PillButton
 import com.wasimaster.wmkeyboard.ime.ui.focusRing
 import com.wasimaster.wmkeyboard.ime.ui.frostGlass
-import com.wasimaster.wmkeyboard.ime.ui.swipeTabs
 import java.util.TimeZone
 import kotlin.math.roundToInt
 
@@ -113,11 +112,12 @@ internal fun DayFace(state: KeyboardUiState, ui: CalendarUi, act: (CalendarActio
             .fillMaxSize()
             .padding(horizontal = 10.dp, vertical = 2.dp),
     ) {
-        DaySummary(ui, altCalendars, tool.hijriAdjustDays)
+        DaySummary(ui, altCalendars, tool.hijriAdjustDays, onThisDayAction(state, act))
         ui.error?.let { e ->
             Banner(errorText(e), stringResource(R.string.ime_calendar_done)) { act(CalendarAction.ErrorDismiss) }
         }
-        if (allDay.isNotEmpty()) {
+        val holidays = ui.holidaysOn(day)
+        if (allDay.isNotEmpty() || holidays.isNotEmpty()) {
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -125,6 +125,8 @@ internal fun DayFace(state: KeyboardUiState, ui: CalendarUi, act: (CalendarActio
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(end = 4.dp),
             ) {
+                // The day's holidays (#1589) first, as outlines rather than in a calendar's colour.
+                itemsIndexed(holidays) { _, mark -> HolidayChip(mark) }
                 itemsIndexed(allDay) { _, event -> AllDayChip(event) { act(CalendarAction.OpenEvent(event)) } }
             }
         }
@@ -132,7 +134,7 @@ internal fun DayFace(state: KeyboardUiState, ui: CalendarUi, act: (CalendarActio
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .swipeTabs(index = 1, count = 3) { act(CalendarAction.SelectDay(day.plusDays(if (it == 0) -1L else 1L))) },
+                .calendarSwipe { act(CalendarAction.SelectDay(day.plusDays(it.toLong()))) },
         ) {
             when {
                 !ui.canRead -> EmptyState(
@@ -161,6 +163,7 @@ private fun AllDayChip(event: DeviceCalendarEvent, onClick: () -> Unit) {
         Modifier
             .height(26.dp)
             .clip(shape)
+            .frostGlass(kb, shape, FrostSurface.CARDS)
             .background(colour.copy(alpha = 0.28f))
             .chipBorder(kb, shape)
             .clickable {
@@ -302,11 +305,30 @@ private fun Timeline(ui: CalendarUi, day: EventDate, timed: List<DeviceCalendarE
                         .width(LABEL_WIDTH - 4.dp),
                 )
             }
+            // The day's weather every few hours under the hour labels (#1368),
+            // empty hours included, so a free stretch can be planned by it.
+            ui.dayForecast?.takeIf { it.day == day }?.let { forecast ->
+                forecast.hours.forEach { hour ->
+                    val h = EventTimes.minuteOfDay(hour.timeMillis, zone) / 60
+                    Text(
+                        forecast.label(hour),
+                        color = labelColor,
+                        fontSize = 9.sp,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .offset(y = HOUR_HEIGHT * h + 7.dp)
+                            .width(LABEL_WIDTH - 2.dp)
+                            .clickable { act(CalendarAction.OpenDayWeather) },
+                    )
+                }
+            }
             val laneWidth = maxWidth - LABEL_WIDTH
             placed.forEach { p ->
                 val shift = settled?.takeIf { it.first == p.event.id }?.second ?: 0
                 EventBlock(
                     placed = p,
+                    weather = ui.weather[com.wasimaster.wmkeyboard.ime.calendar.weatherKey(p.event)],
+                    onWeather = { act(CalendarAction.OpenWeather(p.event)) },
                     hour24 = ui.hour24,
                     laneWidth = laneWidth,
                     hourPx = hourPx,
@@ -331,6 +353,9 @@ private fun Timeline(ui: CalendarUi, day: EventDate, timed: List<DeviceCalendarE
 @Composable
 private fun EventBlock(
     placed: Placed,
+    /** The forecast for the event's hour and place (#1368), drawn after its title. */
+    weather: com.wasimaster.wmkeyboard.ime.calendar.EventWeatherChip?,
+    onWeather: () -> Unit,
     hour24: Boolean,
     laneWidth: Dp,
     hourPx: Float,
@@ -427,6 +452,7 @@ private fun EventBlock(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
+            if (weather != null) EventWeatherBadge(weather, onWeather)
             if (event.recurring) {
                 Icon(
                     Icons.Outlined.EventRepeat,

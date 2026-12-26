@@ -3,7 +3,7 @@
   "version": 1,
   "layout": {
     "id": "asset_sam_syc_syriac_qwerty",
-    "name": "ܣܘܪܝܝܐ (Samsung syriac qwerty)",
+    "name": "ܣܘܪܝܝܐ (Samsung)",
     "langId": "syc",
     "version": 2,
     "layers": {
@@ -45,13 +45,13 @@
               "label": "ܥ"
             },
             {
-              "label": "̇",
+              "label": "◌̇",
               "longPress": [
-                "̣"
+                "◌̣"
               ]
             },
             {
-              "label": "̈"
+              "label": "◌̈"
             },
             {
               "label": "ܦ",
@@ -129,10 +129,10 @@
             {
               "label": "ܢ",
               "longPress": [
-                "̱",
-                "̰",
-                "̃",
-                "̄"
+                "◌̱",
+                "◌̰",
+                "◌̃",
+                "◌̄"
               ]
             },
             {

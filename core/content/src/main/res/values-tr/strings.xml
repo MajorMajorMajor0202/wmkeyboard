@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">Algıladığınız</string>
+    <string name="core_content_clip_entity_custom_tag">EŞLEŞME</string>
     <string name="core_content_clip_entity_email_label">E-posta adresi</string>
     <string name="core_content_clip_entity_email_tag">E-POSTA</string>
     <string name="core_content_clip_entity_otp_label">Tek kullanımlık kod</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Sabit Genişlikli (Mono)</string>
     <string name="core_content_selection_macro_chat_strike">Üstü çizili</string>
     <string name="core_content_selection_macro_colour">Renk</string>
+    <string name="core_content_selection_macro_convert_script">Betik dönüştür</string>
     <string name="core_content_selection_macro_copy">Kopyala</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">Rakamlar</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Paylaş</string>
     <string name="core_content_selection_macro_sms">Mesaj</string>
     <string name="core_content_selection_macro_snippet">Kod Parçası</string>
+    <string name="core_content_selection_macro_stats">Sayı</string>
     <string name="core_content_selection_macro_strip_trackers">İzleyicileri kaldır</string>
     <string name="core_content_selection_macro_switch_script">Betiği değiştir</string>
     <string name="core_content_selection_macro_time_zones">Zaman Dilimleri</string>
@@ -207,7 +213,7 @@
         <item quantity="one">Uygulama, klavyenin izleyemediği %1$d tetikleyiciyi kaldırdı. Parçası listede kalmaya devam ediyor.</item>
         <item quantity="other">Uygulama, klavyenin izleyemediği %1$d tetikleyiciyi kaldırdı. Parçaları listede kalmaya devam ediyor.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">=== ile başlar ancak eksiksiz bir === tetikleyici === satırı değildir. Bir metin satırına === ile başlamak için bunun yerine \=== yazın</string>
+    <string name="core_content_snippet_text_bad_header">=== ile başlar ancak eksiksiz bir === tetikleyici === satırı değildir. Bir metin satırına === ile başlamak için bunun yerine \\=== yazın</string>
     <string name="core_content_snippet_text_bad_pattern">Bu desen kullanılamaz: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s, %2$s olamaz</string>
     <string name="core_content_snippet_text_before_header">İlk 777 tetikleyici 777 satırından önceki metin. Bir blok başlatmak için bir tane kullanın veya satırı # ile başlatın</string>
@@ -220,7 +226,7 @@
     <string name="core_content_snippet_text_skipped_line">İçinde hata bulunan %1$d numaralı satırdaki parça atlandı</string>
     <string name="core_content_snippet_text_unknown_link">\@link, %1$s adını veriyor ve burada hiçbir parça bu tetikleyiciye sahip değil</string>
     <string name="core_content_snippet_text_unknown_picture">\@picture, hiçbir kod parçasının kullanmadığı %1$s öğesini adlandırıyor. Kod parçasının kendi düzenleyicisine resim ekleyin</string>
-    <string name="core_content_snippet_text_unknown_setting">Klavye %1$s ayarını tanımıyor. Bir metin parçasının (snippet) metnini @ ile başlatmak için bunun yerine \@ yazın</string>
+    <string name="core_content_snippet_text_unknown_setting">Klavye %1$s ayarını tanımıyor. Bir metin parçasının (snippet) metnini @ ile başlatmak için bunun yerine \\@ yazın</string>
     <string name="core_content_snippet_var_app_info">Yazdığınız uygulamanın adı</string>
     <string name="core_content_snippet_var_battery_info">Pil şarjı, örneğin %85</string>
     <string name="core_content_snippet_var_clip_info">En yeni pano girişi</string>
@@ -256,6 +262,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">Uygulama bir çıkartmayı bıraktı. Çıkartma hiçbir resim dosyasını adlandırmıyor.</string>
     <string name="core_content_sticker_repair_none_listed">Paket dosyası hiçbir çıkartma listelemiyor.</string>
+    <string name="core_content_sticker_repair_not_downloaded">Uygulama \"%1$s\" öğesini düşürdü. İndirilemedi.</string>
     <string name="core_content_sticker_repair_not_saved">Uygulama \"%1$s\" öğesini bıraktı. Uygulama bunu kaydedemiyor.</string>
     <string name="core_content_todo_reminder_done">Tamamlandı</string>
     <string name="core_content_todo_reminder_title">Yapılacaklar</string>

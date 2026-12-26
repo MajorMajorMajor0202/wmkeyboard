@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.core.layout
 
+import com.wasimaster.wmkeyboard.core.input.composer.CompactPinyin
 import com.wasimaster.wmkeyboard.core.input.composer.Kana
 import com.wasimaster.wmkeyboard.core.script.ComposerType
 import com.wasimaster.wmkeyboard.core.script.LanguageRegistry
@@ -94,6 +95,42 @@ class AssetLayoutsTest {
                 LanguageRegistry.byId(layout.langId) !== LanguageRegistry.GENERIC,
             )
         }
+    }
+
+    /**
+     * The Languages screen shows the layouts on a language's list, so one on no
+     * list can't be turned on (Unexpected Keyboard's QWERTY shipped that way),
+     * and the layout's own language picks the dictionary, so the two have to
+     * agree.
+     */
+    @Test
+    fun `every asset layout is listed under its own language`() {
+        val listedUnder = LanguageRegistry.all
+            .flatMap { lang -> lang.layoutIds.map { id -> id to lang.id } }
+            .groupBy({ it.first }, { it.second })
+        val offenders = layoutFiles
+            .map { LayoutFile.decode(it.readText())!!.layout }
+            .filter { listedUnder[it.id] != listOf(it.langId) }
+            .map { "${it.id}: ${it.langId}, listed under ${listedUnder[it.id].orEmpty()}" }
+        assertEquals(emptyList<String>(), offenders)
+    }
+
+    @Test
+    fun `BEKL adds historical Bulgarian letters and symbol holds`() {
+        val layout = LayoutFile.decode(
+            layoutFiles.first { it.name == "bg_bekl.${LayoutFile.FILE_EXTENSION}" }.readText(),
+        )!!.layout
+        assertEquals("bg", layout.langId)
+        assertEquals("asset_bg_bekl", layout.id)
+        val rows = layout.layers.getValue("letters").rows
+        assertEquals(listOf(11, 11, 11, 6), rows.map { it.size })
+        assertEquals("ѣ", rows[2][4].label)
+        assertTrue("ѭ" in rows[2][2].longPress)
+        assertTrue("ѫ" in rows[2][3].longPress)
+        assertTrue("ѝ" in rows[0][2].longPress)
+        assertTrue("@" in rows[1][0].longPress)
+        assertTrue("€" in rows[1][2].longPress)
+        assertTrue(AssetLayouts.BG_BEKL_ID in LanguageRegistry.byId("bg").layoutIds)
     }
 
     @Test
@@ -209,6 +246,42 @@ class AssetLayoutsTest {
         val column = keys.single { it.action == KeyAction.ReadingColumn }
         assertEquals(3, column.rowSpan)
         assertTrue("，" in column.longPress && "。" in column.longPress)
+    }
+
+    @Test
+    fun `the 14-key pinyin layout puts QWERTY's letters two to a key`() {
+        val board = LayoutFile.decode(
+            layoutFiles.first { it.name == "zh_pinyin_14key.${LayoutFile.FILE_EXTENSION}" }.readText(),
+        )!!.layout
+        assertEquals(AssetLayouts.ZH_PINYIN_14KEY_ID, board.id)
+        assertEquals(ComposerType.COMPACT_PINYIN, board.composer)
+        assertTrue(board.id in LanguageRegistry.byId("zh").layoutIds)
+        assertFalse(board.tabletExpand)
+        val keys = board.layers.values.flatMap { it.rows.flatten() }
+        // The same keys the composer reads, in the same order.
+        val letters = keys.filter { it.label.isNotEmpty() && it.label.all { c -> c in 'A'..'Z' } && it.action == KeyAction.Text }
+        assertEquals(CompactPinyin.GROUPS, letters.map { it.label.lowercase() })
+        for (key in letters) {
+            val set = key.label.lowercase()
+            // A tap types the first letter, and any other is on the hold.
+            assertEquals(set.take(1), key.output)
+            if (set.length == 1) continue
+            assertEquals(set, key.letters)
+            assertEquals(key, key.withLetters(set))
+            assertTrue(key.label, set.all { it.toString() in key.longPress })
+            assertFalse("${key.label}'s corner shows one of its letters", key.longPress.first() in set)
+        }
+        // Every digit can be held for, as on the Pinyin layout's top row.
+        assertEquals(('0'..'9').toList(), letters.flatMap { it.longPress }.filter { it[0].isDigit() }.map { it[0] }.sorted())
+        assertEquals("'", keys.single { it.label == "'词" }.output)
+        assertTrue(keys.none { it.action == KeyAction.Shift })
+        val column = keys.single { it.action == KeyAction.ReadingColumn }
+        assertEquals(3, column.rowSpan)
+        // The rows line up, with the column in the first three of them.
+        val widths = board.layers.values.single().rows.map { row -> row.sumOf { it.width.toDouble() } }
+        assertEquals(widths[0], widths[1] + column.width, 0.001)
+        assertEquals(widths[0], widths[2] + column.width, 0.001)
+        assertEquals(widths[0], widths[3], 0.001)
     }
 
     @Test
@@ -472,7 +545,11 @@ class AssetLayoutsTest {
         val file = layoutFiles.first { it.name == "$name.${LayoutFile.FILE_EXTENSION}" }
         return LayoutFile.decode(file.readText())!!.layout
             .layers.getValue(LayoutLayer.LETTERS.key).rows.flatten()
-            .associate { it.label to it.longPress }
+            // The first key wearing a label: Ergo-L has a `.` among its letters
+            // and the bottom row's own full stop, and the letter row's is the
+            // one its spec describes.
+            .groupBy { it.label }
+            .mapValues { (_, keys) -> keys.first().longPress }
     }
 
     /** Gap K7 of the 2026-11-13 comparison: the layouts AnySoftKeyboard ships that WM did not. */
@@ -501,6 +578,30 @@ class AssetLayoutsTest {
         assertEquals("?", holds("fr_ergol")["-"]?.firstOrNull())
         assertEquals(":", holds("fr_ergol")["."]?.firstOrNull())
         assertEquals(";", holds("fr_ergol")[","]?.firstOrNull())
+    }
+
+    /** #1672: nothing moves from the English grids, and ñ is the first hold on n. */
+    @Test
+    fun `the spanish layouts without the enye key keep english's letters`() {
+        val grids = mapOf(
+            "es_qwerty_no_enye" to BuiltInLayouts.QWERTY_ID,
+            "es_dvorak_no_enye" to BuiltInLayouts.DVORAK_ID,
+        )
+        for ((name, english) in grids) {
+            val rows = BuiltInLayouts.all.first { it.id == english }
+                .layers.getValue(LayoutLayer.LETTERS.key).rows.dropLast(1)
+                .map { row -> row.filter { it.action == KeyAction.Text }.joinToString(" ") { it.label } }
+            assertEquals(name, rows, letterRows(name))
+            val held = holds(name)
+            assertEquals("ñ", held["n"]?.firstOrNull())
+            val accents = mapOf("a" to "á", "e" to "é", "i" to "í", "o" to "ó", "u" to "ú")
+            for ((vowel, accent) in accents) assertEquals("$name $vowel", accent, held[vowel]?.getOrNull(1))
+            assertEquals("$name u", "ü", held["u"]?.getOrNull(2))
+            for (mark in listOf("¡", "¿")) assertTrue("$name $mark", held.values.any { mark in it })
+        }
+        for (id in listOf(AssetLayouts.ES_QWERTY_NO_ENYE_ID, AssetLayouts.ES_DVORAK_NO_ENYE_ID)) {
+            assertTrue("$id should be listed under es", id in LanguageRegistry.byId("es").layoutIds)
+        }
     }
 
     @Test
@@ -539,6 +640,32 @@ class AssetLayoutsTest {
         assertEquals("ؤ", held["و"]?.firstOrNull())
         assertEquals("\u0650", held["◌َ"]?.firstOrNull())
         assertTrue(AssetLayouts.AR_LEGACY_ID in LanguageRegistry.byId("ar").layoutIds)
+    }
+
+    /**
+     * SignWriting's symbols are spread over four pages and their popups, and the
+     * marks among them are drawn on a head or a hand, so a symbol left out would
+     * not show. The block has 672 characters.
+     */
+    @Test
+    fun `the SignWriting layout types every character of its block`() {
+        val file = layoutFiles.first { it.name == "signwriting.${LayoutFile.FILE_EXTENSION}" }
+        val layout = LayoutFile.decode(file.readText())!!.layout
+        val typed = layout.layers.values
+            .flatMap { it.rows.flatten() }
+            .filter { it.action == KeyAction.Text }
+            .flatMap { listOf(it.output ?: it.label) + it.longPress }
+            .toSet()
+        val gaps = (0x1DA8C..0x1DA9A) + 0x1DAA0
+        val block = (0x1D800..0x1DAAF) - gaps.toSet()
+        assertEquals(672, block.size)
+        assertEquals(
+            emptyList<String>(),
+            block.filter { String(Character.toChars(it)) !in typed }.map { "U+%X".format(it) },
+        )
+        assertEquals(ScriptId.SIGNWRITING, layout.script().id)
+        assertTrue(block.all { layout.script().contains(it) })
+        assertTrue(AssetLayouts.SIGNWRITING_ID in LanguageRegistry.byId("signwriting").layoutIds)
     }
 
     @Test

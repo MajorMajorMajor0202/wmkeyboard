@@ -77,16 +77,40 @@ class QnnSpeechTest {
     }
 
     @Test
+    fun `buckets are siblings only within one model on one chip`() {
+        assertEquals(ten.npuFamily, thirty.npuFamily)
+        val v2 = EtCatalog.byId("parakeet-v2-npu-sm8750-10s")!!
+        val small = EtCatalog.byId("parakeet-110m-npu-sm8750-10s")!!
+        val gen2 = EtCatalog.byId("parakeet-v3-npu-sm8550-10s")!!
+        assertTrue(listOf(v2, small, gen2).none { it.npuFamily == ten.npuFamily })
+        assertEquals(null, v3.npuFamily)
+    }
+
+    @Test
+    fun `for English v2 wins over v3 on the NPU, and v3 keeps the other languages`() {
+        val v2 = EtCatalog.byId("parakeet-v2-npu-sm8750-10s")!!
+        assertTrue(v2.outranks(ten))
+        assertTrue(v2.supports("en_US"))
+        assertTrue(!v2.supports("de"))
+        assertTrue(ten.supports("de"))
+    }
+
+    @Test
     fun `every NPU build is one pinned tar from k2-fsa's releases, in a folder of its own`() {
         val npu = EtCatalog.models.filter { it.npu != null }
-        assertEquals(9, npu.size)
+        // Parakeet v3, v2, 110M and Japanese at 10 and 30 s, Moonshine Tiny and Base at 10 s, on four chips.
+        assertEquals(40, npu.size)
+        assertEquals(setOf("SM8550", "SM8650", "SM8750", "SM8850"), npu.mapNotNull { it.npu }.toSet())
         for (m in npu) {
             val f = m.files.single()
             assertTrue(m.id, f.archive && f.name.endsWith(".tar.bz2") && f.sha256.length == 64)
             assertTrue(m.id, m.url(f).startsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models-qnn-binary-"))
+            assertTrue(m.id, f.name.startsWith("sherpa-onnx-qnn-${m.npu}-binary-"))
             assertTrue(m.id, m.npuSeconds == 10 || m.npuSeconds == 30)
-            assertNotNull(m.cpuTwin?.let(EtCatalog::byId))
+            m.cpuTwin?.let { assertNotNull(m.id, EtCatalog.byId(it)) }
         }
+        // A model with no CPU build of its own names its one language, or is Moonshine's English.
+        assertTrue(npu.filter { it.cpuTwin == null }.all { it.languages?.size == 1 || it.engine == EtEngine.MOONSHINE })
         for (engine in listOf(EtEngine.PARAKEET, EtEngine.MOONSHINE)) {
             val dirs = EtCatalog.models.filter { it.engine == engine }.map { it.dirName }
             assertEquals(dirs.size, dirs.toSet().size)
@@ -97,5 +121,24 @@ class QnnSpeechTest {
     fun `no chip in a unit test, so no NPU build is offered`() {
         assertTrue(EtCatalog.forEngine(EtEngine.PARAKEET).none { it.npu != null })
         assertTrue(EtCatalog.forEngine(EtEngine.MOONSHINE).none { it.npu != null })
+    }
+
+    @Test
+    fun `Japanese is Parakeet's only where its NPU build is offered`() {
+        val ja = EtCatalog.byId("parakeet-ja-npu-sm8750-10s")!!
+        assertTrue(ja.supports("ja"))
+        assertTrue(!ja.supports("en"))
+        // No chip here, so the engine's list is the same as before.
+        assertTrue(!EtEngine.PARAKEET.supports("ja"))
+        assertTrue(EtEngine.PARAKEET.supports("de"))
+        assertTrue(!EtEngine.MOONSHINE.supports("ja"))
+    }
+
+    @Test
+    fun `pieces of Japanese join without a space, others with one`() {
+        assertEquals("今日は晴れです", QnnSpeech.join("今日は", "晴れです"))
+        assertEquals("終わり。次へ", QnnSpeech.join("終わり。", "次へ"))
+        assertEquals("hello world", QnnSpeech.join("hello", "world"))
+        assertEquals("world", QnnSpeech.join("", "world"))
     }
 }

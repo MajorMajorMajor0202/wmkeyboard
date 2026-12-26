@@ -3,12 +3,15 @@ package com.wasimaster.wmkeyboard.ime
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import com.wasimaster.wmkeyboard.core.clipboard.ClipItem
+import com.wasimaster.wmkeyboard.core.clipboard.parseClipName
 import com.wasimaster.wmkeyboard.core.otp.NotificationOtp
 import com.wasimaster.wmkeyboard.core.emoji.AnimatedEmoji
 import com.wasimaster.wmkeyboard.core.gesture.GlideCase
 import com.wasimaster.wmkeyboard.core.gesture.KeyCenter
 import com.wasimaster.wmkeyboard.core.emoji.EmojiEntry
 import com.wasimaster.wmkeyboard.core.emoji.EmojiVariantIndex
+import com.wasimaster.wmkeyboard.core.layout.AddressHolds
+import com.wasimaster.wmkeyboard.core.layout.CompiledSequenceRules
 import com.wasimaster.wmkeyboard.core.layout.BuiltInLayouts
 import com.wasimaster.wmkeyboard.core.layout.BuiltInPanelLayouts
 import com.wasimaster.wmkeyboard.core.layout.PanelKind
@@ -22,10 +25,12 @@ import com.wasimaster.wmkeyboard.core.layout.LayoutLayer
 import com.wasimaster.wmkeyboard.core.layout.Layouts
 import com.wasimaster.wmkeyboard.core.layout.hasAmbiguousKeys
 import com.wasimaster.wmkeyboard.core.layout.hasKanaVariantKeys
+import com.wasimaster.wmkeyboard.core.layout.holdTexts
 import com.wasimaster.wmkeyboard.core.layout.isAmbiguous
 import com.wasimaster.wmkeyboard.core.layout.letterOwners
 import com.wasimaster.wmkeyboard.core.layout.letterSet
 import com.wasimaster.wmkeyboard.core.layout.lettersPlacedHere
+import com.wasimaster.wmkeyboard.core.layout.shiftTyped
 import com.wasimaster.wmkeyboard.core.media.MediaSnapshot
 import com.wasimaster.wmkeyboard.core.input.composer.Composer
 import com.wasimaster.wmkeyboard.core.input.composer.NoComposer
@@ -38,6 +43,8 @@ import com.wasimaster.wmkeyboard.core.thesaurus.SynonymGroup
 import com.wasimaster.wmkeyboard.core.thesaurus.SynonymSource
 import com.wasimaster.wmkeyboard.core.transliteration.BengaliGraphemes
 import com.wasimaster.wmkeyboard.core.settings.DataSaverStatus
+import com.wasimaster.wmkeyboard.core.settings.FloatingHalvesPlace
+import com.wasimaster.wmkeyboard.core.prediction.CompoundParts
 import com.wasimaster.wmkeyboard.core.prediction.GlideSandboxPolicy
 import com.wasimaster.wmkeyboard.core.prediction.OctopusWord
 import com.wasimaster.wmkeyboard.core.prediction.WordFacts
@@ -113,8 +120,23 @@ fun cycleCaseForShift(word: String, shift: ShiftState): String {
     }
 }
 
-/** Whether the strip reads [cycleCaseForShift] rather than [displayCaseForShift] (#1195). */
-fun KeyboardUiState.shiftCyclesCase(): Boolean = wordComposing && shiftPressedByUser && shiftState != ShiftState.OFF
+/**
+ * Whether the strip reads [cycleCaseForShift] rather than [displayCaseForShift]
+ * (#1195): only for a shift pressed after the word's last letter. A word typed
+ * under caps lock already comes back from the engine in capitals, and taking
+ * that for "already UPPER" turned every suggestion lower case (#1422).
+ */
+fun KeyboardUiState.shiftCyclesCase(): Boolean =
+    shiftMidWord && shiftPressedByUser && shiftState != ShiftState.OFF
+
+/**
+ * [word] as its chip on the strip reads it under this shift, which is what a
+ * tap on the chip has to type. [cased] is the word with the capitals of the
+ * one it replaces ([caseLike]); a shift that cycles the case answers for the
+ * capitals by itself.
+ */
+fun KeyboardUiState.chipCase(word: String, cased: String = word): String =
+    if (shiftCyclesCase()) cycleCaseForShift(word, shiftState) else displayCaseForShift(cased, shiftState)
 
 fun displayCaseForShift(word: String, shift: ShiftState): String {
     if (word.isEmpty() || '@' in word) return word
@@ -437,6 +459,17 @@ data class LayoutSet(
      * [authoredHolds].
      */
     val authoredHolds: Set<Key> = emptySet(),
+    /**
+     * The layout's typing rules (`LayoutSpec.sequenceRules` and the shipped
+     * sets it names, #1493), compiled once with the grids. Null for a layout
+     * with none, which is the test the keypress path makes first.
+     */
+    val sequenceRules: CompiledSequenceRules? = null,
+    /**
+     * What this layout hangs on its comma and full stop in an address field
+     * (`LayoutSpec.addressHolds`, #1430); null for the keyboard's own.
+     */
+    val addressHolds: AddressHolds? = null,
 ) {
     /**
      * Rows the key grid reserves.
@@ -542,8 +575,8 @@ data class LayoutSet(
                 for (letter in key.letterSet()) add(Character.toLowerCase(letter.code))
                 digraphAnchors[key]?.let(::add)
                 take(key.output ?: key.label)
-                take(key.shiftLabel)
-                for (alternate in key.longPress) take(alternate)
+                take(key.shiftTyped)
+                for (alternate in key.holdTexts()) take(alternate)
             }
         }
     }
@@ -603,8 +636,8 @@ data class LayoutSet(
                             claim(key.output ?: key.label, anchor)
                             digraphAnchors[key]?.let { out.putIfAbsent(it, anchor) }
                         }
-                        SHIFT_PASS -> claim(key.shiftLabel, anchor)
-                        else -> for (alternate in key.longPress) claim(alternate, anchor)
+                        SHIFT_PASS -> claim(key.shiftTyped, anchor)
+                        else -> for (alternate in key.holdTexts()) claim(alternate, anchor)
                     }
                 }
             }
@@ -710,8 +743,8 @@ data class LayoutSet(
                             emit(key.output ?: key.label, x, y)
                             digraphAnchors[key]?.let { out.add(KeyCenter(it, x, y)) }
                         }
-                        SHIFT_PASS -> emit(key.shiftLabel, x, y)
-                        else -> for (alternate in key.longPress) emit(alternate, x, y)
+                        SHIFT_PASS -> emit(key.shiftTyped, x, y)
+                        else -> for (alternate in key.holdTexts()) emit(alternate, x, y)
                     }
                 }
             }
@@ -864,6 +897,19 @@ enum class PanelMode {
     TODO,
     WM_PASS,
 
+    /** The WM Chroma tool: palettes from the WM Chroma app. Its state is `ime.wmchroma.ChromaController`'s. */
+    WM_CHROMA,
+
+    /** The Remote tool (#1576): a TV remote's pad. Its state is `ime.remote.RemoteController`'s. */
+    REMOTE,
+
+    /**
+     * The Browser tool (#1783): web pages on Android's WebView. Its state is
+     * `ime.browser.BrowserController`'s; its address bar, and the fields
+     * inside its pages, take the keys through the `BROWSER_*` capture targets.
+     */
+    BROWSER,
+
     /**
      * The Home Assistant tool: the house's entities as tiles, live from the
      * server, and a typed Assist bar. Its state is the controller's, see
@@ -887,6 +933,13 @@ enum class PanelMode {
      * [CaptureTarget.FILES_TEXT].
      */
     FILES,
+
+    /**
+     * The notes vault (#1211): an Obsidian or Zettel Notes folder, opened from
+     * the Notes panel. Its state is the controller's, see `ime.vault.VaultUi`;
+     * its box takes the keys through [CaptureTarget.VAULT_TEXT].
+     */
+    NOTES_VAULT,
 
     /**
      * The Text repeat tool: a piece of text written out many times. Its text
@@ -1105,13 +1158,24 @@ fun panelFocusRegions(panel: PanelMode): List<FocusRegion> = when (panel) {
     // The task rows; the header's chips are touch, and typing reaches the box.
     PanelMode.TODO -> listOf(FocusRegion.RESULTS)
     PanelMode.WM_PASS -> listOf(FocusRegion.RESULTS)
+    // Swatches are touch only.
+    PanelMode.WM_CHROMA -> emptyList()
+    // The pad's keys are touch targets with no [PanelFocusTarget] yet.
+    PanelMode.REMOTE -> emptyList()
+    // The page is touched; typing reaches the address bar and the page's fields.
+    PanelMode.BROWSER -> emptyList()
     // The room tabs, the tiles, then the open tile's controls.
     PanelMode.HOME_ASSISTANT -> listOf(FocusRegion.CHIPS, FocusRegion.RESULTS, FocusRegion.ACTIONS)
     // The album and filter chips, the grid, then the send bar.
     PanelMode.SEND_FILES -> listOf(FocusRegion.CHIPS, FocusRegion.RESULTS, FocusRegion.ACTIONS)
-    PanelMode.GALLERY -> listOf(FocusRegion.CHIPS, FocusRegion.RESULTS, FocusRegion.ACTIONS)
+    // The search, the filter chips, the album list's sort button or the menu
+    // it opens (#1638), then the albums. The photos are touch.
+    PanelMode.GALLERY ->
+        listOf(FocusRegion.SEARCH, FocusRegion.CHIPS, FocusRegion.ACTIONS, FocusRegion.RESULTS)
     // The rows; the bar under them is touch, and typing reaches the box.
     PanelMode.FILES -> listOf(FocusRegion.RESULTS)
+    // The folder's rows; the header's chips are touch, and typing reaches the box.
+    PanelMode.NOTES_VAULT -> listOf(FocusRegion.RESULTS)
     PanelMode.PASSWORD_GEN ->
         listOf(FocusRegion.CHIPS, FocusRegion.ACTIONS, FocusRegion.RESULTS)
     // The mode tabs, the text pills, Insert/Copy/Undo, then the option chips.
@@ -1143,6 +1207,8 @@ fun panelFocusRegions(panel: PanelMode): List<FocusRegion> = when (panel) {
     PanelMode.DOC_SCAN -> emptyList()
     // The tab chips, then the result card's insert chips.
     PanelMode.MUSIC_ID -> listOf(FocusRegion.CHIPS, FocusRegion.ACTIONS)
+    // The face's buttons (the dial, Cancel, Send to Again), then the ticket's chips.
+    PanelMode.SPEED_TEST -> listOf(FocusRegion.ACTIONS, FocusRegion.CHIPS)
     // The search, Copy/Open/More, the pinned and recent row, then every app.
     PanelMode.SHARE -> listOf(FocusRegion.SEARCH, FocusRegion.ACTIONS, FocusRegion.CHIPS, FocusRegion.RESULTS)
     // Panels with nothing to drive. The sensor trio has zero controls at all;
@@ -1153,9 +1219,6 @@ fun panelFocusRegions(panel: PanelMode): List<FocusRegion> = when (panel) {
     // TRACKPAD is a pointing surface and nothing else.
     PanelMode.NONE, PanelMode.TEXT_EDIT, PanelMode.TRACKPAD, PanelMode.COMPASS, PanelMode.LEVEL,
     PanelMode.MOON_PHASE, PanelMode.NUMPAD, PanelMode.HANDWRITING, PanelMode.CUSTOM_LAYOUTS,
-    // The speed test's chips are touch targets with no [PanelFocusTarget]
-    // yet; a ring here would be an empty one. Add the regions with the targets.
-    PanelMode.SPEED_TEST,
     // AI reply publishes no ring yet (#234): its three bands are all touch
     // targets and none of them has a [PanelFocusTarget], so a ring here would
     // be an empty one. Add the regions with the targets, not before.
@@ -1186,12 +1249,17 @@ data class LauncherDetailUi(
 /**
  * Where the app-launcher grid is (#919): [folderOpen] is the id of the open
  * folder, or null for the whole grid, and [nameDraft] the folder's name while
- * the keys are typing a new one into it.
+ * the keys are typing a new one into it. [note] is the app whose note (#1836)
+ * the keys are typing instead, with the text so far.
  */
 data class LauncherUi(
     val folderOpen: String? = null,
     val nameDraft: String? = null,
+    val note: LauncherNoteDraft? = null,
 )
+
+/** A note being typed on one app of the launcher; see [LauncherUi.note]. */
+data class LauncherNoteDraft(val app: LauncherApp, val text: String)
 
 /**
  * Readiness of the handwriting panel's recognition model. UNSUPPORTED: no
@@ -1222,6 +1290,8 @@ data class HandwritingUi(
     val download: com.wasimaster.wmkeyboard.core.handwriting.HandwritingDownloadProgress? = null,
     /** What this language's model installs to, or 0 when ML Kit lists no size. */
     val modelBytes: Long = 0,
+    /** The panel writes with an earlier version of the model; its download brings the better one. */
+    val newerModel: Boolean = false,
     /**
      * The recogniser's engine library is not on the phone yet, so a download
      * fetches it before the model. The offer to download names both.
@@ -1373,9 +1443,34 @@ data class VoiceUi(
      * chip is switched on: engines and downloaded models that serve it.
      */
     val engineChoices: List<com.wasimaster.wmkeyboard.core.voice.VoiceChoice> = emptyList(),
+    /**
+     * The name the user gave the transcription server [engineLanguage] goes
+     * to, shown in place of "Server" on the chip and pills (#1477); empty
+     * when it has none.
+     */
+    val engineServerName: String = "",
     /** [engineLanguage]'s stored pick (`engine` or `engine:modelId`), empty when it follows the global engine. */
     val engineChoice: String = "",
+    /**
+     * What is left to try when the phone's recognizer would not start at all
+     * (a last resort, shown with the error): another keyboard's voice typing,
+     * or the phone's own voice window. Null when there is neither.
+     */
+    val lastResort: VoiceLastResort? = null,
 )
+
+/** A way to dictate past a recognizer that will not start; see [VoiceUi.lastResort]. */
+data class VoiceLastResort(
+    val kind: Kind,
+    /** The button's words: "Use Gboard's voice typing", "Open the voice window". */
+    val label: String,
+    /** The other keyboard's id, or the voice window's flattened component. */
+    val target: String,
+    /** The other keyboard's voice subtype, by hash code; 0 for the window. */
+    val subtype: Int = 0,
+) {
+    enum class Kind { OTHER_KEYBOARD, VOICE_WINDOW }
+}
 
 /** The session records a whole clip and transcribes it after the stop tap. */
 val VoiceUi.clipBased: Boolean get() = whisper || remote
@@ -1555,12 +1650,22 @@ sealed interface VoiceBarAction {
     /** The voice panel's microphone chip (#581): listen through the next microphone plugged in. */
     data object CycleMic : VoiceBarAction
 
+    /** The error's way past a recognizer that would not start ([VoiceUi.lastResort]). */
+    data object LastResort : VoiceBarAction
+
     /**
      * A pick off the voice panel's engine chip: [languageId] dictates with
      * [choice] (`engine` or `engine:modelId`) from now on; blank goes back to
      * the engine picked in settings.
      */
     data class PickEngine(val languageId: String, val choice: String) : VoiceBarAction
+
+    /**
+     * A microphone held down ([down] true) and let go (false), with an engine
+     * of its own picked for the hold (#1812): it dictates for as long as the
+     * finger stays.
+     */
+    data class HoldMic(val down: Boolean) : VoiceBarAction
 }
 
 /**
@@ -1572,6 +1677,9 @@ sealed interface VoiceBarAction {
 sealed interface SizingAction {
     /** The floating keyboard's resize grip settled (was onFloatingResized). */
     data class Floating(val widthDp: Int, val heightScale: Float) : SizingAction
+
+    /** A half of the floating split keyboard was put down somewhere (#1596). */
+    data class FloatingHalves(val place: FloatingHalvesPlace) : SizingAction
 
     /**
      * The inline resize tool's Done: stored-space values for [variant]. A null
@@ -1591,10 +1699,22 @@ sealed interface SizingAction {
         /** The toolbar handle (#1261): the bar's height apart from the keys'. */
         val toolbarHeightDp: Int? = null,
         val oneHandedProfile: com.wasimaster.wmkeyboard.core.settings.OneHandedProfile? = null,
+        /** The custom theme whose own layout holds some of these sizes (#1690). */
+        val themeId: String? = null,
+        /** The custom layout with sizes of its own, which beat the theme's. */
+        val layoutId: String? = null,
     ) : SizingAction
 
     /** Leave the inline resize tool without persisting anything. */
     data object ResizeCancel : SizingAction
+
+    /** The inline resize tool's Defaults (#1415): forget its sizes for [variant] and leave. */
+    data class ResizeDefaults(
+        val variant: ScreenVariant,
+        /** Where else sizes are held, as on [ResizeCommit]. */
+        val themeId: String? = null,
+        val layoutId: String? = null,
+    ) : SizingAction
 }
 
 /** One change made from the password generator panel (all persisted). */
@@ -1644,7 +1764,13 @@ sealed interface MediaUi {
     /** No GIF-provider key in the build and none pasted into settings. */
     data object NeedKey : MediaUi
     data object Loading : MediaUi
-    data class Error(val message: String) : MediaUi
+
+    /**
+     * [keyRoute] is set when the failure was GIPHY limiting the key the build
+     * ships with: the settings route of that provider, where the user can add
+     * a key of their own.
+     */
+    data class Error(val message: String, val keyRoute: String? = null) : MediaUi
 
     /**
      * Held back by data saving. [canAllow] is the difference between the two
@@ -1739,6 +1865,13 @@ data class TranslateUi(
      */
     val stale: Boolean = false,
     /**
+     * The translation is being typed into the field as it changes (#1624), so
+     * Insert and Replace have nothing to do. False for text the panel opened
+     * on, and once something else changed the field around what was typed:
+     * until the box is empty again.
+     */
+    val liveTyping: Boolean = false,
+    /**
      * The source language the user picked for this visit to the panel, as a
      * picker code, or "" to detect it. Session state on purpose: a wrong
      * detection is a fact about one piece of text, not a preference.
@@ -1796,7 +1929,13 @@ data class TranslateUi(
  * would quietly put the source chip back on detect.
  */
 fun TranslateUi.cleared(): TranslateUi =
-    TranslateUi(selection = selection, sourceOverride = sourceOverride, models = models, module = module)
+    TranslateUi(
+        selection = selection,
+        liveTyping = liveTyping,
+        sourceOverride = sourceOverride,
+        models = models,
+        module = module,
+    )
 
 /**
  * Grammar strip state. Like translate, the strip follows the focused field:
@@ -1843,29 +1982,79 @@ data class DeepLWriteUi(
     val error: String? = null,
 )
 
+/**
+ * An article the Wikipedia panel can open: on Wikipedia by its [title], or in
+ * one of the offline files when [saved] says where (#1589). [url] is its page
+ * on the web, or blank for one whose file does not say.
+ */
+data class WikiTarget(
+    val title: String,
+    val url: String,
+    val description: String = "",
+    val saved: com.wasimaster.wmkeyboard.core.tools.zim.ZimArticleRef? = null,
+)
+
 /** Wikipedia panel state, owned by the service (it does the fetching). */
 sealed interface WikiUi {
     /** Nothing searched yet — the panel opens into its search box. */
     data object Idle : WikiUi
     data object Loading : WikiUi
-    data class Error(val message: String) : WikiUi
+
+    /** [other] is the place the same search can be tried in instead, or null (#1589). */
+    data class Error(
+        val message: String,
+        val other: com.wasimaster.wmkeyboard.core.settings.WikiPlace? = null,
+    ) : WikiUi
+
+    /** [place] is where [results] are from, and [other] as in [Error]. */
     data class SearchResults(
-        val results: List<com.wasimaster.wmkeyboard.core.tools.WikipediaClient.SearchResult>,
+        val results: List<WikiTarget>,
         val query: String,
+        val place: com.wasimaster.wmkeyboard.core.settings.WikiPlace,
+        val other: com.wasimaster.wmkeyboard.core.settings.WikiPlace? = null,
     ) : WikiUi
     /**
      * One article: summary always present; [links] and [fullText] load
      * lazily when their tab is first opened. [canGoBack] returns to the
-     * search results this article came from.
+     * search results this article came from. An article of an offline file
+     * has all three from the start, and [source] names the file.
      */
     data class Article(
         val summary: com.wasimaster.wmkeyboard.core.tools.WikipediaClient.Summary,
-        val links: List<String>? = null,
+        val source: String? = null,
+        val links: List<WikiTarget>? = null,
         val fullText: String? = null,
         val loadingExtra: Boolean = false,
         val canGoBack: Boolean = false,
+        /**
+         * An offline file's article's pictures (#1775), read from [pictureFile]
+         * (a [com.wasimaster.wmkeyboard.core.tools.zim.ZimLibrary] id) as they
+         * come into view. Empty for an article from the web.
+         */
+        val pictures: List<com.wasimaster.wmkeyboard.core.tools.zim.ZimArticle.Picture> = emptyList(),
+        val pictureFile: String? = null,
+        /** The wiki's subdomain or the file's language code, for the voice that reads it (#1793). */
+        val language: String = "",
+        /** The article is being read aloud. */
+        val reading: Boolean = false,
     ) : WikiUi
 }
+
+/**
+ * What the Wikipedia panel asks of the service. One object, so the panel host
+ * passes a single parameter down for all of it.
+ */
+class WikiActions(
+    val onOpen: (WikiTarget) -> Unit = {},
+    val onSearchIn: (com.wasimaster.wmkeyboard.core.settings.WikiPlace) -> Unit = {},
+    val onBack: () -> Unit = {},
+    val onLoadLinks: () -> Unit = {},
+    val onLoadFull: () -> Unit = {},
+    /** Reads a text of the open article aloud, or stops when one is being read. */
+    val onReadAloud: (String) -> Unit = {},
+    /** The article left the screen: a reading of it ends. */
+    val onStopReading: () -> Unit = {},
+)
 
 /** Currency converter state; rates are cross-computed from one USD table. */
 sealed interface CurrencyUi {
@@ -1878,6 +2067,8 @@ sealed interface CurrencyUi {
         val cryptoFetchedAtMs: Long = 0L,
         /** The last coin fetch failed, so coin chips give up rather than spin. */
         val cryptoFailed: Boolean = false,
+        /** The table the rates are from when it is one the user pasted (#1590), else null. */
+        val pasted: com.wasimaster.wmkeyboard.core.tools.PastedRates? = null,
     ) : CurrencyUi
 }
 
@@ -1896,6 +2087,8 @@ sealed interface AiUi {
     data class CustomInput(
         val action: com.wasimaster.wmkeyboard.core.tools.AiActionSpec,
         val instruction: String = "",
+        /** Instructions run with [action] before, newest first, for the Recent list (#1758). */
+        val history: List<String> = emptyList(),
     ) : AiUi
     data class Loading(
         val action: com.wasimaster.wmkeyboard.core.tools.AiActionSpec,
@@ -2256,6 +2449,13 @@ data class AiReplyUi(
      * instruction box until it is sent or closed.
      */
     val askTone: AiActionSpec? = null,
+    /**
+     * The chat on screen can be read: the screen-reading accessibility
+     * service is on, or the Shizuku or root route is. Set as the panel opens.
+     */
+    val canReadScreen: Boolean = false,
+    /** A read of the chat on screen is running. */
+    val readingScreen: Boolean = false,
     /** A one-line message under the header: nothing copied, no permission, nothing read. */
     @androidx.annotation.StringRes val notice: Int? = null,
 ) {
@@ -2518,6 +2718,12 @@ data class TypingTestUi(
     /** The language the prompt was dealt in — also the personal-best key's suffix. */
     val languageId: String = "en",
     /**
+     * The same language once a prompt has been asked for, and null before. The
+     * keyboard's layout may be another language's, as long as it can type this
+     * one; the words the engine suggests and swipes follow this, not the layout.
+     */
+    val dealtLanguageId: String? = null,
+    /**
      * True when the language has no word list to deal a prompt from: nothing
      * shipped, nothing downloaded, nothing imported. The panel explains
      * instead of showing an empty prompt.
@@ -2568,9 +2774,9 @@ sealed interface TypingTestAction {
     /** Show word suggestions during a run. */
     data class Suggestions(val on: Boolean) : TypingTestAction
     /**
-     * Switch the test — and the keyboard under it — to the layout with this
-     * id. The panel picks a language; the layout is how the keyboard is told,
-     * since the prompt has to be typed on that language's keys.
+     * Deal the test in the language of the layout with this id. The keyboard
+     * stays on the layout it is on when that can type the language, and only
+     * otherwise goes to this one for the length of the test (#1763).
      */
     data class Language(val layoutId: String) : TypingTestAction
     /** A suggestion chip tapped: finishes the current word with [word]. */
@@ -2745,6 +2951,12 @@ sealed interface StripOfferAction {
 
     /** The same chip's ✕: leave the text as it is. */
     data object DismissDeleteUndo : StripOfferAction
+
+    /** The "Undo rewrite" chip (#1813): put back the text an AI result replaced. */
+    data object UndoAiRewrite : StripOfferAction
+
+    /** The same chip's ✕: keep the AI's text. */
+    data object DismissAiRewriteUndo : StripOfferAction
 }
 
 /**
@@ -2995,7 +3207,12 @@ sealed interface SynonymsStatus {
     data object Loading : SynonymsStatus
 
     /** [source] had synonyms; the ones before it in the user's order did not. */
-    data class Found(val groups: List<SynonymGroup>, val source: SynonymSource) : SynonymsStatus
+    data class Found(
+        val groups: List<SynonymGroup>,
+        val source: SynonymSource,
+        /** A plugin row's name, said in place of [source]'s. */
+        val name: String = "",
+    ) : SynonymsStatus
 
     /** Every source asked answered, and none listed synonyms for the word. */
     data object NotFound : SynonymsStatus
@@ -3042,15 +3259,38 @@ data class ClipEdit(
      * thing to save: it takes every tag off.
      */
     val tags: Boolean = false,
+    /**
+     * The editor is editing the clip's name. One line, so Enter saves, and
+     * saving it empty takes the name off.
+     */
+    val name: Boolean = false,
+    /**
+     * The clipboard search this editor was opened from (#612), to go back
+     * to when it closes, saved or not; null when it was not opened from one.
+     */
+    val returnQuery: String? = null,
+    /**
+     * A clip that is not in the history yet (#1900), from the + beside the
+     * search: [id] is no clip's, and saving adds the draft pinned.
+     */
+    val fresh: Boolean = false,
 ) {
+    /** The editor is on the clip's text, which is never saved blank and takes line breaks. */
+    val text: Boolean get() = !tags && !name
+
     /** Whether saving would change anything. Blank never saves a text. */
-    val canSave: Boolean get() = if (tags) draft.trim().trimEnd(',').trim() != original else draft.isNotBlank() && draft.trim() != original
+    val canSave: Boolean get() = when {
+        tags -> draft.trim().trimEnd(',').trim() != original
+        name -> parseClipName(draft) != original
+        else -> draft.isNotBlank() && draft.trim() != original
+    }
 
     companion object {
         /**
          * The editor's ceiling, in UTF-16 units. Generous for anything copied
          * by hand, and small enough that one draft cannot make every
-         * keystroke re-lay-out a book.
+         * keystroke re-lay-out a book. A longer clip opens whole, and can be
+         * made shorter but not longer ([CaptureLimits]).
          */
         const val MAX_LENGTH = 20_000
     }
@@ -3087,6 +3327,8 @@ data class ClipCombineDraft(
     /** Combine deletes the clips it joined (#612). */
     val deleteOriginals: Boolean = false,
     val focused: ClipCombineField = ClipCombineField.JOINER,
+    /** The clipboard search Combine was opened from (#612), to go back to; null for none. */
+    val returnQuery: String? = null,
 ) {
     /** The box [focused] names. */
     val focusedText: String
@@ -3099,12 +3341,13 @@ data class ClipCombineDraft(
         }
 
     /**
-     * This, with [text] in the box [focused] names, cut to [MAX_LENGTH]. A
-     * change to the rule lets go of a result edited by hand: it was an edit of
-     * what the rule made before.
+     * This, with [text] in the box [focused] names. A part of the rule is cut
+     * to [MAX_LENGTH]; the result never is ([CaptureLimits]). A change to the
+     * rule lets go of a result edited by hand: it was an edit of what the rule
+     * made before.
      */
     fun withFocusedText(text: String): ClipCombineDraft {
-        val cut = text.take(if (focused == ClipCombineField.RESULT) ClipEdit.MAX_LENGTH else MAX_LENGTH)
+        val cut = if (focused == ClipCombineField.RESULT) text else text.take(MAX_LENGTH)
         return when (focused) {
             ClipCombineField.JOINER -> copy(joiner = cut, result = null)
             ClipCombineField.BASE -> copy(base = cut, result = null)
@@ -3169,6 +3412,13 @@ data class WordSpell(
     val selectionStart: Int get() = minOf(cursor, anchor).coerceIn(0, draft.length)
     val selectionEnd: Int get() = maxOf(cursor, anchor).coerceIn(0, draft.length)
     val hasSelection: Boolean get() = selectionStart != selectionEnd
+
+    /**
+     * What applying the draft keeps: no spaces at either end, and one between
+     * words (#1567), since a word list would hold a doubled one as another
+     * spelling.
+     */
+    val spelling: String get() = draft.trim().replace(WHITESPACE, " ")
 
     /**
      * [text] typed at the caret, over the selection if there is one. What
@@ -3294,13 +3544,15 @@ data class WordSpell(
     }
 
     /**
-     * The clipboard's [text] pasted at the caret (#1190). A spelling is one
-     * word, so only the clip's first word goes in; the rest of a copied
-     * sentence would make a word no list could hold.
+     * The clipboard's [text] pasted at the caret (#1190), on one line. A clip
+     * that does not fit gives its first word instead: a sentence cut off
+     * where [maxLength] falls would be no spelling of anything.
      */
     fun pasted(text: String, maxLength: Int): WordSpell {
-        val word = text.trim().split(WHITESPACE, limit = 2).firstOrNull().orEmpty()
-        return if (word.isEmpty()) this else typed(word, maxLength)
+        val line = text.trim().replace(WHITESPACE, " ")
+        if (line.isEmpty()) return this
+        val room = maxLength - (draft.length - (selectionEnd - selectionStart))
+        return typed(if (line.length <= room) line else line.substringBefore(' '), maxLength)
     }
 
     private fun collapsedAt(text: String, at: Int) = copy(draft = text, cursor = at, anchor = at, run = null)
@@ -3401,6 +3653,13 @@ data class StickerOffer(
      * one was picked in the panel. [trigger] is then the emoji themselves.
      */
     val mix: Boolean = false,
+    /**
+     * Led by dynamic stickers (the message drawn into templates), so it is
+     * drawn in their style. Their cells can also follow the user's own
+     * stickers or mixes in an offer that is not; each cell says what it is
+     * by its source.
+     */
+    val dynamic: Boolean = false,
 )
 
 /**
@@ -3409,16 +3668,31 @@ data class StickerOffer(
  */
 data class AllUpCountdown(val durationMs: Long, val id: Int)
 
-/** The floating box over the app (#1155): the tool it shows and whether it is tucked away. */
+/** The floating boxes over the app (#1155, #1708): the tools they show and whether the front one is tucked away. */
 data class AppletUi(
     /**
      * The tool open in the floating box over the app (#1155), as its panel,
-     * or null with none open. The keyboard never opens the same panel while
-     * the box shows it: the two share the tool's state.
+     * or null with none open. With several boxes up (#1708) this is the one
+     * in front, last touched or opened: the one the keys type into. The
+     * keyboard never opens the same panel while a box shows it: the two
+     * share the tool's state.
      */
     val appletPanel: PanelMode? = null,
     /** The floating box is tucked into the screen's edge (#1155): its text box gives the keys back meanwhile. */
     val appletTucked: Boolean = false,
+    /**
+     * The tool is full screen in the app's own window rather than in the
+     * box ([com.wasimaster.wmkeyboard.ime.floating.ToolScreens]): there is
+     * no field behind it, so what it would type goes onto the clipboard.
+     */
+    val onScreen: Boolean = false,
+    /**
+     * The tools of the other boxes up beside [appletPanel] (#1708), the one
+     * in front most recently first. Their tools keep their state as the
+     * front one's does, but take no keys until a touch brings them to the
+     * front. Never two of [BoxSearchPanels]: those share one search box.
+     */
+    val side: List<PanelMode> = emptyList(),
 )
 
 /** The consonant page of a paginated Indic layout: the syllable before the caret and whether the letters are pinned over it. */
@@ -3503,6 +3777,12 @@ data class UndoChips(
      * moves the caret.
      */
     val deletionUndo: DeletionChip? = null,
+    /**
+     * An AI result has just replaced the user's text, and the text it
+     * replaced can be put back (#1813): an "Undo rewrite" chip on the AI
+     * panel, and on the strip for a few seconds once the panel is closed.
+     */
+    val aiRewrite: Boolean = false,
 )
 /** What the enter key and the smart punctuation key show in place of their laid-out faces. */
 data class KeyFaces(
@@ -3523,12 +3803,287 @@ data class KeyFaces(
     val smartPunctuation: String? = null,
 )
 
-/**
- * Immutable UI state rendered by the Compose keyboard. The service owns a
- * MutableStateFlow of this and mutates it via copy().
- */
-data class KeyboardUiState(
-    val settings: KeyboardSettings = KeyboardSettings(),
+/** The live stroke of a glide: the word it reads as, how that word is cased, and what the picker offers. */
+data class GlideStrokeUi(
+    /** Best gesture-typing candidate mid-swipe, shown floating above the finger. */
+    val glideWord: String? = null,
+    /**
+     * The words a stroke that crossed the spacebar has finished, as the phrase
+     * so far reads them, shown in front of [glideWord] in the floating preview.
+     * They can change as later words are drawn. Empty for a stroke on its first word.
+     */
+    val glidePhrase: List<String> = emptyList(),
+    /**
+     * What the stroke behind [glideWord] has asked of the shift key so far —
+     * the capitals the lift will commit under (#115) — so the pill and the
+     * strip can show the word cased the way it will land (#162).
+     * [GlideCase.None] between strokes; see [shiftForGlide].
+     */
+    val glideCase: GlideCase = GlideCase.None,
+    /**
+     * The stroke's candidates as the per-letter reading of its shift crossings
+     * cases them (#163), keyed by the raw word: `hello` to `HeLLo`. Only the
+     * draw sites read it — the candidates themselves stay raw, because a
+     * picked word is compared against the decoder's list on the way back in.
+     * Empty under the whole-word reading, whose casing is one [ShiftState]
+     * every surface can apply itself.
+     */
+    val glideCased: Map<String, String> = emptyMap(),
+    /**
+     * The stroke's candidates that are text-expansion triggers, keyed by the
+     * raw word, with what a lift would type in their place (#205). The pill,
+     * the strip and the picker's targets draw "fk = FUTO Keyboard" for these, since the trigger
+     * itself is not what lands. Empty between strokes.
+     */
+    val glideExpansions: Map<String, GlideExpansion> = emptyMap(),
+    /**
+     * The words a mid-swipe decode is choosing between, best first, capped at
+     * [GestureSettings.pickerChoices]. Populated for every preview while the
+     * picker is on (empty when it is off), because a stroke that is not a
+     * close call can still be asked about by holding longer; [glideCloseCall]
+     * says which kind this one is. Holding the finger still while this is
+     * populated puts them under the fingertip to pick from.
+     */
+    val glideChoices: List<String> = emptyList(),
+    /**
+     * Whether the latest preview's leader barely beats its runner-up under
+     * the user's [GestureSettings.pickerSensitivity]. Drives the short dwell;
+     * false with [glideChoices] populated is the long "hold to ask" case.
+     * Always true under [GlidePickerSensitivity.EVERY_PAUSE] once there are
+     * two readings.
+     */
+    val glideCloseCall: Boolean = false,
+    /**
+     * Whether the finger may carry on from a picked word without lifting
+     * ([GestureSettings.pickerCarryOn], #1639). False for a swipe that joins
+     * letters already typed (#595): that word is read as a whole at the lift,
+     * so there is no pick to end it with.
+     */
+    val glideCarryOn: Boolean = false,
+    /**
+     * When the word this preview reads began: the uptime of its first sample.
+     * A preview takes a moment to read, so one the finger asked for before it
+     * ended a word can arrive after the next word has begun; see [isOfWordSince].
+     * The same for every preview of a word, so it never redraws one that has settled.
+     */
+    val glideWordStart: Long = 0L,
+) {
+
+    /**
+     * Whether this preview is of the word begun at [since], rather than a late
+     * one of a word before it. The picker offers only the first kind: the
+     * other's words are for a stroke that is already over.
+     */
+    fun isOfWordSince(since: Long): Boolean = glideWordStart >= since
+}
+
+/** The emoji the panel and the long-press popup draw from: the catalogue, its names and variants, and the user's own lists. */
+data class EmojiLibraryUi(
+    /**
+     * The emoji panel's Suggested tab (#1554): emoji for the words before the
+     * caret, read once as the panel opens. Empty with the tab turned off.
+     */
+    val emojiSuggested: List<String> = emptyList(),
+    val emojiRecents: List<String> = emptyList(),
+    val emojiFrequents: List<String> = emptyList(),
+    val emojiFavourites: List<String> = emptyList(),
+    /** Palette-grid base emoji → the skin-tone/gender variant it renders as. */
+    val emojiVariantPrefs: Map<String, String> = emptyMap(),
+    /**
+     * Emoji display names from the installed keyword packs, keyed by the
+     * language that names them and then by emoji. The long-press popup reads
+     * the entry for the language being typed and falls back to the catalog's
+     * Unicode name — names must not stack the way keywords do, since only one
+     * can be shown and every enabled language has a pack downloaded for it.
+     */
+    val emojiNamesByLang: Map<String, Map<String, String>> = emptyMap(),
+    val emojiCatalog: List<EmojiEntry> = emptyList(),
+    /** RGI toned-sequence lookup; loaded once with the catalog. */
+    val emojiVariants: EmojiVariantIndex = EmojiVariantIndex.empty(),
+    /**
+     * Emoji the active font can't draw, hidden from the panel, search and
+     * suggestions while [KeyboardSettings.emoji] hideUnrenderable is on. Empty
+     * when the feature is off (nothing is filtered).
+     */
+    val hiddenEmoji: Set<String> = emptySet(),
+)
+
+/** What the strip offers to do once, a tap to take and a tap to turn down. */
+data class StripOffers(
+    /**
+     * A word nothing recognises, just committed, waiting for the user to say
+     * whether it belongs in their dictionary. Null unless "ask before
+     * learning" is on and such a word is on the strip right now.
+     */
+    val learnOffer: String? = null,
+    /**
+     * A sandbox rung the ladder has earned and is asking about, or null while
+     * nothing is being offered. Only ever set under
+     * [com.wasimaster.wmkeyboard.core.settings.GlideSandbox.AUTOMATIC]: a
+     * policy picked by hand is the user's answer already.
+     */
+    val sandboxOffer: GlideSandboxPolicy? = null,
+    /**
+     * The language glide typing has no word list for, while the strip is
+     * saying so (#219), or null. A swipe on such a language goes nowhere, and
+     * with nothing on screen to explain it the keyboard looked broken. Put up
+     * by the readiness watcher, once per language per process; taken down by
+     * the next keystroke or its own ✕. Tapping it opens the language's page,
+     * where the list downloads.
+     */
+    val glideWordListOffer: LanguageDef? = null,
+    /**
+     * Whether [glideWordListOffer] is up for a phonetic layout typing on its
+     * rules alone (#239) rather than for glide. Same chip, same tap, same
+     * dismissal — only the sentence on it differs.
+     */
+    val wordListOfferIsPhonetic: Boolean = false,
+    /**
+     * The [com.wasimaster.wmkeyboard.core.input.composer.CjkDictCatalog] pack a
+     * conversion IME needs and does not have, while the strip is saying so
+     * (#260), or null.
+     *
+     * The conversion tables are too big to bundle, so Chinese and Japanese
+     * convert nothing until their pack is downloaded: the reading keeps
+     * composing and no character is ever offered for it, which on screen is a
+     * keyboard that does not work. Put up by the strip refresh once a reading
+     * has actually been typed, once per pack per process; tapping it opens the
+     * language's page, where the pack downloads.
+     */
+    val conversionPackOffer: String? = null,
+    /**
+     * The strip's Zawgyi chip, or null: pasted text, or the field, found to
+     * be Zawgyi. Taken down by its ✕, by the next field, or by being answered.
+     */
+    val zawgyiOffer: ZawgyiOffer? = null,
+    /**
+     * The word the caret is sitting in that a swipe wrote, while the strip is
+     * offering to search that swipe's path against every word list (#135), or
+     * null. Only ever set with `GestureSettings.searchAllChip` on: without it
+     * the same search is reached from the held-word menu and nothing claims a
+     * strip slot. Taken down by the caret leaving the word, and by the search
+     * itself once it has answered.
+     */
+    val glideSearchChip: String? = null,
+    /**
+     * How the strip shows a hyphenated word a part at a time (#413), for the
+     * list of suggestions it names and no other; null while nothing is shown
+     * by its part. Here because the state itself has no room for another
+     * field. Read it through [partShown].
+     */
+    val parts: CompoundParts? = null,
+    /**
+     * The suggestion bar put up or taken down by its tool (#413), or null.
+     * Here for the same reason. Read it through [fieldStripForce] and
+     * [boxStripForce], which know where it holds.
+     */
+    val force: StripForce? = null,
+) {
+    companion object {
+        /** Nothing offered. Shared, because the constructor of [KeyboardUiState] has no room left to build one. */
+        val NONE = StripOffers()
+    }
+}
+
+/** The chips that come to the strip from outside the typing: autofill, replies, codes, to-dos and links. */
+data class StripChips(
+    /**
+     * Chips from the system autofill service, already inflated by *its*
+     * process — the keyboard only hosts them. Views rather than data because
+     * that is the whole point: their contents are never exposed to the IME.
+     * These take the whole strip while they are up.
+     */
+    val autofillChips: List<android.view.View> = emptyList(),
+    /**
+     * Smart replies and other platform-sourced chips off the same inline
+     * suggestions API, inflated by Android System Intelligence rather than an
+     * autofill service. Unlike [autofillChips] these share the row with word
+     * candidates — a proposed reply is a suggestion, not an answer to the
+     * field — so they ride the tail of the strip.
+     */
+    val smartReplyChips: List<android.view.View> = emptyList(),
+    /**
+     * One-time code lifted from a just-arrived notification, offered as a chip
+     * on the suggestion strip. Null when there is none, it expired, it was
+     * used or dismissed, or the current field fails the feature's gates
+     * (number-fields-only, incognito). The code exists only here and on the
+     * in-process bus — it is never written anywhere.
+     */
+    val otpSuggestion: NotificationOtp? = null,
+    /** A task that has fallen due, waiting on the strip. See [TodoDueChip]. */
+    val todoDueChip: TodoDueChip? = null,
+    /**
+     * The buttons a field of WM Pass's own offers the strip, such as Scan the
+     * card, with the token of the WM Pass screen they press them on. Null in
+     * every other field. See [com.wasimaster.wmkeyboard.ime.wmpass.FieldWire].
+     */
+    val wmPassChips: com.wasimaster.wmkeyboard.ime.wmpass.FieldWire.Tag? = null,
+    /**
+     * A Send share link that just reached the clipboard (#729), offered on the
+     * strip until it is opened, dismissed or stale. Null when there is none.
+     */
+    val sendLinkOffer: com.wasimaster.wmkeyboard.ime.send.SendLinkOffer? = null,
+)
+
+/** The GIF or sticker on its way down, the ones waiting behind it, and the source they come from. */
+data class MediaDownloadUi(
+    /** Id of the GIF/sticker/image currently downloading for insert, for a cell spinner. */
+    val mediaDownloadingId: String? = null,
+    /**
+     * How far that download has got, 0f..1f, or null while it can't be known —
+     * before the first byte, and for any server that doesn't declare a size.
+     * Null is what keeps the cell on its indeterminate spinner instead of a
+     * ring stuck at nothing.
+     *
+     * Published in whole percents so a fast GIF costs a couple of dozen
+     * recompositions of one cell, not one per 8 KB buffer.
+     */
+    val mediaDownloadProgress: Float? = null,
+    /**
+     * Ids of GIFs/stickers tapped while another was still sending, in the
+     * order they will go out. A cell shows its place in this line.
+     */
+    val mediaQueue: List<String> = emptyList(),
+    /**
+     * Selected provider chip on the GIF/sticker panel: the provider row's key
+     * (`ProviderEntry.key`). Blank, or a row since removed, is the first chip.
+     */
+    val mediaProvider: String = "",
+    /**
+     * The GIFs saved one at a time among the offline GIFs, as
+     * [com.wasimaster.wmkeyboard.core.tools.GifSaving.key] has them, for the
+     * long-press menu to know one it can remove (#1640).
+     */
+    val savedGifs: Set<String> = emptySet(),
+) {
+    /**
+     * Nothing spinning any more, and nothing waiting unless [keepQueue]. Here
+     * rather than as a copy where it is used, so that a field added here adds
+     * no argument to the keyboard's largest methods.
+     */
+    fun stopped(keepQueue: Boolean): MediaDownloadUi = copy(
+        mediaDownloadingId = null,
+        mediaDownloadProgress = null,
+        mediaQueue = if (keepQueue) mediaQueue else emptyList(),
+    )
+}
+
+/** The toolbox's orders by use and by name. */
+data class ToolOrder(
+    /**
+     * Tools by use, for the toolbox's orders by use
+     * ([com.wasimaster.wmkeyboard.core.settings.ToolboxSort]): latest
+     * first, and most runs first. Published as the toolbox opens, so a tool
+     * tapped inside it never moves its neighbours under the finger.
+     */
+    val toolsRecent: List<com.wasimaster.wmkeyboard.core.settings.ToolKey> = emptyList(),
+    val toolsMostUsed: List<com.wasimaster.wmkeyboard.core.settings.ToolKey> = emptyList(),
+    /** Every tool by its name in the keyboard's language, for the toolbox's A to Z order. */
+    val toolsAlphabetical: List<com.wasimaster.wmkeyboard.core.settings.ToolKey> = emptyList(),
+)
+
+/** What an attached physical keyboard changes about the board. */
+data class HardwareKeysUi(
     /**
      * A physical keyboard is attached and not folded away. Drives the
      * toolbar-only view when [ToolbarBehavior.onlyWithHardwareKeyboard]
@@ -3546,6 +4101,36 @@ data class KeyboardUiState(
      * key and kept until they press it again, across fields, but never saved.
      */
     val hardwarePickMode: Boolean = false,
+)
+
+/** The keyboard mode in force and the symbol set picked under it. */
+data class ActiveModesUi(
+    /**
+     * Id of the keyboard mode currently applied to [settings] (per-app /
+     * per-field overrides), null when no mode matched. The Modes panel
+     * highlights it; the toolbar's mode tool lights up while set.
+     */
+    val activeModeId: String? = null,
+    /** The Modes tool's None row is picked: no mode, whatever the bindings say. */
+    val noModePicked: Boolean = false,
+    /**
+     * Symbol set picked from the row's chip this session, overriding the
+     * (possibly mode-supplied) persisted choice; cleared on field switch.
+     */
+    val activeSymbolSetId: String? = null,
+)
+
+/**
+ * Immutable UI state rendered by the Compose keyboard. The service owns a
+ * MutableStateFlow of this and mutates it via copy().
+ */
+data class KeyboardUiState(
+    val settings: KeyboardSettings = KeyboardSettings(),
+    /**
+     * What an attached physical keyboard changes about the board.
+     * See [HardwareKeysUi]; read through the getters below.
+     */
+    val hardwareKeys: HardwareKeysUi = HardwareKeysUi(),
     /**
      * The conversion candidate the arrow keys (or a stepping space bar) have
      * moved to, as an index into [suggestions]; -1 while nobody has moved, when
@@ -3624,6 +4209,14 @@ data class KeyboardUiState(
      * the state alone would stop the first line of every message from sending.
      */
     val shiftPressedByUser: Boolean = false,
+    /**
+     * The shift now up was pressed after the last letter of the word being
+     * typed, which is when the strip cycles the words' case ([shiftCyclesCase]).
+     * Cleared by the next letter: a shift the word is typed under (caps lock
+     * held through a word) is how the word is written, and the engine's
+     * suggestions already follow it (#1422).
+     */
+    val shiftMidWord: Boolean = false,
     /**
      * Ctrl/Alt/Meta latches waiting to be folded into the next key event.
      * Session state, never persisted: a Ctrl left locked in one app must not
@@ -3772,82 +4365,22 @@ data class KeyboardUiState(
     /** True for a few seconds after the morse layout decodes S, O, S in a row. */
     val morseSosEgg: Boolean = false,
     /**
-     * Chips from the system autofill service, already inflated by *its*
-     * process — the keyboard only hosts them. Views rather than data because
-     * that is the whole point: their contents are never exposed to the IME.
-     * These take the whole strip while they are up.
+     * The chips that come to the strip from outside the typing: autofill, replies, codes, to-dos and links.
+     * See [StripChips]; read through the getters below.
      */
-    val autofillChips: List<android.view.View> = emptyList(),
+    val stripChips: StripChips = StripChips(),
     /**
-     * The app of the phone's autofill service (#1003), by name, while the
-     * field is a password field and the chip for it is on; null otherwise.
-     * The keyboard cannot ask the service to fill a field, only the app can,
-     * so when no saved login comes up by itself the chip opens the manager
-     * to copy one from.
+     * The password manager's button on the strip (#1003): in a password field,
+     * and in any field the Fill password tool was tapped in (#1627). For when
+     * no saved login comes up by itself, it opens the manager to copy one from.
      */
-    val passwordManagerApp: String? = null,
+    val passwordManager: PasswordManagerUi = PasswordManagerUi(),
     /**
-     * The manager is WM Pass and the chip is set to open the keyboard's own WM
-     * Pass tool rather than the app.
+     * The live stroke of a glide: the word it reads as, how that word is cased, and what the picker offers.
+     * See [GlideStrokeUi]; read through the getters below.
      */
-    val passwordManagerTool: Boolean = false,
-    /**
-     * Smart replies and other platform-sourced chips off the same inline
-     * suggestions API, inflated by Android System Intelligence rather than an
-     * autofill service. Unlike [autofillChips] these share the row with word
-     * candidates — a proposed reply is a suggestion, not an answer to the
-     * field — so they ride the tail of the strip.
-     */
-    val smartReplyChips: List<android.view.View> = emptyList(),
-    /** Best gesture-typing candidate mid-swipe, shown floating above the finger. */
-    val glideWord: String? = null,
-    /**
-     * The words a stroke that crossed the spacebar has finished, as the phrase
-     * so far reads them, shown in front of [glideWord] in the floating preview.
-     * They can change as later words are drawn. Empty for a stroke on its first word.
-     */
-    val glidePhrase: List<String> = emptyList(),
-    /**
-     * What the stroke behind [glideWord] has asked of the shift key so far —
-     * the capitals the lift will commit under (#115) — so the pill and the
-     * strip can show the word cased the way it will land (#162).
-     * [GlideCase.None] between strokes; see [shiftForGlide].
-     */
-    val glideCase: GlideCase = GlideCase.None,
-    /**
-     * The stroke's candidates as the per-letter reading of its shift crossings
-     * cases them (#163), keyed by the raw word: `hello` to `HeLLo`. Only the
-     * draw sites read it — the candidates themselves stay raw, because a
-     * picked word is compared against the decoder's list on the way back in.
-     * Empty under the whole-word reading, whose casing is one [ShiftState]
-     * every surface can apply itself.
-     */
-    val glideCased: Map<String, String> = emptyMap(),
-    /**
-     * The stroke's candidates that are text-expansion triggers, keyed by the
-     * raw word, with what a lift would type in their place (#205). The pill,
-     * the strip and the picker's targets draw "fk = FUTO Keyboard" for these, since the trigger
-     * itself is not what lands. Empty between strokes.
-     */
-    val glideExpansions: Map<String, GlideExpansion> = emptyMap(),
-    /**
-     * The words a mid-swipe decode is choosing between, best first, capped at
-     * [GestureSettings.pickerChoices]. Populated for every preview while the
-     * picker is on (empty when it is off), because a stroke that is not a
-     * close call can still be asked about by holding longer; [glideCloseCall]
-     * says which kind this one is. Holding the finger still while this is
-     * populated puts them under the fingertip to pick from.
-     */
-    val glideChoices: List<String> = emptyList(),
+    val glideStroke: GlideStrokeUi = GlideStrokeUi(),
     val pinyinGlidePreview: com.wasimaster.wmkeyboard.ime.ui.PinyinGlidePreview? = null,
-    /**
-     * Whether the latest preview's leader barely beats its runner-up under
-     * the user's [GestureSettings.pickerSensitivity]. Drives the short dwell;
-     * false with [glideChoices] populated is the long "hold to ask" case.
-     * Always true under [GlidePickerSensitivity.EVERY_PAUSE] once there are
-     * two readings.
-     */
-    val glideCloseCall: Boolean = false,
     /**
      * The two-thumb all-thumbs-up pause running now, for the band on the strip
      * that shrinks until the word is typed (#747); null while none is.
@@ -3868,6 +4401,7 @@ data class KeyboardUiState(
      * by the editor. Nothing has been typed in front of it, so any word on the
      * strip is a sentence opener predicted before the first keystroke, and the
      * bar only rests on those when "Suggestion strip always visible" is on.
+     * Off while the strip is about the word right after the caret.
      */
     val caretAtFieldStart: Boolean = false,
     /**
@@ -3886,7 +4420,9 @@ data class KeyboardUiState(
      * which composes in the field and so leaves [composingPreview] empty.
      * Read by [voiceStripShown], which hands the strip back from the compact
      * dictation bar while a word is being typed (#910); a reading being
-     * converted shows up in [composingPreview] instead.
+     * converted shows up in [composingPreview] instead. Also true while the
+     * caret sits inside a word or in front of one (#1922), whose word the
+     * strip is about then just the same.
      */
     val wordComposing: Boolean = false,
     /**
@@ -3947,7 +4483,10 @@ data class KeyboardUiState(
      * through to the decoder.
      */
     val octopusGlide: OctopusBoard = emptyMap(),
-    /** Text-edit panel: arrows extend the selection instead of moving the cursor. */
+    /**
+     * Text-edit panel: arrows extend the selection instead of moving the cursor.
+     * Ends with the panel, and with the field.
+     */
     val textEditSelecting: Boolean = false,
     /**
      * No space is armed for the next key (#863), by a hold or a double tap of
@@ -3983,29 +4522,16 @@ data class KeyboardUiState(
     val emojiQuery: String = "",
     val emojiSearchActive: Boolean = false,
     val emojiResults: List<EmojiEntry> = emptyList(),
-    val emojiRecents: List<String> = emptyList(),
-    val emojiFrequents: List<String> = emptyList(),
-    val emojiFavourites: List<String> = emptyList(),
     /**
-     * Tools by use, for the toolbox's orders by use
-     * ([com.wasimaster.wmkeyboard.core.settings.ToolboxSort]): latest
-     * first, and most runs first. Published as the toolbox opens, so a tool
-     * tapped inside it never moves its neighbours under the finger.
+     * The emoji the panel and the long-press popup draw from: the catalogue, its names and variants, and the user's own lists.
+     * See [EmojiLibraryUi]; read through the getters below.
      */
-    val toolsRecent: List<com.wasimaster.wmkeyboard.core.settings.ToolKey> = emptyList(),
-    val toolsMostUsed: List<com.wasimaster.wmkeyboard.core.settings.ToolKey> = emptyList(),
-    /** Every tool by its name in the keyboard's language, for the toolbox's A to Z order. */
-    val toolsAlphabetical: List<com.wasimaster.wmkeyboard.core.settings.ToolKey> = emptyList(),
-    /** Palette-grid base emoji → the skin-tone/gender variant it renders as. */
-    val emojiVariantPrefs: Map<String, String> = emptyMap(),
+    val emojiLibrary: EmojiLibraryUi = EmojiLibraryUi(),
     /**
-     * Emoji display names from the installed keyword packs, keyed by the
-     * language that names them and then by emoji. The long-press popup reads
-     * the entry for the language being typed and falls back to the catalog's
-     * Unicode name — names must not stack the way keywords do, since only one
-     * can be shown and every enabled language has a pack downloaded for it.
+     * The toolbox's orders by use and by name.
+     * See [ToolOrder]; read through the getters below.
      */
-    val emojiNamesByLang: Map<String, Map<String, String>> = emptyMap(),
+    val toolOrder: ToolOrder = ToolOrder(),
     /**
      * Which emoji have a Noto animated version, and where to fetch it. Read by
      * the long-press popup to decide whether to offer one.
@@ -4055,6 +4581,12 @@ data class KeyboardUiState(
      * setting off, in a field it may not read, or while nothing came back.
      */
     val aiSuggest: String? = null,
+    /**
+     * [aiSuggest] is drawn faded after the caret, whole, so the strip's chip
+     * can stay away where the display setting says inline. Also true for the
+     * moment the faded text waits for the field to say where its caret is.
+     */
+    val aiSuggestInline: Boolean = false,
     /** What the AI provider in use says it offers, once asked from the panel (#1038). */
     val aiModelList: List<String> = emptyList(),
     /** Stickers of the user's own that the text before the cursor asks for (#329). */
@@ -4063,6 +4595,8 @@ data class KeyboardUiState(
     val emojiMix: com.wasimaster.wmkeyboard.ime.emojimix.EmojiMixUi = com.wasimaster.wmkeyboard.ime.emojimix.EmojiMixUi(),
     /** Input a chip loaded into the tool it is about to open; consumed once. */
     val toolPrefill: ToolPrefill? = null,
+    /** The emoji panel tab a tool asked for (the Kaomoji tool), until the panel closes; see [EmojiTabRequest]. */
+    val emojiTabRequest: EmojiTabRequest? = null,
     /** The Text repeat panel's text, boxes and undo; see [TextRepeatUi]. */
     val textRepeat: TextRepeatUi = TextRepeatUi(),
     /** The word-of-the-day chip, offered once on the first field of the day. */
@@ -4078,16 +4612,9 @@ data class KeyboardUiState(
      * panels never show together. Digits and one dot only; reset on close.
      */
     val converterValue: String = "1",
-    val emojiCatalog: List<EmojiEntry> = emptyList(),
-    /** RGI toned-sequence lookup; loaded once with the catalog. */
-    val emojiVariants: EmojiVariantIndex = EmojiVariantIndex.empty(),
-    /**
-     * Emoji the active font can't draw, hidden from the panel, search and
-     * suggestions while [KeyboardSettings.emoji] hideUnrenderable is on. Empty
-     * when the feature is off (nothing is filtered).
-     */
-    val hiddenEmoji: Set<String> = emptySet(),
     val clipboardItems: List<ClipItem> = emptyList(),
+    /** Whether the Retype button (#1189) has a word to take; it is drawn greyed while not. */
+    val retypeReady: Boolean = true,
     /** Live query for the clipboard panel's search bar (feature-gated). */
     val clipboardQuery: String = "",
     /**
@@ -4140,33 +4667,20 @@ data class KeyboardUiState(
      */
     val clipChipHeld: Boolean = false,
     /**
+     * The clip new copies go into (#1312), or null while each copy is a clip
+     * of its own. Drawn on that clip's buttons as Stop collecting (#612): the
+     * toast that said so could be swallowed by Android's toast limit.
+     */
+    val clipCollectId: Long? = null,
+    /**
      * The [ClipItem.id] of the copy whose parts no longer hold the strip
      * (#612, `fragmentsOnStrip`): typing or the row's ✕ put them away. Kept
      * as an id rather than a flag so a field change does not bring them back,
      * and the next copy does.
      */
     val clipFragmentsDoneId: Long? = null,
-    /**
-     * One-time code lifted from a just-arrived notification, offered as a chip
-     * on the suggestion strip. Null when there is none, it expired, it was
-     * used or dismissed, or the current field fails the feature's gates
-     * (number-fields-only, incognito). The code exists only here and on the
-     * in-process bus — it is never written anywhere.
-     */
-    val otpSuggestion: NotificationOtp? = null,
-    /** A task that has fallen due, waiting on the strip. See [TodoDueChip]. */
-    val todoDueChip: TodoDueChip? = null,
-    /**
-     * The buttons a field of WM Pass's own offers the strip, such as Scan the
-     * card, with the token of the WM Pass screen they press them on. Null in
-     * every other field. See [com.wasimaster.wmkeyboard.ime.wmpass.FieldWire].
-     */
-    val wmPassChips: com.wasimaster.wmkeyboard.ime.wmpass.FieldWire.Tag? = null,
-    /**
-     * A Send share link that just reached the clipboard (#729), offered on the
-     * strip until it is opened, dismissed or stale. Null when there is none.
-     */
-    val sendLinkOffer: com.wasimaster.wmkeyboard.ime.send.SendLinkOffer? = null,
+    /** The alarm or special-day chip on the idle strip, and the toolbar's status icons (#1453). */
+    val status: StatusUi = StatusUi(),
     /**
      * Whether the focused field reads as a box a verification code goes into
      * — by its input class or by the words the app gave it. Gates both code
@@ -4181,65 +4695,15 @@ data class KeyboardUiState(
      */
     val snippetOffers: SnippetOfferSet? = null,
     /**
-     * A word nothing recognises, just committed, waiting for the user to say
-     * whether it belongs in their dictionary. Null unless "ask before
-     * learning" is on and such a word is on the strip right now.
+     * What the strip offers to do once, a tap to take and a tap to turn down.
+     * See [StripOffers]; read through the getters below.
      */
-    val learnOffer: String? = null,
-    /**
-     * A sandbox rung the ladder has earned and is asking about, or null while
-     * nothing is being offered. Only ever set under
-     * [com.wasimaster.wmkeyboard.core.settings.GlideSandbox.AUTOMATIC]: a
-     * policy picked by hand is the user's answer already.
-     */
-    val sandboxOffer: GlideSandboxPolicy? = null,
-    /**
-     * The language glide typing has no word list for, while the strip is
-     * saying so (#219), or null. A swipe on such a language goes nowhere, and
-     * with nothing on screen to explain it the keyboard looked broken. Put up
-     * by the readiness watcher, once per language per process; taken down by
-     * the next keystroke or its own ✕. Tapping it opens the language's page,
-     * where the list downloads.
-     */
-    val glideWordListOffer: LanguageDef? = null,
-    /**
-     * Whether [glideWordListOffer] is up for a phonetic layout typing on its
-     * rules alone (#239) rather than for glide. Same chip, same tap, same
-     * dismissal — only the sentence on it differs.
-     */
-    val wordListOfferIsPhonetic: Boolean = false,
-    /**
-     * The [com.wasimaster.wmkeyboard.core.input.composer.CjkDictCatalog] pack a
-     * conversion IME needs and does not have, while the strip is saying so
-     * (#260), or null.
-     *
-     * The conversion tables are too big to bundle, so Chinese and Japanese
-     * convert nothing until their pack is downloaded: the reading keeps
-     * composing and no character is ever offered for it, which on screen is a
-     * keyboard that does not work. Put up by the strip refresh once a reading
-     * has actually been typed, once per pack per process; tapping it opens the
-     * language's page, where the pack downloads.
-     */
-    val conversionPackOffer: String? = null,
-    /**
-     * The strip's Zawgyi chip, or null: pasted text, or the field, found to
-     * be Zawgyi. Taken down by its ✕, by the next field, or by being answered.
-     */
-    val zawgyiOffer: ZawgyiOffer? = null,
+    val stripOffers: StripOffers = StripOffers.NONE,
     /**
      * Whether the Burmese layout on screen writes Zawgyi now, from its setting
      * or from the strip's offer for this field; what lights the Zawgyi button.
      */
     val zawgyiOutput: Boolean = false,
-    /**
-     * The word the caret is sitting in that a swipe wrote, while the strip is
-     * offering to search that swipe's path against every word list (#135), or
-     * null. Only ever set with `GestureSettings.searchAllChip` on: without it
-     * the same search is reached from the held-word menu and nothing claims a
-     * strip slot. Taken down by the caret leaving the word, and by the search
-     * itself once it has answered.
-     */
-    val glideSearchChip: String? = null,
     /** The word card a held suggestion opened, or null while none is up (#99). */
     val wordCard: WordCard? = null,
     /** The card's spelling editor while it is up; see [WordSpell] (#138). */
@@ -4298,6 +4762,13 @@ data class KeyboardUiState(
      */
     val fieldContentMimeTypes: List<String> = emptyList(),
     val secureField: Boolean = false,
+    /**
+     * The order the Numpad's digits and a PIN field keypad's digits are drawn
+     * in (#1927): 0 as laid out, anything else the seed of a shuffle. Set by the
+     * service from the Shuffle the digits setting, as the keyboard opens and
+     * after a digit; see `shuffleDigitKeys`.
+     */
+    val digitShuffleSeed: Int = 0,
     /** Read back is reading the field aloud; its tool stays lit until it ends or is tapped again. */
     val readingBack: Boolean = false,
     /**
@@ -4354,7 +4825,8 @@ data class KeyboardUiState(
      * keeps all of those. The
      * "Suggestions in every field" setting can override this for text and URL
      * fields; in a URL field the strip it shows is also what lets the words
-     * typed there compose ([composesWords]).
+     * typed there compose ([composesWords]). So can the Show or hide
+     * suggestions tool (#413): what the strip shows asks [stripSilenced].
      */
     val fieldNoSuggestions: Boolean = false,
     /**
@@ -4365,18 +4837,10 @@ data class KeyboardUiState(
      */
     val fieldIncognito: Boolean = false,
     /**
-     * Id of the keyboard mode currently applied to [settings] (per-app /
-     * per-field overrides), null when no mode matched. The Modes panel
-     * highlights it; the toolbar's mode tool lights up while set.
+     * The keyboard mode in force and the symbol set picked under it.
+     * See [ActiveModesUi]; read through the getters below.
      */
-    val activeModeId: String? = null,
-    /** The Modes tool's None row is picked: no mode, whatever the bindings say. */
-    val noModePicked: Boolean = false,
-    /**
-     * Symbol set picked from the row's chip this session, overriding the
-     * (possibly mode-supplied) persisted choice; cleared on field switch.
-     */
-    val activeSymbolSetId: String? = null,
+    val activeModes: ActiveModesUi = ActiveModesUi(),
     /**
      * Fancy Text style picked from the style strip this session, for instant
      * chip response while the persisted write lands; cleared on field switch
@@ -4417,7 +4881,11 @@ data class KeyboardUiState(
     val dictionaryQuery: String = "",
     /** Typing edits [dictionaryQuery] (letters show under the panel). */
     val dictionarySearchActive: Boolean = false,
-    /** What the Unicode tab of the symbols tool is searching for; null while its box is shut. */
+    /**
+     * What the Unicode tab of the symbols tool, or the calculator's constants
+     * page (#1574), is searching for; null while its box is shut. One buffer
+     * for both: only one of the two panels is ever open.
+     */
     val unicodeQuery: String? = null,
     val vocab: VocabPanelUi = VocabPanelUi(),
     /**
@@ -4454,28 +4922,11 @@ data class KeyboardUiState(
     val mediaQuery: String = "",
     /** While true, key presses type into [mediaQuery] and the key rows stay visible. */
     val mediaSearchActive: Boolean = false,
-    /** Id of the GIF/sticker/image currently downloading for insert, for a cell spinner. */
-    val mediaDownloadingId: String? = null,
     /**
-     * How far that download has got, 0f..1f, or null while it can't be known —
-     * before the first byte, and for any server that doesn't declare a size.
-     * Null is what keeps the cell on its indeterminate spinner instead of a
-     * ring stuck at nothing.
-     *
-     * Published in whole percents so a fast GIF costs a couple of dozen
-     * recompositions of one cell, not one per 8 KB buffer.
+     * The GIF or sticker on its way down, the ones waiting behind it, and the source they come from.
+     * See [MediaDownloadUi]; read through the getters below.
      */
-    val mediaDownloadProgress: Float? = null,
-    /**
-     * Ids of GIFs/stickers tapped while another was still sending, in the
-     * order they will go out. A cell shows its place in this line.
-     */
-    val mediaQueue: List<String> = emptyList(),
-    /**
-     * Selected provider chip on the GIF/sticker panel: the provider row's key
-     * (`ProviderEntry.key`). Blank, or a row since removed, is the first chip.
-     */
-    val mediaProvider: String = "",
+    val mediaDownload: MediaDownloadUi = MediaDownloadUi(),
     val gif: MediaUi = MediaUi.Loading,
     val sticker: MediaUi = MediaUi.Loading,
     /** The user's own sticker packs, mirrored for the sticker panel. */
@@ -4591,6 +5042,19 @@ data class KeyboardUiState(
      * bar is off or has nothing to show.
      */
     val recentBar: List<RecentBarWord> = emptyList(),
+    /**
+     * With the recent words stacked in the strip: the ones written after the
+     * caret, oldest first, there once the strip has put the caret back on an
+     * earlier word. Always empty in the other placements, which show only
+     * the words before the caret.
+     */
+    val recentBarAfter: List<RecentBarWord> = emptyList(),
+    /**
+     * With the recent words stacked in the strip: the word the strip selected
+     * in the field, while it is still selected and nothing is typed over it.
+     * Its column is the live one, with its other readings above and below it.
+     */
+    val recentSelected: RecentBarWord? = null,
     /** The focused keyboard-owned field's undo history, while it has one (#665). */
     val captureUndo: CaptureUndoMark? = null,
     /**
@@ -4615,6 +5079,7 @@ data class KeyboardUiState(
     val haText: com.wasimaster.wmkeyboard.ime.homeassistant.HaTextEntry? get() = toolText.ha
     val galleryText: com.wasimaster.wmkeyboard.ime.gallery.GalleryTextEntry? get() = toolText.gallery
     val filesText: com.wasimaster.wmkeyboard.ime.files.FilesTextEntry? get() = toolText.files
+    val vaultText: com.wasimaster.wmkeyboard.ime.vault.VaultTextEntry? get() = toolText.vault
     val calendarText: com.wasimaster.wmkeyboard.ime.calendar.CalendarTextEntry? get() = toolText.calendar
     val kaomojiText: com.wasimaster.wmkeyboard.ime.kaomoji.KaomojiTextEntry? get() = toolText.kaomoji
     val sendText: com.wasimaster.wmkeyboard.ime.send.SendTextEntry? get() = toolText.send
@@ -4624,6 +5089,9 @@ data class KeyboardUiState(
     val smartPunctuation: String? get() = keyFaces.smartPunctuation
     val appletPanel: PanelMode? get() = applet.appletPanel
     val appletTucked: Boolean get() = applet.appletTucked
+
+    /** A floating box shows [mode], in front or beside it (#1708). */
+    fun boxShows(mode: PanelMode): Boolean = appletPanel == mode || mode in applet.side
     val consonantSyllable: String get() = consonantPage.consonantSyllable
     val vowelsPinned: Boolean get() = consonantPage.vowelsPinned
     val ocrImage: String? get() = pictures.ocrImage
@@ -4633,6 +5101,50 @@ data class KeyboardUiState(
     val capturingScreen: Boolean get() = pictures.capturingScreen
     val correctionUndo: String? get() = undoChips.correctionUndo
     val deletionUndo: DeletionChip? get() = undoChips.deletionUndo
+    val aiRewriteUndo: Boolean get() = undoChips.aiRewrite
+    val glideWord: String? get() = glideStroke.glideWord
+    val glidePhrase: List<String> get() = glideStroke.glidePhrase
+    val glideCase: GlideCase get() = glideStroke.glideCase
+    val glideCased: Map<String, String> get() = glideStroke.glideCased
+    val glideExpansions: Map<String, GlideExpansion> get() = glideStroke.glideExpansions
+    val glideChoices: List<String> get() = glideStroke.glideChoices
+    val glideCloseCall: Boolean get() = glideStroke.glideCloseCall
+    val emojiSuggested: List<String> get() = emojiLibrary.emojiSuggested
+    val emojiRecents: List<String> get() = emojiLibrary.emojiRecents
+    val emojiFrequents: List<String> get() = emojiLibrary.emojiFrequents
+    val emojiFavourites: List<String> get() = emojiLibrary.emojiFavourites
+    val emojiVariantPrefs: Map<String, String> get() = emojiLibrary.emojiVariantPrefs
+    val emojiNamesByLang: Map<String, Map<String, String>> get() = emojiLibrary.emojiNamesByLang
+    val emojiCatalog: List<EmojiEntry> get() = emojiLibrary.emojiCatalog
+    val emojiVariants: EmojiVariantIndex get() = emojiLibrary.emojiVariants
+    val hiddenEmoji: Set<String> get() = emojiLibrary.hiddenEmoji
+    val learnOffer: String? get() = stripOffers.learnOffer
+    val sandboxOffer: GlideSandboxPolicy? get() = stripOffers.sandboxOffer
+    val glideWordListOffer: LanguageDef? get() = stripOffers.glideWordListOffer
+    val wordListOfferIsPhonetic: Boolean get() = stripOffers.wordListOfferIsPhonetic
+    val conversionPackOffer: String? get() = stripOffers.conversionPackOffer
+    val zawgyiOffer: ZawgyiOffer? get() = stripOffers.zawgyiOffer
+    val glideSearchChip: String? get() = stripOffers.glideSearchChip
+    val autofillChips: List<android.view.View> get() = stripChips.autofillChips
+    val smartReplyChips: List<android.view.View> get() = stripChips.smartReplyChips
+    val otpSuggestion: NotificationOtp? get() = stripChips.otpSuggestion
+    val todoDueChip: TodoDueChip? get() = stripChips.todoDueChip
+    val wmPassChips: com.wasimaster.wmkeyboard.ime.wmpass.FieldWire.Tag? get() = stripChips.wmPassChips
+    val sendLinkOffer: com.wasimaster.wmkeyboard.ime.send.SendLinkOffer? get() = stripChips.sendLinkOffer
+    val mediaDownloadingId: String? get() = mediaDownload.mediaDownloadingId
+    val mediaDownloadProgress: Float? get() = mediaDownload.mediaDownloadProgress
+    val mediaQueue: List<String> get() = mediaDownload.mediaQueue
+    val mediaProvider: String get() = mediaDownload.mediaProvider
+    val savedGifs: Set<String> get() = mediaDownload.savedGifs
+    val toolsRecent: List<com.wasimaster.wmkeyboard.core.settings.ToolKey> get() = toolOrder.toolsRecent
+    val toolsMostUsed: List<com.wasimaster.wmkeyboard.core.settings.ToolKey> get() = toolOrder.toolsMostUsed
+    val toolsAlphabetical: List<com.wasimaster.wmkeyboard.core.settings.ToolKey> get() = toolOrder.toolsAlphabetical
+    val hardwareKeyboardPresent: Boolean get() = hardwareKeys.hardwareKeyboardPresent
+    val hardwareCandidateWindow: Boolean get() = hardwareKeys.hardwareCandidateWindow
+    val hardwarePickMode: Boolean get() = hardwareKeys.hardwarePickMode
+    val activeModeId: String? get() = activeModes.activeModeId
+    val noModePicked: Boolean get() = activeModes.noModePicked
+    val activeSymbolSetId: String? get() = activeModes.activeSymbolSetId
 
     /**
      * Whether incognito is in force right now, from either source: the
@@ -4707,7 +5219,7 @@ data class KeyboardUiState(
      * gestures that ignored it were the only caret paths that did.
      */
     val caretExtendsSelection: Boolean
-        get() = selectingText || shiftSelectsText
+        get() = selectingText || (shiftSelectsText && settings.textEditing.spaceCursorShiftSelects)
 
     /** The panel and a held button belong to the view. Only the toolbar toggle survives a re-show. */
     internal fun endSelectionSession(newField: Boolean): KeyboardUiState = copy(
@@ -4756,6 +5268,17 @@ data class KeyboardUiState(
         get() = !secureField && !nullField && fieldKind == FieldKind.TEXT
 
     /**
+     * Whether autocorrect may replace a word here: wherever
+     * [allowsTypingIntelligence] says, and in a browser's address bar when
+     * "Autocorrect in web address fields" asks for it (#1483). Only the
+     * correction widens; apostrophe fixes, learning and phonetic composing
+     * keep to [allowsTypingIntelligence].
+     */
+    val correctsWords: Boolean
+        get() = allowsTypingIntelligence ||
+            (!secureField && !nullField && fieldKind == FieldKind.URI && settings.correction.inAddressFields)
+
+    /**
      * Whether a glide may be decoded and committed here. Wider than
      * [allowsTypingIntelligence] by one field kind: a URL bar is a search box
      * as much as an address box, and a browser's omnibox is typed
@@ -4796,7 +5319,7 @@ data class KeyboardUiState(
      * [allowsTypingIntelligence] — so an address is completed on request and
      * never second-guessed. Email fields stay out with the rest of the
      * structured kinds: an address has no dictionary words to complete. With
-     * the strip hidden ([fieldNoSuggestions]) a URL bar does not compose at
+     * the strip silenced ([stripSilenced]) a URL bar does not compose at
      * all, since composing there would have nothing to show; a text field
      * still does, because autocorrect reads the same buffer. An editor that
      * cannot show a composing region at all ([nullField]) stays out whatever
@@ -4807,7 +5330,11 @@ data class KeyboardUiState(
     val composesWords: Boolean
         get() = !secureField && !nullField && !settings.autoText.commitAsTyped && (
             fieldKind == FieldKind.TEXT && (settings.suggestions || settings.correction.enabledFor(language.id)) ||
-                (fieldKind == FieldKind.URI && settings.suggestions && !fieldNoSuggestions)
+                (fieldKind == FieldKind.URI && settings.suggestions && !stripSilenced) ||
+                // Autocorrect reads this buffer, so a URL bar it is asked into
+                // composes with the strip hidden too, as a text field does (#1483).
+                (fieldKind == FieldKind.URI && settings.correction.inAddressFields &&
+                    settings.correction.enabledFor(language.id))
             )
 
     /**
@@ -4849,13 +5376,16 @@ data class KeyboardUiState(
     val typingTestActive: Boolean
         get() = panel == PanelMode.TYPING_TEST && typingTest.result == null
 
-    /** Keystrokes belong to the calculator's expression while its panel is up. */
+    /**
+     * Keystrokes belong to the calculator's expression while its panel is up,
+     * except while its constants page is being searched (#1574).
+     */
     val calcTypingActive: Boolean
-        get() = panel == PanelMode.CALCULATOR
+        get() = panel == PanelMode.CALCULATOR && unicodeQuery == null
 
-    /** Keystrokes belong to the converters' amount while either panel is up. */
+    /** Keystrokes belong to the converters' amount while either panel is up, and no currency is being searched for. */
     val converterTypingActive: Boolean
-        get() = panel == PanelMode.UNIT_CONVERT || panel == PanelMode.CURRENCY
+        get() = panel == PanelMode.UNIT_CONVERT || panel == PanelMode.CURRENCY && toolText.currencySearch == null
 
     /**
      * Whether keystrokes belong to the AI Custom-action instruction rather
@@ -4960,10 +5490,11 @@ data class KeyboardUiState(
 
     /**
      * The floating box's tool whose text box is the keyboard's shared search
-     * box (#1155, #1265): Translate, web search or Wikipedia, or null.
+     * box (#1155, #1265): Translate, web search or Wikipedia, or null. The
+     * box may be one beside the front one (#1708); there is only ever one.
      */
     val boxSearchPanel: PanelMode?
-        get() = appletPanel?.takeIf { it in BoxSearchPanels }
+        get() = appletPanel?.takeIf { it in BoxSearchPanels } ?: applet.side.firstOrNull { it in BoxSearchPanels }
 
     /**
      * The panel the search box is typing for: the keyboard's own while one is
@@ -4983,7 +5514,7 @@ data class KeyboardUiState(
      * flags stay set for when it gets them back, and type nowhere meanwhile.
      */
     fun boxHolds(mode: PanelMode): Boolean =
-        appletPanel == mode && panel != mode && !toolUp(mode)
+        boxShows(mode) && panel != mode && !toolUp(mode)
 
     private fun feedsBox(shown: PanelMode): Boolean = when (shown) {
         PanelMode.CLIPBOARD -> !clipboardSearchActive && clipEdit == null && clipCombine == null
@@ -4998,7 +5529,7 @@ data class KeyboardUiState(
      * keyboard's own search panels.
      */
     val translateShown: Boolean
-        get() = panel == PanelMode.TRANSLATE || appletPanel == PanelMode.TRANSLATE
+        get() = panel == PanelMode.TRANSLATE || boxShows(PanelMode.TRANSLATE)
 
     /**
      * Whether one of the Notes panel's fields has the keys: the editor, or the
@@ -5029,7 +5560,11 @@ data class KeyboardUiState(
 
     /** Whether the file manager's box has the keys; panel *and* box, as [clockTypingActive]. */
     val filesTypingActive: Boolean
-        get() = panel == PanelMode.FILES && filesText != null
+        get() = toolUp(PanelMode.FILES) && filesText != null
+
+    /** Whether the notes vault's box has the keys; panel *and* box, as [filesTypingActive]. */
+    val vaultTypingActive: Boolean
+        get() = panel == PanelMode.NOTES_VAULT && vaultText != null
 
     /** Whether the kaomoji tab's text box has the keys; panel *and* box, as [clockTypingActive]. */
     val kaomojiTypingActive: Boolean
@@ -5045,6 +5580,17 @@ data class KeyboardUiState(
     /** Whether the WM Pass tool's text box has the keys; panel *and* box, as [sendTypingActive]. */
     val wmPassTypingActive: Boolean
         get() = panel == PanelMode.WM_PASS && wmPassText != null
+
+    /** Whether the Browser tool's address bar, or a field of its page, has the keys: in the keyboard or in a box. */
+    val browserTypingActive: Boolean
+        get() = toolText.browser != null && toolUp(PanelMode.BROWSER)
+
+    /**
+     * No page is shown over an app's password field (#1783). On the tool's
+     * own screen the password box is the page's, and the app's is not there.
+     */
+    val browserShut: Boolean
+        get() = secureField && !(applet.onScreen && appletPanel == PanelMode.BROWSER)
 
     /**
      * Whether keystrokes belong to the clipboard panel's clip editor. Panel
@@ -5112,6 +5658,7 @@ data class KeyboardUiState(
      */
     fun panelFieldTarget(): CaptureTarget? = when {
         toolText.snippetAsk != null -> CaptureTarget.SNIPPET_ASK
+        toolText.clipWrite != null -> CaptureTarget.CLIP_WRITE
         typingTestActive -> CaptureTarget.TYPING_TEST
         aiCustomInputActive -> CaptureTarget.AI_CUSTOM
         aiChatComposing -> CaptureTarget.AI_CHAT
@@ -5140,8 +5687,9 @@ data class KeyboardUiState(
                 CaptureTarget.CLOCK_LABEL
             }
         todoTypingActive -> CaptureTarget.TODO_TEXT
-        galleryTypingActive -> CaptureTarget.GALLERY_TEXT
+        galleryTypingActive -> galleryText?.field?.captureTarget ?: CaptureTarget.GALLERY_TEXT
         filesTypingActive -> CaptureTarget.FILES_TEXT
+        vaultTypingActive -> CaptureTarget.VAULT_TEXT
         calendarTypingActive -> when (calendarText?.field) {
             com.wasimaster.wmkeyboard.ime.calendar.CalendarTextField.LOCATION -> CaptureTarget.CALENDAR_LOCATION
             com.wasimaster.wmkeyboard.ime.calendar.CalendarTextField.NOTES -> CaptureTarget.CALENDAR_NOTES
@@ -5161,8 +5709,10 @@ data class KeyboardUiState(
             }
         sendTypingActive -> (sendText?.field ?: com.wasimaster.wmkeyboard.ime.send.SendTextField.LINK).captureTarget
         wmPassTypingActive -> (wmPassText?.field ?: com.wasimaster.wmkeyboard.ime.wmpass.WmPassTextField.SEARCH).captureTarget
-        calcTypingActive -> CaptureTarget.CALC
+        browserTypingActive -> (toolText.browser?.field ?: com.wasimaster.wmkeyboard.ime.browser.BrowserTextField.ADDRESS).captureTarget
+        calcTypingActive -> if (toolText.calcSheet != null) CaptureTarget.CALC_SHEET else CaptureTarget.CALC
         converterTypingActive -> CaptureTarget.CONVERTER
+        panel == PanelMode.CURRENCY -> CaptureTarget.CURRENCY_SEARCH
         wordSpellActive -> CaptureTarget.WORD_SPELL
         clipEditActive -> CaptureTarget.CLIP_EDIT
         clipCombineActive -> when (clipCombine?.focused) {
@@ -5176,12 +5726,14 @@ data class KeyboardUiState(
             else -> CaptureTarget.KAOMOJI_SEARCH
         }
         emojiSearchActive -> CaptureTarget.EMOJI_SEARCH
+        panel == PanelMode.APP_LAUNCHER && launcherView.note != null -> CaptureTarget.LAUNCHER_NOTE
         panel == PanelMode.APP_LAUNCHER && launcherView.nameDraft != null -> CaptureTarget.LAUNCHER_FOLDER_NAME
         // Translate's text box is the media search box, in the keyboard or
         // in the floating box (#1155), as are web search's and Wikipedia's (#1265).
         mediaSearchActive && (panel.hasMediaSearch || boxSearchPanel?.let { toolUp(it) } == true) -> CaptureTarget.MEDIA_SEARCH
         dictionarySearchActive && !boxHolds(PanelMode.DICTIONARY) -> CaptureTarget.DICTIONARY_SEARCH
-        unicodeQuery != null && panel == PanelMode.SYMBOLS -> CaptureTarget.UNICODE_SEARCH
+        unicodeQuery != null && (panel == PanelMode.SYMBOLS || panel == PanelMode.CALCULATOR) ->
+            CaptureTarget.UNICODE_SEARCH
         clipboardSearchActive -> CaptureTarget.CLIPBOARD_SEARCH
         snippetSearchActive -> CaptureTarget.SNIPPET_SEARCH
         panel == PanelMode.TOOLBOX && toolboxView.nameDraft != null -> CaptureTarget.TOOLBOX_FOLDER_NAME
@@ -5204,6 +5756,10 @@ data class KeyboardUiState(
         CaptureTarget.PLUGIN -> "PLUGIN:${pluginFocusedInput}"
         // Three of Combine's boxes share the target; each keeps its own caret.
         CaptureTarget.CLIP_BASE -> "CLIP_BASE:${clipCombine?.focused}"
+        // Each line of the equation page is a field of its own, and so is a formula's name.
+        CaptureTarget.CALC_SHEET -> "CALC_SHEET:${toolText.calcSheet?.fieldId}"
+        // Every box of a page is a field of its own.
+        CaptureTarget.BROWSER_PAGE, CaptureTarget.BROWSER_PLAIN -> "${target.name}:${toolText.browser?.id}"
         else -> target.name
     }
 
@@ -5241,7 +5797,9 @@ data class KeyboardUiState(
             findReplace?.takeUnless { FindReplaceField.REPLACE in it.remembered }?.replacement.orEmpty()
         CaptureTarget.LEARN_EDIT -> learnFromText?.editText.orEmpty()
         CaptureTarget.CALC -> calcExpression
+        CaptureTarget.CALC_SHEET -> toolText.calcSheet?.text.orEmpty()
         CaptureTarget.CONVERTER -> converterValue
+        CaptureTarget.CURRENCY_SEARCH -> toolText.currencySearch?.text.orEmpty()
         CaptureTarget.WORD_SPELL -> wordSpell?.draft.orEmpty()
         CaptureTarget.EMOJI_SEARCH -> emojiQuery
         CaptureTarget.MEDIA_SEARCH -> mediaQuery
@@ -5254,6 +5812,7 @@ data class KeyboardUiState(
         CaptureTarget.CLIP_APPEND -> clipCombine?.append.orEmpty()
         CaptureTarget.SNIPPET_SEARCH -> snippetQuery
         CaptureTarget.SNIPPET_ASK -> toolText.snippetAsk?.text.orEmpty()
+        CaptureTarget.CLIP_WRITE -> toolText.clipWrite.orEmpty()
         CaptureTarget.NOTE_SEARCH -> notes.query
         CaptureTarget.NOTE_TITLE -> notes.editing?.titleDraft.orEmpty()
         CaptureTarget.NOTE_BODY -> notes.editing?.bodyDraft.orEmpty()
@@ -5263,16 +5822,21 @@ data class KeyboardUiState(
         CaptureTarget.HA_SEARCH, CaptureTarget.HA_ASSIST, CaptureTarget.HA_TEXT -> haText?.text.orEmpty()
         CaptureTarget.REPEAT_TEXT -> textRepeat.text
         CaptureTarget.REPEAT_SEPARATOR -> textRepeat.customSeparator
-        CaptureTarget.GALLERY_TEXT -> galleryText?.text.orEmpty()
+        CaptureTarget.GALLERY_TEXT, CaptureTarget.GALLERY_SEARCH -> galleryText?.text.orEmpty()
         CaptureTarget.FILES_TEXT -> filesText?.text.orEmpty()
+        CaptureTarget.VAULT_TEXT -> vaultText?.text.orEmpty()
         CaptureTarget.CALENDAR_TITLE, CaptureTarget.CALENDAR_LOCATION,
         CaptureTarget.CALENDAR_NOTES, CaptureTarget.CALENDAR_GUEST,
         -> calendarText?.text.orEmpty()
         CaptureTarget.SEND_PASSWORD, CaptureTarget.SEND_LINK, CaptureTarget.SEND_INSTANCE -> sendText?.text.orEmpty()
         CaptureTarget.WMPASS_SEARCH, CaptureTarget.WMPASS_TEXT -> wmPassText?.text.orEmpty()
+        CaptureTarget.BROWSER_URL, CaptureTarget.BROWSER_FIND, CaptureTarget.BROWSER_PAGE,
+        CaptureTarget.BROWSER_PLAIN, CaptureTarget.BROWSER_PROMPT,
+        -> toolText.browser?.text.orEmpty()
         CaptureTarget.TOOLBOX_SEARCH -> toolboxView.query
         CaptureTarget.TOOLBOX_FOLDER_NAME -> toolboxView.nameDraft.orEmpty()
         CaptureTarget.LAUNCHER_FOLDER_NAME -> launcherView.nameDraft.orEmpty()
+        CaptureTarget.LAUNCHER_NOTE -> launcherView.note?.text.orEmpty()
         CaptureTarget.KAOMOJI_SEARCH, CaptureTarget.KAOMOJI_FACE, CaptureTarget.KAOMOJI_TAG ->
             kaomojiText?.text.orEmpty()
     }
@@ -5331,8 +5895,16 @@ data class KeyboardUiState(
         val query = snippetQuery.trim()
         if (query.isNotEmpty()) {
             // Then what only search by meaning found, when it is on.
+            // What was typed first, then other forms of its words.
+            val found = com.wasimaster.wmkeyboard.core.text.StemMatch.literalFirst(
+                snippets,
+                literal = { it.matchesQuery(query) },
+                stemmed = com.wasimaster.wmkeyboard.core.engine.SearchStems.matcher(language.localeTag, query) {
+                    it.searchedText()
+                },
+            )
             return com.wasimaster.wmkeyboard.ime.semantic.MeaningHits.append(
-                snippets.filter { it.matchesQuery(query) },
+                found,
                 snippets,
                 meaning.snippets.forQuery(query),
             ) { it.id.toString() }
@@ -5343,6 +5915,13 @@ data class KeyboardUiState(
             else -> snippets.filter { it.folderId == 0L }
         }
     }
+}
+
+/** The snippet's label, text and triggers, for matching other forms of a query's words. */
+private fun Snippet.searchedText(): String = buildString {
+    append(label).append(' ').append(text)
+    trigger?.let { append(' ').append(it) }
+    for (alias in aliases) append(' ').append(alias)
 }
 
 /** Whether [query] appears in this snippet's label, its text, or any of its triggers. */
@@ -5467,7 +6046,7 @@ fun Key.glideAnchor(): Int? {
 fun Key.carriedGlideSpellings(): List<String> {
     if (action != KeyAction.Text || glideAnchor() != null) return emptyList()
     val out = ArrayList<String>(0)
-    for (spelling in listOfNotNull(shiftLabel, hint) + longPress) {
+    for (spelling in listOfNotNull(shiftTyped, hint) + longPress) {
         if (keySpelling(spelling) != null && spelling !in out) out.add(spelling)
     }
     return out
@@ -5611,6 +6190,16 @@ val com.wasimaster.wmkeyboard.ime.send.SendTextField.captureTarget: CaptureTarge
 val com.wasimaster.wmkeyboard.ime.wmpass.WmPassTextField.captureTarget: CaptureTarget
     get() = if (this == com.wasimaster.wmkeyboard.ime.wmpass.WmPassTextField.SEARCH) CaptureTarget.WMPASS_SEARCH else CaptureTarget.WMPASS_TEXT
 
+/** Which keyboard-owned buffer a box of the Browser tool is (#1783). */
+val com.wasimaster.wmkeyboard.ime.browser.BrowserTextField.captureTarget: CaptureTarget
+    get() = when (this) {
+        com.wasimaster.wmkeyboard.ime.browser.BrowserTextField.ADDRESS -> CaptureTarget.BROWSER_URL
+        com.wasimaster.wmkeyboard.ime.browser.BrowserTextField.FIND -> CaptureTarget.BROWSER_FIND
+        com.wasimaster.wmkeyboard.ime.browser.BrowserTextField.PAGE -> CaptureTarget.BROWSER_PAGE
+        com.wasimaster.wmkeyboard.ime.browser.BrowserTextField.PLAIN -> CaptureTarget.BROWSER_PLAIN
+        com.wasimaster.wmkeyboard.ime.browser.BrowserTextField.PROMPT -> CaptureTarget.BROWSER_PROMPT
+    }
+
 /** A task on the suggestion strip: its words, and which task the chip's buttons act on. */
 data class TodoDueChip(val id: Long, val text: String)
 
@@ -5637,8 +6226,8 @@ data class ToolTextEntries(
      */
     val ha: com.wasimaster.wmkeyboard.ime.homeassistant.HaTextEntry? = null,
     /**
-     * The gallery panel's text box while it has the keys: the caption, or a
-     * text layer in the editor. The rest of the panel's state is the controller's.
+     * The gallery panel's text box while it has the keys: the caption, a text
+     * layer in the editor, or a search. The rest of the panel's state is the controller's.
      */
     val gallery: com.wasimaster.wmkeyboard.ime.gallery.GalleryTextEntry? = null,
     /** The file manager's box while it has the keys. The rest of the panel's state is the controller's. */
@@ -5666,12 +6255,31 @@ data class ToolTextEntries(
      * (#1077). The rest of the tool's state is the controller's.
      */
     val wmPass: com.wasimaster.wmkeyboard.ime.wmpass.WmPassTextEntry? = null,
+    /** The notes vault's box while it has the keys: a new note's name, a note's text, a capture (#1211). */
+    val vault: com.wasimaster.wmkeyboard.ime.vault.VaultTextEntry? = null,
     /**
      * The fill-in row of a snippet that asks for `{ask:Name}` values as it
      * expands. Over every other field while it is up: the snippet is waiting
      * to go into the app's field, and only Enter or Cancel lets it.
      */
     val snippetAsk: SnippetAskEntry? = null,
+    /**
+     * A clip being written in the strip's place (#1339), from the floating
+     * button's Write a clip: empty while nothing is typed yet, null when the
+     * row is not up. The keys type here and nowhere else, so the app behind
+     * is never touched; Enter or the tick copies it as a new clip.
+     */
+    val clipWrite: String? = null,
+    /** The calculator's equation page while it is open (#1574): its lines, and which one the keys are on. */
+    val calcSheet: com.wasimaster.wmkeyboard.ime.calc.CalcSheetEntry? = null,
+    /**
+     * The Browser tool's box while it has the keys (#1783): the address bar,
+     * find in page, an answer, or the keyboard's copy of a field of the page.
+     * The rest of the tool's state is the controller's.
+     */
+    val browser: com.wasimaster.wmkeyboard.ime.browser.BrowserTextEntry? = null,
+    /** The currency converter's search while it is open. */
+    val currencySearch: CurrencySearchEntry? = null,
 )
 
 /** Relative ranking evidence, not a calibrated probability. Offset is in physical key widths. */
@@ -5689,3 +6297,14 @@ internal const val PinyinCorrectionPrefix = "@pinyin-slot:"
 internal const val EditGlideReading = "@glide:edit"
 
 internal const val UndoReadingSelection="@glide:undo-reading"
+/** A currency being searched for, for the "To" side of the pair when [forTo], else for "From". */
+data class CurrencySearchEntry(val forTo: Boolean, val text: String = "")
+
+/**
+ * A tab the emoji panel turns to, asked for by a tool rather than a tap on
+ * the tab: the Kaomoji tool opens the panel on [tab] (Telegram, 2026-12-20).
+ * [serial] goes up on every ask, so asking again while the panel shows
+ * another tab turns it back. The tab is shown while this is set, even where
+ * the setting that adds it is off.
+ */
+data class EmojiTabRequest(val tab: String, val serial: Int)

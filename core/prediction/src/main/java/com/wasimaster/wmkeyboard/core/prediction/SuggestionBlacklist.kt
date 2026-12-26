@@ -1,8 +1,8 @@
 package com.wasimaster.wmkeyboard.core.prediction
 
+import com.wasimaster.wmkeyboard.core.regex.GuardedPattern
 import com.wasimaster.wmkeyboard.core.regex.GuardedRegex
 import java.util.concurrent.ConcurrentHashMap
-import java.util.regex.Pattern
 
 /**
  * Pattern entries on the suggestion blacklist (gap list L8).
@@ -16,9 +16,12 @@ import java.util.regex.Pattern
  * that only knows words keep working unchanged.
  *
  * A pattern runs behind the same guards as a pattern snippet
- * ([GuardedRegex]): no backreferences, no quantified group with a quantified
- * body, and a step budget on every run. The editor refuses one that trips any
- * of those, that runs away on a probe, or that would hide every word.
+ * ([GuardedRegex]): no backreferences, no repeated group with a quantifier
+ * inside, and a step budget on every run, which holds on a phone too. The
+ * editor refuses one that trips any of those, that runs away on a probe, or
+ * that would hide every word. A restored backup can put a pattern on the list
+ * that the editor never saw, and [compiled] applies the same guards to it,
+ * apart from the probes. The budget is what stops one that runs away.
  */
 object BlacklistPatterns {
 
@@ -26,9 +29,9 @@ object BlacklistPatterns {
     const val MAX_PATTERN_LENGTH = 200
 
     /**
-     * Characters one run may read before it is judged runaway. A candidate is
-     * one word, so an honest pattern reads a few hundred; this leaves room for
-     * a pattern with several `.*` and still stops well inside a frame.
+     * Steps one run may take before it is judged runaway (see
+     * [GuardedPattern]). A candidate is one word, so an honest pattern takes a
+     * few hundred, several `.*` included.
      */
     const val MAX_STEPS = 10_000
 
@@ -40,7 +43,7 @@ object BlacklistPatterns {
         BACKREFERENCE,
         NESTED_QUANTIFIER,
 
-        /** It ran past [MAX_STEPS] on one of the [RUNAWAY_PROBES]. */
+        /** It is too big to run, or ran past [MAX_STEPS] on one of the [RUNAWAY_PROBES]. */
         RUNAWAY,
 
         /** It matches every one of [EVERYDAY_WORDS], so it would empty the strip. */
@@ -87,6 +90,7 @@ object BlacklistPatterns {
                 GuardedRegex.Fault.SYNTAX -> Fault.SYNTAX
                 GuardedRegex.Fault.BACKREFERENCE -> Fault.BACKREFERENCE
                 GuardedRegex.Fault.NESTED_QUANTIFIER -> Fault.NESTED_QUANTIFIER
+                GuardedRegex.Fault.TOO_COMPLEX -> Fault.RUNAWAY
             }
             return Problem(fault, error.description)
         }
@@ -106,18 +110,17 @@ object BlacklistPatterns {
      * process: the list is pushed to the engine on every settings change and
      * language switch, and none of those should recompile anything.
      */
-    fun compiled(entry: String): Pattern? {
+    fun compiled(entry: String): GuardedPattern? {
         if (!isPattern(entry)) return null
         cache[entry]?.let { return it.pattern }
-        val body = bodyOf(entry)
-        val pattern = if (GuardedRegex.check(body, MAX_PATTERN_LENGTH) == null) GuardedRegex.compile(body) else null
+        val pattern = GuardedRegex.compileOrNull(bodyOf(entry), MAX_PATTERN_LENGTH)
         if (cache.size >= MAX_CACHED) cache.clear()
         cache[entry] = Compiled(pattern)
         return pattern
     }
 
     /** One cache slot; a refused pattern is remembered as null so it is not screened twice. */
-    private class Compiled(val pattern: Pattern?)
+    private class Compiled(val pattern: GuardedPattern?)
 
     private val cache = ConcurrentHashMap<String, Compiled>()
 
@@ -125,7 +128,7 @@ object BlacklistPatterns {
     private const val MAX_CACHED = 1_024
 
     /**
-     * Inputs that make a backtracking pattern show itself: one letter many
+     * Inputs that give a pattern the most ways to go wrong: one letter many
      * times over, the same with a stray mark at the end, and two letters
      * alternating. A word-length run is all the engine ever hands in.
      */
@@ -142,6 +145,43 @@ object BlacklistPatterns {
 }
 
 /**
+ * Word entries read by the spelling they stand for ([WordKey]).
+ *
+ * Some letters have two spellings that look the same: the Bengali and Hindi
+ * letters with a dot under them are one character from a layout and two in a
+ * word list. A word typed into the editor went on the list in one spelling,
+ * came off the word lists in the other, and was suggested and glided as if it
+ * had never been blocked (#1669).
+ */
+object BlacklistWords {
+
+    /** The combining grave accent: below it nothing has a second spelling, as in [WordKey]. */
+    private const val FIRST_COMPOSING = '\u0300'
+
+    /** Whether [word] could be spelled another way that looks the same. */
+    internal fun composes(word: String): Boolean = word.any { it >= FIRST_COMPOSING }
+
+    /** Whether [entries] holds [lower] (already lowercased) as a word. Patterns aren't asked. */
+    fun holds(entries: Set<String>, lower: String): Boolean {
+        if (lower in entries) return true
+        if (entries.isEmpty() || !composes(lower)) return false
+        val key = WordKey.of(lower)
+        return entries.any { isSame(it, key) }
+    }
+
+    /** [entries] without [lower] (already lowercased), in either spelling. A pattern goes only when it is [lower] itself. */
+    fun without(entries: Set<String>, lower: String): Set<String> {
+        val rest = entries - lower
+        if (!composes(lower) || BlacklistPatterns.isPattern(lower)) return rest
+        val key = WordKey.of(lower)
+        return rest.filterNotTo(LinkedHashSet()) { isSame(it, key) }
+    }
+
+    private fun isSame(entry: String, key: String): Boolean =
+        composes(entry) && !BlacklistPatterns.isPattern(entry) && WordKey.of(entry) == key
+}
+
+/**
  * The blacklist one list (global, or global plus one language's) reads as:
  * the plain words in a hash set, the patterns compiled once.
  *
@@ -150,8 +190,13 @@ object BlacklistPatterns {
  */
 class BlacklistMatcher private constructor(
     private val words: Set<String>,
-    private val patterns: Array<Pattern>,
+    private val patterns: Array<GuardedPattern>,
 ) {
+    /** The keys of the words that have two spellings ([BlacklistWords]); empty for a list in plain Latin letters. */
+    private val keys: Set<String> = words
+        .filter { BlacklistWords.composes(it) && !BlacklistPatterns.isPattern(it) }
+        .mapTo(HashSet()) { WordKey.of(it) }
+
     /** Patterns that ran away on a real word; skipped from then on rather than retried per keystroke. */
     private val stopped = BooleanArray(patterns.size)
 
@@ -160,7 +205,7 @@ class BlacklistMatcher private constructor(
 
     /** True when [lower] (already lowercased) is on the list, exactly or by a pattern. */
     fun matches(lower: String): Boolean {
-        if (lower in words) return true
+        if (lower in words || keys.isNotEmpty() && WordKey.of(lower) in keys) return true
         return patterns.isNotEmpty() && matchesPattern(lower)
     }
 
@@ -183,7 +228,7 @@ class BlacklistMatcher private constructor(
 
         /**
          * The matcher for [entries]. With no pattern among them it holds
-         * [entries] itself, so nothing is copied.
+         * [entries] itself, so only the words with two spellings are copied.
          */
         fun of(entries: Set<String>): BlacklistMatcher {
             if (entries.isEmpty()) return NONE

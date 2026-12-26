@@ -22,10 +22,15 @@ class DeleteSwipeCallbacks(
      * Delete one unit right now, with no preview: a word when [byWord],
      * otherwise one character, taken after the cursor when [forward] and
      * before it when not. The path used when the preview is turned off, the
-     * fallback when the editor cannot hold a selection, and what one tick of a
-     * word-clearing hold does.
+     * fallback when the editor cannot hold a selection.
      */
     val onDeleteUnit: (byWord: Boolean, forward: Boolean) -> Unit = { _, _ -> },
+    /**
+     * One tick of a held delete key that clears words: a word at the user's
+     * word stops, which inside a web address are kept too, since a tick on a
+     * timer that took the address whole emptied a browser's bar at once (#1296).
+     */
+    val onHoldWord: (forward: Boolean) -> Unit = { _ -> },
     /**
      * Select the [units] units past where the swipe started, so the user sees
      * what is about to go. Shrinking the number gives text back, and 0 puts
@@ -53,9 +58,40 @@ class DeleteSwipeCallbacks(
     val onSelectLines: (lines: Int, forward: Boolean) -> Int = { _, _ -> -1 },
     /** The finger lifted with a preview up: delete what it selected. */
     val onCommit: () -> Unit = {},
+    /**
+     * The finger lifted from a swipe that only selects (**Swipe selects
+     * instead of deleting**): end the swipe and leave its selection in the
+     * field, for Backspace to delete or a letter to replace.
+     */
+    val onKeep: () -> Unit = {},
     /** The gesture ended with nothing selected: drop the preview, delete nothing. */
     val onCancel: () -> Unit = {},
-)
+    /**
+     * Asked as backspace goes down, with Shift + Backspace on (#1524): true
+     * when a shift the user put up turns this press into a forward delete,
+     * and that shift is then spent on it. False leaves the press a backspace.
+     */
+    val onShiftForward: () -> Boolean = { false },
+    /**
+     * One step of a one-finger swipe left across the letters (#1822): deletes
+     * a word when [byWord], otherwise one character, and holds on to it. False
+     * when there was nothing in front of the cursor to take.
+     */
+    val onLetterDelete: (byWord: Boolean) -> Boolean = { _ -> false },
+    /**
+     * One step of that swipe going right: puts back the last piece
+     * [onLetterDelete] took. False when there is none, or the text has changed
+     * since.
+     */
+    val onLetterRestore: () -> Boolean = { false },
+) {
+    /**
+     * The Shift key a finger is holding down, if one is (#367). Kept here, where
+     * the grid's chord loop and the delete key both reach it: backspace pressed
+     * under it goes forward for as long as both are held (#1804).
+     */
+    internal val heldShift = ShiftHold()
+}
 
 /**
  * Which way a delete-line key goes (#1162): true forward, false back, null

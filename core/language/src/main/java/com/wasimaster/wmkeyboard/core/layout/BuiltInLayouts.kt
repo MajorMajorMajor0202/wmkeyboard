@@ -1,6 +1,7 @@
 package com.wasimaster.wmkeyboard.core.layout
 
 import com.wasimaster.wmkeyboard.core.script.ComposerType
+import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 
 /**
  * The layouts that ship with the keyboard.
@@ -63,10 +64,29 @@ object BuiltInLayouts {
     const val TELUGU_PHONETIC_ID = "builtin_telugu_phonetic"
     const val KANNADA_PHONETIC_ID = "builtin_kannada_phonetic"
     const val MALAYALAM_PHONETIC_ID = "builtin_malayalam_phonetic"
+    const val NEPALI_PHONETIC_ID = "builtin_nepali_phonetic"
+    const val SANSKRIT_PHONETIC_ID = "builtin_sanskrit_phonetic"
     const val PERSIAN_PHONETIC_ID = "builtin_persian_phonetic"
     const val ARABIC_PHONETIC_ID = "builtin_arabic_phonetic"
     const val GREEK_PHONETIC_ID = "builtin_greek_phonetic"
     const val TIBETAN_WYLIE_ID = "builtin_tibetan_wylie"
+
+    // The jquery.ime methods that ship; see [scheme].
+    const val AS_TRANSLITERATION_ID = "builtin_jq_as_transliteration"
+    const val GU_TRANSLITERATION_ID = "builtin_jq_gu_transliteration"
+    const val HI_TRANSLITERATION_ID = "builtin_jq_hi_transliteration"
+    const val KN_TRANSLITERATION_ID = "builtin_jq_kn_transliteration"
+    const val ML_TRANSLITERATION_ID = "builtin_jq_ml_transliteration"
+    const val ML_SWANALEKHA_ID = "builtin_jq_ml_swanalekha"
+    const val MR_TRANSLITERATION_ID = "builtin_jq_mr_transliteration"
+    const val NE_TRANSLITERATION_ID = "builtin_jq_ne_transliteration"
+    const val OR_TRANSLITERATION_ID = "builtin_jq_or_transliteration"
+    const val OR_LEKHANI_ID = "builtin_jq_or_lekhani"
+    const val PA_TRANSLITERATION_ID = "builtin_jq_pa_transliteration"
+    const val SA_TRANSLITERATION_ID = "builtin_jq_sa_transliteration"
+    const val SI_SINGLISH_ID = "builtin_jq_si_singlish"
+    const val TA_TRANSLITERATION_ID = "builtin_jq_ta_transliteration"
+    const val TE_TRANSLITERATION_ID = "builtin_jq_te_transliteration"
     const val T9_ID = "builtin_t9"
     const val COMPACT_ID = "builtin_compact"
     const val COMPACT_PINYIN_ID = "builtin_compact_pinyin"
@@ -112,15 +132,18 @@ object BuiltInLayouts {
 
     /**
      * Dvorak: the simplified layout with vowels on the left home row. Follows
-     * the standard Dvorak keymap adapted to the 10-column phone grid: ' , .
-     * start the top row (with " < > on shift, ANSI style) and the desktop ; key's
-     * spot is dropped — ; lives on long-press instead.
+     * the standard Dvorak keymap adapted to the 10-column phone grid the way
+     * Gboard does (#1692): ' , . start the top row (with " < > on shift, ANSI
+     * style), the desktop ; key's spot is dropped (; lives on long-press), and
+     * Q and Z move to the bottom row beside the 🌐 key and the spacebar.
      */
     val DVORAK = LayoutSpec(
         id = DVORAK_ID,
         name = "Dvorak",
         langId = "en",
-        layers = mapOf(LayoutLayer.LETTERS.key to LayerSpec(dvorakRows)),
+        // Laid out by hand: Q and Z sit in the bottom row, where a preset
+        // would read them as the comma and full stop.
+        layers = mapOf(LayoutLayer.LETTERS.key to LayerSpec(dvorakRows, bottomRowAsLaidOut = true)),
     )
 
     /**
@@ -446,10 +469,49 @@ object BuiltInLayouts {
     val TELUGU_PHONETIC = phonetic(TELUGU_PHONETIC_ID, "Telugu phonetic", "te")
     val KANNADA_PHONETIC = phonetic(KANNADA_PHONETIC_ID, "Kannada phonetic", "kn")
     val MALAYALAM_PHONETIC = phonetic(MALAYALAM_PHONETIC_ID, "Malayalam phonetic", "ml")
+
+    /** Nepali the way a chat spells it, "k xa" → के छ, "vayo" → भयो (issue #1340). */
+    val NEPALI_PHONETIC = phonetic(NEPALI_PHONETIC_ID, "Nepali phonetic", "ne")
+
+    /** Sanskrit in ITRANS or Harvard-Kyoto letters, "kRShNa" → कृष्ण. */
+    val SANSKRIT_PHONETIC = phonetic(SANSKRIT_PHONETIC_ID, "Sanskrit phonetic", "sa")
     val PERSIAN_PHONETIC = phonetic(PERSIAN_PHONETIC_ID, "Persian phonetic", "fa")
     val ARABIC_PHONETIC = phonetic(ARABIC_PHONETIC_ID, "Arabic phonetic", "ar")
     val GREEK_PHONETIC = phonetic(GREEK_PHONETIC_ID, "Greeklish", "el")
     val TIBETAN_WYLIE = phonetic(TIBETAN_WYLIE_ID, "Wylie", "bo")
+
+    /**
+     * An exact transliteration scheme on the QWERTY grid: a jquery.ime method
+     * that ships with the app, bound by its id ([InputMethodBinding] `jq:`
+     * plus the method's own id, read from `assets/input_methods/jquery/`).
+     * These are the schemes Wikipedia's editors type in, and the ones Indic
+     * Keyboard offers as its transliteration layouts: every key does one
+     * fixed thing, so a user who learned Mozhi or Lekhani types it here
+     * unchanged. The phonetic layouts above guess at chat spelling instead.
+     */
+    private fun scheme(id: String, method: String, name: String, langId: String) = LayoutSpec(
+        id = id,
+        name = name,
+        langId = langId,
+        layers = mapOf(LayoutLayer.LETTERS.key to LayerSpec(qwertyRows)),
+        inputMethod = InputMethodBinding("jq:$method", InputMethodKind.REGEX),
+    )
+
+    val AS_TRANSLITERATION = scheme(AS_TRANSLITERATION_ID, "as-transliteration", "Assamese transliteration", "as")
+    val GU_TRANSLITERATION = scheme(GU_TRANSLITERATION_ID, "gu-transliteration", "Gujarati transliteration", "gu")
+    val HI_TRANSLITERATION = scheme(HI_TRANSLITERATION_ID, "hi-transliteration", "Hindi transliteration", "hi")
+    val KN_TRANSLITERATION = scheme(KN_TRANSLITERATION_ID, "kn-transliteration", "Kannada transliteration", "kn")
+    val ML_TRANSLITERATION = scheme(ML_TRANSLITERATION_ID, "ml-transliteration", "Mozhi", "ml")
+    val ML_SWANALEKHA = scheme(ML_SWANALEKHA_ID, "ml-swanalekha", "Swanalekha", "ml")
+    val MR_TRANSLITERATION = scheme(MR_TRANSLITERATION_ID, "mr-transliteration", "Marathi transliteration", "mr")
+    val NE_TRANSLITERATION = scheme(NE_TRANSLITERATION_ID, "ne-transliteration", "Nepali transliteration", "ne")
+    val OR_TRANSLITERATION = scheme(OR_TRANSLITERATION_ID, "or-transliteration", "Odia transliteration", "or")
+    val OR_LEKHANI = scheme(OR_LEKHANI_ID, "or-lekhani", "Lekhani", "or")
+    val PA_TRANSLITERATION = scheme(PA_TRANSLITERATION_ID, "pa-transliteration", "Punjabi transliteration", "pa")
+    val SA_TRANSLITERATION = scheme(SA_TRANSLITERATION_ID, "sa-transliteration", "Sanskrit transliteration", "sa")
+    val SI_SINGLISH = scheme(SI_SINGLISH_ID, "si-singlish", "Singlish", "si")
+    val TA_TRANSLITERATION = scheme(TA_TRANSLITERATION_ID, "ta-transliteration", "Tamil transliteration", "ta")
+    val TE_TRANSLITERATION = scheme(TE_TRANSLITERATION_ID, "te-transliteration", "Telugu transliteration", "te")
 
     /**
      * T9: the phone keypad, three or four letters to a key, decoded by the
@@ -554,8 +616,28 @@ object BuiltInLayouts {
         FRENCH, GERMAN, SPANISH, KOREAN, RUSSIAN, ARABIC, GREEK, HEBREW, HINDI, HINDI_PHONETIC,
         URDU_PHONETIC, MARATHI_PHONETIC, GUJARATI_PHONETIC, PUNJABI_PHONETIC, ODIA_PHONETIC,
         ASSAMESE_PHONETIC, TAMIL_PHONETIC, TELUGU_PHONETIC, KANNADA_PHONETIC, MALAYALAM_PHONETIC,
-        PERSIAN_PHONETIC, ARABIC_PHONETIC, GREEK_PHONETIC, TIBETAN_WYLIE, T9, COMPACT, COMPACT_PINYIN, PINYIN_13,
-    )
+        NEPALI_PHONETIC, SANSKRIT_PHONETIC, PERSIAN_PHONETIC, ARABIC_PHONETIC, GREEK_PHONETIC, TIBETAN_WYLIE, T9, COMPACT, COMPACT_PINYIN, PINYIN_13,
+    ) + schemes
+
+    /** The shipped jquery.ime schemes ([scheme]), in language order. */
+    val schemes: List<LayoutSpec>
+        get() = listOf(
+            AS_TRANSLITERATION,
+            GU_TRANSLITERATION,
+            HI_TRANSLITERATION,
+            KN_TRANSLITERATION,
+            ML_TRANSLITERATION,
+            ML_SWANALEKHA,
+            MR_TRANSLITERATION,
+            NE_TRANSLITERATION,
+            OR_TRANSLITERATION,
+            OR_LEKHANI,
+            PA_TRANSLITERATION,
+            SA_TRANSLITERATION,
+            SI_SINGLISH,
+            TA_TRANSLITERATION,
+            TE_TRANSLITERATION,
+        )
 
     fun byId(id: String): LayoutSpec? = all.firstOrNull { it.id == id }
 
@@ -755,13 +837,17 @@ private val qwertyLeadingHolds: Map<String, String> = qwertyRows.flatten()
  * nothing else, so their corners showed no hint and a hold on q gave no 1,
  * where QWERTY's own keys do (Indonesian, reported in the Telegram group). A
  * key's own alternates follow the borrowed one, and the keys in [keep] (a
- * popup the user wrote) are left as they are.
+ * popup the user wrote) are left as they are. A popup a key keeps to itself
+ * ([Key.holdAsLaidOut]) may have had its digit borrowed when the layout editor
+ * wrote it down, so it does not count as the layout having digits of its own.
  */
 fun KeyboardLayout.withQwertyHolds(keep: Set<Key> = emptySet()): KeyboardLayout {
     val top = rows.firstOrNull()?.filter { it.action == KeyAction.Text }?.map { it.output ?: it.label }
         ?: return this
     if (top.take(QWERTY_SHAPE.size) != QWERTY_SHAPE) return this
-    val hasDigitHolds = rows.any { row -> row.any { key -> key.longPress.any { it.length == 1 && it[0].isDigit() } } }
+    val hasDigitHolds = rows.any { row ->
+        row.any { key -> !key.holdAsLaidOut && key.longPress.any { it.length == 1 && it[0].isDigit() } }
+    }
     if (hasDigitHolds) return this
     return copy(
         rows = rows.map { row ->
@@ -938,15 +1024,24 @@ private val spanishRows = listOf(
     bottomRow(),
 )
 
-private val dvorakRows = listOf(
+// Gboard's Dvorak (#1692): ' , . open the top row, so the bottom row carries no
+// second comma and full stop; Q and Z take their seats on either side of the
+// spacebar instead, leaving a seven-letter shift row like QWERTY's. The top
+// row holds 1-0 for when the number row is off and Gboard's symbols behind them
+// for when it is on (the digits go then, see TopRowHolds.AUTO).
+private val dvorakRows = dvorakGrid()
+
+// Built in a function of its own so its keys stay out of this file's class
+// initializer, which sits at its dex budget.
+private fun dvorakGrid() = listOf(
     listOf(
-        Key("'", shiftLabel = "\"", longPress = listOf("1", "‘", "’")),
-        Key(",", shiftLabel = "<", longPress = listOf("2")),
-        Key(".", shiftLabel = ">", longPress = listOf("3", "…")),
-        Key("p", longPress = listOf("4")), Key("y", longPress = listOf("5")),
-        Key("f", longPress = listOf("6")), Key("g", longPress = listOf("7")),
-        Key("c", longPress = listOf("8", "ç", "ć")),
-        Key("r", longPress = listOf("9")), Key("l", longPress = listOf("0")),
+        Key("'", shiftLabel = "\"", longPress = listOf("1", "%", "‘", "’")),
+        Key(",", shiftLabel = "<", longPress = listOf("2", "\\")),
+        Key(".", shiftLabel = ">", longPress = listOf("3", "|", "…")),
+        Key("p", longPress = listOf("4", "=")), Key("y", longPress = listOf("5", "[")),
+        Key("f", longPress = listOf("6", "]")), Key("g", longPress = listOf("7", "<")),
+        Key("c", longPress = listOf("8", ">", "ç", "ć")),
+        Key("r", longPress = listOf("9", "{")), Key("l", longPress = listOf("0", "}")),
     ),
     listOf(
         Key("a", longPress = listOf("@", "à", "á", "â", "ä", "å")),
@@ -959,15 +1054,33 @@ private val dvorakRows = listOf(
         Key("s", longPress = listOf("/", "ß", "ś")),
     ),
     listOf(
-        Key("⇧", action = KeyAction.Shift),
-        Key("q", longPress = listOf("*")), Key("j", longPress = listOf("\"")),
-        Key("k", longPress = listOf("'")), Key("x", longPress = listOf(":")),
-        Key("b", longPress = listOf(";")), Key("m", longPress = listOf("!")),
-        Key("w", longPress = listOf("?")), Key("v", longPress = listOf("=")),
-        Key("z", longPress = listOf("%", "ż", "ź")),
-        Key("⌫", action = KeyAction.Delete),
+        Key("⇧", action = KeyAction.Shift, width = 1.5f),
+        Key("j", longPress = listOf("*")), Key("k", longPress = listOf("\"")),
+        Key("x", longPress = listOf("'")), Key("b", longPress = listOf(":")),
+        Key("m", longPress = listOf(";")), Key("w", longPress = listOf("!")),
+        Key("v", longPress = listOf("?")),
+        Key("⌫", action = KeyAction.Delete, width = 1.5f),
     ),
-    bottomRow(),
+    listOf(
+        Key("?123", action = KeyAction.Symbols, width = 1.5f),
+        // The 🌐 key stays in the second seat, where every other layout's
+        // letters and its own ?123 page have it, so switching to and from
+        // Dvorak does not move it (#1764); Q takes the seat after it.
+        Key("🌐", action = KeyAction.LanguageSwitch),
+        Key("q", actionAlternates = listOf(KeyAlternate(KeyAction.Tool(ToolbarTool.SETTINGS)))),
+        Key(" ", action = KeyAction.Space, width = 4f),
+        // The full stop's punctuation, which the bottom row no longer has a
+        // full stop to hold, in Gboard's order.
+        Key(
+            "z",
+            longPress = listOf(
+                ",", "?", "!", "#", ")", "(", "/", ";", "'",
+                "@", ":", "-", "\"", "+", "%", "&", "ż", "ź",
+            ),
+            alternateColumns = 9,
+        ),
+        Key("⏎", action = KeyAction.Enter, width = 1.5f),
+    ),
 )
 
 // Colemak: Z X C V stay put; top row drops the desktop ; key so all 26 letters
@@ -1319,24 +1432,35 @@ private val hebrewRows = listOf(
 // phone grid: vowel signs (मात्रा) and consonants on the base plane, independent
 // vowels and aspirates on shift — the arrangement InScript typists know. Rare
 // desktop-number-row items move to long-press (ञ on ज, the nukta forms on ड).
+// A vowel key holds more signs, and more whole vowels with Shift on, so a hold
+// offers the same kind of letter the tap would type (Telegram).
 // The Indic-cluster composer deletes a full consonant+sign cluster per delete.
 private val hindiRows = listOf(
     listOf(
-        Key("ौ", shiftLabel = "औ"), Key("ै", shiftLabel = "ऐ"), Key("ा", shiftLabel = "आ"),
-        Key("ी", shiftLabel = "ई"), Key("ू", shiftLabel = "ऊ"), Key("ब", shiftLabel = "भ"),
+        Key("ौ", shiftLabel = "औ", longPress = listOf("ॉ"), shiftLongPress = listOf("ऑ")),
+        Key("ै", shiftLabel = "ऐ", longPress = listOf("ॅ"), shiftLongPress = listOf("ऍ", "ॲ")),
+        Key("ा", shiftLabel = "आ", longPress = listOf("ॉ"), shiftLongPress = listOf("ऑ")),
+        Key("ी", shiftLabel = "ई", longPress = listOf("ॣ"), shiftLongPress = listOf("ॡ")),
+        Key("ू", shiftLabel = "ऊ", longPress = listOf("ॄ"), shiftLongPress = listOf("ॠ")),
+        Key("ब", shiftLabel = "भ"),
         Key("ह", shiftLabel = "ङ"), Key("ग", shiftLabel = "घ"), Key("द", shiftLabel = "ध"),
         Key("ज", shiftLabel = "झ", longPress = listOf("ञ")),
         Key("ड", shiftLabel = "ढ", longPress = listOf("ड़", "ढ़", "़")),
     ),
     listOf(
-        Key("ो", shiftLabel = "ओ"), Key("े", shiftLabel = "ए"), Key("्", shiftLabel = "अ"),
-        Key("ि", shiftLabel = "इ"), Key("ु", shiftLabel = "उ"), Key("प", shiftLabel = "फ"),
+        Key("ो", shiftLabel = "ओ", longPress = listOf("ॊ", "ॉ"), shiftLongPress = listOf("ऒ", "ऑ")),
+        Key("े", shiftLabel = "ए", longPress = listOf("ॅ", "ॆ"), shiftLongPress = listOf("ऍ", "ऎ", "ॲ")),
+        Key("्", shiftLabel = "अ", longPress = listOf("़"), shiftLongPress = listOf("ॲ", "ऽ")),
+        Key("ि", shiftLabel = "इ", longPress = listOf("ॢ"), shiftLongPress = listOf("ऌ")),
+        Key("ु", shiftLabel = "उ", longPress = listOf("ृ"), shiftLongPress = listOf("ऋ")),
+        Key("प", shiftLabel = "फ"),
         Key("र", shiftLabel = "ऱ"), Key("क", shiftLabel = "ख"), Key("त", shiftLabel = "थ"),
         Key("च", shiftLabel = "छ"), Key("ट", shiftLabel = "ठ"),
     ),
     listOf(
         Key("⇧", action = KeyAction.Shift, width = 1.2f),
-        Key("ृ", shiftLabel = "ऋ"), Key("ं", shiftLabel = "ँ", longPress = listOf("ः", "ॐ")),
+        Key("ृ", shiftLabel = "ऋ", longPress = listOf("ॄ"), shiftLongPress = listOf("ॠ", "ऌ")),
+        Key("ं", shiftLabel = "ँ", longPress = listOf("ः", "ॐ")),
         Key("म", shiftLabel = "ण"), Key("न", shiftLabel = "ऩ"), Key("व"),
         Key("ल", shiftLabel = "ळ"), Key("स", shiftLabel = "श"), Key("ष"), Key("य"),
         Key("⌫", action = KeyAction.Delete, width = 1.3f),
@@ -1414,7 +1538,10 @@ private val symbolsShiftedRows = listOf(
     listOf(
         Key("৳"), Key("€"), Key("£", longPress = listOf("₺")), Key("¥"), Key("₹"),
         Key("^", longPress = listOf("↑", "↓", "←", "→")), Key("°", longPress = listOf("′", "″")),
-        Key("{"), Key("}"), Key("\\"),
+        // The key that opens this page is labelled =\<, so < and > are on it
+        // (#1560), not only at the end of the first page's ( and ) holds.
+        // { and } stay a hold away on [ and ] below, and on ( and ).
+        Key("<", longPress = listOf("≤")), Key(">", longPress = listOf("≥")), Key("\\"),
         // Dead-key accents: tap one, then a letter, and the pair fuses (´ then
         // e → é). The label shows the accent on a dotted circle; the output is
         // the bare combining mark, which is what marks a key as a dead key.

@@ -2,6 +2,7 @@ package com.wasimaster.wmkeyboard.core.settings
 
 import com.wasimaster.wmkeyboard.core.theme.PhotoAttribution
 import com.wasimaster.wmkeyboard.core.theme.ThemeSpec
+import com.wasimaster.wmkeyboard.core.theme.pictureOnKeys
 import com.wasimaster.wmkeyboard.core.theme.reseeded
 import com.wasimaster.wmkeyboard.core.theme.alphaFraction
 import com.wasimaster.wmkeyboard.core.theme.withAlphaFraction
@@ -153,10 +154,36 @@ fun ThemeSpec.withRotation(state: RotationState?, settings: PhotoBackgroundSetti
         // and would otherwise throw the scrim away.
         next = next.reseeded(state.seedColor, next.dark)
     }
-    if (settings.readabilityGuard && state.scrimAlpha >= 0f) {
+    // With the picture on the keys there is none under the board to tint: its
+    // colour is the gaps', and lowering it showed the app between the keys.
+    if (settings.readabilityGuard && state.scrimAlpha >= 0f && !pictureOnKeys) {
         next = next.copy(boardBackground = next.boardBackground.withAlphaFraction(state.scrimAlpha))
     }
     return next
+}
+
+/**
+ * The family as its file should hold it: a look with no background of its own
+ * that the rotation is showing a photo on takes that photo along. Without it
+ * the file had the colours and no picture, and the theme came out plain on the
+ * other phone (#1825). A look with a picture of its own keeps that one, since
+ * that is what the user gave it. [fileExists] says whether a path can be read.
+ */
+fun ThemeSpec.withPhotoOnShow(
+    states: Map<String, RotationState>,
+    settings: PhotoBackgroundSettings,
+    activeThemeId: String,
+    fileExists: (String) -> Boolean,
+): ThemeSpec {
+    fun one(look: ThemeSpec): ThemeSpec {
+        if (look.backgroundImage?.let(fileExists) == true || !settings.rotates(look.id, activeThemeId)) return look
+        val state = states[look.id]?.takeIf { it.imagePath?.let(fileExists) == true } ?: return look
+        return look.withRotation(state, settings).copy(
+            backgroundImageLandscape = look.backgroundImageLandscape,
+            backgroundPhotoLandscape = look.backgroundPhotoLandscape,
+        )
+    }
+    return one(this).copy(variants = variants.map(::one))
 }
 
 /**

@@ -43,12 +43,12 @@ fn the_host_api_is_exactly_section_1() {
 #[test]
 fn the_pymini_modules_and_builtins_are_all_there() {
     let modules: &[(&str, &[&str])] = &[
-        ("math", &["sqrt", "floor", "ceil", "trunc", "fabs", "pow", "exp", "log", "log2", "log10", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "degrees", "radians", "hypot", "gcd", "lcm", "factorial", "isnan", "isinf", "isfinite", "copysign", "fmod", "comb", "prod", "pi", "e", "tau", "inf", "nan"]),
-        ("random", &["random", "randint", "randrange", "choice", "choices", "shuffle", "sample", "uniform", "seed"]),
-        ("time", &["time", "monotonic", "parts", "format"]),
-        ("json", &["dumps", "loads"]),
-        ("re", &["search", "match", "fullmatch", "findall", "finditer", "sub", "subn", "split", "escape", "I", "IGNORECASE", "M", "MULTILINE", "S", "DOTALL"]),
-        ("sys", &["version"]),
+        ("math", &["sqrt", "floor", "ceil", "trunc", "fabs", "pow", "exp", "log", "log2", "log10", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "degrees", "radians", "hypot", "gcd", "lcm", "factorial", "isnan", "isinf", "isfinite", "copysign", "fmod", "comb", "prod", "isclose", "isqrt", "perm", "fsum", "dist", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "log1p", "expm1", "modf", "cbrt", "exp2", "remainder", "ldexp", "frexp", "erf", "erfc", "gamma", "lgamma", "nextafter", "ulp", "fma", "sumprod", "pi", "e", "tau", "inf", "nan"]),
+        ("random", &["random", "randint", "randrange", "choice", "choices", "shuffle", "sample", "uniform", "seed", "getrandbits", "randbytes", "getstate", "setstate", "triangular", "gauss", "normalvariate", "lognormvariate", "expovariate", "vonmisesvariate", "gammavariate", "betavariate", "paretovariate", "weibullvariate", "binomialvariate", "Random", "SystemRandom"]),
+        ("time", &["time", "monotonic", "parts", "format", "sleep", "time_ns", "monotonic_ns", "perf_counter", "perf_counter_ns", "process_time", "process_time_ns", "thread_time", "thread_time_ns", "struct_time", "gmtime", "localtime", "mktime", "strftime", "strptime", "asctime", "ctime", "timezone", "altzone", "daylight", "tzname"]),
+        ("json", &["dumps", "loads", "dump", "load", "JSONEncoder", "JSONDecoder", "JSONDecodeError"]),
+        ("re", &["search", "match", "fullmatch", "findall", "finditer", "sub", "subn", "split", "escape", "compile", "I", "IGNORECASE", "M", "MULTILINE", "S", "DOTALL", "X", "VERBOSE", "A", "ASCII", "U", "UNICODE", "NOFLAG", "Pattern", "Match", "error", "Scanner"]),
+        ("sys", &["version", "version_info", "hexversion", "maxsize", "maxunicode", "byteorder", "platform", "executable", "argv", "path", "modules", "stdout", "stderr", "stdin", "getrecursionlimit", "setrecursionlimit", "exit", "intern", "getdefaultencoding", "getfilesystemencoding", "exc_info", "meta_path", "path_hooks", "path_importer_cache", "prefix", "base_prefix", "exec_prefix", "base_exec_prefix", "flags", "implementation", "float_info", "int_info", "hash_info", "getsizeof", "warnoptions", "stdlib_module_names", "builtin_module_names", "getfilesystemencodeerrors", "exception", "excepthook"]),
     ];
     for (module, names) in modules {
         let mut found: Vec<&str> = api::model().children(module).iter().map(|e| e.name()).collect();
@@ -57,10 +57,10 @@ fn the_pymini_modules_and_builtins_are_all_there() {
         want.sort();
         assert_eq!(found, want, "{module}");
     }
-    for b in ["len", "str", "repr", "print", "int", "float", "bool", "abs", "round", "min", "max", "sum", "range", "sorted", "reversed", "list", "dict", "set", "tuple", "enumerate", "zip", "ord", "chr", "any", "all", "type", "map", "filter", "divmod", "pow", "hex", "bin", "oct", "format", "isinstance", "callable", "bytes"] {
+    for b in ["len", "str", "repr", "print", "int", "float", "bool", "abs", "round", "min", "max", "sum", "range", "sorted", "reversed", "list", "dict", "set", "tuple", "enumerate", "zip", "ord", "chr", "any", "all", "type", "map", "filter", "divmod", "pow", "hex", "bin", "oct", "format", "isinstance", "callable", "bytes", "bytearray", "frozenset", "slice", "ascii", "eval", "exec", "globals", "locals", "dir", "aiter", "anext", "memoryview", "complex", "__import__"] {
         assert_eq!(api::model().find(b).map(|e| e.kind), Some(ApiKind::Builtin), "{b}");
     }
-    for m in ["str.encode", "bytes.fromhex", "bytes.hex", "bytes.decode", "list.append", "dict.items", "str.removeprefix"] {
+    for m in ["str.encode", "bytes.fromhex", "bytes.hex", "bytes.decode", "list.append", "dict.items", "str.removeprefix", "str.translate", "str.maketrans", "dict.fromkeys", "Pattern.search", "Pattern.sub"] {
         assert!(api::model().find(m).is_some(), "{m}");
     }
 }
@@ -90,7 +90,8 @@ fn json_shapes() {
     let v: Value = serde_json::from_str(&api_json::analyse(source, r#"{"panel":true,"verdict":{"message":"m","kind":"K","line":2}}"#)).unwrap();
     let d = v["diagnostics"].as_array().unwrap().iter().find(|d| d["code"] == "undefined_name").unwrap();
     assert_eq!(d["code"], "undefined_name");
-    assert_eq!(d["severity"], "warning");
+    // A NameError for certain when the line runs.
+    assert_eq!(d["severity"], "error");
     assert_eq!(d["args"], serde_json::json!(["nope"]));
     assert_eq!(v["verdictUsed"], true);
     assert_eq!(v["outline"][0]["name"], "render");

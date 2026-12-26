@@ -7,6 +7,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -23,7 +27,9 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.CheckCircle
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ContentCopy
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ErrorOutline
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.OpenInBrowser
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -40,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,9 +59,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** A file to fetch on another device: what it is, and where it is published. */
-internal data class OfflineLink(val label: String, val url: String)
 
 /**
  * How deep an [OfflineImportRow] sits on a screen that also downloads: a detail
@@ -89,10 +91,14 @@ internal fun OfflineImportRow(
     title: String = stringResource(R.string.offline_import_row_title),
     /** Said under the links' explanation, for files with something of their own to know about where they come from. */
     linksNote: String? = null,
+    /** The GIF pack screen's row: zips and loose files of GIF and WebP pictures make packs ([OfflineImport.run]). */
+    gifPictures: Boolean = false,
+    /** Takes the videos among the files picked, which then are not imported. See [rememberOfflineImport]. */
+    onVideos: ((List<Uri>) -> Unit)? = null,
     onImported: () -> Unit = {},
 ) {
     var showLinks by remember { mutableStateOf(false) }
-    val runner = rememberOfflineImport(wordlistSize, onImported)
+    val runner = rememberOfflineImport(wordlistSize, onImported, gifPictures = gifPictures, onVideos = onVideos)
     WmRow(
         title = title,
         supporting = { Text(subtitle) },
@@ -133,36 +139,57 @@ private class WordlistChoice(
     val answer: CompletableDeferred<DictionaryEntry?>,
 )
 
+/**
+ * [onVideos], when given, gets the videos among the files ([VideoGifs]). They
+ * are left out of the import, so they are never copied, and it gets them once
+ * the other files are imported and their report is closed.
+ */
 @Composable
 internal fun rememberOfflineImport(
     wordlistSize: DictionaryCatalog.DictionarySize = DictionaryCatalog.DictionarySize.LARGE,
     onImported: () -> Unit = {},
     onReportDismissed: () -> Unit = {},
+    gifPictures: Boolean = false,
+    onVideos: ((List<Uri>) -> Unit)? = null,
 ): OfflineImportRunner {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var working by remember { mutableStateOf<String?>(null) }
     var report by remember { mutableStateOf<List<OfflineImport.Outcome>?>(null) }
     var choice by remember { mutableStateOf<WordlistChoice?>(null) }
+    var waitingVideos by remember { mutableStateOf<List<Uri>>(emptyList()) }
     val install: (List<Uri>) -> Unit = install@{ uris ->
         if (uris.isEmpty()) return@install
         PickerPlaces.remember(context, PickerPlaces.OFFLINE_IMPORT, uris.first())
         working = ""
         scope.launch {
+            val videos = if (onVideos == null) {
+                emptyList<Uri>()
+            } else {
+                withContext(Dispatchers.IO) { uris.filter { VideoGifs.isVideo(context, it) } }
+            }
+            val files = uris.filterNot { it in videos }
+            if (files.isEmpty()) {
+                working = null
+                onVideos?.invoke(videos)
+                return@launch
+            }
             val outcomes = withContext(Dispatchers.IO) {
                 OfflineImport.run(
-                    context.applicationContext, uris, wordlistSize,
+                    context.applicationContext, files, wordlistSize,
                     choose = { langId, options ->
                         val answer = CompletableDeferred<DictionaryEntry?>()
                         withContext(Dispatchers.Main) { choice = WordlistChoice(langId, options, answer) }
                         answer.await()
                     },
+                    gifPictures = gifPictures,
                 ) { name ->
                     scope.launch { working = name }
                 }
             }
             working = null
             report = outcomes
+            waitingVideos = videos
             if (outcomes.any { it.ok }) onImported()
         }
     }
@@ -179,6 +206,8 @@ internal fun rememberOfflineImport(
     report?.let {
         OfflineImportReport(it) {
             report = null
+            if (waitingVideos.isNotEmpty()) onVideos?.invoke(waitingVideos)
+            waitingVideos = emptyList()
             onReportDismissed()
         }
     }
@@ -313,24 +342,30 @@ private fun OfflineImportReport(outcomes: List<OfflineImport.Outcome>, onDismiss
  * Where to fetch [links] on another device: each one opens in the browser or
  * copies, and **Share** sends the whole list to wherever the user will do the
  * downloading. The browser does the fetching, so this works in a build that
- * cannot reach the network itself. [onImport], when given, adds **Import**
- * for the files once they are on the phone.
+ * cannot reach the network itself. Two files or more can also be copied or
+ * shared as bare addresses ([fileAddresses]), for a download manager to
+ * fetch together. [onImport], when given, adds **Import** for the files once
+ * they are on the phone.
  */
 @Composable
 internal fun OfflineLinksDialog(
     links: List<OfflineLink>,
     onImport: (() -> Unit)? = null,
     note: String? = null,
+    /** What the links are and what to do with them, where the answer is not "import the files". */
+    title: String = stringResource(R.string.offline_import_links_title),
+    body: String = stringResource(R.string.offline_import_links_body),
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val addresses = remember(links) { links.fileAddresses() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.offline_import_links_title)) },
+        title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    stringResource(R.string.offline_import_links_body),
+                    body,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
@@ -340,6 +375,13 @@ internal fun OfflineLinksDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+                if (addresses.size > 1) {
+                    AddressListRow(
+                        count = addresses.size,
+                        onCopy = { copyAddresses(context, addresses) },
+                        onShare = { shareText(context, addresses.joinToString("\n")) },
                     )
                 }
                 for (link in links) {
@@ -384,6 +426,34 @@ internal fun OfflineLinksDialog(
     )
 }
 
+/** The whole list as bare addresses, above the files themselves: copied, or shared to a download manager. */
+@Composable
+private fun AddressListRow(count: Int, onCopy: () -> Unit, onShare: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(bottom = 8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                pluralStringResource(R.plurals.offline_import_addresses_title, count, count),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                stringResource(R.string.offline_import_addresses_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onCopy) {
+            Icon(Icons.Outlined.ContentCopy, stringResource(R.string.offline_import_copy_addresses_desc))
+        }
+        IconButton(onClick = onShare) {
+            Icon(Icons.Outlined.Share, stringResource(R.string.offline_import_share_addresses_desc))
+        }
+    }
+    HorizontalDivider(Modifier.padding(bottom = 8.dp))
+}
+
 private fun openLink(context: Context, url: String) {
     runCatching {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -394,8 +464,20 @@ private fun copyLink(context: Context, url: String) {
     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(url, url))
 }
 
-private fun shareLinks(context: Context, links: List<OfflineLink>) {
-    val text = links.joinToString("\n") { "${it.label}: ${it.url}" }
+/** Copies [addresses], one to a line. Android 13 and later say so themselves. */
+private fun copyAddresses(context: Context, addresses: List<String>) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    val label = context.getString(R.string.offline_import_addresses_subtitle)
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, addresses.joinToString("\n")))
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        Toast.makeText(context, R.string.offline_import_addresses_copied, Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun shareLinks(context: Context, links: List<OfflineLink>) =
+    shareText(context, links.joinToString("\n") { "${it.label}: ${it.url}" })
+
+private fun shareText(context: Context, text: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     AppShareSheet.start(context, send)
 }

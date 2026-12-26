@@ -34,6 +34,25 @@ sealed interface FloatingAction {
         override val token = "look_up"
     }
 
+    /**
+     * Reads the text on screen once and draws its translation over it, by the
+     * Translate tool's own list (#1592). Needs screen reading, and what it
+     * reads goes to the services on that list, so it is never on until picked.
+     */
+    data object TranslateScreen : FloatingAction {
+        override val token = "translate_screen"
+    }
+
+    /**
+     * Brings the keyboard up typing into a new clip rather than into any
+     * field (#1339): for text on screen that cannot be selected, a video's
+     * caption or a tooltip that vanishes at a touch. The clip shows on the
+     * strip as it is typed, and nothing else covers the app.
+     */
+    data object WriteClip : FloatingAction {
+        override val token = "write_clip"
+    }
+
     /** Fans the quick menu out around the button. Never a menu slot itself. */
     data object Menu : FloatingAction {
         override val token = "menu"
@@ -146,6 +165,8 @@ sealed interface FloatingAction {
             Keyboard.token -> Keyboard
             AskAi.token -> AskAi
             LookUp.token -> LookUp
+            TranslateScreen.token -> TranslateScreen
+            WriteClip.token -> WriteClip
             Menu.token -> Menu
             Hide.token -> Hide
             else -> when {
@@ -212,7 +233,9 @@ sealed interface FloatingAction {
  * list them.
  *
  * The clipboard, calendar, media controls, dictionary, Wikipedia and web
- * search joined them in #1265, and plugins with API 5. Left out on purpose: the panels that are keys
+ * search joined them in #1265, plugins with API 5 and the browser in #1783,
+ * KDE Connect after them (Telegram 17642), its keys-typing parts moving it
+ * back into the keyboard. Left out on purpose: the panels that are keys
  * themselves (emoji, the number pad, handwriting, the trackpad), the AI chat,
  * whose composer, model and replies live and die with its panel, and find and
  * replace, which edits the app's field through the keyboard's own connection.
@@ -231,11 +254,23 @@ val AppletTools: List<ToolbarTool> = listOf(
     ToolbarTool.DICTIONARY,
     ToolbarTool.WIKIPEDIA,
     ToolbarTool.WEB_SEARCH,
+    ToolbarTool.BROWSER,
+    ToolbarTool.FILES,
+    ToolbarTool.REMOTE,
+    ToolbarTool.KDE_CONNECT,
     ToolbarTool.PLUGINS,
 )
 
 /** Whether [this] opens in a floating box (#1155). */
 val ToolbarTool.floats: Boolean get() = this in AppletTools
+
+/**
+ * The floating box version of [this] (#1401): a tool that floats, opened in
+ * its box rather than in the keyboard. Null for anything else, a box already
+ * among them, since there is nothing more floating to open.
+ */
+val FloatingAction.floatingVersion: FloatingAction?
+    get() = (this as? FloatingAction.Tool)?.tool?.takeIf { it.floats }?.let(FloatingAction::Applet)
 
 /**
  * Whether a tap outside [tool]'s floating box closes it: the setting for every
@@ -286,6 +321,9 @@ enum class FloatingButtonShape {
     CIRCLE,
     SQUIRCLE,
     ROUNDED_SQUARE,
+
+    /** Sharp corners, for the corner roundness slider to soften as far as wanted (#1372). */
+    SQUARE,
     OVAL,
     DIAMOND,
     PENTAGON,
@@ -318,6 +356,12 @@ val FloatingButtonSizeRange = 40..72
 
 /** How far a ring's slots stand off the button's edge, in dp (#923). */
 val FloatingMenuGapRange = 8..96
+
+/** How far a shape's corners may be rounded off, as a percentage of the most they can be (#1372). */
+val FloatingCornerRoundnessRange = 0..100
+
+/** The quick menu's slots across, in dp (#1372). */
+val FloatingMenuItemSizeRange = 36..80
 
 /** How long the button waits before fading, in seconds; 0 never fades. */
 val FloatingButtonIdleRange = 0..10

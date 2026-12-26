@@ -39,7 +39,8 @@ import java.util.UUID
  * The store owns the image files. Loading reconciles both directions: manifest
  * entries whose file vanished are dropped, and files or directories nothing
  * references are deleted — that's the recovery path for a crash between
- * writing bytes and writing the manifest.
+ * writing bytes and writing the manifest. A file that is only in another pack
+ * than its entry says is put back instead, which covers a move cut short.
  */
 class StickerPackStore(private var baseDir: File?) {
 
@@ -47,6 +48,13 @@ class StickerPackStore(private var baseDir: File?) {
     private data class Snapshot(val version: Int = FORMAT_VERSION, val packs: List<StickerPack> = emptyList())
 
     private val packs = ArrayList<StickerPack>()
+
+    /**
+     * Stickers [detachSticker] took out, oldest first, each until it ends in
+     * [reattachSticker] or [discardSticker]. Only in memory: in a new process
+     * their files are ones nothing references, and [reconcile] deletes them.
+     */
+    private val detached = ArrayList<DetachedSticker>()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private var loadedToken = 0L
 
@@ -359,6 +367,9 @@ class StickerPackStore(private var baseDir: File?) {
         if (!packs.removeAll { it.id == packId }) return
         baseDir?.let { File(it, packId).deleteRecursively() }
         gone.forEach { pack -> pack.stickers.forEach { deleteKept(it.id) } }
+        // With no pack to go back to, there is no Undo left to keep files for.
+        detached.filter { it.packId == packId }.forEach { deleteKept(it.sticker.id) }
+        detached.removeAll { it.packId == packId }
         save()
     }
 
@@ -387,6 +398,7 @@ class StickerPackStore(private var baseDir: File?) {
         keywords: List<String> = emptyList(),
         now: Long = System.currentTimeMillis(),
         original: ByteArray? = null,
+        origin: String = "",
     ): StickerAddResult {
         val index = packs.indexOfFirst { it.id == packId }
         if (index < 0) return StickerAddResult.PackMissing
@@ -419,6 +431,7 @@ class StickerPackStore(private var baseDir: File?) {
             animated = processed.animated,
             aspectRatio = processed.aspectRatio,
             addedAt = now,
+            origin = origin,
         )
         packs[index] = packs[index].copy(stickers = packs[index].stickers + sticker)
         save()
@@ -524,6 +537,85 @@ class StickerPackStore(private var baseDir: File?) {
         return gone.size
     }
 
+    /**
+     * Takes a sticker out of [packId] the way [removeSticker] does, but keeps
+     * its files, so [reattachSticker] can put it back whole. The manifest is
+     * saved first, and when it cannot be, the sticker stays. Every detached
+     * sticker ends in exactly one of [reattachSticker] or [discardSticker].
+     *
+     * Returns what was taken out, or null when nothing was.
+     */
+    @Synchronized
+    fun detachSticker(packId: String, stickerId: String): DetachedSticker? {
+        val index = packs.indexOfFirst { it.id == packId }
+        if (index < 0) return null
+        val before = packs[index]
+        val at = before.stickers.indexOfFirst { it.id == stickerId }
+        if (at < 0) return null
+        val taken = DetachedSticker(packId, at, before.stickers[at])
+        packs[index] = before.copy(stickers = before.stickers.filterIndexed { i, _ -> i != at })
+        if (!writeManifest()) {
+            packs[index] = before
+            return null
+        }
+        detached += taken
+        return taken
+    }
+
+    /** The stickers taken out by [detachSticker] that can still go back, oldest first. */
+    @Synchronized
+    fun detachedStickers(): List<DetachedSticker> = detached.toList()
+
+    /**
+     * Undoes a [detachSticker]: the sticker goes back to its place in its pack
+     * with its title, its keywords and its kept picture. Of several, put the
+     * one taken out last back first, so that each place still means what it did.
+     *
+     * False when it is not back: its pack is gone or full, its file is gone,
+     * or the manifest could not be saved. Only a full pack or a failed save
+     * leaves it detached, for another try.
+     */
+    @Synchronized
+    fun reattachSticker(taken: DetachedSticker): Boolean {
+        val held = detached.firstOrNull { it.sticker.id == taken.sticker.id } ?: return false
+        // A restored backup or a sync can have brought it back meanwhile.
+        if (holds(held.sticker.id)) {
+            detached.remove(held)
+            return true
+        }
+        val index = packs.indexOfFirst { it.id == held.packId }
+        if (index < 0 || fileFor(held.packId, held.sticker)?.isFile != true) {
+            discardSticker(held)
+            return false
+        }
+        val before = packs[index]
+        if (before.stickers.size >= MAX_STICKERS_PER_PACK) return false
+        val stickers = before.stickers.toMutableList()
+        stickers.add(held.index.coerceAtMost(stickers.size), held.sticker)
+        packs[index] = before.copy(stickers = stickers)
+        if (!writeManifest()) {
+            packs[index] = before
+            return false
+        }
+        detached.remove(held)
+        return true
+    }
+
+    /** Ends a [detachSticker] for good: the sticker's files are deleted now. */
+    @Synchronized
+    fun discardSticker(taken: DetachedSticker) {
+        val held = detached.firstOrNull { it.sticker.id == taken.sticker.id } ?: return
+        detached.remove(held)
+        // Back in a pack by another way, its files are in use again.
+        if (holds(held.sticker.id)) return
+        fileFor(held.packId, held.sticker)?.delete()
+        deleteKept(held.sticker.id)
+    }
+
+    /** Whether [stickerId] is in one of the packs. */
+    private fun holds(stickerId: String): Boolean =
+        packs.any { pack -> pack.stickers.any { it.id == stickerId } }
+
     @Synchronized
     fun updateSticker(packId: String, stickerId: String, name: String, keywords: List<String>) {
         val index = packs.indexOfFirst { it.id == packId }
@@ -536,7 +628,11 @@ class StickerPackStore(private var baseDir: File?) {
         save()
     }
 
-    /** Moves [stickerId] to the end of [toPackId], carrying its file across. */
+    /**
+     * Moves [stickerId] to the end of [toPackId], carrying its file across.
+     * Ending between the file and the manifest loses nothing: the next load
+     * puts the file back where its entry says it is ([returnStrayedFiles]).
+     */
     @Synchronized
     fun moveSticker(fromPackId: String, stickerId: String, toPackId: String): Boolean {
         if (fromPackId == toPackId) return false
@@ -548,17 +644,21 @@ class StickerPackStore(private var baseDir: File?) {
         val source = fileFor(fromPackId, sticker) ?: return false
         val targetDir = packDir(toPackId) ?: return false
         val target = File(targetDir, sticker.fileName)
-        val moved = runCatching {
-            source.renameTo(target) || (source.copyTo(target, overwrite = true).exists() && source.delete())
-        }.getOrDefault(false)
-        if (!moved) return false
-        packs[fromIndex] = packs[fromIndex].copy(stickers = packs[fromIndex].stickers - sticker)
-        // Re-read the destination: it may be the same index we just rewrote.
-        val destIndex = packs.indexOfFirst { it.id == toPackId }
-        packs[destIndex] = packs[destIndex].copy(stickers = packs[destIndex].stickers + sticker)
-        save()
-        return true
+        if (!carryFile(source, target)) return false
+        val from = packs[fromIndex]
+        val to = packs[toIndex]
+        packs[fromIndex] = from.copy(stickers = from.stickers - sticker)
+        packs[toIndex] = to.copy(stickers = to.stickers + sticker)
+        if (writeManifest()) return true
+        packs[fromIndex] = from
+        packs[toIndex] = to
+        carryFile(target, source)
+        return false
     }
+
+    private fun carryFile(source: File, target: File): Boolean = runCatching {
+        source.renameTo(target) || (source.copyTo(target, overwrite = true).exists() && source.delete())
+    }.getOrDefault(false)
 
     /**
      * Moves [stickerIds] to the end of [toPackId], in the order they sit in now.
@@ -630,17 +730,25 @@ class StickerPackStore(private var baseDir: File?) {
 
     @Synchronized
     fun save() {
-        val file = manifestFile() ?: return
-        runCatching {
+        writeManifest()
+    }
+
+    /** [save], and whether the manifest on disk is the new one. */
+    private fun writeManifest(): Boolean {
+        val file = manifestFile() ?: return false
+        val written = runCatching {
             file.parentFile?.mkdirs()
             val part = File(file.parentFile, "packs.json.part")
             part.writeText(json.encodeToString(Snapshot(packs = packs.toList())))
             if (!part.renameTo(file)) {
                 file.delete()
                 part.renameTo(file)
+            } else {
+                true
             }
-        }
+        }.getOrDefault(false)
         loadedToken = currentToken()
+        return written
     }
 
     /**
@@ -680,27 +788,55 @@ class StickerPackStore(private var baseDir: File?) {
         val dir = baseDir ?: return
         val file = manifestFile() ?: return
         var readable = true
+        var dropped = false
         if (file.exists()) {
             readable = runCatching {
-                val snapshot = json.decodeFromString<Snapshot>(file.readText())
-                packs.addAll(snapshot.packs.take(MAX_PACKS))
+                val listed = json.decodeFromString<Snapshot>(file.readText()).packs
+                val plain = withoutPaths(listed)
+                dropped = plain != listed
+                packs.addAll(plain.take(MAX_PACKS))
             }.isSuccess
         }
         // A manifest that exists but won't parse means we don't know what the
         // directories hold — sweeping them would destroy the user's images on
         // the strength of a bad read.
-        reconcile(dir, sweepUnknown = readable)
+        reconcile(dir, sweepUnknown = readable, dropped = dropped)
     }
 
     /**
+     * [listed] without any pack or sticker that could name a path.
+     *
+     * A restored backup or a sync brings a manifest this app may not have
+     * written, and its ids and file names go straight into paths. A pack
+     * called `../..` would have [reconcile] delete the app's own files, so
+     * this runs before anything else reads the list. Every id the app makes
+     * is free of dots and slashes; a file name has an extension after its id.
+     */
+    private fun withoutPaths(listed: List<StickerPack>): List<StickerPack> =
+        listed.filter { isPlainId(it.id) }.map { pack ->
+            val stickers = pack.stickers.filter { isPlainId(it.id) && isPlainFileName(it.fileName) }
+            if (stickers.size == pack.stickers.size) pack else pack.copy(stickers = stickers)
+        }
+
+    private fun isPlainId(id: String): Boolean = id.isNotBlank() && id.none { it == '.' || it == '/' || it == '\\' }
+
+    private fun isPlainFileName(name: String): Boolean =
+        name.isNotBlank() && !name.startsWith('.') && name.none { it == '/' || it == '\\' }
+
+    /**
      * Makes the manifest and the files on disk agree: entries without a file
-     * are dropped, files and directories nothing references are deleted.
+     * are dropped, files and directories nothing references are deleted. A
+     * detached sticker's files count as referenced: they are its Undo.
      * Staging directories belong to an import in flight and are left alone
      * until they are a day old, and so is the originals directory — its files answer to sticker ids
      * rather than to file names, and are swept by id below.
+     *
+     * [dropped] is whether [withoutPaths] left something out, so the manifest
+     * is saved without it.
      */
-    private fun reconcile(dir: File, sweepUnknown: Boolean) {
-        var changed = false
+    private fun reconcile(dir: File, sweepUnknown: Boolean, dropped: Boolean) {
+        var changed = dropped
+        returnStrayedFiles(dir)
         for (i in packs.indices) {
             val pack = packs[i]
             val packDir = File(dir, pack.id)
@@ -711,6 +847,7 @@ class StickerPackStore(private var baseDir: File?) {
                 changed = true
             }
             val referenced = alive.mapTo(HashSet()) { it.fileName }
+            for (held in detached) if (held.packId == pack.id) referenced += held.sticker.fileName
             packDir.listFiles()?.forEach { if (it.name !in referenced) it.deleteRecursively() }
         }
         val known = packs.mapTo(HashSet()) { it.id }
@@ -725,6 +862,7 @@ class StickerPackStore(private var baseDir: File?) {
         if (sweepUnknown) {
             val live = HashSet<String>()
             packs.forEach { pack -> pack.stickers.forEach { live += it.id } }
+            detached.forEach { live += it.sticker.id }
             File(dir, ORIGINALS_DIR).listFiles()?.forEach { file ->
                 // Before the first dot, not the last: one sticker keeps up to
                 // three files and two of them have a compound extension
@@ -733,6 +871,31 @@ class StickerPackStore(private var baseDir: File?) {
             }
         }
         if (changed) save()
+    }
+
+    /**
+     * Puts back a file that is missing from the pack its entry is in and lies,
+     * with no entry, in another. A move carries the file across before it
+     * saves the manifest, so one cut short leaves them apart. So can a sync:
+     * the list of packs comes from one phone whole, and the files one by one.
+     * A file is named after its sticker's id, so the name says whose it is.
+     *
+     * No name here is a path ([withoutPaths]), so this never moves a file
+     * from anywhere but one pack's directory to another's.
+     */
+    private fun returnStrayedFiles(dir: File) {
+        for (pack in packs) {
+            for (sticker in pack.stickers) {
+                val home = File(File(dir, pack.id), sticker.fileName)
+                if (home.isFile) continue
+                val strayed = packs.asSequence()
+                    .filter { other -> other.id != pack.id && other.stickers.none { it.fileName == sticker.fileName } }
+                    .map { File(File(dir, it.id), sticker.fileName) }
+                    .firstOrNull { it.isFile } ?: continue
+                home.parentFile?.mkdirs()
+                carryFile(strayed, home)
+            }
+        }
     }
 
     /** A directory an import can fill before the pack is registered. */

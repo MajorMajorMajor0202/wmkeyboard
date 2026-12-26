@@ -92,16 +92,17 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wasimaster.wmkeyboard.core.addons.AddonType
 import com.wasimaster.wmkeyboard.core.emoji.EmojiFontShaping
 import com.wasimaster.wmkeyboard.core.emoji.EmojiShaper
+import com.wasimaster.wmkeyboard.core.feedback.KeySoundPlayer
 import com.wasimaster.wmkeyboard.core.feedback.SoundPackStore
 import com.wasimaster.wmkeyboard.core.feedback.SoundStore
 import com.wasimaster.wmkeyboard.core.fonts.FontStore
@@ -116,12 +117,12 @@ import com.wasimaster.wmkeyboard.core.settings.EmojiFontChoice
 import com.wasimaster.wmkeyboard.core.settings.KeyboardSettings
 import com.wasimaster.wmkeyboard.core.settings.HapticStyle
 import com.wasimaster.wmkeyboard.core.settings.KeyboardMode
-import com.wasimaster.wmkeyboard.core.settings.IconSettings
 import com.wasimaster.wmkeyboard.core.settings.KeySoundStyle
 import com.wasimaster.wmkeyboard.core.settings.ThemeSelectionTarget
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.ui.WmSlider
 import com.wasimaster.wmkeyboard.core.ui.rememberLiveSlider
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.core.util.PlayServices
 import com.wasimaster.wmkeyboard.core.settings.modeThemeOwner
 import com.wasimaster.wmkeyboard.core.settings.slotThemeId
@@ -130,6 +131,13 @@ import com.wasimaster.wmkeyboard.app.ThemePreview
 import com.wasimaster.wmkeyboard.core.theme.BuiltInThemes
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
 import com.wasimaster.wmkeyboard.core.theme.flattenedThemes
+import com.wasimaster.wmkeyboard.core.theme.brush
+import com.wasimaster.wmkeyboard.core.theme.findThemeFamily
+import com.wasimaster.wmkeyboard.core.theme.selfAndVariants
+import com.wasimaster.wmkeyboard.core.settings.themeGalleryGrouped
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.wasimaster.wmkeyboard.core.theme.ThemeSpec
 import com.wasimaster.wmkeyboard.core.theme.PaletteStyle
 import com.wasimaster.wmkeyboard.ime.AppColors
@@ -148,6 +156,8 @@ import com.wasimaster.wmkeyboard.ime.calendar.CalendarCallbacks
 import com.wasimaster.wmkeyboard.core.layout.Key
 import com.wasimaster.wmkeyboard.core.layout.KeyAction
 import com.wasimaster.wmkeyboard.core.layout.secondaryLayouts
+import com.wasimaster.wmkeyboard.ime.ui.kit.LocalPanelHeader
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelMetrics
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -761,39 +771,14 @@ internal fun MoonPhasePanel(state: KeyboardUiState) {
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Canvas(
+        MoonDisc(
+            info = info,
+            southern = state.settings.sensorTools.moonSouthern,
+            inset = 4.dp,
             modifier = Modifier
                 .fillMaxHeight()
                 .weight(0.8f),
-        ) {
-            val radius = min(size.width, size.height) / 2f - 4.dp.toPx()
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val dark = kb.modifierKey
-            val lit = Color(0xFFE8E2D0)
-            drawCircle(dark, radius, center)
-            // Waxing lights the right limb (northern view); waning and the
-            // southern-hemisphere setting each mirror the drawing.
-            val waning = info.cycleFraction > 0.5
-            val f = if (waning) 1.0 - info.cycleFraction else info.cycleFraction
-            val mirrored = waning != state.settings.sensorTools.moonSouthern
-            val term = cos(2.0 * Math.PI * f).toFloat() // 1 new → -1 full
-            val discRect = Rect(center - Offset(radius, radius), Size(radius * 2, radius * 2))
-            val ellipseHalf = radius * abs(term)
-            val ellipseRect = Rect(
-                center - Offset(ellipseHalf, radius),
-                Size(ellipseHalf * 2, radius * 2),
-            )
-            val path = Path().apply {
-                arcTo(discRect, -90f, 180f, forceMoveTo = true)
-                if (ellipseHalf > 0.5f) {
-                    arcTo(ellipseRect, 90f, if (term > 0) -180f else 180f, forceMoveTo = false)
-                }
-                close()
-            }
-            scale(scaleX = if (mirrored) -1f else 1f, scaleY = 1f, pivot = center) {
-                drawPath(path, lit)
-            }
-        }
+        )
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1.4f)) {
             Text(
@@ -833,7 +818,74 @@ internal fun MoonPhasePanel(state: KeyboardUiState) {
     }
 }
 
+/**
+ * The moon as it looks at [info]'s moment, centred and [inset] from the
+ * nearest edges: the Moon phase panel's disc, and the Weather panel's small
+ * one (#1589). [southern] is the Moon phase tool's setting, so the two agree.
+ */
+@Composable
+private fun MoonDisc(info: MoonPhase.Info, southern: Boolean, modifier: Modifier = Modifier, inset: Dp = 0.dp) {
+    val dark = LocalKbTheme.current.modifierKey
+    Canvas(modifier) {
+        val radius = min(size.width, size.height) / 2f - inset.toPx()
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val lit = Color(0xFFE8E2D0)
+        drawCircle(dark, radius, center)
+        // Waxing lights the right limb (northern view); waning and the
+        // southern-hemisphere setting each mirror the drawing.
+        val waning = info.cycleFraction > 0.5
+        val f = if (waning) 1.0 - info.cycleFraction else info.cycleFraction
+        val mirrored = waning != southern
+        val term = cos(2.0 * Math.PI * f).toFloat() // 1 new → -1 full
+        val discRect = Rect(center - Offset(radius, radius), Size(radius * 2, radius * 2))
+        val ellipseHalf = radius * abs(term)
+        val ellipseRect = Rect(
+            center - Offset(ellipseHalf, radius),
+            Size(ellipseHalf * 2, radius * 2),
+        )
+        val path = Path().apply {
+            arcTo(discRect, -90f, 180f, forceMoveTo = true)
+            if (ellipseHalf > 0.5f) {
+                arcTo(ellipseRect, 90f, if (term > 0) -180f else 180f, forceMoveTo = false)
+            }
+            close()
+        }
+        scale(scaleX = if (mirrored) -1f else 1f, scaleY = 1f, pivot = center) {
+            drawPath(path, lit)
+        }
+    }
+}
+
 // ---- weather ----
+
+/**
+ * Tonight's moon on one line under the weather's numbers (#1589). It is the
+ * Moon phase tool's own moon, worked out on the phone, with that tool's
+ * settings for the disc's side and the Arabic names.
+ */
+@Composable
+private fun WeatherMoonLine(state: KeyboardUiState, info: MoonPhase.Info) {
+    val kb = LocalKbTheme.current
+    val moon = state.settings.sensorTools
+    val name = stringResource(MoonPhase.phaseNameRes(info.phaseIndex)) +
+        if (moon.moonArabicNames) " · " + MoonPhase.arabicName(info.phaseIndex) else ""
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 2.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MoonDisc(info, moon.moonSouthern, Modifier.size(14.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            stringResource(R.string.ime_weather_moon_info, name, (info.illumination * 100).roundToInt()),
+            color = kb.toolbarIcon,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
 /** One statistic in the weather detail grid: small icon, value, caption. */
 @Composable
@@ -1116,6 +1168,12 @@ internal fun WeatherPanel(
                             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
+                    if (state.settings.weather.showMoon) {
+                        // Worked out again with each forecast, which a panel left open gets too.
+                        WeatherMoonLine(state, remember(info) { MoonPhase.at(System.currentTimeMillis()) })
+                    }
+                    // The next 24 hours and the week (#1369).
+                    WeatherOutlook(info, fahrenheit)
                 }
             }
         }
@@ -1196,11 +1254,24 @@ internal fun ThemesPanel(
     // was taken off the list — a live theme with no card reads as a bug.
     val shortlist = state.settings.toolbarBehavior.themesPanelBuiltIns
         ?: DefaultThemesPanelBuiltIns
-    // Families flatten: the pinned set names variants directly, and every
-    // custom variant is a card of its own — this panel has no room for dots.
-    val themes = BuiltInThemes.flattenedThemes()
+    // The pinned set names looks directly, and every custom look is listed.
+    val customThemes = state.settings.customThemes
+    val listed = BuiltInThemes.flattenedThemes()
         .filter { it.id in shortlist || it.id == selectedId } +
-        state.settings.customThemes.flattenedThemes()
+        customThemes.flattenedThemes()
+    // Grouped the way the settings gallery is (#1505): one card per family,
+    // showing the look in use or the first one listed, with a dot under it
+    // for every look the family has, so Aurora's other looks are a press away
+    // here as they are in Settings. Flat, a card per look and no dots, when
+    // the gallery is set to flat.
+    val grouped = state.settings.themeGalleryGrouped()
+    val cards = if (grouped) {
+        themePanelCards(listed, selectedId, customThemes)
+    } else {
+        listed.map { it to emptyList<ThemeSpec>() }
+    }
+    val themes = cards.map { it.first }
+    val looks = cards.filter { it.second.isNotEmpty() }.associate { it.first.id to it.second }
     val context = LocalContext.current
     val packStore = remember(context) { IconPackStore.get(context) }
     val packRevision by packStore.revision.collectAsState()
@@ -1254,7 +1325,7 @@ internal fun ThemesPanel(
         val tabs = ThemesPanelTab.entries
         Box(Modifier.fillMaxSize().swipeTabs(tab.ordinal, tabs.size) { tab = tabs[it] }) {
             ThemesPanelBody(
-                state, kb, tab, locked, selectedId, auto, themes,
+                state, kb, tab, locked, selectedId, auto, themes, looks,
                 packs, packStore, packRevision, faces,
                 scriptTabs, fontScript, { fontScript = it }, fontStore, fontRevision,
                 modeTheme, autoOn, darkSlot, randomSlot,
@@ -1288,6 +1359,7 @@ private fun ThemesPanelBody(
     selectedId: String,
     auto: KbTheme,
     themes: List<ThemeSpec>,
+    looks: Map<String, List<ThemeSpec>>,
     packs: List<IconPack>,
     packStore: IconPackStore,
     packRevision: Int,
@@ -1451,13 +1523,18 @@ private fun ThemesPanelBody(
                 ) { AutoThemePreview(auto) }
             }
             itemsIndexed(themes, key = { _, theme -> theme.id }) { index, theme ->
-                ThemeCard(
-                    name = theme.name,
-                    selected = selectedId == theme.id,
-                    nameOnDark = Color(theme.boardBackground.toInt()).luminance() < 0.5f,
-                    focused = focused == index + 1,
-                    onClick = { if (!locked) onThemeSelect(theme.id) },
-                ) { ThemePreview(theme, cached = true) }
+                Column {
+                    ThemeCard(
+                        name = theme.name,
+                        selected = selectedId == theme.id,
+                        nameOnDark = Color(theme.boardBackground.toInt()).luminance() < 0.5f,
+                        focused = focused == index + 1,
+                        onClick = { if (!locked) onThemeSelect(theme.id) },
+                    ) { ThemePreview(theme, cached = true) }
+                    looks[theme.id]?.let { family ->
+                        ThemeLookDots(family, shownId = theme.id) { look -> if (!locked) onThemeSelect(look.id) }
+                    }
+                }
             }
             getMoreItem(
                 labelRes = R.string.ime_themes_more_label,
@@ -1475,37 +1552,25 @@ private fun ThemesTabChips(
     focused: Int? = null,
     modifier: Modifier = Modifier.fillMaxWidth(),
 ) {
-    val kb = LocalKbTheme.current
+    val header = LocalPanelHeader.current
+    val shape = LocalKbTheme.current.chipShape()
     Row(
-        modifier = modifier.padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.padding(start = header.lead, end = header.gap),
+        horizontalArrangement = Arrangement.spacedBy(PanelMetrics.ChipGap),
     ) {
-        val shape = kb.chipShape()
         listOf(
             R.string.ime_themes_tab_themes,
             R.string.ime_themes_tab_icons,
             R.string.ime_themes_tab_emoji,
             R.string.ime_themes_tab_fonts,
         ).forEachIndexed { index, labelRes ->
-            val active = ThemesPanelTab.entries[index] == tab
-            Text(
+            ToolPanelChip(
                 stringResource(labelRes),
-                color = if (active) kb.chipActiveText else kb.chipText,
-                fontSize = 12.sp,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                selected = ThemesPanelTab.entries[index] == tab,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(shape)
-                    .frostGlass(kb, shape, FrostSurface.CHIPS)
-                    .background(if (active) kb.chipActive else kb.chip)
-                    .chipBorder(kb, shape)
-                    .focusRing(index == focused, shape)
-                    .clickable { onSelect(ThemesPanelTab.entries[index]) }
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-            )
+                    .focusRing(index == focused, shape),
+            ) { onSelect(ThemesPanelTab.entries[index]) }
         }
     }
 }
@@ -1572,7 +1637,7 @@ private fun IconPacksGrid(
             LaunchedEffect(pack.id, revision) {
                 if (pack.id !in previews) {
                     previews[pack.id] = withContext(Dispatchers.Default) {
-                        buildIconSet(IconSettings(activePackId = pack.id), store)
+                        buildPackPreview(store, pack.id, IconPackPreviewSlots)
                     }
                 }
             }
@@ -2210,6 +2275,82 @@ private fun IconPackCard(
     }
 }
 
+/**
+ * The appearance panel's cards with families grouped (#1505): each entry is the
+ * look a card shows and, for a family of more than one look, all its looks for
+ * the dots under the card; a theme on its own has none.
+ *
+ * A family takes the place of the first of its looks in [listed], and shows the
+ * look in use when it is one of them, so picking a dot repaints the card where
+ * it stands instead of moving it. The dots offer every look of the family,
+ * the built-ins the panel's shortlist left out included: that is the point.
+ */
+internal fun themePanelCards(
+    listed: List<ThemeSpec>,
+    selectedId: String,
+    customThemes: List<ThemeSpec>,
+): List<Pair<ThemeSpec, List<ThemeSpec>>> {
+    val seen = HashSet<String>()
+    val cards = ArrayList<Pair<ThemeSpec, List<ThemeSpec>>>(listed.size)
+    for (theme in listed) {
+        val family = customThemes.findThemeFamily(theme.id) ?: BuiltInThemes.findThemeFamily(theme.id)
+        val members = family?.selfAndVariants().orEmpty()
+        if (family == null || members.size < 2) {
+            cards += theme to emptyList()
+            continue
+        }
+        if (!seen.add(family.id)) continue
+        cards += (members.firstOrNull { it.id == selectedId } ?: theme) to members
+    }
+    return cards
+}
+
+/**
+ * One dot per look of a family, under its card in the appearance panel: the
+ * look's board, its gradient when it has one, with the accent as a small core,
+ * as the settings gallery draws them. A press applies that look.
+ *
+ * Scrolls sideways rather than wrapping, since a family can have twelve looks
+ * and the card is half the panel wide.
+ */
+@Composable
+private fun ThemeLookDots(looks: List<ThemeSpec>, shownId: String, onPick: (ThemeSpec) -> Unit) {
+    val kb = LocalKbTheme.current
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(start = 4.dp, top = 6.dp),
+    ) {
+        looks.forEach { look ->
+            val shown = look.id == shownId
+            // Opaque even when the look's board is see-through over a photo:
+            // a transparent dot reads as a hole.
+            val fill = look.boardGradient?.brush() ?: SolidColor(Color(look.boardBackground or 0xFF000000L))
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .border(if (shown) 2.dp else 1.dp, if (shown) kb.accent else kb.divider, CircleShape)
+                    .semantics { contentDescription = look.name }
+                    .clickable { onPick(look) }
+                    .padding(3.dp)
+                    .clip(CircleShape)
+                    .background(fill),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(Color(look.accent)),
+                )
+            }
+        }
+    }
+}
+
 /** Selection border + name overlay around a miniature keyboard preview. */
 @Composable
 private fun ThemeCard(
@@ -2712,7 +2853,7 @@ internal fun SoundHapticsPanel(
                     value = volume.value,
                     onValueChange = volume::onDrag,
                     onValueChangeFinished = volume::onRelease,
-                    valueRange = 0.05f..1f,
+                    valueRange = KeySoundPlayer.MIN_VOLUME..KeySoundPlayer.MAX_VOLUME,
                     modifier = Modifier.weight(1f).height(28.dp),
                 )
                 Text(

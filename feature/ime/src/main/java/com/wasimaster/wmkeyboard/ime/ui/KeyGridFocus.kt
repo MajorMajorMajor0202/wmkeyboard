@@ -16,10 +16,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.toOffset
 import com.wasimaster.wmkeyboard.core.layout.Key
 import com.wasimaster.wmkeyboard.core.layout.alternateEntries
 import com.wasimaster.wmkeyboard.core.layout.holdRepeats
 import com.wasimaster.wmkeyboard.core.layout.opensAlternatesPopup
+import com.wasimaster.wmkeyboard.core.layout.underShift
 import com.wasimaster.wmkeyboard.core.settings.KeyboardSettings
 import kotlin.math.abs
 import kotlin.math.max
@@ -261,7 +263,7 @@ internal class KeyGridFocus {
         if (alternatesOpen) return true
         val key = focusedKey ?: return false
         val at = cell.value ?: return false
-        if (!key.opensAlternatesPopup() || key.alternateEntries().isEmpty()) return false
+        if (!key.opensAlternatesPopup() || key.underShift(false).alternateEntries().isEmpty()) return false
         hold.open()
         alternates.value = RingAlternates(key, at)
         return true
@@ -496,20 +498,30 @@ private fun gap(aStart: Float, aEnd: Float, bStart: Float, bEnd: Float): Float =
  *
  * [origin] is the grid box's own position, because [KeyRects] files its cells in
  * root coordinates and this canvas is laid out inside the box — the same
- * conversion `detectLayerPeek` does for its highlight.
+ * conversion `detectLayerPeek` does for its highlight. [window] is where the
+ * same box is in the window, which is what [DrawnShift] goes by.
  */
 @Composable
 internal fun BoxScope.KeyFocusRing(
     focus: KeyGridFocus,
     settings: KeyboardSettings,
+    window: () -> Offset,
     origin: () -> Offset,
 ) {
     val kbTheme = LocalKbTheme.current
     val gapH = keyGapH(settings)
     val gapV = keyGapV(settings)
     val faceShape = kbTheme.keyShape(bleedDp = gapH.value)
+    val drawn = LocalDrawnShift.current
     Canvas(modifier = Modifier.matchParentSize()) {
-        val cell = focus.cell.value?.translate(-origin()) ?: return@Canvas
+        val laidOut = focus.cell.value?.translate(-origin()) ?: return@Canvas
+        // Over the key or the bar's button where it is drawn (#1596).
+        val cell = if (drawn == null) {
+            laidOut
+        } else {
+            val at = laidOut.center + window()
+            laidOut.translate(drawn.shiftAt(at.x, at.y).toOffset())
+        }
         // The drawn face rather than the touch cell, so the ring sits on the key
         // instead of in the gap around it.
         val face = Size(cell.width - gapH.toPx() * 2, cell.height - gapV.toPx() * 2)

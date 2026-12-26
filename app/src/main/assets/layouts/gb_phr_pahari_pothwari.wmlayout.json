@@ -3,8 +3,11 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_phr_pahari_pothwari",
-    "name": "Pahari-Potwari Pahari-Pothwari (Gboard)",
+    "name": "Pahari-Pothwari (Gboard)",
     "langId": "phr",
+    "ruleSets": [
+      "arabic_hamza"
+    ],
     "version": 1,
     "layers": {
       "letters": {
@@ -641,10 +644,12 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
+              "output": ">",
               "longPress": [
-                "!",
-                "?"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Comma"
             },
@@ -662,14 +667,12 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
+              "output": "<",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Period"
             },

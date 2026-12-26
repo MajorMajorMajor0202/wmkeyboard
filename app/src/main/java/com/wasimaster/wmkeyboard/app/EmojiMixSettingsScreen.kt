@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -30,11 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.emoji.mix.EmojiMixer
 import com.wasimaster.wmkeyboard.core.settings.EmojiMixCellSizeRange
@@ -117,7 +119,12 @@ internal fun EmojiMixSettings(
         scope.launch { importSource(context, store, repository, settings, id, uri, folder = true, firstSource = sources.isEmpty()) }
     }
 
-    SettingsGroup(stringResource(R.string.emojimix_sources_title)) {
+    val sourcesInfo = stringResource(R.string.emojimix_sources_info)
+    val addressInfo = stringResource(R.string.emojimix_sources_address_info)
+    SettingsGroup(
+        stringResource(R.string.emojimix_sources_title),
+        info = if (OfflineBuild.isThisBuild) sourcesInfo else "$sourcesInfo\n\n$addressInfo",
+    ) {
         if (sources.isEmpty()) {
             item {
                 Text(
@@ -143,7 +150,8 @@ internal fun EmojiMixSettings(
                 )
             }
         }
-        item {
+        // A source by its address is fetched; the offline build imports packs only.
+        item(visible = !OfflineBuild.isThisBuild, waitsOnSetting = false) {
             NavRow(
                 title = R.string.emojimix_add_title,
                 subtitle = stringResource(R.string.emojimix_add_subtitle),
@@ -172,6 +180,7 @@ internal fun EmojiMixSettings(
                 stringResource(R.string.emojimix_panel_strip_subtitle),
                 settings.watch { it.emoji.mix.panelStrip },
                 default = SettingsDefaults.emoji.mix.panelStrip,
+                info = stringResource(R.string.emojimix_panel_strip_info),
             ) { scope.launch { repository.setEmojiMixPanelStrip(it) } }
         }
         item {
@@ -180,6 +189,7 @@ internal fun EmojiMixSettings(
                 stringResource(R.string.emojimix_typing_subtitle),
                 typing,
                 default = SettingsDefaults.emoji.mix.typingSuggest,
+                info = stringResource(R.string.emojimix_typing_info),
             ) { scope.launch { repository.setEmojiMixTypingSuggest(it) } }
         }
         item(visible = typing, level = SettingLevel.STANDARD) {
@@ -192,6 +202,7 @@ internal fun EmojiMixSettings(
                 ),
                 selected = settings.watch { it.emoji.mix.suggestStyle },
                 default = SettingsDefaults.emoji.mix.suggestStyle,
+                info = stringResource(R.string.emojimix_style_info),
             ) { scope.launch { repository.setEmojiMixSuggestStyle(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -200,6 +211,7 @@ internal fun EmojiMixSettings(
                 stringResource(R.string.emojimix_replace_subtitle),
                 settings.watch { it.emoji.mix.replaceTypedEmoji },
                 default = SettingsDefaults.emoji.mix.replaceTypedEmoji,
+                info = stringResource(R.string.emojimix_replace_info),
             ) { scope.launch { repository.setEmojiMixReplaceTyped(it) } }
         }
         item {
@@ -207,6 +219,7 @@ internal fun EmojiMixSettings(
                 R.string.emojimix_panel_title,
                 stringResource(R.string.emojimix_panel_subtitle),
                 settings.watch { ToolbarTool.EMOJI_MIX in it.enabledTools },
+                info = stringResource(R.string.emojimix_panel_info),
             ) { scope.launch { repository.setToolEnabled(ToolbarTool.EMOJI_MIX, it) } }
         }
     }
@@ -221,6 +234,7 @@ internal fun EmojiMixSettings(
                 ),
                 selected = settings.watch { it.emoji.mix.order },
                 default = SettingsDefaults.emoji.mix.order,
+                info = stringResource(R.string.emojimix_order_info),
             ) { scope.launch { repository.setEmojiMixOrder(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -233,6 +247,7 @@ internal fun EmojiMixSettings(
                 ),
                 selected = settings.watch { it.emoji.mix.sendMode },
                 default = SettingsDefaults.emoji.mix.sendMode,
+                info = stringResource(R.string.emojimix_send_info),
             ) { scope.launch { repository.setEmojiMixSendMode(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -243,17 +258,19 @@ internal fun EmojiMixSettings(
                 range = EmojiMixCellSizeRange.first.toFloat()..EmojiMixCellSizeRange.last.toFloat(),
                 display = { dpFormat.format(it.roundToInt()) },
                 default = SettingsDefaults.emoji.mix.cellSize.toFloat(),
+                info = stringResource(R.string.emojimix_cell_size_info),
             ) { scope.launch { repository.setEmojiMixCellSize(it.roundToInt()) } }
         }
-        item(level = SettingLevel.ADVANCED) {
+        item(visible = !OfflineBuild.isThisBuild, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.emojimix_auto_refresh_title,
                 stringResource(R.string.emojimix_auto_refresh_subtitle),
                 settings.watch { it.emoji.mix.autoRefresh },
                 default = SettingsDefaults.emoji.mix.autoRefresh,
+                info = stringResource(R.string.emojimix_auto_refresh_info),
             ) { scope.launch { repository.setEmojiMixAutoRefresh(it) } }
         }
-        item(level = SettingLevel.STANDARD) {
+        item(visible = !OfflineBuild.isThisBuild, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             var size by remember { mutableStateOf<Long?>(null) }
             LaunchedEffect(Unit) { size = withContext(Dispatchers.IO) { store.imagesSize() } }
             NavRow(
@@ -355,10 +372,10 @@ private suspend fun importSource(
     if (outcome !is EmojiMixStore.Outcome.Done) {
         withContext(Dispatchers.IO) { store.remove(id) }
         val message = when (outcome) {
-            is EmojiMixStore.Outcome.Failed -> context.getString(R.string.emojimix_import_failed, outcome.message)
+            is EmojiMixStore.Outcome.Failed -> context.safeString(R.string.emojimix_import_failed, outcome.message)
             else -> context.getString(R.string.emojimix_nothing_found)
         }
-        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+        com.wasimaster.wmkeyboard.core.util.AppToast.makeText(context, message, com.wasimaster.wmkeyboard.core.util.AppToast.LENGTH_LONG).show()
         return
     }
     val kind = if (outcome.pack) EmojiMixSourceKind.PACK else EmojiMixSourceKind.INDEX

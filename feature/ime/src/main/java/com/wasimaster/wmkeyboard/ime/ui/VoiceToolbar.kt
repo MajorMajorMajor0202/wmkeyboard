@@ -64,8 +64,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -75,6 +73,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.layout.Key
 import com.wasimaster.wmkeyboard.core.layout.KeyAction
@@ -468,13 +468,14 @@ private fun HorizontalBarContent(
                 state = state,
                 hasPermission = hasPermission,
                 onToggle = onToggle,
+                onHoldMic = { down -> onAction(VoiceBarAction.HoldMic(down)) },
                 onRequestPermission = onRequestPermission,
             )
         }
     }
 }
 
-/** The hamburger's page: back, undo, language, upright toggle, settings. */
+/** The hamburger's page: back, undo, language, engine, upright toggle, settings. */
 @Composable
 private fun RowScope.HorizontalMenuPage(
     state: KeyboardUiState,
@@ -509,6 +510,22 @@ private fun RowScope.HorizontalMenuPage(
             closeMenu()
         }
         VoiceBarLanguageChip(state, onAction, onOpenVoiceSettings, closeMenu)
+        // The engine chip (#1931), as on the panel and the compact bar: on
+        // this page, which has the room for its name that the bar does not.
+        if (state.voiceEngineChipVisible()) {
+            var engineMenuOpen by remember { mutableStateOf(false) }
+            VoiceEngineChip(
+                state = state,
+                focused = false,
+                onAction = { picked ->
+                    onAction(picked)
+                    closeMenu()
+                },
+                onOpenSettings = onOpenVoiceSettings,
+                menuOpen = engineMenuOpen,
+                onMenuOpen = { engineMenuOpen = it },
+            )
+        }
         VoiceBarIconButton(
             icon = Icons.Outlined.SwapVert,
             description = stringResource(R.string.ime_voice_bar_vertical_desc),
@@ -601,6 +618,7 @@ private fun VerticalBarContent(
                 state = state,
                 hasPermission = hasPermission,
                 onToggle = onToggle,
+                onHoldMic = { down -> onAction(VoiceBarAction.HoldMic(down)) },
                 onRequestPermission = onRequestPermission,
             )
             VoiceBarDeleteButton(state, onAction)
@@ -770,6 +788,7 @@ private fun VoiceBarMic(
     state: KeyboardUiState,
     hasPermission: Boolean,
     onToggle: () -> Unit,
+    onHoldMic: (Boolean) -> Unit,
     onRequestPermission: () -> Unit,
 ) {
     val kb = LocalKbTheme.current
@@ -819,9 +838,12 @@ private fun VoiceBarMic(
                 .clip(CircleShape)
                 .frostGlass(kb, CircleShape, FrostSurface.CHIPS)
                 .background(if (listening) kb.toolCircleActive else kb.chip)
-                .clickable(enabled = !busy) {
-                    if (hasPermission) onToggle() else onRequestPermission()
-                },
+                .voiceMicPress(
+                    state,
+                    enabled = !busy,
+                    onTap = { if (hasPermission) onToggle() else onRequestPermission() },
+                    onHold = { down -> if (hasPermission) onHoldMic(down) else if (down) onRequestPermission() },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             if (busy) {

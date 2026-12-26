@@ -4,10 +4,12 @@
 //! spreads past its own line: the line becomes an [`StmtKind::Error`] that
 //! keeps its names, and the next line parses as if nothing had happened. A
 //! block header that does not parse still owns the lines indented under it.
-//! Python the interpreter does not run (`yield`, `async`, `match`, `:=` and
-//! the rest) is parsed as well as it can be and listed in
-//! [`Module::unsupported`]. Classes, `with`, decorators, `nonlocal`,
-//! `assert`, annotations, `**kwargs` and spreads run, so they parse quietly.
+//! Python the interpreter does not run (`except*`) is parsed as well as it
+//! can be and listed in [`Module::unsupported`].
+//! Classes, `with`, decorators, `nonlocal`, `assert`, annotations,
+//! `**kwargs`, spreads, generators, `async` and `await`, `@`, `match`, `:=`,
+//! `...`, `import *` and any expression after `except` run, so they parse
+//! quietly.
 //!
 //! Recursion is bounded: brackets nested past [`MAX_NESTING`] and blocks past
 //! [`MAX_BLOCKS`] stop parsing deeper, and long operator chains are built as
@@ -50,8 +52,7 @@ struct Parser<'a> {
     loose: Vec<Stmt>,
 }
 
-const AUG_OPS: &[&str] = &["+=", "-=", "*=", "/=", "%=", "//=", "**="];
-const AUG_UNSUPPORTED: &[&str] = &["&=", "|=", "^=", "<<=", ">>=", "@="];
+const AUG_OPS: &[&str] = &["+=", "-=", "*=", "/=", "%=", "//=", "**=", "&=", "|=", "^=", "<<=", ">>=", "@="];
 
 impl<'a> Parser<'a> {
     fn new(t: &'a Tokens, s: &'a Structure, nesting: u32) -> Parser<'a> {
@@ -213,8 +214,6 @@ impl<'a> Parser<'a> {
             "class" => Some(self.class_stmt(depth)),
             "with" => Some(self.with_stmt(depth)),
             "async" => {
-                let span = self.t.span(first);
-                self.unsupported(span, "async");
                 self.advance();
                 if self.is_kw("def") {
                     Some(self.def_stmt(depth))
@@ -228,11 +227,29 @@ impl<'a> Parser<'a> {
                 }
             }
             "match" if kind == TokenKind::SoftKeyword => Some(self.match_stmt(depth)),
+            "case" if kind == TokenKind::SoftKeyword => Some(self.case_clause(depth)),
             "elif" | "else" | "except" | "finally" | "case" => {
                 self.orphan_clause(out, depth);
                 None
             }
             _ if self.t.is_op(first, "@") => Some(self.decorator()),
+            // `type Alias[T] = value` (PEP 695): `type` is a name anywhere else.
+            _ if kind == TokenKind::Name
+                && self.t.text(first) == "type"
+                && self.peek(1).is_some_and(|t| self.t.kind(t) == TokenKind::Name)
+                && (self.peek_op(2, "=") || self.peek_op(2, "[")) =>
+            {
+                let stmt = self.type_alias();
+                if !self.failed && !self.at_end() {
+                    let from = self.pos;
+                    let _ = self.fail::<()>("<end of line>");
+                    out.push(self.error_stmt(from, self.end));
+                }
+                self.failed = false;
+                self.pos = self.end;
+                self.li += 1;
+                Some(stmt)
+            }
             _ => {
                 self.simple_line(out);
                 None
@@ -460,16 +477,8 @@ impl<'a> Parser<'a> {
                 match self.test() {
                     Ok(e) => {
                         match &e.kind {
-                            ExprKind::Tuple(items) => {
-                                for item in items {
-                                    self.check_exception_type(item);
-                                }
-                                types.extend(items.iter().cloned());
-                            }
-                            _ => {
-                                self.check_exception_type(&e);
-                                types.push(e);
-                            }
+                            ExprKind::Tuple(items) => types.extend(items.iter().cloned()),
+                            _ => types.push(e),
                         }
                         if self.eat_kw("as") {
                             name = self.name().ok();
@@ -501,17 +510,52 @@ impl<'a> Parser<'a> {
         Stmt { kind: StmtKind::Try { body, handlers, orelse, finalbody }, span: self.span_from(start) }
     }
 
-    fn check_exception_type(&mut self, e: &Expr) {
-        fn dotted(e: &Expr) -> bool {
-            match &e.kind {
-                ExprKind::Name(_) => true,
-                ExprKind::Attribute { value, .. } => dotted(value),
-                _ => false,
+    /// `type Name[T] = value`: binds Name; the value reads its names, with
+    /// the type parameters defined.
+    fn type_alias(&mut self) -> Stmt {
+        let start = self.start_here();
+        self.advance();
+        let mut binds = Vec::new();
+        let mut exprs = Vec::new();
+        if let Ok((n, s)) = self.name() {
+            binds.push(Expr { kind: ExprKind::Name(n), span: s });
+            binds.extend(self.type_params());
+            if self.expect_op("=").is_ok() {
+                if let Ok(value) = self.test() {
+                    exprs.push(value);
+                }
             }
         }
-        if !dotted(e) {
-            self.unsupported(e.span, "exception types other than plain names");
+        Stmt { kind: StmtKind::Unsupported { what: "type", exprs, binds, body: Vec::new() }, span: self.span_from(start) }
+    }
+
+    /// PEP 695 type parameters, `[T, *Ts, **P, U: int = str]`: their names.
+    /// Bounds and defaults are annotations, read and ignored.
+    fn type_params(&mut self) -> Vec<Expr> {
+        let mut names = Vec::new();
+        if !self.eat_op("[") {
+            return names;
         }
+        while !self.at_end() && !self.is_op("]") {
+            if !self.eat_op("**") {
+                self.eat_op("*");
+            }
+            match self.name() {
+                Ok((n, s)) => names.push(Expr { kind: ExprKind::Name(n), span: s }),
+                Err(()) => return names,
+            }
+            if self.eat_op(":") && self.test().is_err() {
+                return names;
+            }
+            if self.eat_op("=") && self.test().is_err() {
+                return names;
+            }
+            if !self.eat_op(",") {
+                break;
+            }
+        }
+        let _ = self.expect_op("]");
+        names
     }
 
     fn def_stmt(&mut self, depth: u32) -> Stmt {
@@ -521,6 +565,9 @@ impl<'a> Parser<'a> {
             Ok(n) => n,
             Err(()) => (String::new(), Span::new(self.last_end, self.last_end)),
         };
+        if !self.failed {
+            self.type_params();
+        }
         let mut params = Params::default();
         if !self.failed {
             if self.eat_op("(") {
@@ -607,6 +654,7 @@ impl<'a> Parser<'a> {
         let mut exprs = Vec::new();
         if let Ok((n, s)) = self.name() {
             binds.push(Expr { kind: ExprKind::Name(n), span: s });
+            binds.extend(self.type_params());
             if self.eat_op("(") {
                 while !self.at_end() && !self.is_op(")") {
                     match self.argument() {
@@ -654,8 +702,7 @@ impl<'a> Parser<'a> {
 
     fn match_stmt(&mut self, depth: u32) -> Stmt {
         let start = self.start_here();
-        let kw = self.t.span(self.advance());
-        self.unsupported(kw, "match");
+        self.advance();
         let mut exprs = Vec::new();
         if let Ok(e) = self.expr_list(true) {
             exprs.push(e);
@@ -664,9 +711,76 @@ impl<'a> Parser<'a> {
         Stmt { kind: StmtKind::Unsupported { what: "match", exprs, binds: Vec::new(), body }, span: self.span_from(start) }
     }
 
+    /// One `case` of a `match`: the names its pattern captures are bound
+    /// (`x` in `case Point(x, 0) | [x]`, `rest` in `*rest`, `n` in `as n`),
+    /// and the rest it reads: a class (`Point(`), a dotted value
+    /// (`Color.RED`), the guard after `if`. Keyword names in a class pattern
+    /// and `_` are neither.
+    fn case_clause(&mut self, depth: u32) -> Stmt {
+        let start = self.start_here();
+        self.advance();
+        // The header ends at the first `:` outside brackets; an `if` before it starts the guard.
+        let mut level = 0i32;
+        let mut colon = None;
+        let mut guard = None;
+        for k in self.pos..self.end {
+            let t = self.s.code[k] as usize;
+            if self.t.kind(t) == TokenKind::Operator {
+                match self.t.text(t).as_str() {
+                    "(" | "[" | "{" => level += 1,
+                    ")" | "]" | "}" => level -= 1,
+                    ":" if level == 0 => {
+                        colon = Some(k);
+                        break;
+                    }
+                    _ => {}
+                }
+            } else if level == 0 && guard.is_none() && self.t.is_keyword(t, "if") {
+                guard = Some(k);
+            }
+        }
+        let pattern_end = guard.or(colon).unwrap_or(self.end);
+        let mut exprs = Vec::new();
+        let mut captures = Vec::new();
+        for k in self.pos..pattern_end {
+            let t = self.s.code[k] as usize;
+            if !matches!(self.t.kind(t), TokenKind::Name | TokenKind::SoftKeyword) {
+                continue;
+            }
+            let op_at = |j: usize, op: &str| j < pattern_end && self.t.is_op(self.s.code[j] as usize, op);
+            if k > self.pos && self.t.is_op(self.s.code[k - 1] as usize, ".") {
+                continue;
+            }
+            let name = self.t.text(t);
+            let e = Expr { kind: ExprKind::Name(name.clone()), span: self.t.span(t) };
+            if op_at(k + 1, ".") || op_at(k + 1, "(") {
+                exprs.push(e);
+            } else if !op_at(k + 1, "=") && name != "_" {
+                captures.push(e);
+            }
+        }
+        if let Some(g) = guard {
+            self.pos = g + 1;
+            if let Ok(e) = self.test() {
+                exprs.push(e);
+            }
+        } else {
+            self.pos = pattern_end;
+        }
+        // Several captures bind like names unpacked from a tuple: one left unread is not worth a mark.
+        let binds = if captures.len() > 1 {
+            let span = captures[0].span.cover(captures[captures.len() - 1].span);
+            vec![Expr { kind: ExprKind::Tuple(captures), span }]
+        } else {
+            captures
+        };
+        let body = self.block(depth);
+        Stmt { kind: StmtKind::Unsupported { what: "case", exprs, binds, body }, span: self.span_from(start) }
+    }
+
     /// `elif`, `else`, `except`, `finally` or `case` with nothing to belong
-    /// to. A `case` inside a `match` is expected; the others are errors. The
-    /// body is parsed all the same, so its names still mean something.
+    /// to. A `case` with no `:` at the end is read here too. The body is
+    /// parsed all the same, so its names still mean something.
     fn orphan_clause(&mut self, out: &mut Vec<Stmt>, depth: u32) {
         let first = self.cur().unwrap();
         let is_case = self.t.is_keyword(first, "case");
@@ -810,8 +924,7 @@ impl<'a> Parser<'a> {
                 let mut names = Vec::new();
                 let mut star = false;
                 if self.is_op("*") {
-                    let s = self.t.span(self.advance());
-                    self.unsupported(s, "import *");
+                    self.advance();
                     star = true;
                 } else {
                     let bracketed = self.eat_op("(");
@@ -869,12 +982,6 @@ impl<'a> Parser<'a> {
                     let value = self.expr_list(true)?;
                     return Ok(Stmt { kind: StmtKind::AugAssign { target: first, op, value }, span: self.span_from(start) });
                 }
-                if let Some(op) = AUG_UNSUPPORTED.iter().find(|o| **o == op) {
-                    let s = self.t.span(self.advance());
-                    self.unsupported(s, op_name(op));
-                    let value = self.expr_list(true)?;
-                    return Ok(Stmt { kind: StmtKind::AugAssign { target: first, op, value }, span: self.span_from(start) });
-                }
                 if op == ":" {
                     self.advance();
                     let annotation = self.test()?;
@@ -901,16 +1008,22 @@ impl<'a> Parser<'a> {
 
     fn check_target(&mut self, target: &Expr) {
         match &target.kind {
+            // `first, *rest = items` takes one starred target; a second is an error in Python too.
             ExprKind::Tuple(items) | ExprKind::List(items) => {
+                let mut starred = 0;
                 for item in items {
-                    if let ExprKind::Starred(_) = item.kind {
-                        self.unsupported(item.span, "starred assignment");
+                    if let ExprKind::Starred(inner) = &item.kind {
+                        starred += 1;
+                        if starred > 1 {
+                            self.unsupported(item.span, "two starred targets");
+                        }
+                        self.check_target(inner);
                     } else {
                         self.check_target(item);
                     }
                 }
             }
-            ExprKind::Starred(_) => self.unsupported(target.span, "starred assignment"),
+            ExprKind::Starred(_) => self.unsupported(target.span, "a starred target outside a tuple or list"),
             _ => {}
         }
     }
@@ -954,9 +1067,7 @@ impl<'a> Parser<'a> {
         let start = self.start_here();
         if self.eat_op("*") {
             let inner = self.target_atom()?;
-            let e = Expr { kind: ExprKind::Starred(Box::new(inner)), span: self.span_from(start) };
-            self.unsupported(e.span, "starred assignment");
-            return Ok(e);
+            return Ok(Expr { kind: ExprKind::Starred(Box::new(inner)), span: self.span_from(start) });
         }
         self.postfix()
     }
@@ -996,7 +1107,7 @@ impl<'a> Parser<'a> {
         self.cur().is_some_and(|t| {
             self.t.kind(t) == TokenKind::Operator && {
                 let s = self.t.text(t);
-                AUG_OPS.contains(&s.as_str()) || AUG_UNSUPPORTED.contains(&s.as_str())
+                AUG_OPS.contains(&s.as_str())
             }
         })
     }
@@ -1028,7 +1139,6 @@ impl<'a> Parser<'a> {
             self.advance();
             let value = self.test()?;
             let span = self.span_from(start);
-            self.unsupported(span, ":=");
             let target = Expr { kind: ExprKind::Name(n), span: s };
             return Ok(Expr { kind: ExprKind::Walrus { target: Box::new(target), value: Box::new(value) }, span });
         }
@@ -1069,10 +1179,7 @@ impl<'a> Parser<'a> {
         loop {
             let found = ops.iter().find(|op| if keyword { self.is_kw(op) } else { self.is_op(op) });
             let Some(op) = found else { break };
-            let at = self.t.span(self.advance());
-            if let Some(name) = unsupported_operator(op) {
-                self.unsupported(at, name);
-            }
+            self.advance();
             joins.push(op);
             items.push(next(self)?);
         }
@@ -1181,9 +1288,6 @@ impl<'a> Parser<'a> {
         };
         if let Some(op) = op {
             let at = self.t.span(self.advance());
-            if op == "~" {
-                self.unsupported(at, "~");
-            }
             self.enter()?;
             let operand = self.factor();
             self.leave();
@@ -1196,8 +1300,7 @@ impl<'a> Parser<'a> {
     fn power(&mut self) -> P<Expr> {
         let start = self.start_here();
         if self.is_kw("await") {
-            let at = self.t.span(self.advance());
-            self.unsupported(at, "await");
+            self.advance();
             let inner = self.power()?;
             return Ok(Expr { kind: ExprKind::Prefixed { value: Some(Box::new(inner)) }, span: self.span_from(start) });
         }
@@ -1323,8 +1426,7 @@ impl<'a> Parser<'a> {
         let mut clauses = Vec::new();
         while self.is_kw("for") || self.is_kw("async") {
             if self.is_kw("async") {
-                let s = self.t.span(self.advance());
-                self.unsupported(s, "async");
+                self.advance();
             }
             self.advance();
             let target = self.targets()?;
@@ -1369,8 +1471,7 @@ impl<'a> Parser<'a> {
                     }
                     "lambda" => self.lambda(),
                     "yield" | "await" => {
-                        let at = self.t.span(self.advance());
-                        self.unsupported(at, if word == "yield" { "yield" } else { "await" });
+                        self.advance();
                         if self.is_kw("from") {
                             self.advance();
                         }
@@ -1392,7 +1493,6 @@ impl<'a> Parser<'a> {
                     "{" => self.braces(),
                     "..." => {
                         self.advance();
-                        self.unsupported(self.t.span(t), "...");
                         Ok(Expr { kind: ExprKind::Const("Ellipsis"), span: self.t.span(t) })
                     }
                     _ => self.fail("<expression>"),
@@ -1625,25 +1725,6 @@ impl<'a> Parser<'a> {
 enum Arg {
     Positional(Expr),
     Keyword(Keyword),
-}
-
-fn unsupported_operator(op: &str) -> Option<&'static str> {
-    match op {
-        "<<" | ">>" => Some("bit shifts"),
-        "@" => Some("@"),
-        _ => None,
-    }
-}
-
-fn op_name(op: &str) -> &'static str {
-    match op {
-        "&=" => "&=",
-        "|=" => "|=",
-        "^=" => "^=",
-        "<<=" => "bit shifts",
-        ">>=" => "bit shifts",
-        _ => "@",
-    }
 }
 
 /// Joins a chain left to right, or as a balanced tree when it is long enough

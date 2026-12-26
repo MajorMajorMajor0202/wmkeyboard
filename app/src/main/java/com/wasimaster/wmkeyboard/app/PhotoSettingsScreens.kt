@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import androidx.activity.compose.rememberLauncherForActivityResult
 import com.wasimaster.wmkeyboard.core.providers.ProviderTool
 import androidx.activity.result.PickVisualMediaRequest
@@ -54,8 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.wasimaster.wmkeyboard.R
@@ -77,6 +76,8 @@ import com.wasimaster.wmkeyboard.core.tools.PhotoCache
 import com.wasimaster.wmkeyboard.core.tools.PhotoRateLimit
 import com.wasimaster.wmkeyboard.core.tools.PhotoTopic
 import com.wasimaster.wmkeyboard.core.tools.ToolApiKeys
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -177,6 +178,7 @@ fun PhotoRotationScreen(
                     subtitle = stringResource(R.string.photo_rotation_on_subtitle),
                     checked = rotateEnabled,
                     default = SettingsDefaults.photoBackground.rotateEnabled,
+                    info = stringResource(R.string.photo_rotation_on_info),
                 ) { scope.launch { repository.setPhotoRotateEnabled(it) } }
             }
         }
@@ -320,6 +322,7 @@ fun PhotoRotationScreen(
                         subtitle = stringResource(R.string.photo_rotation_wide_subtitle),
                         checked = settings.watch { it.photoBackground.landscapeOnly },
                         default = SettingsDefaults.photoBackground.landscapeOnly,
+                        info = stringResource(R.string.photo_rotation_wide_info),
                     ) { scope.launch { repository.setPhotoLandscapeOnly(it) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -328,6 +331,7 @@ fun PhotoRotationScreen(
                         subtitle = stringResource(R.string.photo_rotation_safe_subtitle),
                         checked = settings.watch { it.photoBackground.safeSearch },
                         default = SettingsDefaults.photoBackground.safeSearch,
+                        info = stringResource(R.string.photo_rotation_safe_info),
                     ) { scope.launch { repository.setPhotoSafeSearch(it) } }
                 }
                 // Data saver copies `false` over this switch on a metered
@@ -343,9 +347,10 @@ fun PhotoRotationScreen(
                         ),
                         checked = settings.watch { it.photoBackground.fetchOnMetered },
                         default = SettingsDefaults.photoBackground.fetchOnMetered,
+                        info = stringResource(R.string.photo_rotation_metered_info),
                     ) { scope.launch { repository.setPhotoFetchOnMetered(it) } }
                 }
-                item(visible = saverStops, level = SettingLevel.STANDARD) {
+                item(visible = saverStops && !OfflineBuild.isThisBuild, level = SettingLevel.STANDARD, waitsOnSetting = !OfflineBuild.isThisBuild) {
                     NavRow(
                         title = R.string.home_datasaver_title,
                         subtitle = stringResource(R.string.photo_rotation_metered_saver_nav_subtitle),
@@ -353,7 +358,8 @@ fun PhotoRotationScreen(
                         onClick = { onNavigate("datasaver") },
                     )
                 }
-                item(level = SettingLevel.STANDARD) {
+                // Every photo service is online, so the offline build has none.
+                item(visible = !OfflineBuild.isThisBuild, level = SettingLevel.STANDARD, waitsOnSetting = false) {
                     NavRow(
                         title = R.string.photo_services_title,
                         subtitle = stringResource(R.string.photo_services_subtitle),
@@ -503,13 +509,19 @@ fun PhotoRotationScreen(
     }
 }
 
-/** Photos the user kept, reusable on any theme. Works with no network. */
+/**
+ * Photos the user kept, reusable on any theme. Works with no network. With
+ * [onKeys] the one used goes on the keys as well, as Key caps art asks.
+ */
 @Composable
 fun PhotoLibraryScreen(
     anim: AnimatedVisibilityScope? = null,
     repository: SettingsRepository,
     settings: LiveSettings,
     themeId: String,
+    /** Which of the theme's two pictures the one used becomes. */
+    slot: BackgroundSlot,
+    onKeys: Boolean,
     onNavigate: (String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -523,7 +535,7 @@ fun PhotoLibraryScreen(
     val reduceMotion = LocalReduceMotion.current
 
     val devicePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(),
+        PickPictures(),
     ) { uris ->
         if (uris.isNotEmpty()) {
             scope.launch {
@@ -568,7 +580,7 @@ fun PhotoLibraryScreen(
                 ) {
                     Button(
                         onClick = {
-                            onNavigate(photoBrowseRoute(themeId.takeIf { it.isNotBlank() }))
+                            onNavigate(photoBrowseRoute(themeId.takeIf { it.isNotBlank() }, onKeys = onKeys))
                         },
                         modifier = Modifier.weight(1f),
                     ) {
@@ -596,6 +608,11 @@ fun PhotoLibraryScreen(
                     }
                 }
             }
+            if (onKeys) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    CaptionText(stringResource(R.string.photo_on_keys_body))
+                }
+            }
             if (entries.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     PhotoNotice(
@@ -620,14 +637,13 @@ fun PhotoLibraryScreen(
                         onApply = {
                             val target = themeId.takeIf { it.isNotBlank() } ?: settings.value.keyboardThemeId
                             scope.launch {
-                                repository.applyThemePhoto(
+                                PhotoBackgroundManager.applySaved(
+                                    context = context,
+                                    repository = repository,
+                                    entry = entry,
                                     themeId = target,
-                                    path = File(
-                                        PhotoBackgroundManager.poolDir(context),
-                                        entry.fileName,
-                                    ).absolutePath,
-                                    credit = entry.credit,
-                                    landscape = false,
+                                    landscape = slot == BackgroundSlot.LANDSCAPE,
+                                    onKeys = onKeys,
                                 )
                                 onBack()
                             }

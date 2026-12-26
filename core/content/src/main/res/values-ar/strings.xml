@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">ما اكتشفته</string>
+    <string name="core_content_clip_entity_custom_tag">مطابقة</string>
     <string name="core_content_clip_entity_email_label">عنوان البريد الإلكتروني</string>
     <string name="core_content_clip_entity_email_tag">البريد الإلكتروني</string>
     <string name="core_content_clip_entity_otp_label">رمز لمرة واحدة</string>
@@ -118,7 +122,6 @@
     <string name="core_content_note_tag_work">عمل</string>
     <string name="core_content_selection_macro_add_contact">جهة اتصال</string>
     <string name="core_content_selection_macro_add_furigana">إضافة فوريغانا</string>
-    <string name="core_content_selection_macro_add_nikud">إضافة تشكيل (ניקוד)</string>
     <string name="core_content_selection_macro_add_tashkeel">إضافة تشكيل</string>
     <string name="core_content_selection_macro_calendar">التقويم</string>
     <string name="core_content_selection_macro_call">اتصال</string>
@@ -131,6 +134,7 @@
     <string name="core_content_selection_macro_chat_mono">أحادي المسافة</string>
     <string name="core_content_selection_macro_chat_strike">توسط بخط</string>
     <string name="core_content_selection_macro_colour">اللون</string>
+    <string name="core_content_selection_macro_convert_script">تحويل البرنامج النصي</string>
     <string name="core_content_selection_macro_copy">نسخ</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">أرقام</string>
@@ -161,6 +165,7 @@
     <string name="core_content_selection_macro_share">مشاركة</string>
     <string name="core_content_selection_macro_sms">رسالة</string>
     <string name="core_content_selection_macro_snippet">قصاصة</string>
+    <string name="core_content_selection_macro_stats">العدد</string>
     <string name="core_content_selection_macro_strip_trackers">إزالة أدوات التتبع</string>
     <string name="core_content_selection_macro_switch_script">تبديل البرنامج النصي</string>
     <string name="core_content_selection_macro_time_zones">المناطق</string>
@@ -207,7 +212,6 @@
         <item quantity="one">أزال التطبيق %1$d من المشغلات التي لا يمكن للوحة المفاتيح مراقبتها. تبقى مقتطفاتها في القائمة.</item>
         <item quantity="other">أزال التطبيق %1$d من المشغلات التي لا يمكن للوحة المفاتيح مراقبتها. تبقى مقتطفاتها في القائمة.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">يبدأ بـ 111 ولكنه ليس سطر تشغيل 111 كاملاً. لبدء سطر نصي بـ 111، اكتب \111 بدلاً من ذلك</string>
     <string name="core_content_snippet_text_bad_pattern">لا يمكن استخدام النموذج: %1$s</string>
     <string name="core_content_snippet_text_bad_value">لا يمكن لـ %1$s أن يكون %2$s</string>
     <string name="core_content_snippet_text_before_header">النص قبل أول خط تشغيل ===. ابدأ كتلة بواحدة، أو ابدأ السطر بـ #</string>
@@ -220,7 +224,7 @@
     <string name="core_content_snippet_text_skipped_line">تم تخطي المقطع في السطر %1$d، والذي يحتوي على خطأ</string>
     <string name="core_content_snippet_text_unknown_link">يسمي الرابط @link %1$s، ولا توجد أي فقرة هنا بهذا المشغل</string>
     <string name="core_content_snippet_text_unknown_picture">يحتوي @picture على الأسماء %1$s، والتي لا يستخدمها أي مقتطف. أضف الصور في محرر المقتطفات نفسه</string>
-    <string name="core_content_snippet_text_unknown_setting">لوحة المفاتيح لا تعرف الإعداد %1$s. لبدء نص المقتطف بـ @، اكتب \@ بدلاً من ذلك</string>
+    <string name="core_content_snippet_text_unknown_setting">لوحة المفاتيح لا تعرف الإعداد %1$s. لبدء نص المقتطف بـ @، اكتب \\@ بدلاً من ذلك</string>
     <string name="core_content_snippet_var_app_info">اسم التطبيق الذي تكتب فيه</string>
     <string name="core_content_snippet_var_battery_info">شحن البطارية، على سبيل المثال 85%</string>
     <string name="core_content_snippet_var_clip_info">أحدث إدخال في الحافظة</string>
@@ -256,6 +260,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">أسقط التطبيق ملصقًا. اسم الملصق لا يشير إلى أي ملف صورة.</string>
     <string name="core_content_sticker_repair_none_listed">ملف الحزمة لا يسرد أي ملصقات.</string>
+    <string name="core_content_sticker_repair_not_downloaded">تم إسقاط \"%1$s\" بواسطة التطبيق. تعذر تنزيله.</string>
     <string name="core_content_sticker_repair_not_saved">أسقط التطبيق \"%1$s\". لا يمكن للتطبيق حفظه.</string>
     <string name="core_content_todo_reminder_done">تم</string>
     <string name="core_content_todo_reminder_title">المهام</string>

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.wasimaster.wmkeyboard.config.BuildConfig
+import com.wasimaster.wmkeyboard.core.homeassistant.HaAuth
 import com.wasimaster.wmkeyboard.core.homeassistant.HaTokens
 import com.wasimaster.wmkeyboard.core.homeassistant.backend.HaConnection
 import com.wasimaster.wmkeyboard.core.homeassistant.backend.HomeKeys
@@ -18,6 +19,7 @@ import com.wasimaster.wmkeyboard.core.smarthome.HomeHttpException
 import com.wasimaster.wmkeyboard.core.smarthome.smartthings.SmartThingsAuth
 import com.wasimaster.wmkeyboard.core.smarthome.smartthings.SmartThingsBackend
 import com.wasimaster.wmkeyboard.core.smarthome.smartthings.SmartThingsMapping
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.ime.homeassistant.HomeBackends
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -82,7 +84,7 @@ object SmartThingsSignIn {
             val id = SmartThingsAuth.credentialOf(callback.state)
             val credential = repository.settings.first().providerCredential(id)
             val expected = credential?.extra?.get(HomeKeys.AUTH_STATE).orEmpty()
-            if (credential == null || expected.isEmpty() || SmartThingsAuth.nonceOf(expected) != SmartThingsAuth.nonceOf(callback.state)) {
+            if (credential == null || !HaAuth.sameState(expected, callback.state)) {
                 _status.value = Status.Failed(app.getString(com.wasimaster.wmkeyboard.R.string.ha_sign_in_state_mismatch))
                 return@launch
             }
@@ -96,7 +98,7 @@ object SmartThingsSignIn {
                 repository.setHaEnabled(true)
                 _status.value = Status.SignedIn(location ?: "SmartThings")
             } catch (e: HomeHttpException) {
-                _status.value = Status.Failed(app.getString(com.wasimaster.wmkeyboard.R.string.ha_sign_in_refused, e.status))
+                _status.value = Status.Failed(app.safeString(com.wasimaster.wmkeyboard.R.string.ha_sign_in_refused, e.status))
             } catch (e: IOException) {
                 _status.value = Status.Failed(e.message ?: app.getString(com.wasimaster.wmkeyboard.R.string.ha_sign_in_unreachable))
             }

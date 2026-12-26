@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.icons.IconSlots
@@ -33,6 +32,7 @@ import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.settings.extensionOn
 import com.wasimaster.wmkeyboard.core.settings.extensionsResolved
 import com.wasimaster.wmkeyboard.core.settings.liveTools
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.core.ui.toolAccentPaint
 import com.wasimaster.wmkeyboard.ime.ui.SlotIcon
 import kotlinx.coroutines.launch
@@ -93,6 +93,8 @@ internal fun extensionTitle(extension: Extension): Int = when (extension) {
     Extension.KDE_CONNECT -> R.string.extension_kde_connect_title
     Extension.SEND_FILES -> R.string.extension_send_files_title
     Extension.SMART_HOME -> R.string.extension_smart_home_title
+    Extension.REMOTE -> R.string.extension_remote_title
+    Extension.BROWSER -> R.string.extension_browser_title
 }
 
 /** One line on what the bundle adds, drawn under its row and its heading. */
@@ -122,6 +124,8 @@ internal fun extensionDescription(extension: Extension): Int = when (extension) 
     Extension.KDE_CONNECT -> R.string.extension_kde_connect_desc
     Extension.SEND_FILES -> R.string.extension_send_files_desc
     Extension.SMART_HOME -> R.string.extension_smart_home_desc
+    Extension.REMOTE -> R.string.extension_remote_desc
+    Extension.BROWSER -> R.string.extension_browser_desc
 }
 
 /** The bundle's glyph: the one its Home row or its first tool already wears, where it has one. */
@@ -166,6 +170,8 @@ internal fun extensionAccent(extension: Extension): Color = when (extension) {
     Extension.KDE_CONNECT -> Color(0xFF5C6BC0)
     Extension.SEND_FILES -> Color(0xFF26A69A)
     Extension.SMART_HOME -> Color(0xFFFFCA28)
+    Extension.REMOTE -> Color(0xFF546E7A)
+    Extension.BROWSER -> Color(0xFF00897B)
 }
 
 /**
@@ -177,6 +183,7 @@ internal fun extensionScreens(extension: Extension): List<Pair<String, Int>> = w
     Extension.STICKERS -> listOf(
         "sticker_packs" to R.string.home_screen_sticker_packs_title,
         "emoji/mixes" to R.string.emojimix_row_title,
+        "dynamic_stickers" to R.string.dynsticker_screen_title,
     )
     Extension.NOTES -> listOf("notes" to R.string.notes_title)
     Extension.VOCABULARY -> listOf("vocab/packs" to R.string.vocab_packs_title, "vocab/lists" to R.string.vocab_lists_title)
@@ -304,14 +311,26 @@ internal suspend fun setExtensionEnabled(repository: SettingsRepository, extensi
 internal fun ExtensionsSettings(
     repository: SettingsRepository,
     settings: LiveSettings,
+    /** Another screen by route: the tool dashboard (#1397). */
+    onOpenRoute: (String) -> Unit = {},
     onOpen: (Extension) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val enabled = settings.watch { it.extensionsResolved() }
     val total = Extension.entries.size
+    // Each tool's permissions, use and space, a step finer than the bundles (#1397).
+    SettingsGroup {
+        item {
+            NavRow(
+                R.string.tool_dashboard_title,
+                stringResource(R.string.tool_dashboard_subtitle),
+                route = TOOL_DASHBOARD_ROUTE,
+            ) { onOpenRoute(TOOL_DASHBOARD_ROUTE) }
+        }
+    }
     SettingsGroup(
         stringResource(R.string.extensions_group_title),
-        info = stringResource(R.string.extensions_intro),
+        info = stringResource(R.string.extensions_intro_v2),
     ) {
         for (extension in Extension.entries) {
             item {
@@ -356,11 +375,12 @@ internal fun ExtensionDetailSettings(
     SettingsGroup {
         item {
             ToggleSetting(
-                title = R.string.extension_enabled_title,
+                title = R.string.extension_enabled_title_v2,
                 subtitle = stringResource(R.string.extension_enabled_subtitle),
                 checked = on,
                 icon = extensionIcon(extension),
                 onChange = { value -> scope.launch { setExtensionEnabled(repository, extension, value) } },
+                info = stringResource(R.string.extension_enabled_info),
             )
         }
     }

@@ -16,6 +16,25 @@ sherpa-onnx's preprocessing (the raw waveform, normalised to zero mean and
 unit variance) and does the greedy CTC pick itself, over the tokens
 `OmnilingualScriptMask` flags for the dictation's scripts.
 
+Offline Qwen3-ASR (#1437) goes through sherpa-onnx's own offline recognizer
+(`qwen3_jni.cpp`, driven by `Qwen3AsrEngine`): a convolutional front end, an
+audio encoder and a Qwen3 decoder with a KV cache, three ONNX files, and the
+Qwen tokenizer's `vocab.json`, `merges.txt` and `tokenizer_config.json`.
+Silero cuts the audio into phrases here too, and each phrase can carry the
+language to write in and the words to listen for, which sherpa-onnx puts
+into the decoder's prompt. sherpa-onnx exits on graphs of the wrong shape,
+so `nativeQwen3Probe` opens a model the user brings with plain ONNX Runtime
+first and makes the same checks.
+
+Offline Sherpa's phrase-at-a-time models go through the same offline
+recognizer (`offline_jni.cpp`, driven by `SherpaEngine`): Dolphin, Moonshine's
+other languages, SenseVoice, Zipformer, WeNet and NeMo CTC models, and
+offline transducers, one `nativeOffline` call with the family as a number.
+Only models the app pins by SHA-256 reach it, since sherpa-onnx exits on a
+file it cannot read. Streaming models take per-stream options through
+`nativeStreamOption` (`sherpa_jni.cpp`): a multilingual Nemotron model is
+told the language there.
+
 The same library reads text aloud with Meta's MMS-TTS voices
 (`vits_jni.cpp`, driven by `core.voice.speech.MmsSpeech`). That part is not
 sherpa-onnx: it runs the VITS network through ONNX Runtime's C++ API. An MMS
@@ -27,7 +46,11 @@ driven by `core.voice.speech.KokoroSpeech`). Since 2.0 sherpa-onnx phonemises
 from the lexicon files a model ships (English and Chinese for Kokoro v1.0)
 and no longer links espeak-ng, so turning its TTS on brings no GPL code into
 this library. A word missing from the lexicon is skipped; `KokoroText` spells
-out English numbers before the text gets here.
+out English numbers before the text gets here. Spanish, Italian, Portuguese and
+French have no word list in the archive: `KokoroPhonemes` makes their phonemes
+from tables `scripts/build_kokoro_g2p.py` builds, and hands them over as words
+of a lexicon with one line per phoneme, joined by hyphens, which sherpa-onnx
+splits and looks up part by part.
 
 Add punctuation and capitals runs here too (`tagger_jni.cpp`, driven by
 `core.voice.punctuation.DictationPunctuation`): a generic token classifier on
@@ -64,8 +87,8 @@ no audio I/O, no servers). ONNX Runtime is not linked in. `libwmsherpa.so`
 names `libonnxruntime.so` as a dependency and calls one symbol of it,
 `OrtGetApiBase`; everything else goes through the table that function
 returns. At build time the linker sees a stub (`ort_stub.c`, built per ABI
-with the soname `libonnxruntime.so`) and the runtime's headers, cloned at the
-pinned tag. At run time `SherpaNative` loads Microsoft's own
+with the soname `libonnxruntime.so`) and the runtime's headers, the copy in
+`../onnxruntime-headers`. At run time `SherpaNative` loads Microsoft's own
 `libonnxruntime.so` first and this library second, and the dynamic linker
 binds the dependency by soname to the copy already loaded. So:
 
@@ -88,9 +111,9 @@ from `src/main/jniLibs` because they ride their own delivery gate, `onnx`
 ANDROID_NDK=~/Library/Android/sdk/ndk/27.3.13750724 native/sherpa-onnx-jni/build.sh
 ```
 
-It needs CMake and Ninja on `PATH`, and fetches sherpa-onnx and the ONNX
-Runtime headers at their pinned commits unless `SHERPA_SRC` / `ORT_SRC` point
-at checkouts. sherpa-onnx's own CMake fetches its dependencies. One ABI takes
+It needs CMake and Ninja on `PATH`, and fetches sherpa-onnx at its pinned
+commit unless `SHERPA_SRC` points at a checkout; the ONNX Runtime headers are
+the repository's own copy in `../onnxruntime-headers`. sherpa-onnx's own CMake fetches its dependencies. One ABI takes
 about four minutes.
 
 ## Provenance

@@ -3,8 +3,8 @@ package com.wasimaster.wmkeyboard.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.accessibility.KeyboardPassthrough
 import com.wasimaster.wmkeyboard.core.settings.ColorVisionFilter
@@ -31,6 +31,7 @@ internal fun AccessibilitySettings(
     onOpenLayout: () -> Unit,
     onOpenKeyPress: () -> Unit,
     onOpenAppearance: () -> Unit,
+    onOpenAnimations: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -201,6 +202,14 @@ internal fun AccessibilitySettings(
                 default = SettingsDefaults.accessibility.toolResultMotion,
             ) { scope.launch { repository.setToolResultMotion(it) } }
         }
+        item(level = SettingLevel.STANDARD) {
+            NavRow(
+                R.string.animations_title,
+                stringResource(R.string.animations_accessibility_row_subtitle),
+                route = ANIMATIONS_ROUTE,
+                onClick = onOpenAnimations,
+            )
+        }
     }
 
     SettingsGroup(stringResource(R.string.accessibility_settings_app_title)) {
@@ -239,6 +248,15 @@ internal fun AccessibilitySettings(
                 info = stringResource(R.string.favourites_button_info),
                 default = SettingsDefaults.appUi.favouritesButton,
             ) { scope.launch { repository.setFavouritesButton(it) } }
+        }
+        item(level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.picture_pick_apps_title,
+                stringResource(R.string.picture_pick_apps_subtitle),
+                settings.watch { it.appUi.pickPicturesWithApps },
+                info = stringResource(R.string.picture_pick_apps_info),
+                default = SettingsDefaults.appUi.pickPicturesWithApps,
+            ) { scope.launch { repository.setPickPicturesWithApps(it) } }
         }
         item(level = SettingLevel.STANDARD) {
             ChoiceSetting(

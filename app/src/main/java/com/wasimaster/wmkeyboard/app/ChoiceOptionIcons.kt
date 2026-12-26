@@ -212,6 +212,7 @@ import com.wasimaster.wmkeyboard.core.settings.FunctionKeyToolbarMode
 import com.wasimaster.wmkeyboard.core.prediction.SlipFixes
 import com.wasimaster.wmkeyboard.core.prediction.UndoMemory
 import com.wasimaster.wmkeyboard.core.input.composer.HanVariant
+import com.wasimaster.wmkeyboard.core.input.composer.VietnameseBareW
 import com.wasimaster.wmkeyboard.core.script.ComposerType
 
 /**
@@ -430,6 +431,7 @@ internal object ChoiceOptionIcons {
         put(EmojiBarContent.MOST_USED) { Icons.Outlined.TrendingUp }
         put(EmojiBarContent.RECENTS) { Icons.Outlined.History }
         put(EmojiBarContent.FAVOURITES) { Icons.Outlined.FavoriteBorder }
+        put(EmojiBarContent.TYPING) { Icons.Outlined.Keyboard }
 
         put(EmojiTabMode.RECENTS) { Icons.Outlined.History }
         put(EmojiTabMode.MOST_USED) { Icons.Outlined.TrendingUp }
@@ -620,6 +622,7 @@ internal object ChoiceOptionIcons {
         put(ComposerType.STROKE) { Icons.Outlined.Draw }
         put(ComposerType.VNI) { Icons.Outlined.Dialpad }
         put(ComposerType.T9_PINYIN) { Icons.Outlined.Dialpad }
+        put(ComposerType.COMPACT_PINYIN) { Icons.Outlined.Dialpad }
         put(ComposerType.T9_ZHUYIN) { Icons.Outlined.Dialpad }
         put(ComposerType.VEGA) { Icons.Outlined.Dialpad }
         for (type in ComposerType.entries) putIfAbsent(type) { Icons.Outlined.Keyboard }
@@ -628,6 +631,10 @@ internal object ChoiceOptionIcons {
         put(HanVariant.HanRegion.TAIWAN) { Icons.Outlined.Place }
         put(HanVariant.HanRegion.TAIWAN_WORDING) { Icons.Outlined.Translate }
         put(HanVariant.HanRegion.HONG_KONG) { Icons.Outlined.LocationCity }
+
+        put(VietnameseBareW.HORN) { Icons.Outlined.Translate }
+        put(VietnameseBareW.LETTER_AT_START) { Icons.Outlined.TextFields }
+        put(VietnameseBareW.LETTER) { Icons.Outlined.Keyboard }
     }
 
     /**

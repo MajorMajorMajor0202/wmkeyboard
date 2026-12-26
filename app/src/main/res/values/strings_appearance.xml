@@ -41,6 +41,7 @@
     <string name="appearance_key_label_case_upper">Capitals</string>
     <string name="appearance_key_hint_corner_title">Key hint corner</string>
     <string name="appearance_key_hint_corner_subtitle">Which corner of the key the long-press hint sits in</string>
+    <string name="appearance_key_hint_corner_info">The corner of each key where the small long-press hint is drawn. Move it if the hint is too near the key\'s letter for your taste. The default is the top corner at the end of the key.</string>
     <string name="appearance_key_hint_corner_top_start">Top left</string>
     <string name="appearance_key_hint_corner_top_center">Top middle</string>
     <string name="appearance_key_hint_corner_top_end">Top right</string>
@@ -53,10 +54,13 @@
     <string name="appearance_key_hint_offset_info">At 0 dp the hint touches the top edge of the key, and below 0 it moves up past the key\'s inner margin. Larger values move the hint down, nearer to the label. The default is 1 dp.</string>
     <string name="appearance_key_hint_offset_x_title">Key hint side position</string>
     <string name="appearance_key_hint_offset_x_subtitle">How far in from the side of the key the hint sits. Below 0 moves it out to the edge</string>
+    <string name="appearance_key_hint_offset_x_info">Moves the long-press hint sideways in its corner. A higher value moves it in from the side of the key. A value below 0 moves it out to the edge. The default is 0.</string>
     <string name="appearance_key_label_offset_x_title">Key label across</string>
     <string name="appearance_key_label_offset_x_subtitle">Moves the letter on each key to the side, away from a large hint</string>
+    <string name="appearance_key_label_offset_x_info">Moves the letter on every key to the side. Use it to make room for a large hint, or to change the look of the keys. The default is 0, which puts the letter in the centre.</string>
     <string name="appearance_key_label_offset_y_title">Key label up or down</string>
     <string name="appearance_key_label_offset_y_subtitle">Moves the letter on each key down, or up below 0, away from a large hint</string>
+    <string name="appearance_key_label_offset_y_info">Moves the letter on every key down, or up when the value is below 0. Use it to make room for a large hint above or below the letter. The default is 0, which puts the letter in the centre.</string>
     <string name="appearance_key_hint_size_info">This changes the size of the small hint that the keyboard prints in the corner of a key. The keyboard shows the hint when \"Press and hold hints\" is on. Larger values make the hints easier to read. The default is ×1.00.</string>
 
     <!-- Appearance screen, Toolbar group: the strip above the keys. -->
@@ -70,23 +74,26 @@
     <!-- One-of-three choice: where the pinned tools are drawn. -->
     <string name="appearance_toolbar_placement_title">Where the tools go</string>
     <string name="appearance_toolbar_placement_subtitle">Share the suggestion strip, or use a row above it</string>
-    <string name="appearance_toolbar_placement_info">With \"The strip\", the tools and the suggestions share one row. The tools rest there, the suggestions take the row while you type, and the arrow button changes between them. This costs no height. With \"A button\", the arrow button opens a row of tools above the suggestions, and the button closes it again. With \"Always\", that row of tools stays open. Both of these keep the tools in reach while you type, and both use the height of one more row. With \"On a swipe\", the tools share the strip again but only come when you ask: swipe up on the strip\'s toolbox button to bring them and down to put them away. Set Toolbox button under Beside the suggestions, further down this screen, for the strip to have that button.</string>
+    <string name="appearance_toolbar_placement_info">With \"The strip\", the tools and the suggestions share one row. The tools rest there, the suggestions take the row while you type, and the arrow button changes between them. This costs no height. With \"A button\", the arrow button opens a row of tools above the suggestions, and the button closes it again. With \"Always\", that row of tools stays open. Both of these keep the tools in reach while you type, and both use the height of one more row. With \"On a swipe\", the tools share the strip again but only come when you ask: swipe up on the strip\'s toolbox button to bring them, and down or up again to put them away. Set Toolbox button under Beside the suggestions, further down this screen, for the strip to have that button.</string>
     <string name="appearance_toolbar_placement_strip_label">The strip</string>
     <string name="appearance_toolbar_placement_button_label">A button</string>
     <string name="appearance_toolbar_placement_always_label">Always</string>
     <string name="appearance_toolbar_placement_swipe_label">On a swipe</string>
     <string name="appearance_toolbar_placement_swipe_desc">The tools share the strip, and come up when you swipe up on it</string>
     <string name="appearance_toolbar_bar_toolbox_title">Toolbox button before the tools</string>
-    <string name="appearance_toolbar_bar_toolbox_subtitle">Off leaves the toolbox to the button beside the suggestions. An open tool still shows it</string>
+    <string name="appearance_toolbar_bar_toolbox_subtitle">Turn this off if you have pinned all the tools you use, or have a toolbox button beside the suggestions</string>
+    <string name="appearance_toolbar_bar_toolbox_info">Shows the toolbox button at the start of the toolbar, before the tools. With this off and no toolbox button beside the suggestions, there is no toolbox button, even while a tool is open. The back arrow still closes the tool. You can open the toolbox from a key or a swipe that has the Toolbox action, or turn this setting on again.\n\nIf there is a toolbox button beside the suggestions, this one still shows while a tool is open, because the tool covers the other one. If you then remove the button beside the suggestions, this one comes back. This setting is on by default.</string>
     <string name="appearance_toolbar_tools_arrow_title">Arrow to the tools</string>
     <string name="appearance_toolbar_tools_arrow_subtitle">Off leaves opening and closing the tools to a swipe up and down on the strip</string>
-    <string name="appearance_toolbar_needs_strip_toolbox">Needs the toolbox button beside the suggestions, further down this screen</string>
+    <string name="appearance_toolbar_tools_arrow_info">Shows the small arrow that opens and closes the row of tools. With this off, you swipe up on the suggestion strip to open the tools and swipe down, or up again, to close them. This setting is on by default.</string>
     <string name="appearance_toolbar_placement_strip_desc">The tools and the suggestions share one row, and the arrow flips between them</string>
     <string name="appearance_toolbar_placement_button_desc">The tools get a row of their own, opened and closed from the arrow</string>
     <string name="appearance_toolbar_show_strip_title">Suggestion strip</string>
     <string name="appearance_toolbar_show_strip_subtitle">Keep the suggestion row above the tools row</string>
     <string name="appearance_toolbar_strip_only_words_title">Hide the strip until there are words</string>
     <string name="appearance_toolbar_strip_only_words_subtitle">The tools row stays, and the suggestion row shows only while it has something to suggest</string>
+    <string name="appearance_strip_words_title">What the strip suggests</string>
+    <string name="appearance_strip_words_subtitle">Suggestion strip always visible and the rest of its settings, under Typing › Suggestions</string>
     <string name="appearance_toolbar_strip_only_words_info">The opposite of the shared strip, where the tools give way to the words. Here the tools row is always there, and the suggestion row above or below it folds away while it is empty: before you start typing, in a field with no suggestions, or with a tool open. The first word to suggest, or a chip such as a one-time code or the paste chip, brings it back. The keyboard gets one row taller when it shows and one row shorter when it goes.</string>
     <string name="appearance_toolbar_show_strip_info">Turn this off to remove the suggestion row and keep only the row of tools. The keyboard gets one row shorter. Useful if you have turned suggestions off and the row sits empty. Everything else that appears in that row goes too: the paste chip for your last copy, one-time codes, snippet offers and other chips. Voice typing\'s compact bar still shows there while you dictate.</string>
     <string name="appearance_toolbar_placement_always_desc">The tools keep a row of their own, always open</string>
@@ -100,6 +107,9 @@
     <string name="appearance_strip_buttons_side_left">Left</string>
     <string name="appearance_strip_buttons_side_right">Right</string>
     <string name="appearance_strip_buttons_side_desc">Side of %1$s: %2$s</string>
+    <string name="appearance_strip_buttons_drag_title">Arrange them in the toolbox</string>
+    <string name="appearance_strip_buttons_drag_subtitle">A row of these buttons in the toolbox, to drag tools onto and off</string>
+    <string name="appearance_strip_buttons_drag_info">Puts a row of these buttons at the top of the toolbox. Press and hold a tool in the toolbox or on the toolbar, then drag it onto the left or right end of the row to add it there. Drop it on top of a button to replace that button. Drag a button along the row to move it, or off the row to remove it.</string>
     <string name="appearance_strip_buttons_toolbox_subtitle">A toolbox button among these buttons, so the toolbox is one press away while the suggestions show</string>
     <!-- #1217: a second row of tools, picked apart from the pinned ones. -->
     <string name="appearance_second_toolbar_section_title">Second toolbar</string>
@@ -110,6 +120,10 @@
     <string name="appearance_second_toolbar_place_subtitle">Drag it among the other rows on Rows &amp; bars</string>
     <string name="appearance_second_toolbar_tools_title">Tools on the second toolbar</string>
     <string name="appearance_second_toolbar_tools_subtitle">Add a tool here, or drag one onto the row from the toolbox</string>
+    <string name="appearance_second_toolbar_height_title">Second toolbar height</string>
+    <string name="appearance_second_toolbar_height_subtitle">How tall the second toolbar is, apart from the toolbar</string>
+    <string name="appearance_second_toolbar_height_info">The second toolbar is as tall as the toolbar by default, and follows it when you change the toolbar height or resize the toolbar. Move the slider off \"Same as toolbar\" to give the second toolbar a height of its own. The toolbar\'s top and bottom padding still apply. A button never grows taller than the row, so a short row makes its buttons shorter too.</string>
+    <string name="appearance_second_toolbar_height_same_label">Same as toolbar</string>
     <string name="appearance_toolbar_landscape_column_title">Tools in landscape</string>
     <string name="appearance_toolbar_landscape_column_subtitle">A column beside the keys while the phone is sideways</string>
     <string name="appearance_toolbar_landscape_column_info">A phone on its side has width to spare and little height. Pick a side and, in landscape, the tools leave the top of the keyboard and stand in a column down that edge, next to the suggestions and the keys, always in reach. If the tools had a row of their own, its height goes back to the keys. The column follows the rest of the toolbar settings: your pinned tools in their order, their colors and labels, and how they fit. Portrait is unchanged.</string>
@@ -138,6 +152,11 @@
     <string name="appearance_toolbar_fit_fixed_desc">The tools keep one size, packed to the left</string>
     <string name="appearance_toolbar_fit_spread_desc">The tools share the full width of the toolbar</string>
     <string name="appearance_toolbar_fit_scroll_desc">Each tool keeps a comfortable size and the bar scrolls sideways</string>
+    <!-- "Tool layout" and "Fixed size" are the names of the setting above and of its first option. -->
+    <string name="appearance_toolbar_tools_right_title">Tools on the right</string>
+    <string name="appearance_toolbar_tools_right_subtitle">With Fixed size, put the pinned tools at the right end of the toolbar</string>
+    <string name="appearance_toolbar_tools_right_info">With Tool layout set to Fixed size, the pinned tools move to the right end of the toolbar and keep their order. The toolbox button and the back arrow stay on the left, with the free space between them and the tools. If you pin more tools than fit, they get smaller together, as they do on the left. When Reverse the order for right-to-left languages mirrors the toolbar, this follows it: the toolbox button is then on the right, so the tools go to the left end. This setting is off by default, which keeps the tools on the left beside the toolbox button.</string>
+    <string name="appearance_toolbar_tools_right_needs_fixed">Only with Tool layout set to Fixed size</string>
     <string name="appearance_toolbar_padding_top_title">Toolbar top padding</string>
     <string name="appearance_toolbar_padding_top_subtitle">Space above the tools and the suggestions</string>
     <!-- dp is the Android unit for screen size. Keep the two letters. -->
@@ -149,20 +168,46 @@
     <string name="appearance_toolbar_lock_title">Hide the toolbar and the clipboard on the lock screen</string>
     <string name="appearance_toolbar_lock_subtitle">Hide the top strip and block the clipboard while your device is locked</string>
     <string name="appearance_toolbar_lock_info">The keyboard opens over your lock screen when you answer a notification or use a search box there. This setting then hides the full top strip and blocks the clipboard panel. The strip holds the word suggestions and every pinned tool, so the clipboard tool and its paste chip also go. Copied text such as one-time codes and passwords stays off a screen that anyone can wake. This setting is off by default. When your device is unlocked, the keyboard does not change.</string>
+    <!-- #1453: the status icons at the toolbar's far end. -->
+    <string name="appearance_status_alarm_title">Alarm about to ring</string>
+    <string name="appearance_status_alarm_subtitle">An alarm icon on the toolbar before an alarm rings</string>
+    <string name="appearance_status_alarm_info">Before an alarm rings, the suggestion strip shows a chip with its time while nothing is being typed. Stop on the chip skips that ring, and a tap on its time opens the alarm. Close the chip and a small alarm icon stays at the end of the toolbar until the alarm rings; tap the icon to bring the chip back. It works for the Clock tool\'s alarms and for the next alarm of your phone\'s own clock app. For another app\'s alarm, Stop asks that app to dismiss it, and the app may ask you to confirm.</string>
+    <string name="appearance_status_alarm_minutes_title">How long before the alarm</string>
+    <string name="appearance_status_alarm_minutes_subtitle">When the alarm chip and icon appear</string>
+    <string name="appearance_status_alarm_minutes_info">How many minutes before an alarm the chip, or the icon, shows. The default is 30 minutes.</string>
+    <string name="appearance_status_special_days_title">Birthdays and countdowns today</string>
+    <string name="appearance_status_special_days_subtitle">A cake for a birthday in your notes, and the Clock\'s countdowns that end today</string>
+    <string name="appearance_status_special_days_info">On the day of a birthday written in one of your notes, such as \"Anna\'s birthday 14 March\", or of a countdown in the Clock tool, the suggestion strip shows a chip. Close it and a cake icon stays on the toolbar for the rest of the day. A tap on the chip opens the note or the countdown. The keyboard reads the notes on the phone only, and never a locked note.</string>
+    <string name="appearance_status_clock_title">Timers and the stopwatch</string>
+    <string name="appearance_status_clock_subtitle">An icon while a timer, a Pomodoro or the stopwatch runs</string>
+    <string name="appearance_status_clock_info">While a timer, a Pomodoro or the stopwatch of the Clock tool runs, a small icon shows at the end of the toolbar. Tap it to open the Clock tool on that timer or on the stopwatch.</string>
+    <string name="appearance_status_todo_title">Tasks that are due</string>
+    <string name="appearance_status_todo_subtitle">An icon for a due task once its chip is closed</string>
+    <string name="appearance_status_todo_info">When you close the chip of a task that has fallen due, or the task chip is off in the To-do tool, a list icon shows at the end of the toolbar while the task is still due. Tap it to open your list, with each task\'s time.</string>
+    <string name="appearance_status_chips_title">Show a chip first</string>
+    <string name="appearance_status_chips_subtitle">The alarm and the special day show on the strip, then as an icon once closed</string>
+    <string name="appearance_status_chips_info">On, an alarm about to ring and a special day first show as a chip on the suggestion strip while nothing is being typed, and as an icon once you close the chip. Off, they go straight to the icon, and the strip stays as it was.</string>
     <string name="appearance_toolbar_keep_tools_title">Keep a tool open when you switch apps</string>
     <string name="appearance_toolbar_keep_tools_subtitle">Come back to an app and find the tool you left open there</string>
     <string name="appearance_toolbar_keep_tools_info">Open a tool such as Notes or the clipboard, go to another app, and come back before the time below runs out (3 minutes unless you change it): the tool is open again with what you were doing in it, such as a note you were writing or a search you typed. Moving to another text box in the same app still closes it. A plugin starts again from what it saved. The camera, Music ID, WM Pass, Find and replace and Learn from text never reopen by themselves, and nothing reopens in a password box, an incognito field or on the lock screen.</string>
     <string name="appearance_toolbar_keep_tools_minutes_title">How long a tool stays open</string>
     <string name="appearance_toolbar_keep_tools_minutes_subtitle">How long the tool waits for you to come back to the app</string>
+    <string name="appearance_toolbar_keep_tools_minutes_info">When you leave an app with a tool open, the keyboard remembers the tool for this long, from 10 seconds to an hour. If you come back in time, the tool is still open. After that, the keyboard opens on its keys. The default is 3 minutes.</string>
+    <string name="appearance_toolbar_keep_tools_in_app_title">Keep a tool open inside the same app too</string>
+    <string name="appearance_toolbar_keep_tools_in_app_subtitle">The tool also comes back after you send a message or put the keyboard away</string>
+    <string name="appearance_toolbar_keep_tools_in_app_info">Normally a tool comes back only after you went to another app. With this on, it also comes back each time the keyboard goes down and up again in the same app: after you send a message, swipe the keyboard away, or open another chat. It comes back for as long as the time above allows. Close the tool yourself and it stays closed. Moving to another text box while the keyboard is up still closes it. This setting is off by default.</string>
     <string name="appearance_toolbar_labels_title">Tool labels</string>
     <string name="appearance_toolbar_labels_subtitle">Show the name of each tool below its icon on the toolbar</string>
     <string name="appearance_toolbar_labels_info">The keyboard draws a small name below every pinned tool. Increase the toolbar height to give the labels space.</string>
     <string name="appearance_toolbar_labels_fixed_title">Keep labelled tools one width</string>
     <string name="appearance_toolbar_labels_fixed_subtitle">Cut a long name short instead of widening its button</string>
+    <string name="appearance_toolbar_labels_fixed_info">Every labelled tool on the toolbar gets the same width, and a long name is cut short. With this off, a button grows to fit its name, so the buttons have different widths. This setting is off by default.</string>
     <string name="appearance_toolbar_pinned_colors_title">Color the pinned tools</string>
     <string name="appearance_toolbar_pinned_colors_subtitle">Give the tools on the toolbar the colors they have in the toolbox</string>
+    <string name="appearance_toolbar_pinned_colors_info">Draws each tool on the toolbar in the colour it has in the toolbox. With this off, the tools on the toolbar use the theme\'s one icon colour. This setting is off by default.</string>
     <string name="appearance_toolbar_label_size_title">Label text size</string>
     <string name="appearance_toolbar_label_size_subtitle">Font size of the tool labels on the toolbar</string>
+    <string name="appearance_toolbar_label_size_info">The font size of the names under the tools on the toolbar. The default is 10.</string>
     <string name="appearance_tool_circle_title">Tool circle radius</string>
     <string name="appearance_tool_circle_subtitle">How round the circle behind each toolbar tool is</string>
     <!-- Gboard is the name of another keyboard app. Keep it as it is. -->
@@ -183,6 +228,9 @@
     <string name="appearance_tool_icon_size_title">Tool icon size</string>
     <string name="appearance_tool_icon_size_subtitle">Size of the icon inside each tool button</string>
     <string name="appearance_tool_icon_size_info">Applies to the toolbar and the toolbox grid. The buttons keep their size, so the same number of tools still fit. 22 is the default.</string>
+    <string name="appearance_field_button_size_title">Field button size</string>
+    <string name="appearance_field_button_size_subtitle">The small round buttons on the keyboard\'s own search and text boxes</string>
+    <string name="appearance_field_button_size_info">The buttons inside a tool\'s box, like the switch that sends the keys to the app or Translate\'s Paste, and the microphone, undo and hide-keys buttons at the end of that box\'s suggestion strip. 32 is the default. The boxes keep their height, so in most of them the buttons stop growing at 38. On the strip they never grow past its height, so raise Toolbar height under Layout &amp; size for the biggest sizes.</string>
 
     <!-- Appearance screen, Toolbar group: the toolbox, the grid of all tools. -->
     <string name="appearance_toolbox_layout_title">Toolbox layout</string>
@@ -207,11 +255,14 @@
     <string name="appearance_toolbox_paginate_title">Swipe the toolbox in pages</string>
     <string name="appearance_toolbox_paginate_subtitle">Fixed pages that you swipe sideways, and not one grid that scrolls</string>
     <string name="appearance_toolbox_paginate_info">When this is off, the toolbox is one grid that scrolls up and down. When it is on, the toolbox becomes pages that you swipe between. Dots below the grid show your position. Every tool then keeps the same place, so you can find it from memory. To move a tool to another page, drag it and hold it against the side edge of the toolbox until the page turns.</string>
+    <string name="appearance_toolbox_add_cell_title">Add tools button</string>
+    <string name="appearance_toolbox_add_cell_subtitle">A plus at the end of the toolbox while some tools are left out of it</string>
+    <string name="appearance_toolbox_add_cell_info">When you leave tools out of the toolbox, it ends in a plus named Add tools. The plus opens the page where you put those tools back. Turn this off to hide the plus. You can still put tools back under Arrange the toolbox.</string>
     <string name="appearance_toolbox_search_button_title">Toolbox search</string>
     <string name="appearance_toolbox_search_button_subtitle">A search button on the toolbar while the toolbox is open</string>
     <string name="appearance_toolbox_back_lowers_title">Back puts a tool\'s keys down first</string>
     <string name="appearance_toolbox_back_lowers_subtitle">The next Back closes the tool</string>
-    <string name="appearance_toolbox_back_lowers_info">With the keys up under a tool\'s own box, such as Translate or find and replace, the first Back takes the keys down so the whole tool shows, and the second closes the tool. Off, Back closes the tool at once. Either way, the keyboard button at the end of the box\'s suggestion strip puts the keys down.</string>
+    <string name="appearance_toolbox_back_lowers_info">With the keys up under a tool\'s own box, such as Translate or a GIF, sticker or emoji search, the first Back takes the keys down so the whole tool shows, such as what the search found. The second closes the tool. Off, Back closes the tool at once. Either way, the keyboard button at the end of the box\'s suggestion strip puts the keys down.</string>
     <string name="appearance_toolbox_search_button_info">While the toolbox is open, the toolbar shows a search button. Tapping it opens the search over the whole keyboard, with a back button that returns to the toolbox. Type a tool\'s name to find it, wherever it is, folders included. Turn this off to leave the toolbox without a search.</string>
     <string name="appearance_toolbox_search_at_end_title">Search button at the far end</string>
     <string name="appearance_toolbox_search_at_end_subtitle">Put the toolbox search at the far end of the toolbar, away from the back button</string>
@@ -224,7 +275,11 @@
     <string name="appearance_toolbox_sort_alphabetical_label">A to Z</string>
     <string name="appearance_toolbox_cell_spacing_title">Space around each tool</string>
     <string name="appearance_toolbox_cell_spacing_subtitle">Above and below each tool in the toolbox grid. Less fits more rows on a page</string>
+    <string name="appearance_toolbox_cell_spacing_info">The space above and below each tool in the toolbox grid. Less space fits more rows of tools on one page. More space makes each tool easier to hit. The default is 10 dp.</string>
     <string name="appearance_toolbox_sort_info">Your order is the order you make by dragging tools around the toolbox. Most used puts the tools you open most often first. Recently used puts the tool you opened last first. Tools you have never opened come after them, in your order. The toolbox sorts itself each time it opens, so tools do not move while you tap them. A folder sits where its first tool falls, and keeps its own order inside. Dragging a tool still changes your order, and you get it back when you choose Your order again.</string>
+    <string name="appearance_toolbox_hold_title">Press and hold the toolbox button</string>
+    <string name="appearance_toolbox_hold_subtitle">On the toolbar and beside the suggestions</string>
+    <string name="appearance_toolbox_hold_settings_value">Opens the toolbox settings</string>
     <string name="appearance_toolbox_search_sort_title">Search order before typing</string>
     <string name="appearance_toolbox_search_sort_subtitle">How the toolbox search lists the tools until you type</string>
     <string name="appearance_toolbox_search_sort_info">The toolbox search lists every tool until you type something. Your order lists them the way you arranged the toolbox. Most used puts the tools you open most often first. Recently used puts the tool you opened last first. Once you type, the names that start with what you typed come first.</string>
@@ -244,7 +299,7 @@
 
     <string name="appearance_suggestion_text_size_title">Suggestion text size</string>
     <string name="appearance_suggestion_text_size_subtitle">How large the words in the suggestion strip are</string>
-    <string name="appearance_suggestion_text_size_info">Key labels have their own size setting and the suggestions above them did not, so large keys could still come with small suggestions. This also sizes the candidate row for Chinese, Japanese and Cantonese input, since it is the same row in a different mode. This setting is 100% by default.</string>
+    <string name="appearance_suggestion_text_size_info">Key labels have their own size setting and the suggestions above them did not, so large keys could still come with small suggestions. This also sizes the candidate row for Chinese, Japanese and Cantonese input, since it is the same row in a different mode. Above 160%, words grow only as far as the height of the row and the width of their space allow. For larger words, raise Toolbar height under Layout &amp; size, or drag the toolbar taller with the resize tool. A language can have a size of its own, set on its page in Languages. This setting is 100% by default.</string>
     <string name="appearance_long_words_title">Long words</string>
     <string name="appearance_long_words_subtitle">What a word does when it is too long for its space</string>
     <string name="appearance_long_words_info">A word that does not fit its space in the suggestion strip can narrow its letters, get smaller, do both, or be cut short with an ellipsis straight away. Narrowing first keeps a long word as tall as the words beside it. Buttons in plugins fit their labels the same way. While Scroll the suggestions is on, words keep their natural size and this does nothing in the strip. This setting is Narrow, then shrink by default.</string>
@@ -304,11 +359,29 @@
     <string name="appearance_reset_toolbox_order_title">Reset toolbox order</string>
     <string name="appearance_reset_toolbox_order_subtitle">Put the tools in the toolbox grid back in their original order</string>
     <string name="appearance_reset_toolbox_order_confirm">The tools in the toolbox grid go back to the order they shipped in. Which tools are switched on, and which are pinned to the toolbar, are not affected.</string>
+    <!-- Appearance › Toolbox: the row and the page that list the toolbox's
+         tools to drag into order and to leave out of the grid (#1475). -->
+    <string name="toolbox_arrange_title">Arrange the toolbox</string>
+    <string name="toolbox_arrange_subtitle">Drag tools into order, and leave out the ones you reach another way</string>
+    <!-- %1$d is how many tools the toolbox shows, %2$d how many it could show. -->
+    <string name="toolbox_arrange_count">%1$d of %2$d shown</string>
+    <string name="toolbox_arrange_group_title">Tools in the toolbox</string>
+    <string name="toolbox_arrange_info">Drag a tool by its handle to move it in the toolbox grid. Switch a tool off to leave it out of the grid: it stays on, so the toolbar, the toolbox search, selection actions and shortcuts still open it, and the emoji key still reaches GIFs and stickers. Tools pinned to the toolbar are not in the grid, so they are not listed here. To turn a tool off everywhere, use its page under Tools. A keyboard mode with a toolbox order of its own keeps that order while it is on.</string>
+    <string name="toolbox_arrange_sorted_body">The toolbox is sorted by use or by name, so it does not show the order you set here.</string>
+    <string name="toolbox_arrange_sorted_action">Use this order</string>
     <string name="appearance_toolbar_drag_title">Rearrange by dragging</string>
     <string name="appearance_toolbar_drag_subtitle">Press and hold a tool on the toolbar, then drag it to a new place</string>
     <string name="appearance_toolbar_hold_delay_title">Press and hold delay</string>
     <string name="appearance_toolbar_hold_delay_subtitle">How long you hold a tool before the hold counts</string>
-    <string name="appearance_toolbar_hold_delay_info">This sets how long you press a tool on the toolbar or in the toolbox before the press counts as a hold. A hold runs the action you chose under Press and hold on the toolbar on the tool\'s own settings page, opens that settings page, or picks the tool up to move it. At System, the keyboard uses the touch and hold delay from your phone\'s accessibility settings.</string>
+    <string name="appearance_toolbar_hold_delay_info">This sets how long you press a tool on the toolbar or in the toolbox before the press counts as a hold. A hold runs the action you chose under Press and hold on the toolbar on the tool\'s own settings page, opens that settings page, or picks the tool up to move it. Holding the back arrow, which goes straight back to the keys, waits as long unless Back arrow hold delay is set. At System, the keyboard uses the touch and hold delay from your phone\'s accessibility settings.</string>
     <string name="appearance_toolbar_hold_delay_system">System</string>
+    <string name="appearance_toolbar_back_hold_delay_title">Back arrow hold delay</string>
+    <string name="appearance_toolbar_back_hold_delay_subtitle">How long you hold the back arrow to go straight back to the keys</string>
+    <string name="appearance_toolbar_back_hold_delay_info">Hold the back arrow on the toolbar to close everything that is open and go straight back to the keys. A tap on the arrow goes back one step.\n\nThis sets how long that hold takes. At the start of the slider, it is the same as Press and hold delay. A very short time makes the hold almost instant. Then a quick tap can also count as a hold, so use the phone\'s Back to go back one step.</string>
+    <string name="appearance_toolbar_back_hold_delay_same">Same as Press and hold delay</string>
+    <!-- #1525: the bubble over a held tool shows an icon rather than a name. -->
+    <string name="appearance_toolbar_hold_icons_title">Icons in hold bubbles</string>
+    <string name="appearance_toolbar_hold_icons_subtitle">Show the icon of what a hold or swipe on a tool runs, not its name</string>
+    <string name="appearance_toolbar_hold_icons_info">When a hold or a swipe on a tool counts, a bubble pops up over the tool to say what it will run once you let go. With this on, the bubble shows that tool\'s or button\'s icon instead of its name, with an arrow before it for a swipe. A hold that opens a floating box still shows its name, since it has no icon of its own.</string>
     <string name="appearance_toolbar_drag_info">When this is on, a press and hold that moves picks the tool up so you can drop it elsewhere on the toolbar. When it is off, a press and hold that moves stays a press and hold, and the toolbox is where you rearrange the toolbar. Turn it off if a hold keeps turning into a drag by accident.</string>
 </resources>

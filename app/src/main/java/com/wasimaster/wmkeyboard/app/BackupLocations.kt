@@ -13,11 +13,15 @@ import android.os.Build
 import android.os.PersistableBundle
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.annotation.StringRes
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,13 +67,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.app.drive.driveAuthorizer
 import com.wasimaster.wmkeyboard.app.oauth.BackupOAuth
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.settings.AutoBackupRunner
 import com.wasimaster.wmkeyboard.core.settings.AutoBackupScheduler
@@ -88,6 +93,7 @@ import com.wasimaster.wmkeyboard.core.settings.PlaceWire
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import com.wasimaster.wmkeyboard.core.settings.isLink
+import com.wasimaster.wmkeyboard.core.settings.remote.RemoteAdapters
 import com.wasimaster.wmkeyboard.core.settings.signsIn
 import com.wasimaster.wmkeyboard.core.settings.sink.ProfileCode
 import com.wasimaster.wmkeyboard.core.settings.sink.ProfileLink
@@ -98,6 +104,7 @@ import com.wasimaster.wmkeyboard.core.settings.sink.DriveSink
 import com.wasimaster.wmkeyboard.core.settings.sink.GitSink
 import com.wasimaster.wmkeyboard.core.settings.sink.NextcloudLogin
 import com.wasimaster.wmkeyboard.core.settings.sink.S3Sink
+import com.wasimaster.wmkeyboard.core.settings.sink.ServerCertificate
 import com.wasimaster.wmkeyboard.core.settings.sink.SftpSink
 import com.wasimaster.wmkeyboard.core.settings.sink.QnapSink
 import com.wasimaster.wmkeyboard.core.settings.sink.SynologySink
@@ -263,11 +270,18 @@ internal fun needsSetupRes(type: BackupDestination): Int = when {
 /**
  * The Locations card on the Backup & restore screen: one row per location,
  * with how its last backup went, and a row that adds another.
+ *
+ * [forFiles] is the same card on the Files tool's Servers and clouds page:
+ * the same stored locations, but only the kinds the Files tool can browse,
+ * and one added there starts with automatic backups off. A location belongs
+ * to both pages at once, so a server signed in to for backups is there for
+ * files with no second sign-in.
  */
 @Composable
 internal fun LocationsGroup(
     repository: SettingsRepository,
     auto: AutoBackupSettings,
+    forFiles: Boolean = false,
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -277,6 +291,10 @@ internal fun LocationsGroup(
     var editingIsNew by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf<BackupLocation?>(null) }
     var removing by remember { mutableStateOf<BackupLocation?>(null) }
+    val offered = remember(forFiles) {
+        availableDestinations().filter { !forFiles || it in RemoteAdapters.BROWSABLE }
+    }
+    val shown = if (forFiles) auto.locations.filter { it.type in RemoteAdapters.BROWSABLE } else auto.locations
 
     // A place WM Pass handed over opens in the editor as a new one, not yet
     // saved: an account still needs its sign-in here, a folder its folder.
@@ -286,12 +304,12 @@ internal fun LocationsGroup(
         val place = PlaceWire.decode(raw)
         when {
             place == null -> onMessage(context.getString(R.string.wmpass_place_from_unknown))
-            place.type !in availableDestinations() -> onMessage(
-                context.getString(R.string.wmpass_place_from_unavailable, destinationName(context, place.type)),
+            place.type !in offered -> onMessage(
+                context.safeString(R.string.wmpass_place_from_unavailable, destinationName(context, place.type)),
             )
             else -> {
                 editingIsNew = true
-                editing = place
+                editing = if (forFiles) place.copy(backup = false) else place
             }
         }
     }
@@ -315,14 +333,15 @@ internal fun LocationsGroup(
     }
 
     SettingsGroup(
-        stringResource(R.string.backup_locations_title),
-        info = stringResource(R.string.backup_locations_info),
+        stringResource(if (forFiles) R.string.files_servers_group else R.string.backup_locations_title),
+        info = stringResource(if (forFiles) R.string.files_servers_info else R.string.backup_locations_info),
     ) {
-        for (location in auto.locations) {
+        for (location in shown) {
             item(key = location.id) {
                 LocationRow(
                     location = location,
-                    syncs = auto.sync.enabled && location.id in auto.sync.locationIds,
+                    forFiles = forFiles,
+                    syncs = !forFiles && auto.sync.enabled && location.id in auto.sync.locationIds,
                     status = auto.locationStatus[location.id] ?: LocationStatus(),
                     onOpen = {
                         editingIsNew = false
@@ -335,8 +354,8 @@ internal fun LocationsGroup(
         }
         item {
             WmRow(
-                title = stringResource(R.string.backup_location_add),
-                subtitle = stringResource(R.string.backup_location_add_subtitle),
+                title = stringResource(if (forFiles) R.string.files_servers_add else R.string.backup_location_add),
+                subtitle = stringResource(if (forFiles) R.string.files_servers_add_subtitle else R.string.backup_location_add_subtitle),
                 icon = Icons.Outlined.Add,
                 onClick = { adding = true },
             )
@@ -345,14 +364,17 @@ internal fun LocationsGroup(
 
     if (adding) {
         LocationTypeSheet(
+            types = offered,
+            subtitle = if (forFiles) R.string.files_servers_type_subtitle else R.string.backup_location_type_subtitle,
             onPick = { type ->
                 adding = false
                 editingIsNew = true
                 editing = BackupLocation(
                     id = BackupLocation.newId(),
                     type = type,
-                    // A link only syncs.
-                    backup = !type.isLink,
+                    // A link only syncs. One added for files gets no backups
+                    // until it is ticked on Automatic backup.
+                    backup = !forFiles && !type.isLink,
                     profileCode = if (type == BackupDestination.PROFILE) ProfileCode.format(ProfileCode.generate()) else "",
                 )
             },
@@ -392,7 +414,9 @@ internal fun LocationsGroup(
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text(stringResource(R.string.backup_location_remove_title, location.title(context))) },
-            text = { Text(stringResource(R.string.backup_location_remove_body)) },
+            text = {
+                Text(stringResource(if (forFiles) R.string.files_servers_remove_body else R.string.backup_location_remove_body))
+            },
             confirmButton = {
                 TextButton(onClick = {
                     removing = null
@@ -442,6 +466,8 @@ private fun releaseFolderUri(context: Context, uri: String, others: List<BackupL
 @Composable
 private fun LocationRow(
     location: BackupLocation,
+    /** On the Files tool's page: says whether backups go there too, and offers no restore. */
+    forFiles: Boolean,
     syncs: Boolean,
     status: LocationStatus,
     onOpen: () -> Unit,
@@ -459,6 +485,9 @@ private fun LocationRow(
             stringResource(R.string.backup_location_no_internet) to true
         !location.enabled -> stringResource(R.string.backup_location_paused) to false
         !location.configured -> stringResource(needsSetupRes(location.type)) to true
+        forFiles -> stringResource(
+            if (location.backup) R.string.files_servers_backups_too else R.string.files_servers_files_only,
+        ) to false
         !location.backup -> stringResource(R.string.backup_location_not_backed_up) to false
         status.backupError.isNotEmpty() ->
             (autoBackupErrorText(context, status.backupError, location.type) ?: "") to true
@@ -509,8 +538,9 @@ private fun LocationRow(
             }
         },
         swipeActions = buildList {
-            // A link holds sync files only, never a backup to restore.
-            if (location.configured && !location.type.isLink) {
+            // A link holds sync files only, never a backup to restore. A
+            // restore belongs on Backup, not on the Files tool's page.
+            if (location.configured && !location.type.isLink && !forFiles) {
                 add(SwipeAction(Icons.Outlined.Restore, stringResource(R.string.backup_location_restore, title), onClick = onRestore))
             }
             add(deleteSwipeAction(stringResource(R.string.backup_location_remove), onRemove))
@@ -526,7 +556,7 @@ private fun LocationRow(
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     // Its own schedule and contents, or the shared ones. A
                     // link only syncs, so it has none.
-                    if (!location.type.isLink) {
+                    if (!location.type.isLink && !forFiles) {
                         val navigate = LocalSettingsNavigate.current
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.backup_location_page_title)) },
@@ -536,14 +566,16 @@ private fun LocationRow(
                             },
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.backup_location_restore, title)) },
-                        enabled = location.configured && !location.type.isLink,
-                        onClick = {
-                            menu = false
-                            onRestore()
-                        },
-                    )
+                    if (!forFiles) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.backup_location_restore, title)) },
+                            enabled = location.configured && !location.type.isLink,
+                            onClick = {
+                                menu = false
+                                onRestore()
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.backup_location_remove)) },
                         onClick = {
@@ -570,6 +602,8 @@ internal fun destinationIcon(type: BackupDestination) =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LocationTypeSheet(
+    types: List<BackupDestination>,
+    @StringRes subtitle: Int,
     onPick: (BackupDestination) -> Unit,
     /** Null where WM Pass is not installed, or is not the real one. */
     onFromWmPass: (() -> Unit)?,
@@ -592,7 +626,7 @@ private fun LocationTypeSheet(
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
             Text(
-                stringResource(R.string.backup_location_type_subtitle),
+                stringResource(subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
@@ -606,7 +640,7 @@ private fun LocationTypeSheet(
                     onClick = onFromWmPass,
                 )
             }
-            for (type in availableDestinations()) {
+            for (type in types) {
                 WmRow(
                     title = destinationName(context, type),
                     subtitle = stringResource(destinationDescRes(type)),
@@ -656,6 +690,9 @@ private fun LocationEditorSheet(
     var keyForgotten by remember { mutableStateOf(false) }
     // The same for a NAS certificate, with Forget the certificate.
     var certForgotten by remember { mutableStateOf(false) }
+    // A WebDAV server's certificate the test met and Android refused, waiting
+    // for a yes or no. The yes goes in the draft, and Save keeps it.
+    var certificate by remember { mutableStateOf<ServerCertificate?>(null) }
     // The stored token wins over the draft's: it is what the sign-in wrote.
     // An SFTP host key the draft lacks comes from the stored copy the same way,
     // since a backup that ran meanwhile may have recorded it.
@@ -699,6 +736,69 @@ draft.icloud.copy(cookies = live.icloud.cookies, trustToken = live.icloud.trustT
         val before = live?.folderUri.orEmpty()
         if (before != current.folderUri) releaseFolderUri(context, before, others + current)
         then()
+    }
+
+    // The readiness call a backup makes first, with [tried] as it stands.
+    fun test(tried: BackupLocation) {
+        testing = true
+        testResult = null
+        scope.launch {
+            // Not a place to write to: the question is
+            // whether the other copy answers.
+            if (tried.type == BackupDestination.PROFILE) {
+                val answered = ProfileCode.normalize(tried.profileCode)
+                    ?.let { ProfileLink.probe(it) } == true
+                testing = false
+                testResult = answered to context.getString(
+                    if (answered) R.string.backup_profile_test_ok else R.string.backup_profile_test_failed,
+                )
+                return@launch
+            }
+            // SFTP records the server key here, into the
+            // draft, so Save keeps what this test saw.
+            val pinned = { pin: String ->
+                draft = draft.copy(nas = draft.nas.copy(certPin = pin))
+                certForgotten = false
+            }
+            val sink = when (tried.type) {
+                BackupDestination.SFTP -> SftpSink(tried.sftp) { key ->
+                    draft = draft.copy(sftp = draft.sftp.copy(hostKey = key))
+                    keyForgotten = false
+                }
+                // As SFTP: the certificate this test saw goes into the draft.
+                BackupDestination.SYNOLOGY -> SynologySink(tried.nas, pinned)
+                BackupDestination.QNAP -> QnapSink(tried.nas, pinned)
+                else -> AutoBackupRunner.sinkFor(context, tried)
+            }
+            val failure = sink?.readiness()?.exceptionOrNull()
+                ?: if (sink == null) BackupSinkException(SinkError.NOT_CONFIGURED) else null
+            val reason = failure?.let { (it as? BackupSinkException)?.reason ?: SinkError.IO }
+            if (tried.type == BackupDestination.WEBDAV && reason == SinkError.UNSAFE) {
+                certificate = ServerCertificate.ask(tried.webDavUrl)
+            }
+            testing = false
+            testResult = if (reason == null) {
+                true to context.getString(R.string.backup_location_test_ok)
+            } else {
+                false to (
+                    autoBackupErrorText(context, reason.name, tried.type)
+                        ?: context.getString(R.string.backup_auto_error_io)
+                    )
+            }
+        }
+    }
+
+    certificate?.let { shown ->
+        ServerCertificateDialog(
+            certificate = shown,
+            trusted = draft.webDavCertPin,
+            onTrust = {
+                certificate = null
+                draft = draft.copy(webDavCertPin = shown.pin)
+                test(current.copy(webDavCertPin = shown.pin))
+            },
+            onDismiss = { certificate = null },
+        )
     }
 
     ModalBottomSheet(
@@ -822,51 +922,7 @@ draft.icloud.copy(cookies = live.icloud.cookies, trustToken = live.icloud.trustT
                 ) {
                     OutlinedButton(
                         enabled = !testing,
-                        onClick = {
-                            testing = true
-                            testResult = null
-                            scope.launch {
-                                // Not a place to write to: the question is
-                                // whether the other copy answers.
-                                if (current.type == BackupDestination.PROFILE) {
-                                    val answered = ProfileCode.normalize(current.profileCode)
-                                        ?.let { ProfileLink.probe(it) } == true
-                                    testing = false
-                                    testResult = answered to context.getString(
-                                        if (answered) R.string.backup_profile_test_ok else R.string.backup_profile_test_failed,
-                                    )
-                                    return@launch
-                                }
-                                // SFTP records the server key here, into the
-                                // draft, so Save keeps what this test saw.
-                                val pinned = { pin: String ->
-                                    draft = draft.copy(nas = draft.nas.copy(certPin = pin))
-                                    certForgotten = false
-                                }
-                                val sink = when (current.type) {
-                                    BackupDestination.SFTP -> SftpSink(current.sftp) { key ->
-                                        draft = draft.copy(sftp = draft.sftp.copy(hostKey = key))
-                                        keyForgotten = false
-                                    }
-                                    // As SFTP: the certificate this test saw goes into the draft.
-                                    BackupDestination.SYNOLOGY -> SynologySink(current.nas, pinned)
-                                    BackupDestination.QNAP -> QnapSink(current.nas, pinned)
-                                    else -> AutoBackupRunner.sinkFor(context, current)
-                                }
-                                val failure = sink?.readiness()?.exceptionOrNull()
-                                    ?: if (sink == null) BackupSinkException(SinkError.NOT_CONFIGURED) else null
-                                testing = false
-                                testResult = if (failure == null) {
-                                    true to context.getString(R.string.backup_location_test_ok)
-                                } else {
-                                    val reason = (failure as? BackupSinkException)?.reason ?: SinkError.IO
-                                    false to (
-                                        autoBackupErrorText(context, reason.name, current.type)
-                                            ?: context.getString(R.string.backup_auto_error_io)
-                                        )
-                                }
-                            }
-                        },
+                        onClick = { test(current) },
                     ) {
                         if (testing) {
                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -959,6 +1015,24 @@ private fun ProfilePart(draft: BackupLocation, onChange: (BackupLocation) -> Uni
             if (pasted != null) onChange(draft.copy(profileCode = ProfileCode.format(pasted)))
         }) { Text(stringResource(R.string.backup_profile_paste)) }
     }
+    // Each copy at once (#1556), rather than with the next sync pass.
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = draft.profileClips, role = Role.Switch) { onChange(draft.copy(profileClips = it)) }
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(stringResource(R.string.backup_profile_clips_title), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                stringResource(R.string.backup_profile_clips_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = draft.profileClips, onCheckedChange = null)
+    }
     if (code != null) {
         Text(
             stringResource(if (linked == code) R.string.backup_profile_linked else R.string.backup_profile_not_linked),
@@ -1042,10 +1116,15 @@ private fun FolderPart(draft: BackupLocation, onPicked: (String) -> Unit) {
 /**
  * WebDAV: a service from the list, which turns a server name and a folder into
  * the address, or the whole address typed by hand. Nextcloud can also sign in
- * through the browser and hand back an app password.
+ * through the browser and hand back an app password. A certificate trusted for
+ * the server goes when the address becomes another server's.
  */
 @Composable
-private fun WebDavPart(draft: BackupLocation, onChange: (BackupLocation) -> Unit) {
+private fun WebDavPart(draft: BackupLocation, onEdit: (BackupLocation) -> Unit) {
+    val onChange = { next: BackupLocation ->
+        val keeps = next.webDavCertPin.isEmpty() || ServerCertificate.sameServer(draft.webDavUrl, next.webDavUrl)
+        onEdit(if (keeps) next else next.copy(webDavCertPin = ""))
+    }
     val preset = WebDavPreset.of(draft.webDavPreset)
     val other = stringResource(R.string.backup_webdav_preset_other)
     // Rebuilds the address from the parts whenever one of them changes.
@@ -1058,6 +1137,7 @@ private fun WebDavPart(draft: BackupLocation, onChange: (BackupLocation) -> Unit
         title = R.string.backup_webdav_preset_title,
         options = WebDavPreset.entries.map { it to if (it == WebDavPreset.CUSTOM) other else it.label },
         selected = preset,
+        info = stringResource(R.string.backup_webdav_preset_info),
     ) { picked ->
         onChange(
             withParts(
@@ -1095,7 +1175,9 @@ private fun WebDavPart(draft: BackupLocation, onChange: (BackupLocation) -> Unit
             keyboardType = KeyboardType.Uri,
         ) { onChange(withParts(draft.copy(webDavServer = it))) }
     }
-    if (preset == WebDavPreset.NEXTCLOUD) NextcloudSignIn(draft) { onChange(withParts(it)) }
+    // Past the check above: the server itself may name a different address, and
+    // the certificate trusted to sign in is still its own.
+    if (preset == WebDavPreset.NEXTCLOUD) NextcloudSignIn(draft) { onEdit(withParts(it)) }
     if (preset.signsIn) {
         StoredTextField(
             label = stringResource(R.string.backup_auto_webdav_user_label),
@@ -1128,15 +1210,28 @@ private fun WebDavPart(draft: BackupLocation, onChange: (BackupLocation) -> Unit
     if (draft.webDavUrl.isNotEmpty() && !https) {
         if (WebDavSink.isTailnet(draft.webDavUrl)) {
             StateBanner(stringResource(R.string.backup_webdav_tailnet_note), tone = BannerTone.INFO)
-        } else {
+        } else if (!WebDavSink.isLoopback(draft.webDavUrl)) {
             StateBanner(stringResource(R.string.backup_auto_webdav_needs_https), tone = BannerTone.WARNING)
         }
+    }
+    if (draft.webDavCertPin.isNotEmpty()) {
+        WmRow(
+            title = stringResource(R.string.backup_cert_trusted_title),
+            subtitle = stringResource(R.string.backup_cert_trusted_value, ServerCertificate.fingerprintOf(draft.webDavCertPin)),
+            icon = SettingsRowIcons[R.string.backup_sftp_host_key_title],
+        )
+        OutlinedButton(
+            onClick = { onEdit(draft.copy(webDavCertPin = "")) },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        ) { Text(stringResource(R.string.backup_nas_cert_forget)) }
     }
 }
 
 /**
  * Nextcloud's browser sign-in: opens the server's own login page, waits for
- * the approval, and fills in the user name and a new app password.
+ * the approval, and fills in the user name and a new app password. A server
+ * whose certificate Android refuses is asked about first, and the sign-in
+ * goes on once the user trusts it.
  */
 @Composable
 private fun NextcloudSignIn(draft: BackupLocation, onChange: (BackupLocation) -> Unit) {
@@ -1144,40 +1239,61 @@ private fun NextcloudSignIn(draft: BackupLocation, onChange: (BackupLocation) ->
     val scope = rememberCoroutineScope()
     var waiting by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var certificate by remember { mutableStateOf<ServerCertificate?>(null) }
+    fun signIn(from: BackupLocation) {
+        waiting = true
+        failed = false
+        scope.launch {
+            var untrusted = false
+            val started = NextcloudLogin.start(from.webDavServer, from.webDavCertPin) { untrusted = true }
+            if (untrusted) certificate = ServerCertificate.ask(NextcloudLogin.address(from.webDavServer))
+            val opened = started?.takeIf {
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(it.loginUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }.isSuccess
+            }
+            val got = opened?.let { NextcloudLogin.await(it) }
+            waiting = false
+            if (got == null) {
+                // The certificate's question stands in for the failure.
+                failed = certificate == null
+            } else {
+                val host = got.server.removePrefix("https://").removePrefix("http://").trimEnd('/')
+                onChange(
+                    from.copy(
+                        webDavServer = host.ifEmpty { from.webDavServer },
+                        webDavUser = got.loginName,
+                        webDavPassword = got.appPassword,
+                    ),
+                )
+            }
+        }
+    }
+    certificate?.let { shown ->
+        ServerCertificateDialog(
+            certificate = shown,
+            trusted = draft.webDavCertPin,
+            onTrust = {
+                certificate = null
+                val trusting = draft.copy(webDavCertPin = shown.pin)
+                onChange(trusting)
+                signIn(trusting)
+            },
+            onDismiss = {
+                certificate = null
+                failed = true
+            },
+        )
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         FilledTonalButton(
             enabled = !waiting && draft.webDavServer.isNotBlank(),
-            onClick = {
-                waiting = true
-                failed = false
-                scope.launch {
-                    val started = NextcloudLogin.start(draft.webDavServer)
-                    val opened = started?.takeIf {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(it.loginUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }.isSuccess
-                    }
-                    val got = opened?.let { NextcloudLogin.await(it) }
-                    waiting = false
-                    if (got == null) {
-                        failed = true
-                    } else {
-                        val host = got.server.removePrefix("https://").removePrefix("http://").trimEnd('/')
-                        onChange(
-                            draft.copy(
-                                webDavServer = host.ifEmpty { draft.webDavServer },
-                                webDavUser = got.loginName,
-                                webDavPassword = got.appPassword,
-                            ),
-                        )
-                    }
-                }
-            },
+            onClick = { signIn(draft) },
         ) { Text(stringResource(R.string.backup_webdav_nextcloud_sign_in)) }
         if (waiting) {
             Spacer(Modifier.size(12.dp))
@@ -1204,6 +1320,7 @@ private fun S3Part(draft: BackupLocation, onChange: (BackupLocation) -> Unit) {
         title = R.string.backup_s3_preset_title,
         options = S3Preset.entries.map { it to if (it == S3Preset.CUSTOM) other else it.label },
         selected = preset,
+        info = stringResource(R.string.backup_s3_preset_info),
     ) { picked ->
         val region = if (picked == S3Preset.CUSTOM) s3.region else picked.defaultRegion
         apply(s3.copy(preset = picked.id, region = region))
@@ -1272,6 +1389,7 @@ private fun S3Part(draft: BackupLocation, onChange: (BackupLocation) -> Unit) {
             stringResource(R.string.backup_auto_s3_path_style_subtitle),
             s3.pathStyle,
             default = SettingsDefaults.autoBackup.s3.pathStyle,
+            info = stringResource(R.string.backup_auto_s3_path_style_info),
         ) { on -> apply(s3.copy(pathStyle = on)) }
     } else if (s3.endpoint.isNotEmpty()) {
         Text(
@@ -1322,6 +1440,7 @@ private fun FtpPart(draft: BackupLocation, onChange: (BackupLocation) -> Unit) {
         stringResource(R.string.backup_auto_ftp_secure_subtitle),
         ftp.secure,
         default = SettingsDefaults.autoBackup.ftp.secure,
+        info = stringResource(R.string.backup_auto_ftp_secure_info),
     ) { on -> onChange(draft.copy(ftp = ftp.copy(secure = on))) }
     if (!ftp.secure) {
         StateBanner(stringResource(R.string.backup_auto_ftp_cleartext), tone = BannerTone.WARNING)
@@ -1391,6 +1510,7 @@ private fun SftpPart(draft: BackupLocation, onForget: () -> Unit, onChange: (Bac
         stringResource(R.string.backup_sftp_legacy_subtitle),
         sftp.legacyAlgorithms,
         default = false,
+        info = stringResource(R.string.backup_sftp_legacy_info),
     ) { on -> onChange(draft.copy(sftp = sftp.copy(legacyAlgorithms = on))) }
 }
 
@@ -1441,6 +1561,7 @@ private fun SmbPart(draft: BackupLocation, onChange: (BackupLocation) -> Unit) {
         stringResource(R.string.backup_smb_encrypt_subtitle),
         smb.encrypt,
         default = true,
+        info = stringResource(R.string.backup_smb_encrypt_info),
     ) { on -> onChange(draft.copy(smb = smb.copy(encrypt = on))) }
     if (!smb.encrypt) StateBanner(stringResource(R.string.backup_smb_cleartext), tone = BannerTone.WARNING)
 }
@@ -1461,6 +1582,7 @@ private fun GitPart(draft: BackupLocation, onChange: (BackupLocation) -> Unit) {
             GitProvider.GITEA to stringResource(R.string.backup_git_provider_gitea),
         ),
         selected = git.provider,
+        info = stringResource(R.string.backup_git_provider_info),
     ) { onChange(draft.copy(git = git.copy(provider = it))) }
     StoredTextField(
         label = stringResource(R.string.backup_git_server_label),
@@ -1542,12 +1664,14 @@ private fun GitPart(draft: BackupLocation, onChange: (BackupLocation) -> Unit) {
         stringResource(R.string.backup_git_skip_ci_subtitle),
         git.skipCi,
         default = true,
+        info = stringResource(R.string.backup_git_skip_ci_info),
     ) { on -> onChange(draft.copy(git = git.copy(skipCi = on))) }
     ToggleSetting(
         R.string.backup_git_allow_public_title,
         stringResource(R.string.backup_git_allow_public_subtitle),
         git.allowPublic,
         default = false,
+        info = stringResource(R.string.backup_git_allow_public_info),
     ) { on -> onChange(draft.copy(git = git.copy(allowPublic = on))) }
     StateBanner(
         stringResource(if (git.allowPublic) R.string.backup_git_public_warning else R.string.backup_git_info),
@@ -1574,6 +1698,7 @@ private fun ImapPart(draft: BackupLocation, onChange: (BackupLocation) -> Unit) 
         ),
         selected = imap.security,
         default = ImapSecurity.TLS,
+        info = stringResource(R.string.backup_imap_security_info),
     ) { picked ->
         // A port still at the old mode's default follows the new mode.
         val port = if (imap.port == imap.security.defaultPort) picked.defaultPort else imap.port
@@ -1703,6 +1828,7 @@ private fun DrivePart(draft: BackupLocation, onMessage: (String) -> Unit, onChan
         ),
         selected = draft.driveSpace,
         default = DriveSpace.APP_DATA,
+        info = stringResource(R.string.backup_drive_space_info),
     ) { onChange(draft.copy(driveSpace = it)) }
     if (draft.driveSpace == DriveSpace.FOLDER) {
         StoredTextField(

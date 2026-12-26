@@ -326,6 +326,9 @@ object CompactPinyinComposer : Composer {
     }
 
     override val predictsFromAnyText: Boolean get() = PinyinComposer.predictsFromAnyText
+    override fun predictionKey(word: String): Char? = PinyinComposer.predictionKey(word)
+    override fun primePredictionKeys() = PinyinComposer.primePredictionKeys()
+
     override fun predictions(context: String, limit: Int): List<String> = PinyinComposer.predictions(context, limit)
     override fun learnPrediction(context: String, picked: String) = PinyinComposer.learnPrediction(context, picked)
 

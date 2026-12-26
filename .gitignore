@@ -86,3 +86,12 @@ wiki-dist/
 /phone-backups/
 hs_err_pid*.log
 replay_pid*.log
+/play/praise
+/play/shorts
+/play
+
+# Snapshot written by tools/metrics/fetch_stats.py
+tools/metrics/stats.json
+
+# Cloudflare wrangler cache (docs deploy)
+.wrangler/

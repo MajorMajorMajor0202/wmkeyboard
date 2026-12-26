@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import com.wasimaster.wmkeyboard.content.R
 import com.wasimaster.wmkeyboard.core.location.LocationParser
 import com.wasimaster.wmkeyboard.core.location.ParsedLocation
+import com.wasimaster.wmkeyboard.core.phone.PhoneNumbers
 
 /**
  * A kind of fragment worth pulling out of a clip on its own: the six digits
@@ -23,7 +24,10 @@ enum class ClipEntityKind {
      * Coordinates, a Plus code or a `geo:` link (#350). A map link stays a
      * [URL]: it is one, and the Location tool's Found tab reads both.
      */
-    PLACE;
+    PLACE,
+
+    /** A match of one of the user's own detects (#612); [ClipEntity.label] names which. */
+    CUSTOM;
 
     /** Two-word noun for the info popup and the chip's accessibility label. */
     @get:StringRes
@@ -34,6 +38,7 @@ enum class ClipEntityKind {
             EMAIL -> R.string.core_content_clip_entity_email_label
             URL -> R.string.core_content_clip_entity_url_label
             PLACE -> R.string.core_content_clip_entity_place_label
+            CUSTOM -> R.string.core_content_clip_entity_custom_label
         }
 
     /** All-caps tag printed on the chip itself. */
@@ -45,6 +50,7 @@ enum class ClipEntityKind {
             EMAIL -> R.string.core_content_clip_entity_email_tag
             URL -> R.string.core_content_clip_entity_url_tag
             PLACE -> R.string.core_content_clip_entity_place_tag
+            CUSTOM -> R.string.core_content_clip_entity_custom_tag
         }
 }
 
@@ -64,6 +70,15 @@ data class ClipEntity(
     val sourceText: String,
     val start: Int,
     val end: Int,
+    /**
+     * What a chip prints. [value] for every kind but a phone number, which is
+     * written in the user's mask or the OS's format for the phone's country
+     * ([PhoneFormats.display]). Pasting still inserts [value], the text the
+     * clip actually holds.
+     */
+    val display: String = value,
+    /** For a [ClipEntityKind.CUSTOM] part, the name of the user's detect that found it (#612). */
+    val label: String? = null,
 ) {
     /** Identity for de-duplicating the same fragment found in several clips. */
     val key: String get() = "${kind.name}:$value"
@@ -94,30 +109,41 @@ object ClipEntities {
     /** Chips the panel will show at once. */
     private const val MAX_ENTITIES = 12
 
+    /** Matches one detect of the user's may take from one clip (#612), so a loose pattern cannot flood the panel. */
+    private const val MAX_DETECT_MATCHES = 50
+
     /** How far from its keyword a code may sit and still count as that code. */
     private const val OTP_KEYWORD_RANGE = 40
 
-    private val URL = Regex(
-        """(?:https?://|www\.)[^\s<>"'`]{2,}""",
-        RegexOption.IGNORE_CASE,
-    )
+    // Built on first use: each compiled Regex holds native ICU sets for the
+    // life of the process, about 84 KB across this file's patterns.
+    private val URL by lazy {
+        Regex(
+            """(?:https?://|www\.)[^\s<>"'`]{2,}""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     /**
      * An address with no `https://` or `www.` in front (#612): `x.com`,
      * `m.youtube.com/watch?v=…`. Not part of an email address, a longer word
-     * or a path, and only with a known ending; see [ClipLinks.BARE_TLDS].
+     * or a path, and only with a real ending; see [ClipLinks.isBareHost].
      */
-    private val BARE_URL = Regex(
-        """(?<![\w@./-])${ClipLinks.BARE_HOST}(?![\w@-])(?:[/?#][^\s<>"'`]*)?""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val BARE_URL by lazy {
+        Regex(
+            """(?<![\w@./-])(${ClipLinks.BARE_HOST})(?![\w@-])([/?#][^\s<>"'`]*)?""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     /**
      * `name@example.com`, ASCII only, with a dotted domain that ends in two or
      * more letters. The guards keep it from starting inside a longer run of
      * address characters or ending halfway through a domain label.
      */
-    private val EMAIL = Regex("""(?<![\w.%+-])[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}(?![\w-])""")
+    private val EMAIL by lazy {
+        Regex("""(?<![\w.%+-])[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}(?![\w-])""")
+    }
 
     /**
      * The first email address in [text], or null: what a held clip's Compose
@@ -128,14 +154,14 @@ object ClipEntities {
 
     // The word-character guards keep digit runs glued to an identifier out —
     // `emoji_864356927` is a filename's tail, not a number to dial.
-    private val PHONE = Regex("""(?<![\w+])\+?\d[\d ().\-]{5,18}\d(?!\w)""")
+    private val PHONE by lazy { Regex("""(?<![\w+])\+?\d[\d ().\-]{5,18}\d(?!\w)""") }
 
     /**
      * `2024-05-12`, `12/05/24` — right digit count, wrong meaning. Pinned to
      * the two group shapes dates actually come in (`yyyy-m-d` and `d-m-yy`) so
      * a hyphenated phone number like `555-12-3456` is not mistaken for one.
      */
-    private val DATE = Regex("""\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}""")
+    private val DATE by lazy { Regex("""\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}""") }
 
     /** Separators people write phone numbers with. */
     private const val PHONE_SEPARATORS = " -()."
@@ -152,12 +178,14 @@ object ClipEntities {
             "認証コード|確認コード|認証番号|確認番号|ワンタイムパスワード|セキュリティコード|" +
             "인증번호|인증 번호|인증코드|확인코드|확인 코드|보안코드|승인번호"
 
-    private val OTP_KEYWORD = Regex(
-        "\\b(?:otp|one[- ]?time(?: password| passcode| code)?|passcode|pass code|" +
-            "verification|verify|confirmation|security code|auth(?:entication)? code|" +
-            "access code|login code|code|pin|2fa)\\b|$CJK_OTP_KEYWORDS",
-        RegexOption.IGNORE_CASE,
-    )
+    private val OTP_KEYWORD by lazy {
+        Regex(
+            "\\b(?:otp|one[- ]?time(?: password| passcode| code)?|passcode|pass code|" +
+                "verification|verify|confirmation|security code|auth(?:entication)? code|" +
+                "access code|login code|code|pin|2fa)\\b|$CJK_OTP_KEYWORDS",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     /**
      * The user's own code words (#992), from Settings › Typing › One-time
@@ -191,13 +219,14 @@ object ClipEntities {
         "zip", "postal", "post", "area", "country", "dial", "colour", "color",
         "hex", "sort", "swift", "ifsc", "iban", "bar", "qr", "source", "error",
     )
+    private val LONGEST_DENIED_KEYWORD = OTP_KEYWORD_DENY.maxOf { it.length }
 
     // ASCII classes rather than `\w`: Android's regex counts Han as a word
     // character, and a code glued to its keyword ("验证码467321") then had no
     // start (#992).
     // Either side of a decimal point or thousands comma is part of an amount:
     // `OTP for Rs 1500.00 is 482913` (#1049).
-    private val OTP_TOKEN = Regex("""(?<![A-Za-z0-9_-])(?<!\d[.,])(?:[A-Za-z]-)?[A-Z0-9]{4,8}(?![A-Za-z0-9_-])(?![.,]\d)""")
+    private val OTP_TOKEN by lazy { Regex("""(?<![A-Za-z0-9_-])(?<!\d[.,])(?:[A-Za-z]-)?[A-Z0-9]{4,8}(?![A-Za-z0-9_-])(?![.,]\d)""") }
 
     /**
      * Every fragment in [text], with [sourceId] stamped on each. Ranges never
@@ -211,22 +240,44 @@ object ClipEntities {
         text: String,
         sourceId: Long = 0L,
         phoneFormats: List<PhoneMask> = emptyList(),
+        /**
+         * The user's own detects (#612), already compiled; see
+         * [ClipDetects.compileAll]. With any, this can wait on a slow one, so
+         * it is not for the main thread.
+         */
+        detects: List<CompiledClipDetect> = emptyList(),
+        /**
+         * Links ending in a word, such as `notion.so`, count as well while the
+         * user's setting has them on; see [ClipLinks.isBareHost].
+         */
+        wordEndings: Boolean = false,
     ): List<ClipEntity> {
         // Half-open [start, end) spans already spoken for by an earlier, more
         // certain kind.
         val claimed = ArrayList<Pair<Int, Int>>()
         val found = ArrayList<ClipEntity>()
 
-        fun claim(kind: ClipEntityKind, value: String, start: Int) {
-            if (value.isEmpty()) return
-            val end = start + value.length
-            if (claimed.any { (from, to) -> start < to && from < end }) return
+        // [end] apart from the value's own length for a link [ClipLinkChain]
+        // resolved, whose address is not the text it was written as.
+        fun claim(
+            kind: ClipEntityKind,
+            value: String,
+            start: Int,
+            end: Int = start + value.length,
+            display: String = value,
+            label: String? = null,
+        ): Boolean {
+            if (value.isEmpty()) return false
+            if (claimed.any { (from, to) -> start < to && from < end }) return false
             claimed += start to end
-            found += ClipEntity(kind, value, sourceId, text, start, end)
+            found += ClipEntity(kind, value, sourceId, text, start, end, display, label)
+            return true
         }
 
         for (match in URL.findAll(text)) {
-            val url = trimUrlTail(match.value)
+            // A link run into the next one's tail (#612), `…?v=X,=Y`: only
+            // the first is this match's; the rest is left for the chain below.
+            val url = trimUrlTail(ClipLinkChain.head(match.value))
             // "www.x" and the like are noise; a real link has a dot and a TLD.
             if (url.length >= 8 && url.substringAfterLast('.').isNotBlank()) {
                 claim(ClipEntityKind.URL, url, match.range.first)
@@ -239,7 +290,41 @@ object ClipEntities {
         }
         // After the ones with a scheme, which claim their own host first.
         for (match in BARE_URL.findAll(text)) {
-            claim(ClipEntityKind.URL, trimUrlTail(match.value), match.range.first)
+            val host = match.groups[1]?.value ?: continue
+            val url = trimUrlTail(ClipLinkChain.head(match.value))
+            // `todo.do(…)` is a call in code, not an address.
+            val called = text.getOrNull(match.range.last + 1) == '('
+            if (!ClipLinks.isBareHost(host, url.length > host.length, wordEndings && !called)) continue
+            claim(ClipEntityKind.URL, url, match.range.first)
+        }
+        // Links written as the tail of the one before (#612), the way Combine
+        // writes them: `youtube.com/watch?v=X; =Y` or `github.com/a/b; /a/c`.
+        // Each takes the address of the nearest link before it.
+        if (found.any { it.kind == ClipEntityKind.URL }) {
+            for ((start, end, token) in ClipLinkChain.tokens(text)) {
+                val anchor = found.filter { it.kind == ClipEntityKind.URL && it.end <= start }.maxByOrNull { it.end } ?: continue
+                val chained = text.substring(minOf(anchor.end, start), start).any { it == ',' || it == ';' }
+                val resolved = ClipLinkChain.resolve(anchor.value, token, chained) ?: continue
+                claim(ClipEntityKind.URL, resolved, start, end)
+            }
+        }
+
+        // The user's own detects (#612), after the links, which a `#…` or an
+        // `@…` inside an address must not split, and before the guesses at
+        // places, codes and numbers: what the user named outranks a guess.
+        // Each runs under a time limit ([ClipPatternGuard]).
+        if (detects.isNotEmpty()) {
+            val scanned = text.take(MAX_SCANNED_CHARS)
+            for (detect in detects) {
+                val matches = ClipPatternGuard.run(detect.regex.pattern) {
+                    detect.regex.findAll(scanned).take(MAX_DETECT_MATCHES).map { it.range.first to it.value }.toList()
+                }.orEmpty()
+                for ((at, match) in matches) {
+                    val value = match.trim()
+                    if (value.isEmpty()) continue
+                    claim(ClipEntityKind.CUSTOM, value, at + match.indexOf(value), label = detect.name)
+                }
+            }
         }
 
         // Before codes and numbers: a Plus code is code-shaped, and the
@@ -254,7 +339,12 @@ object ClipEntities {
 
         for (match in PHONE.findAll(text)) {
             if (isDiallable(match.value, text, match.range.first, phoneFormats)) {
-                claim(ClipEntityKind.PHONE, match.value, match.range.first)
+                claim(
+                    ClipEntityKind.PHONE,
+                    match.value,
+                    match.range.first,
+                    display = PhoneFormats.display(match.value, phoneFormats),
+                )
             }
         }
 
@@ -271,6 +361,7 @@ object ClipEntities {
     fun entitiesIn(
         items: List<ClipItem>,
         phoneFormats: List<PhoneMask> = emptyList(),
+        detects: List<CompiledClipDetect> = emptyList(),
     ): List<ClipEntity> {
         val seen = HashSet<String>()
         val found = ArrayList<ClipEntity>()
@@ -281,14 +372,36 @@ object ClipEntities {
             if (item.sensitive) continue
             val text = item.text.take(MAX_SCANNED_CHARS)
             val whole = text.trim()
-            for (entity in extract(text, item.id, phoneFormats)) {
+            for (entity in extract(text, item.id, phoneFormats, detects, wordEndings = true)) {
                 if (entity.value == whole) continue
-                if (seen.add(entity.key)) found += entity
+                if (seen.add(sameKey(entity))) found += entity
             }
         }
         // Stable sort: codes first, then phones, then links, each still in
-        // newest-clip-first order because that is how [items] arrives.
-        return found.sortedBy { it.kind.ordinal }.take(MAX_ENTITIES)
+        // newest-clip-first order because that is how [items] arrives. Among
+        // the phones a mobile goes ahead of a landline or a hotline: it is
+        // the one a chat app or an SMS can take.
+        return found.sortedWith(compareBy({ it.kind.ordinal }, { phoneRank(it) })).take(MAX_ENTITIES)
+    }
+
+    /**
+     * [ClipEntity.key], except that two spellings of one phone number
+     * (`01712-345678` and `+880 1712 345678`) are one fragment.
+     */
+    private fun sameKey(entity: ClipEntity): String {
+        if (entity.kind != ClipEntityKind.PHONE) return entity.key
+        val number = PhoneNumbers.e164(entity.value) ?: return entity.key
+        return "${entity.kind.name}:$number"
+    }
+
+    /**
+     * 0 for a number that can be a mobile, 1 for anything else, including
+     * every number while there is no table to ask, so the order stays the
+     * clips' own.
+     */
+    private fun phoneRank(entity: ClipEntity): Int {
+        if (entity.kind != ClipEntityKind.PHONE) return 0
+        return if (PhoneNumbers.type(entity.value).canBeMobile) 0 else 1
     }
 
     /**
@@ -301,16 +414,18 @@ object ClipEntities {
     fun byClip(
         items: List<ClipItem>,
         phoneFormats: List<PhoneMask> = emptyList(),
+        detects: List<CompiledClipDetect> = emptyList(),
     ): Map<Long, List<ClipEntity>> {
         val out = HashMap<Long, List<ClipEntity>>()
         for (item in items) {
             if (!item.kind.isTextual || item.sensitive) continue
             val text = item.text.take(MAX_SCANNED_CHARS)
             val whole = text.trim()
-            val found = extract(text, item.id, phoneFormats)
+            val found = extract(text, item.id, phoneFormats, detects, wordEndings = true)
                 .filter { it.value != whole }
-                .distinctBy { it.key }
-                .sortedBy { it.kind.ordinal }
+                .distinctBy(::sameKey)
+                // By kind, then where in the clip, so a run of links lists in the order written (#612).
+                .sortedWith(compareBy({ it.kind.ordinal }, { it.start }))
             if (found.isNotEmpty()) out[item.id] = found
         }
         return out
@@ -358,9 +473,18 @@ object ClipEntities {
      * to its own keyword matches.
      */
     internal fun isDeniedKeyword(text: String, start: Int): Boolean {
-        val before = text.take(start).trimEnd()
-        val word = before.takeLastWhile { it.isLetter() }
-        return word.isNotEmpty() && word.lowercase() in OTP_KEYWORD_DENY
+        // Read backwards from the keyword, and only as far as its answer
+        // needs: copying everything before each keyword of a long clip took
+        // time by the square of its length (#1588).
+        var end = minOf(start, text.length)
+        while (end > 0 && text[end - 1].isWhitespace()) end--
+        var from = end
+        while (from > 0 && text[from - 1].isLetter()) {
+            from--
+            // Lowercase letters are never fewer, so a longer word is not on the list.
+            if (end - from > LONGEST_DENIED_KEYWORD) return false
+        }
+        return from < end && text.substring(from, end).lowercase() in OTP_KEYWORD_DENY
     }
 
     /**
@@ -387,6 +511,12 @@ object ClipEntities {
      * so the shape rules that stand in for that knowledge step aside and the
      * masks decide the length. The impostor guards stay either way: a mask can
      * only take numbers away, never add one back.
+     *
+     * With no masks, the numbering plans decide where they can
+     * ([PhoneNumbers.check]): a run that is no real number in the phone's
+     * country, or in the country its `+` names, is not offered. Only when
+     * there is no table, or no country to read a national number in, do the
+     * shape rules below decide alone.
      */
     private fun isDiallable(
         raw: String,
@@ -404,6 +534,7 @@ object ClipEntities {
         val previous = text.getOrNull(start - 1)
         if (previous == '#' || previous == '$' || previous == '£' || previous == '€') return false
         if (phoneFormats.isNotEmpty()) return PhoneFormats.matches(raw, phoneFormats)
+        PhoneNumbers.check(raw)?.let { return it }
         val punctuated = raw.any { it in PHONE_SEPARATORS }
         // Unpunctuated and unprefixed: only lengths people actually dial.
         if (!punctuated && !raw.startsWith("+") && digits > 11) return false

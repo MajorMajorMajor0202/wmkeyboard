@@ -1,5 +1,11 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.settings.FloatMotionRange
+import com.wasimaster.wmkeyboard.core.settings.FullBleedExtraHeightRange
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
+import kotlin.math.roundToInt
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wasimaster.wmkeyboard.ime.ui.PluginIcon
@@ -17,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.SmartButton
-import androidx.compose.ui.res.pluralStringResource
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Close
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Search
@@ -31,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -42,10 +48,11 @@ import androidx.compose.ui.platform.LocalContext
 import com.wasimaster.wmkeyboard.core.ui.DisabledReason
 import com.wasimaster.wmkeyboard.core.ui.ToolPaint
 import com.wasimaster.wmkeyboard.core.ui.toolAccentPaint
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import androidx.annotation.StringRes
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Shortcut
+import com.wasimaster.wmkeyboard.ime.PermissionBars
 import com.wasimaster.wmkeyboard.ime.R as ImeR
 import androidx.compose.ui.unit.dp
 import com.wasimaster.wmkeyboard.core.icons.IconSlots
@@ -65,33 +72,41 @@ import kotlinx.coroutines.launch
 // ---- tools ----
 
 /**
- * Whether a tool's settings page offers anything beyond the enable switch —
- * drives the "has more settings" marker on the tools list. Kept as the
- * caption-only exceptions so a new tool with options is marked by default.
+ * The tools whose page offers more than its enable switch, for the "has more
+ * settings" mark on the tools list (#43). Derived, not kept by hand: a row on
+ * a tool's page is in the settings search index under `tool/<NAME>` (search
+ * has to find it), so the tools with such rows, beyond the tool's own entry,
+ * are the tools with options. The hand-kept list this replaces had drifted:
+ * it left the media controls unmarked though their page has three rows.
+ *
+ * Built off the main thread from the index the path strip already keeps for
+ * the process; empty until then, so the marks appear a moment after the
+ * screen does rather than holding it up.
  */
-/**
- * Whether the tool's detail page offers anything beyond the enable switch —
- * gates the "has more settings" affordance in the tools list. Keep in sync
- * with [ToolDetailSettings]'s `when`: a tool whose page is just the toggle
- * (or a caption) doesn't earn the icon.
- */
-private fun toolHasOptions(tool: ToolbarTool): Boolean = tool !in ToolsWithoutOptions
-/** Asked once per row on a screen of sixty, so it is not built per call. */
-private val ToolsWithoutOptions: Set<ToolbarTool> =
-    setOf(
-        ToolbarTool.SETTINGS,
-        // Quick toggles/panels, not tools with settings of their own —
-        // their options all live elsewhere (Appearance, Typing).
-        ToolbarTool.THEMES, ToolbarTool.SOUND_HAPTICS, ToolbarTool.ONE_HANDED,
-        // Just an enable toggle — the transport lives on the keyboard panel,
-        // there is nothing to configure here.
-        ToolbarTool.MEDIA_CONTROL,
-        // Everything it changes is a Layout slider; the tool is only the
-        // in-place way to drag them.
-        ToolbarTool.RESIZE,
-        // A shortcut, like Settings: its page only leads to the Statistics screen.
-        ToolbarTool.STATISTICS,
-    )
+internal object ToolOptionMarks {
+    private val marks = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Set<ToolbarTool>>?>(null)
+
+    @Composable
+    fun current(): Set<ToolbarTool> {
+        val res = LocalContext.current.resources
+        val locales = res.configuration.locales.toLanguageTags()
+        val held by marks.collectAsState()
+        LaunchedEffect(locales) {
+            if (marks.value?.first == locales) return@LaunchedEffect
+            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { derive(CrumbSiblingIndex.of(res)) }
+            marks.value = locales to found
+        }
+        return held?.takeIf { it.first == locales }?.second.orEmpty()
+    }
+
+    /** The tools [index] files rows under, other than each tool's own entry. */
+    internal fun derive(index: List<SettingsSearchEntry>): Set<ToolbarTool> =
+        index.asSequence()
+            .filter { it.route.startsWith("tool/") && it.weight != EntryWeight.TOOL }
+            .mapNotNull { entry -> entry.tool ?: ToolbarTool.entries.firstOrNull { "tool/${it.name}" == entry.route } }
+            .toHashSet()
+}
+
 /**
  * The name of a tool on its settings screen, as a string resource the caller
  * resolves while it draws.
@@ -110,10 +125,21 @@ internal fun toolTitle(tool: ToolbarTool): Int = when (tool) {
     ToolbarTool.RECENT_COPIES -> ImeR.string.ime_tool_recent_copies
     ToolbarTool.LEAVE_FIELD -> ImeR.string.ime_tool_leave_field
     ToolbarTool.SCREENSHOT -> ImeR.string.ime_tool_screenshot
+    ToolbarTool.SYSTEM_BACK -> ImeR.string.ime_tool_system_back
+    ToolbarTool.SYSTEM_HOME -> ImeR.string.ime_tool_system_home
+    ToolbarTool.SYSTEM_RECENTS -> ImeR.string.ime_tool_system_recents
+    ToolbarTool.SYSTEM_NOTIFICATIONS -> ImeR.string.ime_tool_system_notifications
+    ToolbarTool.SYSTEM_QUICK_SETTINGS -> ImeR.string.ime_tool_system_quick_settings
     ToolbarTool.PRIVACY_SHADE -> ImeR.string.ime_tool_privacy_shade
     ToolbarTool.QUICK_NOTE -> ImeR.string.ime_tool_quick_note
     ToolbarTool.DEBUG_INFO -> ImeR.string.ime_tool_debug_info
     ToolbarTool.HOMOPHONES -> ImeR.string.ime_tool_homophones
+    ToolbarTool.TYPE_CLIPBOARD -> ImeR.string.ime_tool_type_clipboard
+    ToolbarTool.FOCUS_SWITCH -> ImeR.string.ime_tool_focus_switch
+    ToolbarTool.WRITE_CLIP -> ImeR.string.ime_tool_write_clip
+    ToolbarTool.DELETE_WORD -> ImeR.string.ime_tool_delete_word
+    ToolbarTool.CLIP_COLLECT -> ImeR.string.ime_tool_clip_collect
+    ToolbarTool.DECODE_SELECTION -> ImeR.string.ime_tool_decode_selection
     ToolbarTool.EMOJI_MIX -> ImeR.string.ime_tool_emoji_mix
     ToolbarTool.READ_BACK -> ImeR.string.ime_tool_read_back
     ToolbarTool.SNIPPETS -> ImeR.string.ime_tool_snippets
@@ -177,10 +203,16 @@ internal fun toolTitle(tool: ToolbarTool): Int = when (tool) {
     ToolbarTool.MEDIA_CONTROL -> R.string.fonts_tool_media_control_title
     ToolbarTool.KDE_CONNECT -> ImeR.string.ime_tool_kde_connect
     ToolbarTool.STATISTICS -> ImeR.string.ime_tool_statistics
+    ToolbarTool.RESOURCES -> ImeR.string.ime_tool_resources
     ToolbarTool.FIND_REPLACE -> ImeR.string.ime_tool_find_replace
     ToolbarTool.NOTES -> ImeR.string.ime_tool_notes
     ToolbarTool.TODO -> ImeR.string.ime_tool_todo
     ToolbarTool.WM_PASS -> ImeR.string.ime_tool_wm_pass
+    ToolbarTool.WM_CHROMA -> ImeR.string.ime_tool_wm_chroma
+    ToolbarTool.REMOTE -> ImeR.string.ime_tool_remote
+    ToolbarTool.BROWSER -> ImeR.string.ime_tool_browser
+    ToolbarTool.PASSWORD_MANAGER -> ImeR.string.ime_tool_password_manager
+    ToolbarTool.SUGGESTION_BAR -> ImeR.string.ime_tool_suggestion_bar
     ToolbarTool.PLUGINS -> ImeR.string.ime_tool_plugins
     ToolbarTool.APP_LAUNCHER -> R.string.fonts_tool_app_launcher_title
     ToolbarTool.AI -> R.string.fonts_tool_ai_title
@@ -208,6 +240,8 @@ internal fun toolTitle(tool: ToolbarTool): Int = when (tool) {
     ToolbarTool.PASTE -> ImeR.string.ime_tool_paste
     ToolbarTool.HIDE_KEYBOARD -> R.string.fonts_tool_hide_keyboard_title
     ToolbarTool.LANGUAGE -> R.string.fonts_tool_language_title
+    ToolbarTool.LANGUAGE_LAYOUT -> R.string.fonts_tool_language_layout_title
+    ToolbarTool.KAOMOJI -> ImeR.string.ime_tool_kaomoji
 }
 /** The one-line description under a tool's name, as a string resource. */
 @StringRes
@@ -218,10 +252,21 @@ internal fun toolDescription(tool: ToolbarTool): Int = when (tool) {
     ToolbarTool.RECENT_COPIES -> R.string.fonts_tool_recent_copies_desc
     ToolbarTool.LEAVE_FIELD -> R.string.fonts_tool_leave_field_desc
     ToolbarTool.SCREENSHOT -> R.string.fonts_tool_screenshot_desc
+    ToolbarTool.SYSTEM_BACK -> R.string.fonts_tool_system_back_desc
+    ToolbarTool.SYSTEM_HOME -> R.string.fonts_tool_system_home_desc
+    ToolbarTool.SYSTEM_RECENTS -> R.string.fonts_tool_system_recents_desc
+    ToolbarTool.SYSTEM_NOTIFICATIONS -> R.string.fonts_tool_system_notifications_desc
+    ToolbarTool.SYSTEM_QUICK_SETTINGS -> R.string.fonts_tool_system_quick_settings_desc
     ToolbarTool.PRIVACY_SHADE -> R.string.fonts_tool_privacy_shade_desc
     ToolbarTool.QUICK_NOTE -> R.string.fonts_tool_quick_note_desc
     ToolbarTool.DEBUG_INFO -> R.string.fonts_tool_debug_info_desc
     ToolbarTool.HOMOPHONES -> R.string.fonts_tool_homophones_desc
+    ToolbarTool.TYPE_CLIPBOARD -> R.string.fonts_tool_type_clipboard_desc
+    ToolbarTool.FOCUS_SWITCH -> R.string.fonts_tool_focus_switch_desc
+    ToolbarTool.WRITE_CLIP -> R.string.fonts_tool_write_clip_desc
+    ToolbarTool.DELETE_WORD -> R.string.fonts_tool_delete_word_desc
+    ToolbarTool.CLIP_COLLECT -> R.string.fonts_tool_clip_collect_desc
+    ToolbarTool.DECODE_SELECTION -> R.string.fonts_tool_decode_selection_desc
     ToolbarTool.EMOJI_MIX -> R.string.fonts_tool_emoji_mix_desc
     ToolbarTool.READ_BACK -> R.string.fonts_tool_read_back_desc
     ToolbarTool.SNIPPETS -> R.string.fonts_tool_snippets_desc
@@ -283,10 +328,16 @@ internal fun toolDescription(tool: ToolbarTool): Int = when (tool) {
     ToolbarTool.MEDIA_CONTROL -> R.string.fonts_tool_media_control_desc
     ToolbarTool.KDE_CONNECT -> R.string.fonts_tool_kde_connect_desc
     ToolbarTool.STATISTICS -> R.string.fonts_tool_statistics_desc
+    ToolbarTool.RESOURCES -> R.string.fonts_tool_resources_desc
     ToolbarTool.FIND_REPLACE -> R.string.fonts_tool_find_replace_desc
     ToolbarTool.NOTES -> R.string.fonts_tool_notes_desc
     ToolbarTool.TODO -> R.string.fonts_tool_todo_desc
     ToolbarTool.WM_PASS -> R.string.fonts_tool_wm_pass_desc
+    ToolbarTool.WM_CHROMA -> R.string.fonts_tool_wm_chroma_desc
+    ToolbarTool.REMOTE -> R.string.fonts_tool_remote_desc
+    ToolbarTool.BROWSER -> R.string.fonts_tool_browser_desc
+    ToolbarTool.PASSWORD_MANAGER -> R.string.fonts_tool_password_manager_desc
+    ToolbarTool.SUGGESTION_BAR -> R.string.fonts_tool_suggestion_bar_desc
     ToolbarTool.PLUGINS -> R.string.fonts_tool_plugins_desc
     ToolbarTool.APP_LAUNCHER -> R.string.fonts_tool_app_launcher_desc
     ToolbarTool.AI -> R.string.fonts_tool_ai_desc
@@ -316,6 +367,8 @@ internal fun toolDescription(tool: ToolbarTool): Int = when (tool) {
     ToolbarTool.PASTE -> R.string.fonts_tool_paste_desc
     ToolbarTool.HIDE_KEYBOARD -> R.string.fonts_tool_hide_keyboard_desc
     ToolbarTool.LANGUAGE -> R.string.fonts_tool_language_desc
+    ToolbarTool.LANGUAGE_LAYOUT -> R.string.fonts_tool_language_layout_desc
+    ToolbarTool.KAOMOJI -> R.string.fonts_tool_kaomoji_desc
 }
 internal fun toolIconFor(tool: ToolbarTool): androidx.compose.ui.graphics.vector.ImageVector =
     IconDefaults.forTool(tool)
@@ -329,18 +382,65 @@ internal fun toolIconFor(tool: ToolbarTool): androidx.compose.ui.graphics.vector
  * names that are searched: a Bengali install is searched in Bengali.
  */
 @Composable
-private fun rememberToolSearchIndex(extensions: Set<Extension>): Map<ToolbarTool, String> {
+private fun rememberToolSearchIndex(extensions: Set<Extension>): Map<ToolbarTool, String> =
+    rememberToolSearchText(extensions, withDescription = true)
+
+/**
+ * [rememberToolSearchIndex] with the names alone, or with the descriptions
+ * too: the names are what decides the order of the matches.
+ */
+@Composable
+private fun rememberToolSearchText(extensions: Set<Extension>, withDescription: Boolean): Map<ToolbarTool, String> {
     val resources = LocalContext.current.resources
     // The configuration is the composition's own handle on the locale, so a
     // language change rebuilds the index rather than leaving last language's
     // words in it.
     val configuration = LocalConfiguration.current
-    return remember(resources, configuration, extensions) {
+    return remember(resources, configuration, extensions, withDescription) {
         ToolGroups.withExtensions(extensions).flatMapTo(LinkedHashSet()) { it.second }.associateWith { tool ->
             normalizeForSearch(
-                resources.getString(toolTitle(tool)) + ' ' +
-                    resources.getString(toolDescription(tool)),
+                if (withDescription) {
+                    resources.getString(toolTitle(tool)) + ' ' + resources.getString(toolDescription(tool))
+                } else {
+                    resources.getString(toolTitle(tool))
+                },
             )
+        }
+    }
+}
+
+/**
+ * The Tools screen's matches in the order a search for a tool means: the
+ * tool called exactly that, then the names that start with it, then the
+ * names with a word starting with each word typed, then the names that hold
+ * them anywhere, and only then the tools whose description alone has the
+ * words. Each step keeps the screen's own order. Before, every match came in
+ * the screen's order, so "notes" put six tools whose descriptions mention a
+ * note above Notes itself.
+ *
+ * [names] is each tool's name as [normalizeForSearch] leaves it; [literal]
+ * says which [matches] hold every word as typed (the rest came in through
+ * another form of a word and stay last, as they were).
+ */
+internal fun <T> rankToolMatches(
+    matches: List<T>,
+    names: (T) -> String,
+    tokens: List<String>,
+    literal: (T) -> Boolean,
+): List<T> {
+    if (tokens.isEmpty()) return matches
+    val phrase = tokens.joinToString(" ")
+    return matches.sortedBy { item ->
+        val name = names(item)
+        val words = name.split(' ')
+        when {
+            !literal(item) -> 6
+            name == phrase -> 0
+            name.startsWith(phrase) -> 1
+            tokens.all { token -> words.any { it == token } } -> 2
+            tokens.all { token -> words.any { it.startsWith(token) } } -> 3
+            tokens.all { name.contains(it) } -> 4
+            else -> 5
         }
     }
 }
@@ -401,16 +501,28 @@ internal fun ToolsSettings(
     // its search, or in any picker built from the same groups.
     val extensions = settings.watch { it.extensionsResolved() }
     val searchIndex = rememberToolSearchIndex(extensions)
+    val searchNames = rememberToolSearchText(extensions, withDescription = false)
     // Every word of the query has to be somewhere in the tool's name or its
     // description. Substring rather than whole word, because a name is found
-    // halfway through typing it.
-    val matches = remember(query, searchIndex) {
+    // halfway through typing it. After those, the tools whose name or
+    // description holds another form of each word ("translating" finds
+    // Translate), by each word's own script.
+    val matches = remember(query, searchIndex, searchNames) {
         val tokens = normalizeForSearch(query).split(' ').filter { it.isNotEmpty() }
+        val literal = { tool: ToolbarTool -> searchIndex.getValue(tool).let { haystack -> tokens.all { haystack.contains(it) } } }
         if (tokens.isEmpty()) emptyList()
-        else searchIndex.keys.filter { tool ->
-            val haystack = searchIndex.getValue(tool)
-            tokens.all { haystack.contains(it) }
-        }
+        else rankToolMatches(
+            com.wasimaster.wmkeyboard.core.text.StemMatch.literalFirst(
+                searchIndex.keys.toList(),
+                literal = literal,
+                stemmed = com.wasimaster.wmkeyboard.core.engine.SearchStems.matcher(null, tokens.joinToString(" ")) {
+                    searchIndex.getValue(it)
+                },
+            ),
+            names = { searchNames[it].orEmpty() },
+            tokens = tokens,
+            literal = literal,
+        )
     }
     val searching = query.isNotBlank()
     // A page scrolled down the long list stays as tall as where the reader
@@ -450,6 +562,15 @@ internal fun ToolsSettings(
     // The user's own buttons (#1213, #1236): shortcuts, switches and pages,
     // which sit on the toolbar and in the toolbox beside the tools below.
     val customCount = settings.watch { it.toolbox.customButtons.size }
+    // Every tool's home-screen icon, app-list entry and place in the app
+    // icon's menu, on one page.
+    NavRow(
+        title = R.string.app_shortcuts_title,
+        subtitle = stringResource(R.string.app_shortcuts_subtitle),
+        route = APP_SHORTCUTS_ROUTE,
+        icon = Icons.Outlined.Shortcut,
+        onClick = { onOpenRoute(APP_SHORTCUTS_ROUTE) },
+    )
     NavRow(
         title = R.string.custombuttons_title,
         subtitle = if (customCount == 0) {
@@ -468,6 +589,7 @@ internal fun ToolsSettings(
         checked = colored,
         onChange = { scope.launch { repository.setColoredToolIcons(it) } },
         default = SettingsDefaults.coloredToolIcons,
+        info = stringResource(R.string.tools_colored_icons_info),
     )
     // Nested under the switch above rather than shown greyed out: with the
     // colours off there is nothing for a gradient to be made of, so the row
@@ -503,8 +625,22 @@ internal fun ToolsSettings(
             checked = settings.watch { it.builtInFileManager },
             onChange = { scope.launch { repository.setBuiltInFileManager(it) } },
             default = SettingsDefaults.builtInFileManager,
+            info = stringResource(R.string.tools_file_manager_info),
         )
     }
+    // "Don't ask again" on a tool's permission bar (#1718) holds until here.
+    val context = LocalContext.current
+    val quietBars = PermissionBars.quiet(context).size
+    ActionRow(
+        title = R.string.tools_permission_bars_title,
+        subtitle = if (quietBars == 0) {
+            stringResource(R.string.tools_permission_bars_none)
+        } else {
+            pluralStringResource(R.plurals.tools_permission_bars_hidden, quietBars, quietBars)
+        },
+        action = stringResource(R.string.tools_permission_bars_action),
+        enabled = quietBars > 0,
+    ) { PermissionBars.reset(context) }
     // A tool's floating box over other apps (#1155) that goes at a tap
     // elsewhere, for a quick sum. Kept with the floating button's settings.
     ToggleSetting(
@@ -513,16 +649,39 @@ internal fun ToolsSettings(
         checked = settings.watch { it.summonButton.boxClosesOutside },
         onChange = { scope.launch { repository.setFloatingBoxClosesOutside(it) } },
         default = SettingsDefaults.summonButton.boxClosesOutside,
+        info = stringResource(R.string.tools_box_close_outside_info),
     )
     // The box's buttons traded for throws (#1262): up closes, down moves it
     // into the keyboard, a side tucks it.
+    val boxGestures = settings.watch { it.summonButton.boxGestures }
     ToggleSetting(
         title = R.string.tools_box_gestures_title,
         subtitle = stringResource(R.string.tools_box_gestures_subtitle),
-        checked = settings.watch { it.summonButton.boxGestures },
+        checked = boxGestures,
         onChange = { scope.launch { repository.setFloatingBoxGestures(it) } },
         default = SettingsDefaults.summonButton.boxGestures,
+        info = stringResource(R.string.tools_box_gestures_info),
     )
+    // With the throws doing the buttons' jobs, the bar and the frame can go
+    // too (#1373), leaving the tool alone in the box.
+    if (boxGestures) {
+        ToggleSetting(
+            title = R.string.tools_box_hide_title_title,
+            subtitle = stringResource(R.string.tools_box_hide_title_subtitle),
+            checked = settings.watch { it.summonButton.boxHideTitle },
+            onChange = { scope.launch { repository.setFloatingBoxHideTitle(it) } },
+            default = SettingsDefaults.summonButton.boxHideTitle,
+            info = stringResource(R.string.tools_box_hide_title_info),
+        )
+        ToggleSetting(
+            title = R.string.tools_box_hide_frame_title,
+            subtitle = stringResource(R.string.tools_box_hide_frame_subtitle),
+            checked = settings.watch { it.summonButton.boxHideFrame },
+            onChange = { scope.launch { repository.setFloatingBoxHideFrame(it) } },
+            default = SettingsDefaults.summonButton.boxHideFrame,
+            info = stringResource(R.string.tools_box_hide_frame_info),
+        )
+    }
     // A hold, then a drag, moves the box from anywhere on it (#1263).
     ToggleSetting(
         title = R.string.tools_box_hold_to_move_title,
@@ -530,7 +689,58 @@ internal fun ToolsSettings(
         checked = settings.watch { it.summonButton.boxHoldToMove },
         onChange = { scope.launch { repository.setFloatingBoxHoldToMove(it) } },
         default = SettingsDefaults.summonButton.boxHoldToMove,
+        info = stringResource(R.string.tools_box_hold_to_move_info),
     )
+    // A swipe up on a toolbar tool floats it (#1378), and how fast it flies
+    // out to its box and back.
+    ToggleSetting(
+        title = R.string.tools_swipe_up_float_title,
+        subtitle = stringResource(R.string.tools_swipe_up_float_subtitle),
+        checked = settings.watch { it.toolbarBehavior.swipeUpFloats },
+        onChange = { scope.launch { repository.setToolbarSwipeUpFloats(it) } },
+        default = SettingsDefaults.toolbarBehavior.swipeUpFloats,
+        info = stringResource(R.string.tools_swipe_up_float_info),
+    )
+    val floatContext = LocalContext.current
+    SliderSetting(
+        title = R.string.tools_float_motion_title,
+        subtitle = stringResource(R.string.tools_float_motion_subtitle),
+        value = settings.watch { it.toolbarBehavior.floatMotionMs }.toFloat(),
+        range = FloatMotionRange.first.toFloat()..FloatMotionRange.last.toFloat(),
+        display = { ms ->
+            if (ms.roundToInt() == 0) {
+                floatContext.getString(R.string.tools_float_motion_off)
+            } else {
+                floatContext.safeString(R.string.tools_float_motion_value, ms.roundToInt())
+            }
+        },
+        info = stringResource(R.string.tools_float_motion_info),
+        default = SettingsDefaults.toolbarBehavior.floatMotionMs.toFloat(),
+        steps = FloatMotionRange.last / 20 - 1,
+        onChange = { scope.launch { repository.setToolbarFloatMotionMs(it.roundToInt()) } },
+    )
+    // How tall the tools that take the keyboard's place open (#1702).
+    ToolHeightSlider(repository, settings)
+    // Each tool keeps its own height (#1381), off by default.
+    val heightPerTool = settings.watch { it.layoutBehavior.heightPerTool }
+    ToggleSetting(
+        title = R.string.tools_height_per_tool_title,
+        subtitle = stringResource(R.string.tools_height_per_tool_subtitle),
+        checked = heightPerTool,
+        onChange = { scope.launch { repository.setPanelHeightPerTool(it) } },
+        default = SettingsDefaults.layoutBehavior.heightPerTool,
+        info = stringResource(R.string.tools_height_per_tool_info),
+    )
+    if (heightPerTool && settings.watch { it.layoutBehavior.toolHeights.isNotEmpty() }) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            TextButton(onClick = { scope.launch { repository.clearToolPanelHeights() } }) {
+                Text(stringResource(R.string.tools_height_per_tool_reset_action))
+            }
+        }
+    }
     // Panels as one group or two (#759). Above the groups it reshapes, so
     // the switch and what it changes are on screen together.
     val splitPanels = settings.watch { it.appUi.splitToolPanels }
@@ -540,6 +750,7 @@ internal fun ToolsSettings(
         checked = splitPanels,
         onChange = { scope.launch { repository.setSplitToolPanels(it) } },
         default = SettingsDefaults.appUi.splitToolPanels,
+        info = stringResource(R.string.tools_split_panels_info),
     )
     val groups = (if (splitPanels) SplitToolGroups else ToolGroups).withExtensions(extensions)
     // Only the group titles need a composition; each grouping itself is fixed.
@@ -652,7 +863,7 @@ internal fun ToolRow(
             subtitleFlies = true,
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (toolHasOptions(tool)) {
+                    if (tool in ToolOptionMarks.current()) {
                         Icon(
                             Icons.Outlined.Tune,
                             contentDescription = optionsDesc,
@@ -683,11 +894,11 @@ internal fun ToolRow(
 }
 /** The Panels group, in the order the Tools screen lists it. */
 private val PanelTools = listOf(
-    ToolbarTool.EMOJI, ToolbarTool.CLIPBOARD, ToolbarTool.SNIPPETS, ToolbarTool.NOTES, ToolbarTool.TODO, ToolbarTool.WM_PASS,
-    ToolbarTool.TEXT_EDIT, ToolbarTool.TRACKPAD, ToolbarTool.NUMPAD, ToolbarTool.HANDWRITING,
+    ToolbarTool.EMOJI, ToolbarTool.KAOMOJI, ToolbarTool.CLIPBOARD, ToolbarTool.SNIPPETS, ToolbarTool.NOTES, ToolbarTool.TODO,
+    ToolbarTool.WM_PASS, ToolbarTool.TEXT_EDIT, ToolbarTool.TRACKPAD, ToolbarTool.NUMPAD, ToolbarTool.HANDWRITING,
     ToolbarTool.VOICE, ToolbarTool.CAMERA, ToolbarTool.GALLERY, ToolbarTool.DICTIONARY, ToolbarTool.VOCABULARY,
     ToolbarTool.LEARN_FROM_TEXT, ToolbarTool.FIND_REPLACE, ToolbarTool.GRAMMAR, ToolbarTool.APP_LAUNCHER, ToolbarTool.MEDIA_CONTROL,
-    ToolbarTool.MUSIC_ID, ToolbarTool.KDE_CONNECT, ToolbarTool.SEND_FILES, ToolbarTool.FILES,
+    ToolbarTool.MUSIC_ID, ToolbarTool.KDE_CONNECT, ToolbarTool.SEND_FILES, ToolbarTool.FILES, ToolbarTool.WM_CHROMA, ToolbarTool.REMOTE,
 )
 
 /**
@@ -696,7 +907,7 @@ private val PanelTools = listOf(
  */
 private val ConnectPanels = setOf(
     ToolbarTool.CAMERA, ToolbarTool.GALLERY, ToolbarTool.APP_LAUNCHER, ToolbarTool.MEDIA_CONTROL, ToolbarTool.MUSIC_ID,
-    ToolbarTool.KDE_CONNECT, ToolbarTool.SEND_FILES, ToolbarTool.FILES,
+    ToolbarTool.KDE_CONNECT, ToolbarTool.SEND_FILES, ToolbarTool.FILES, ToolbarTool.WM_CHROMA, ToolbarTool.REMOTE,
 )
 
 /**
@@ -742,7 +953,7 @@ private fun buildToolGroups(splitPanels: Boolean): List<Pair<Int, List<ToolbarTo
     add(
         R.string.tools_group_online_title to listOf(
             ToolbarTool.TRANSLATE, ToolbarTool.GIF, ToolbarTool.STICKER,
-            ToolbarTool.WEB_SEARCH, ToolbarTool.IMAGE_SEARCH,
+            ToolbarTool.WEB_SEARCH, ToolbarTool.IMAGE_SEARCH, ToolbarTool.BROWSER,
             ToolbarTool.WIKIPEDIA, ToolbarTool.CURRENCY, ToolbarTool.SPEED_TEST, ToolbarTool.AI, ToolbarTool.AI_REPLY,
         ),
     )
@@ -764,9 +975,10 @@ private fun buildToolGroups(splitPanels: Boolean): List<Pair<Int, List<ToolbarTo
             ToolbarTool.UNDO, ToolbarTool.REDO,
             ToolbarTool.COPY, ToolbarTool.CUT, ToolbarTool.PASTE,
             ToolbarTool.AUTOCORRECT, ToolbarTool.SELECTION_ACTIONS, ToolbarTool.PHONETIC_ENGLISH,
-            ToolbarTool.LANGUAGE, ToolbarTool.FANCY, ToolbarTool.CUSTOM_LAYOUT, ToolbarTool.INCOGNITO, ToolbarTool.PRIVACY_SHADE,
-            ToolbarTool.SOUND_HAPTICS,
+            ToolbarTool.LANGUAGE, ToolbarTool.LANGUAGE_LAYOUT, ToolbarTool.FANCY, ToolbarTool.CUSTOM_LAYOUT, ToolbarTool.INCOGNITO, ToolbarTool.PRIVACY_SHADE,
+            ToolbarTool.PASSWORD_MANAGER, ToolbarTool.SUGGESTION_BAR, ToolbarTool.SOUND_HAPTICS,
             ToolbarTool.THEMES, ToolbarTool.POWER_SAVING, ToolbarTool.SETTINGS, ToolbarTool.STATISTICS,
+            ToolbarTool.RESOURCES,
         ),
     )
     add(
@@ -774,6 +986,8 @@ private fun buildToolGroups(splitPanels: Boolean): List<Pair<Int, List<ToolbarTo
             ToolbarTool.FLASHLIGHT, ToolbarTool.SCREENSHOT, ToolbarTool.COMPASS, ToolbarTool.LEVEL,
             ToolbarTool.CALENDAR, ToolbarTool.CLOCK, ToolbarTool.TIMESTAMP, ToolbarTool.WEATHER, ToolbarTool.LOCATION, ToolbarTool.HOME_ASSISTANT,
             ToolbarTool.MOON_PHASE, ToolbarTool.PLUGINS,
+            ToolbarTool.SYSTEM_BACK, ToolbarTool.SYSTEM_HOME, ToolbarTool.SYSTEM_RECENTS,
+            ToolbarTool.SYSTEM_NOTIFICATIONS, ToolbarTool.SYSTEM_QUICK_SETTINGS,
         ),
     )
     val grouped = flatMapTo(HashSet()) { it.second }
@@ -815,11 +1029,25 @@ internal fun rememberPluginToolNames(): Map<String, String> {
     }
 }
 
-/** A toolbox entry's name in Settings: a built-in tool's title, or its plugin's name. */
+/**
+ * A toolbox entry's name in Settings: a built-in tool's title, its plugin's
+ * name, its custom button's, or a pinned folder's (#1497) from [folderNames],
+ * by id.
+ */
 @Composable
-internal fun toolKeyTitle(tool: ToolKey, pluginNames: Map<String, String>): String = when (tool) {
+internal fun toolKeyTitle(
+    tool: ToolKey,
+    pluginNames: Map<String, String>,
+    folderNames: Map<String, String> = emptyMap(),
+): String = when (tool) {
     is ToolKey.Builtin -> stringResource(toolTitle(tool.tool))
     is ToolKey.Plugin -> pluginNames[tool.pluginId] ?: tool.pluginId
+    is ToolKey.Custom -> {
+        val context = LocalContext.current
+        val buttons = com.wasimaster.wmkeyboard.ime.ui.CustomButtonFaces.buttons
+        remember(buttons, tool.id, context) { com.wasimaster.wmkeyboard.ime.ui.customToolName(context, buttons, tool.id) }
+    }
+    is ToolKey.Folder -> folderNames[tool.id] ?: tool.id
 }
 
 /**
@@ -841,13 +1069,14 @@ private fun PluginToolsGroup(
     if (plugins.isEmpty()) return
     val scope = rememberCoroutineScope()
     val lists = settings.watch { Triple(it.toolbarTools, it.toolboxOrder, it.toolbox.folders) }
+    val secondRow = settings.watch { it.toolbarBehavior.secondRowTools }
     SettingsGroup(
         stringResource(R.string.tools_plugins_group_title),
         info = stringResource(R.string.tools_plugins_group_info),
     ) {
         for (plugin in plugins) {
             item(key = "plugin:${plugin.id}") {
-                val place = pluginToolPlaceIn(lists.first, lists.second, lists.third, plugin.id)
+                val place = pluginToolPlaceIn(lists.first, lists.second, lists.third, plugin.id, secondRow)
                 WmRow(
                     title = plugin.displayName,
                     subtitle = stringResource(
@@ -855,6 +1084,7 @@ private fun PluginToolsGroup(
                             PluginToolPlace.NONE -> R.string.plugins_tile_none
                             PluginToolPlace.TOOLBAR -> R.string.plugins_tile_toolbar
                             PluginToolPlace.TOOLBOX -> R.string.plugins_tile_toolbox
+                            PluginToolPlace.SECOND_ROW -> R.string.plugins_tile_second_row
                         },
                     ),
                     leading = { PluginIcon(plugin, tint = plugin.toolColor ?: MaterialTheme.colorScheme.onSurfaceVariant) },
@@ -877,3 +1107,39 @@ private fun PluginToolsGroup(
         }
     }
 }
+
+/**
+ * The height Snippets, AI, Translate and the other tools that take the
+ * keyboard's place open at, as a slider (#1702): the same shared value the
+ * bar on top of such a tool drags, with the keyboard's own height in the
+ * middle. Before, the drag was the only way to set it, and nothing put a tool
+ * back to exactly the keyboard's height.
+ */
+@Composable
+private fun ToolHeightSlider(repository: SettingsRepository, settings: LiveSettings) {
+    val scope = rememberCoroutineScope()
+    val same = stringResource(R.string.tools_tool_height_same)
+    val taller = stringResource(R.string.tools_tool_height_taller)
+    val shorter = stringResource(R.string.tools_tool_height_shorter)
+    SliderSetting(
+        title = R.string.tools_tool_height_title,
+        subtitle = stringResource(R.string.tools_tool_height_subtitle),
+        value = settings.watch { it.layoutBehavior.fullBleedExtraHeightDp }.toFloat(),
+        range = FullBleedExtraHeightRange.first.toFloat()..FullBleedExtraHeightRange.last.toFloat(),
+        display = { value ->
+            val dp = value.roundToInt()
+            when {
+                dp > 0 -> taller.format(dp)
+                dp < 0 -> shorter.format(-dp)
+                else -> same
+            }
+        },
+        info = stringResource(R.string.tools_tool_height_info),
+        default = SettingsDefaults.layoutBehavior.fullBleedExtraHeightDp.toFloat(),
+        steps = (FullBleedExtraHeightRange.last - FullBleedExtraHeightRange.first) / TOOL_HEIGHT_STEP_DP - 1,
+        onChange = { scope.launch { repository.setFullBleedExtraHeightDp(it.roundToInt()) } },
+    )
+}
+
+/** The slider's step: [FullBleedExtraHeightRange] in twenty-dp notches, with the keyboard's height on one. */
+private const val TOOL_HEIGHT_STEP_DP = 20

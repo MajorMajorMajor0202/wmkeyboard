@@ -125,7 +125,10 @@ class ClockRingService : Service() {
             RingKind.ALARM -> alarm?.sound ?: config.alarmSound
             RingKind.TIMER -> config.timerSound ?: config.alarmSound
         }
-        val vibrate = alarm?.vibrate ?: config.vibrate
+        // The tool's switch is the master one (#1448): an alarm's own is on
+        // unless turned off in its editor, so one made from the keyboard or by
+        // the AI vibrated with the tool's switch off.
+        val vibrate = config.vibrate && alarm?.vibrate != false
         val fade = alarm?.fadeInSeconds?.takeIf { it >= 0 } ?: config.fadeInSeconds
         // Timers do not creep up: someone waiting for the pasta wants it now.
         val fadeSeconds = if (first.kind == RingKind.TIMER) 0 else fade
@@ -135,14 +138,16 @@ class ClockRingService : Service() {
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wmkeyboard:clock-ring")
             ?.apply { runCatching { acquire(silenceMs + 60_000L) } }
 
-        if (sound != "") play(sound, fadeSeconds)
+        // A sound that can't be played (its file was deleted, or it is on
+        // storage still locked before the first unlock) gives way to the
+        // clock's common one, then to the phone's.
+        if (sound != "") play(listOfNotNull(sound, config.alarmSound?.ifEmpty { null }).distinct(), fadeSeconds)
         if (vibrate) vibrate()
         handler.postDelayed({ ClockEngine.unansweredAll(this) }, silenceMs)
     }
 
-    private fun play(sound: String?, fadeSeconds: Int) {
-        val candidates = listOfNotNull(
-            sound?.let { runCatching { Uri.parse(it) }.getOrNull() },
+    private fun play(sounds: List<String>, fadeSeconds: Int) {
+        val candidates = sounds.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() } + listOfNotNull(
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),

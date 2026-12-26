@@ -3,8 +3,9 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_dyu_jula_2",
-    "name": "Jula (Latin) (Gboard)",
+    "name": "Jula (N’Ko) (Gboard)",
     "langId": "dyu",
+    "script": "NKO",
     "version": 1,
     "layers": {
       "letters": {
@@ -612,10 +613,11 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
               "longPress": [
-                "!",
-                "?"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Comma"
             },
@@ -633,14 +635,11 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Period"
             },

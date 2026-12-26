@@ -45,6 +45,26 @@ class SelfHostedClientsTest {
     }
 
     @Test
+    fun `searx sends basic auth for user colon password and a bearer token otherwise`() {
+        assertTrue(SearxClient.authHeaders("").isEmpty())
+        assertTrue(SearxClient.authHeaders("   ").isEmpty())
+        // RFC 7617's own example.
+        assertEquals(mapOf("Authorization" to "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ=="), SearxClient.authHeaders("Aladdin:open sesame"))
+        // A password may hold colons of its own; only the first one splits.
+        assertEquals("Basic " + SearxClient.base64("me:a:b".toByteArray()), SearxClient.authHeaders(" me:a:b ").getValue("Authorization"))
+        assertEquals(mapOf("Authorization" to "Bearer s3cret"), SearxClient.authHeaders("s3cret"))
+    }
+
+    @Test
+    fun `searx base64 pads like the standard encoder`() {
+        assertEquals("", SearxClient.base64(ByteArray(0)))
+        assertEquals("Zg==", SearxClient.base64("f".toByteArray()))
+        assertEquals("Zm8=", SearxClient.base64("fo".toByteArray()))
+        assertEquals("Zm9v", SearxClient.base64("foo".toByteArray()))
+        assertEquals("+/8=", SearxClient.base64(byteArrayOf(0xFB.toByte(), 0xFF.toByte())))
+    }
+
+    @Test
     fun `searx passes the limiter's sec-fetch check for a chrome agent`() {
         // SearXNG's http_sec_fetch sends a Chrome 80+ agent without these back
         // to the home page, which arrives as a 200 HTML page (#592).
@@ -310,6 +330,49 @@ class SelfHostedClientsTest {
         assertEquals("image/gif", gifs[0].mime)
         assertEquals(GifSource.COMMONS, gifs[0].source)
         assertEquals("Cat funny gif", gifs[0].title)
+    }
+
+    @Test
+    fun `commons gives each gif its author, licence and page`() {
+        val body = """
+            {"query":{"pages":[
+              {"pageid":6320045,"index":1,"title":"File:Thai cat.gif","imageinfo":[{
+                "width":200,"height":100,"mime":"image/gif",
+                "url":"https://upload.wikimedia.org/wikipedia/commons/b/b8/Thai_cat.gif?utm_source=commons.wikimedia.org",
+                "descriptionurl":"https://commons.wikimedia.org/wiki/File:Thai_cat.gif",
+                "extmetadata":{
+                  "Artist":{"value":"<a href=\"//commons.wikimedia.org/wiki/User:Someone\">Someone</a>"},
+                  "Credit":{"value":"<span>Own work</span>"},
+                  "LicenseShortName":{"value":"CC BY-SA 3.0"},
+                  "LicenseUrl":{"value":"https://creativecommons.org/licenses/by-sa/3.0"}}}]},
+              {"pageid":8,"index":2,"title":"File:Asked.gif","imageinfo":[{
+                "url":"https://upload.wikimedia.org/wikipedia/commons/a/a1/Asked.gif",
+                "descriptionurl":"https://commons.wikimedia.org/wiki/File:Asked.gif",
+                "extmetadata":{
+                  "Artist":{"value":"Someone"},
+                  "Attribution":{"value":"Someone, The Archive"},
+                  "LicenseShortName":{"value":"CC BY 4.0"}}}]},
+              {"pageid":9,"index":3,"title":"File:Odd.gif","imageinfo":[{
+                "url":"https://u.example/Odd.gif",
+                "descriptionurl":"https://wiki.example/wiki/File:Odd.gif",
+                "extmetadata":{"Artist":{"value":["a","b"]}}}]}
+            ]}}
+        """.trimIndent()
+        val gifs = CommonsClient.parseGifs(body)
+        assertEquals(
+            GifCredit(
+                author = "Someone",
+                license = "CC BY-SA 3.0",
+                licenseUrl = "https://creativecommons.org/licenses/by-sa/3.0",
+                pageUrl = "https://commons.wikimedia.org/wiki/File:Thai_cat.gif",
+            ),
+            gifs[0].credit,
+        )
+        assertEquals("Someone, The Archive", gifs[1].credit?.author)
+        // Metadata in a shape nobody expected leaves the result in the grid, without its credit.
+        assertEquals("9", gifs[2].id)
+        assertNull(gifs[2].credit)
+        assertEquals(listOf(true, true, false), gifs.map { GifSaving.allowed(it) })
     }
 
     @Test

@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import com.wasimaster.wmkeyboard.core.settings.TextEditAction
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.settings.repeats
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -12,6 +14,7 @@ import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.encoding.decodeStructure
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * What a key does when it is tapped.
@@ -58,6 +61,16 @@ sealed interface KeyAction {
      * what a key labelled ⇪ says it does.
      */
     @Serializable @SerialName("caps_lock") data object CapsLock : KeyAction
+
+    /**
+     * Puts Shift down, the lock included, whatever state it is in (issue #1409).
+     *
+     * Thumb-Key's swipe down on `e`: [Shift] steps up through its states and
+     * back round to off, so a board with an arm for "shift on" needs an arm
+     * that only ever means "shift off", or a swipe meant to cancel would turn
+     * shift on when it was already off. Does nothing when Shift is off.
+     */
+    @Serializable @SerialName("shift_off") data object ShiftOff : KeyAction
 
     @Serializable @SerialName("delete") data object Delete : KeyAction
 
@@ -192,6 +205,21 @@ sealed interface KeyAction {
      */
     @Serializable @SerialName("tool") data class Tool(
         val tool: ToolbarTool = ToolbarTool.EMOJI,
+        /**
+         * One of the user's custom buttons (#1300), by its id, run in place of
+         * [tool]: an app shortcut, a setting's switch or a settings page, from
+         * a key, a flick or a long-press alternate. [tool] then only names the
+         * key for a build that has never heard of custom buttons.
+         */
+        val custom: String? = null,
+        /**
+         * What the Timestamp tool types from this key (#1852): one of the
+         * clock's formats by its id (`date_long`, `hijri`, …) or a template of
+         * the author's own, such as `{time12}`. Kept on the key, so a layout
+         * can have a key for each and takes them along when it is shared.
+         * Null types the clock's default format; no other tool reads it.
+         */
+        val format: String? = null,
     ) : KeyAction
 
     /**
@@ -227,7 +255,10 @@ sealed interface KeyAction {
      *
      * [layer] is the layer's key, which is any string that is not one of
      * [LayoutLayer]'s — the same place a converted Keyman layout's extra pages
-     * live, and drawn by the same `LayoutMode.NAMED` path. Naming the letters
+     * live, and drawn by the same `LayoutMode.NAMED` path. The two symbols
+     * pages are the exception: [LayoutLayer.SYMBOLS] and
+     * [LayoutLayer.SYMBOLS_SHIFTED] by their keys open that page straight
+     * away, which [Symbols], a step through them, cannot. Naming the letters
      * layer, or a layer this layout does not define, goes back to the letters
      * rather than leaving the user on a page with no way off; a blank [layer]
      * — the editor's placeholder, and what a file from a newer build with the
@@ -359,13 +390,26 @@ sealed interface KeyAction {
      * receiver — the keyboard equivalent of a physical macro key. Types no text
      * and moves no cursor.
      *
-     * The action string is the only payload; a receiver keys off it. Nothing is
-     * broadcast for a blank action. Purely user-authored — no built-in layout
-     * binds it — so an app must register a receiver for the exact string to
-     * observe anything, and a stray key on an imported layout does nothing on a
-     * device with no such receiver.
+     * A receiver keys off the action string. [extras] ride along as intent
+     * extras (#1911), each typed by its JSON value: a string, a boolean, a
+     * whole number (an Int when it fits, else a Long) or a decimal (a Double);
+     * see [broadcastExtraValue]. [target], stored as `package`, makes the
+     * intent explicit to that one app, for a receiver that only takes those;
+     * blank leaves it implicit, as it always was. Both are left out of the
+     * JSON while empty, so a layout written before them reads and writes the
+     * same. Nothing is broadcast for a blank action. Purely user-authored — no
+     * built-in layout binds it — so an app must register a receiver for the
+     * exact string to observe anything, and a stray key on an imported layout
+     * does nothing on a device with no such receiver.
      */
-    @Serializable @SerialName("broadcast") data class Broadcast(val action: String) : KeyAction
+    @OptIn(ExperimentalSerializationApi::class)
+    @Serializable @SerialName("broadcast") data class Broadcast(
+        val action: String,
+        @EncodeDefault(EncodeDefault.Mode.NEVER)
+        val extras: Map<String, JsonPrimitive> = emptyMap(),
+        @EncodeDefault(EncodeDefault.Mode.NEVER)
+        @SerialName("package") val target: String = "",
+    ) : KeyAction
 
     /**
      * One dot key of the six-key chorded braille layout. [dot] is the braille
@@ -568,6 +612,7 @@ fun KeyAction.fallbackLabel(): String = when (this) {
     KeyAction.HanScript -> "简/繁"
     KeyAction.MorseDot -> "·"
     KeyAction.MorseDash -> "–"
+    KeyAction.ShiftOff -> "⇩"
     // Drawn from the enter icon slot on the board, so the key itself never
     // reaches here. The alternates popup does: the entry the enter key offers
     // carries the icon, but one an author wrote by hand may not.
@@ -790,7 +835,7 @@ fun KeyAction.holdIsSpokenFor(): Boolean = when (this) {
 fun KeyAction.canRepeatOnHold(): Boolean = when (this) {
     KeyAction.Space, KeyAction.None -> false
     KeyAction.MorseDot, KeyAction.MorseDash -> false
-    KeyAction.Shift, KeyAction.CapsLock, KeyAction.Fn -> false
+    KeyAction.Shift, KeyAction.CapsLock, KeyAction.ShiftOff, KeyAction.Fn -> false
     KeyAction.Symbols, KeyAction.Letters, KeyAction.Numpad, KeyAction.Emoji, KeyAction.Toolbox -> false
     KeyAction.LanguageSwitch, KeyAction.InputMethodPicker -> false
     is KeyAction.SwitchInputMethod -> false
@@ -823,7 +868,7 @@ fun KeyAction.canRepeatOnHold(): Boolean = when (this) {
  */
 fun KeyAction.commitsNoText(): Boolean = when (this) {
     KeyAction.Symbols, KeyAction.Letters, KeyAction.Numpad, KeyAction.Fn,
-    KeyAction.Shift, KeyAction.CapsLock, KeyAction.LanguageSwitch, KeyAction.None,
+    KeyAction.Shift, KeyAction.CapsLock, KeyAction.ShiftOff, KeyAction.LanguageSwitch, KeyAction.None,
     -> true
     is KeyAction.Layout -> true
     is KeyAction.LayerSwitch -> true
@@ -864,6 +909,7 @@ private fun TextEditAction.fallbackGlyph(): String = when (this) {
     TextEditAction.DOC_START -> "⇱"
     TextEditAction.DOC_END -> "⇲"
     TextEditAction.CUT -> "✂"
+    TextEditAction.SWAP_SELECTION_END -> "⇄"
     TextEditAction.RETYPE_WORD -> "↺"
     TextEditAction.NO_SPACE -> "⁀"
     TextEditAction.NO_SPACE_NEXT -> "⁀›"
@@ -875,6 +921,8 @@ private fun TextEditAction.fallbackGlyph(): String = when (this) {
     TextEditAction.DELETE_TO_START -> "⇱⌫"
     TextEditAction.DELETE_TO_END -> "⇲⌦"
     TextEditAction.TYPE_CLIPBOARD -> "⌨📋"
+    TextEditAction.CASE_UP -> "Aa↑"
+    TextEditAction.CASE_DOWN -> "Aa↓"
 }
 
 /**

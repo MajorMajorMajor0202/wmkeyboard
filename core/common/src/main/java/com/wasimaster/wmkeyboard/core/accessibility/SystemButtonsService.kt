@@ -1,18 +1,17 @@
 package com.wasimaster.wmkeyboard.core.accessibility
 
 import android.accessibilityservice.AccessibilityService
-import android.content.ComponentName
 import android.content.Context
 import android.os.Build
-import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import com.wasimaster.wmkeyboard.core.settings.SystemButton
 
 /**
  * Presses Android's own system buttons for the keyboard: the screenshot, for
  * the Screenshot tool and the floating button (#1148), and Back, recent apps,
- * the app drawer, the notification shade and quick settings, for the
- * floating button's system button actions (#1170). A screenshot is the one
+ * the app drawer, the notification shade, quick settings, Home, the lock
+ * screen and the power menu, for the floating button's system button
+ * actions (#1170, #1171). A screenshot is the one
  * the power and volume keys take, and Android saves it and shows its own
  * preview.
  *
@@ -23,6 +22,8 @@ import com.wasimaster.wmkeyboard.core.settings.SystemButton
  *
  *  * it presses one of those buttons, and only when the user presses the
  *    tool or the floating button action bound to it;
+ *  * with the floating button set to stay while another keyboard is in use,
+ *    a press on that button makes WM Keyboard the keyboard in use again;
  *  * it reads nothing: no window content, no window list, and its events are
  *    ignored (it subscribes to none);
  *  * it injects no input and keeps nothing.
@@ -35,13 +36,15 @@ import com.wasimaster.wmkeyboard.core.settings.SystemButton
  */
 class SystemButtonsService : AccessibilityService() {
 
+    private val part = SystemButtons(this)
+
     override fun onServiceConnected() {
         super.onServiceConnected()
-        current = this
+        current = part
     }
 
     override fun onDestroy() {
-        if (current === this) current = null
+        if (current === part) current = null
         super.onDestroy()
     }
 
@@ -49,10 +52,59 @@ class SystemButtonsService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    companion object {
+        /**
+         * The connected buttons, from this service or the combined
+         * [WMAccessibilityService], or null while neither is on.
+         */
+        @Volatile
+        var current: SystemButtons? = null
+            internal set(value) {
+                field = value
+                onChanged?.invoke(value)
+            }
+
+        /**
+         * Told each time the buttons connect or go, for the floating button
+         * kept up while another keyboard is in use: nothing else of this app
+         * runs then. Set as the process starts.
+         */
+        @Volatile
+        var onChanged: ((SystemButtons?) -> Unit)? = null
+
+        /** Android 9 is where the screenshot action arrived; before it the Screenshot tool has nothing to press. */
+        val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+
+        /** Android 11 is where a service may switch the keyboard; see [SystemButtons.useKeyboard]. */
+        val canUseKeyboard: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+        /**
+         * Whether the user has turned the service on in Settings › Accessibility,
+         * this one or the combined one standing in for it. Read from the secure
+         * setting rather than [current], which is only set once the system has
+         * bound it.
+         */
+        fun isEnabled(context: Context): Boolean = AccessibilityEntries.isOn(context, SystemButtonsService::class.java)
+    }
+}
+
+/** What [SystemButtonsService] does, for whichever service hosts it. */
+class SystemButtons internal constructor(private val host: AccessibilityService) {
+
+    /**
+     * Makes the keyboard with [id] the one in use (Android 11). False when
+     * the system refused it, or before that. Only ever WM Keyboard, and only
+     * on a press of the floating button kept up while another one is in use.
+     */
+    fun useKeyboard(id: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        return runCatching { host.softKeyboardController.switchToInputMethod(id) }.getOrDefault(false)
+    }
+
     /** Presses Android's screenshot button. False when the system refused it, or before Android 9. */
     fun takeScreenshot(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
-        return runCatching { performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT) }.getOrDefault(false)
+        return runCatching { host.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT) }.getOrDefault(false)
     }
 
     /**
@@ -62,40 +114,23 @@ class SystemButtonsService : AccessibilityService() {
     fun press(button: SystemButton): Boolean {
         if (!button.available) return false
         val action = when (button) {
-            SystemButton.BACK -> GLOBAL_ACTION_BACK
-            SystemButton.RECENTS -> GLOBAL_ACTION_RECENTS
-            SystemButton.NOTIFICATIONS -> GLOBAL_ACTION_NOTIFICATIONS
-            SystemButton.QUICK_SETTINGS -> GLOBAL_ACTION_QUICK_SETTINGS
+            SystemButton.BACK -> AccessibilityService.GLOBAL_ACTION_BACK
+            SystemButton.RECENTS -> AccessibilityService.GLOBAL_ACTION_RECENTS
+            SystemButton.NOTIFICATIONS -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
+            SystemButton.QUICK_SETTINGS -> AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
+            SystemButton.HOME -> AccessibilityService.GLOBAL_ACTION_HOME
+            SystemButton.POWER_DIALOG -> AccessibilityService.GLOBAL_ACTION_POWER_DIALOG
+            SystemButton.LOCK_SCREEN -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN
+            } else {
+                return false
+            }
             SystemButton.APP_DRAWER -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                GLOBAL_ACTION_ACCESSIBILITY_ALL_APPS
+                AccessibilityService.GLOBAL_ACTION_ACCESSIBILITY_ALL_APPS
             } else {
                 return false
             }
         }
-        return runCatching { performGlobalAction(action) }.getOrDefault(false)
-    }
-
-    companion object {
-        /** The connected service, or null while it is off. */
-        @Volatile
-        var current: SystemButtonsService? = null
-            private set
-
-        /** Android 9 is where the screenshot action arrived; before it the Screenshot tool has nothing to press. */
-        val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-
-        /**
-         * Whether the user has turned the service on in Settings › Accessibility.
-         * Read from the secure setting rather than [current], which is only set
-         * once the system has bound it.
-         */
-        fun isEnabled(context: Context): Boolean {
-            val own = ComponentName(context, SystemButtonsService::class.java)
-            val enabled = Settings.Secure.getString(
-                context.contentResolver,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-            ) ?: return false
-            return enabled.split(':').any { ComponentName.unflattenFromString(it) == own }
-        }
+        return runCatching { host.performGlobalAction(action) }.getOrDefault(false)
     }
 }

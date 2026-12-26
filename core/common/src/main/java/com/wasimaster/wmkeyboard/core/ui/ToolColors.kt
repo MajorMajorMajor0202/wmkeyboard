@@ -21,7 +21,7 @@ import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
  */
 fun toolAccentColor(tool: ToolbarTool): Color = when (tool) {
     // Expressive / media — warm
-    ToolbarTool.EMOJI -> Color(0xFFFFB300)
+    ToolbarTool.EMOJI, ToolbarTool.KAOMOJI -> Color(0xFFFFB300)
     ToolbarTool.GIF -> Color(0xFFFF7043)
     ToolbarTool.STICKER -> Color(0xFFFFA726)
     ToolbarTool.EMOJI_MIX -> Color(0xFFFFCA28)
@@ -31,7 +31,7 @@ fun toolAccentColor(tool: ToolbarTool): Color = when (tool) {
     // Text & clipboard — blues/teals
     ToolbarTool.CLIPBOARD, ToolbarTool.CLIPBOARD_SEARCH -> Color(0xFF42A5F5)
     // The one-tap trio reads as the clipboard panel's own family (issue #41).
-    ToolbarTool.COPY, ToolbarTool.CUT, ToolbarTool.PASTE, ToolbarTool.RECENT_COPIES -> Color(0xFF42A5F5)
+    ToolbarTool.COPY, ToolbarTool.CUT, ToolbarTool.PASTE, ToolbarTool.RECENT_COPIES, ToolbarTool.TYPE_CLIPBOARD -> Color(0xFF42A5F5)
     ToolbarTool.SNIPPETS -> Color(0xFF26A69A)
     ToolbarTool.TEXT_EDIT -> Color(0xFF5C6BC0)
     ToolbarTool.TRACKPAD -> Color(0xFF7986CB)
@@ -58,6 +58,8 @@ fun toolAccentColor(tool: ToolbarTool): Color = when (tool) {
     // Online / search — blues/cyans
     ToolbarTool.WEB_SEARCH -> Color(0xFF42A5F5)
     ToolbarTool.IMAGE_SEARCH -> Color(0xFF26C6DA)
+    // A compass-rose teal, apart from the searches' blues.
+    ToolbarTool.BROWSER -> Color(0xFF00897B)
     ToolbarTool.WIKIPEDIA -> Color(0xFF78909C)
     ToolbarTool.AI -> Color(0xFFAB47BC)
 
@@ -79,12 +81,21 @@ fun toolAccentColor(tool: ToolbarTool): Color = when (tool) {
     ToolbarTool.SPEED_TEST -> Color(0xFF42A5F5)
     // Trophy gold: the screen it opens is levels and achievements.
     ToolbarTool.STATISTICS -> Color(0xFFFFA000)
+    ToolbarTool.RESOURCES -> Color(0xFF5C6BC0)
     ToolbarTool.FIND_REPLACE -> Color(0xFF5C6BC0)
     // Sticky-note yellow.
     ToolbarTool.NOTES, ToolbarTool.QUICK_NOTE -> Color(0xFFFBC02D)
     // A ticked-box green, apart from the notes' yellow beside it.
     ToolbarTool.TODO -> Color(0xFF43A047)
     ToolbarTool.WM_PASS -> Color(0xFF0D9488)
+    // WM Chroma's own terracotta.
+    ToolbarTool.WM_CHROMA -> Color(0xFFC4532F)
+    // A remote's slate blue-grey, apart from the media controls' purple.
+    ToolbarTool.REMOTE -> Color(0xFF546E7A)
+    // A brass key, apart from WM Pass's teal.
+    ToolbarTool.PASSWORD_MANAGER -> Color(0xFFB28900)
+    // A quiet blue for a bar of words, apart from the system buttons.
+    ToolbarTool.SUGGESTION_BAR -> Color(0xFF5C7CBA)
     ToolbarTool.MEDIA_CONTROL -> Color(0xFFAB47BC)
     // KDE's own blue.
     ToolbarTool.KDE_CONNECT -> Color(0xFF1D99F3)
@@ -147,6 +158,10 @@ fun toolAccentColor(tool: ToolbarTool): Color = when (tool) {
     ToolbarTool.HIDE_KEYBOARD, ToolbarTool.LEAVE_FIELD, ToolbarTool.DEBUG_INFO -> Color(0xFF607D8B)
     // A viewfinder's teal, apart from the camera's and the scanners'.
     ToolbarTool.SCREENSHOT -> Color(0xFF00897B)
+    // Navigation's blue-grey, beside Hide keyboard's.
+    ToolbarTool.SYSTEM_BACK, ToolbarTool.SYSTEM_HOME, ToolbarTool.SYSTEM_RECENTS,
+    ToolbarTool.SYSTEM_NOTIFICATIONS, ToolbarTool.SYSTEM_QUICK_SETTINGS,
+    -> Color(0xFF546E7A)
     // A blind's slate, beside incognito's grey.
     ToolbarTool.PRIVACY_SHADE -> Color(0xFF546E7A)
     // The delete keys' red.
@@ -154,7 +169,14 @@ fun toolAccentColor(tool: ToolbarTool): Color = when (tool) {
     // A manila folder's amber.
     ToolbarTool.FILES -> Color(0xFFFFA000)
     ToolbarTool.LANGUAGE -> Color(0xFF26A69A)
+    ToolbarTool.LANGUAGE_LAYOUT -> Color(0xFF26A69A)
     ToolbarTool.HOMOPHONES -> Color(0xFF26A69A)
+    // The actions of #1907, each in the colour of what it works on: the
+    // keys' teal, the clipboard's blue, the delete keys' red, the selection's.
+    ToolbarTool.FOCUS_SWITCH -> Color(0xFF26A69A)
+    ToolbarTool.WRITE_CLIP, ToolbarTool.CLIP_COLLECT -> Color(0xFF42A5F5)
+    ToolbarTool.DELETE_WORD -> Color(0xFFE57373)
+    ToolbarTool.DECODE_SELECTION -> Color(0xFF7E57C2)
 }
 
 /**

@@ -3,6 +3,7 @@ package com.wasimaster.wmkeyboard.app
 import androidx.compose.runtime.Immutable
 import com.wasimaster.wmkeyboard.core.layout.Key
 import com.wasimaster.wmkeyboard.core.layout.KeyAction
+import com.wasimaster.wmkeyboard.core.layout.shiftTyped
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.text.Graphemes
 import com.wasimaster.wmkeyboard.ime.LayoutMode
@@ -86,6 +87,7 @@ data class ThemePreviewSandbox(
                 val next = if (shift == ShiftState.CAPS_LOCK) ShiftState.OFF else ShiftState.CAPS_LOCK
                 copy(shift = next, shiftPressedByUser = next != ShiftState.OFF)
             }
+            KeyAction.ShiftOff -> copy(shift = ShiftState.OFF, shiftPressedByUser = false)
             KeyAction.Delete -> deleted(context)
             KeyAction.Space -> typed(" ", context)
             KeyAction.Enter, KeyAction.Newline -> typed("\n", context)
@@ -119,7 +121,8 @@ data class ThemePreviewSandbox(
             KeyAction.Emoji -> copy(panel = PanelMode.EMOJI)
             KeyAction.Toolbox -> copy(panel = PanelMode.TOOLBOX)
             KeyAction.Numpad -> copy(panel = PanelMode.NUMPAD)
-            is KeyAction.Tool -> onTool(action.tool)
+            // A custom button runs something outside the keyboard (#1300).
+            is KeyAction.Tool -> if (action.custom != null) this else onTool(action.tool)
             // Modifiers, raw key events, chords and the rest have nowhere to go
             // without a field behind the keyboard.
             else -> this
@@ -214,9 +217,9 @@ data class ThemePreviewSandbox(
      */
     private fun keyOutput(key: Key, context: SandboxContext): String {
         val base = key.output ?: key.label
-        val shiftLabel = key.shiftLabel
+        val shifted = key.shiftTyped
         return when {
-            shift != ShiftState.OFF && shiftLabel != null -> shiftLabel
+            shift != ShiftState.OFF && shifted != null -> shifted
             shift != ShiftState.OFF && context.cased && !context.clusterShaping -> base.uppercase()
             else -> base
         }
@@ -264,7 +267,7 @@ data class SandboxContext(
  * service's `runTool` dispatches by, reduced to the panel-opening rows.
  */
 internal fun panelForTool(tool: ToolbarTool): PanelMode? = when (tool) {
-    ToolbarTool.EMOJI -> PanelMode.EMOJI
+    ToolbarTool.EMOJI, ToolbarTool.KAOMOJI -> PanelMode.EMOJI
     ToolbarTool.CLIPBOARD, ToolbarTool.CLIPBOARD_SEARCH -> PanelMode.CLIPBOARD
     ToolbarTool.SNIPPETS -> PanelMode.SNIPPETS
     ToolbarTool.TEXT_EDIT -> PanelMode.TEXT_EDIT
@@ -286,6 +289,9 @@ internal fun panelForTool(tool: ToolbarTool): PanelMode? = when (tool) {
     ToolbarTool.NOTES, ToolbarTool.QUICK_NOTE -> PanelMode.NOTES
     ToolbarTool.TODO -> PanelMode.TODO
     ToolbarTool.WM_PASS -> PanelMode.WM_PASS
+    ToolbarTool.WM_CHROMA -> PanelMode.WM_CHROMA
+    ToolbarTool.REMOTE -> PanelMode.REMOTE
+    ToolbarTool.BROWSER -> PanelMode.BROWSER
     ToolbarTool.LOCATION -> PanelMode.LOCATION
     ToolbarTool.CLOCK -> PanelMode.CLOCK
     ToolbarTool.HOME_ASSISTANT -> PanelMode.HOME_ASSISTANT

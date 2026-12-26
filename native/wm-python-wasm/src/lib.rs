@@ -103,6 +103,17 @@ impl PySession {
         self.inner.transform(text, action_id)
     }
 
+    /// A file preview from the plugin's `@plugin.preview(id)`: [request] is
+    /// `{"id", "name", "extension", "mime", "size", "modified", "truncated"}`.
+    pub fn preview(&mut self, request: &str, data: &[u8]) -> String {
+        self.inner.preview(request, data)
+    }
+
+    /// A grid thumbnail: `value` is the picture in base64, or null.
+    pub fn thumbnail(&mut self, request: &str, data: &[u8]) -> String {
+        self.inner.thumbnail(request, data)
+    }
+
     /// Where API 5 host calls go: `(op, argsJson) => replyJson`, or null for none.
     #[wasm_bindgen(js_name = setBridge)]
     pub fn set_bridge(&mut self, bridge: Option<js_sys::Function>) {
@@ -201,6 +212,24 @@ pub fn api_entries() -> String {
     wm_python_tooling::api_json::api_entries()
 }
 
+/// Signature help at the caret; see `api_json::signature`.
+#[wasm_bindgen]
+pub fn signature(source: &str, caret: i32, host: &str) -> String {
+    wm_python_tooling::api_json::signature(source, i64::from(caret), host)
+}
+
+/// What the name at an offset is; see `api_json::hover`.
+#[wasm_bindgen]
+pub fn hover(source: &str, offset: i32, host: &str) -> String {
+    wm_python_tooling::api_json::hover(source, i64::from(offset), host)
+}
+
+/// The provider lists a plugin can answer, with a sample request each.
+#[wasm_bindgen(js_name = providerTools)]
+pub fn provider_tools() -> String {
+    wm_python_tooling::api_json::provider_tools()
+}
+
 #[wasm_bindgen(js_name = inInert)]
 pub fn in_inert(source: &str, offset: i32) -> bool {
     wm_python_tooling::api_json::in_inert(source, i64::from(offset))
@@ -214,4 +243,104 @@ pub fn opens_block(line: &str) -> bool {
 #[wasm_bindgen(js_name = diagnosticCodes)]
 pub fn diagnostic_codes() -> String {
     wm_python_tooling::api_json::diagnostic_codes()
+}
+
+// ---- vendored packages (wm-python-pip) ---------------------------------------
+
+/// `{"path": "source"}` as a map; a value that is not a string counts as an empty file.
+fn files_arg(files_json: &str) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let v: Json = serde_json::from_str(files_json).map_err(|e| format!("files are not JSON: {e}"))?;
+    let map = v.as_object().ok_or("files must be a JSON object of path to source")?;
+    Ok(map.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect())
+}
+
+/// Whether a package can run in a plugin. [files_json] is `{"path": "source"}`
+/// for the package's files (non-`.py` files may map to ""), [options_json]
+/// `{"package": name, "available": [top-level names beside it], "compiled": [compiled modules left out]}`. Answers
+/// `{"verdict": "ok"|"warnings"|"incompatible", "problems": [{"severity",
+/// "file", "line", "col", "code", "message", "endCol"?, "help"?}], "imports":
+/// {"stdlib", "internal", "missing", "wm", "available"}, "roots", "files"}`,
+/// or `{"error"}` for arguments it cannot read.
+#[wasm_bindgen]
+pub fn pip_analyse(files_json: &str, options_json: &str) -> String {
+    let files = match files_arg(files_json) {
+        Ok(f) => f,
+        Err(e) => return json!({ "error": e }).to_string(),
+    };
+    let o: Json = serde_json::from_str(options_json).unwrap_or(Json::Null);
+    let opts = wm_python_pip::AnalyseOptions {
+        package: o.get("package").and_then(Json::as_str).unwrap_or("").to_string(),
+        available: o.get("available").and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_str).map(String::from).collect()).unwrap_or_default(),
+        compiled: o.get("compiled").and_then(Json::as_array).map(|a| a.iter().filter_map(Json::as_str).map(String::from).collect()).unwrap_or_default(),
+    };
+    wm_python_pip::analyse(&files, &opts).to_json().to_string()
+}
+
+/// The Python version the interpreter gives as `sys.version_info`, such as
+/// `"3.12.0"`: the web editor reads PyPI markers and `Requires-Python` against it.
+#[wasm_bindgen]
+pub fn python_version() -> String {
+    let (a, b, c) = wm_python_pip::python_version();
+    format!("{a}.{b}.{c}")
+}
+
+/// Applies the keyboard's patch for [project] (its PEP 503 name), if it has
+/// one, to [files_json] (`{"path": "source"}`, the package's files), as
+/// `wmpy pip install` does. Answers `{"files": {path: source}, "notes":
+/// [what was patched or left out]}`, or `{"error"}`.
+#[wasm_bindgen]
+pub fn pip_patch(project: &str, files_json: &str) -> String {
+    let mut files = match files_arg(files_json) {
+        Ok(f) => f,
+        Err(e) => return json!({ "error": e }).to_string(),
+    };
+    let notes = wm_python_pip::patches::apply(project, &mut files);
+    json!({ "files": files, "notes": notes }).to_string()
+}
+
+/// The keyboard's pure-Python stand-in for [project] (a PEP 503 name) at
+/// release [version], which `wmpy pip install` puts in when that release has
+/// no pure-Python wheel. Answers `{"files": {path: source}, "license": text,
+/// "roots": [str], "source": url, "note": str}`, or `{}` when it has none.
+#[wasm_bindgen]
+pub fn pip_stand_in(project: &str, name: &str, version: &str) -> String {
+    match wm_python_pip::replacements::for_project(project) {
+        Some(r) => json!({
+            "files": r.sources(), "license": wm_python_pip::replacements::LICENSE, "roots": r.roots(),
+            "source": r.source(), "note": r.note(name, version),
+        })
+        .to_string(),
+        None => "{}".to_string(),
+    }
+}
+
+/// The modules that carry a package's data files into a plugin, as `wmpy
+/// pip install` writes them ([wm_python_pip::data]). [data_json] is
+/// `{"path": base64}` for the files beside the package's modules,
+/// [packages_json] the top-level packages (folders of its modules). Answers
+/// `{"modules": {path: source}, "kept": n, "notes": [str]}`, or `{"error"}`.
+#[wasm_bindgen]
+pub fn pip_data_modules(data_json: &str, packages_json: &str) -> String {
+    let data: std::collections::BTreeMap<String, String> = match serde_json::from_str(data_json) {
+        Ok(d) => d,
+        Err(e) => return json!({ "error": format!("data: {e}") }).to_string(),
+    };
+    let packages: std::collections::BTreeSet<String> = serde_json::from_str(packages_json).unwrap_or_default();
+    let made = wm_python_pip::data::modules_from_base64(&data, &packages);
+    json!({ "modules": made.modules, "kept": made.kept, "notes": made.notes }).to_string()
+}
+
+/// Tree-shakes the vendored packages ([roots_json], their top-level names)
+/// among [files_json] (every `.py` file of the plugin), reached from [entry]
+/// and the plugin's own modules; [symbols] also drops unused top-level
+/// definitions. Answers `{"files", "removedFiles", "removedSymbols": [[file,
+/// name]], "bytesBefore", "bytesAfter", "notes"}`, or `{"error"}`.
+#[wasm_bindgen]
+pub fn pip_shake(files_json: &str, entry: &str, roots_json: &str, symbols: bool) -> String {
+    let files = match files_arg(files_json) {
+        Ok(f) => f,
+        Err(e) => return json!({ "error": e }).to_string(),
+    };
+    let roots: Vec<String> = serde_json::from_str(roots_json).unwrap_or_default();
+    wm_python_pip::shake(&files, entry, &roots, &wm_python_pip::ShakeOptions { symbols }).to_json().to_string()
 }

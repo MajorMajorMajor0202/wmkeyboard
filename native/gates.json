@@ -11,6 +11,12 @@
       "name": "libwmlouis.so",
       "dir": "core/language/src/main/jniLibs",
       "fdroidBuild": "native/louis-jni/build.sh"
+    },
+    {
+      "name": "libwmwebp.so",
+      "dir": "core/content/src/main/jniLibs",
+      "fdroidBuild": "native/webp-jni/build.sh",
+      "keep": ["com.wasimaster.wmkeyboard.core.media.WebpAnimNative"]
     }
   ],
   "gates": [
@@ -18,6 +24,7 @@
       "id": "llm",
       "play": "module",
       "google": true,
+      "googleLibrary": true,
       "maven": [
         { "name": "liblitertlm_jni.so", "module": "com.google.ai.edge.litertlm:litertlm-android" }
       ]
@@ -26,6 +33,7 @@
       "id": "translate",
       "play": "module",
       "google": true,
+      "googleLibrary": true,
       "maven": [
         { "name": "libtranslate_jni.so", "module": "com.google.mlkit:translate" },
         { "name": "liblanguage_id_l2c_jni.so", "module": "com.google.mlkit:language-id" }
@@ -34,11 +42,13 @@
     {
       "id": "litert",
       "property": "litert",
-      "doc": "`:feature:litert`: the LiteRT interpreter, shared by offline Whisper dictation (`:core:voice`) and the sticker editor's own background remover (`:core:content`).",
+      "doc": "`:feature:litert`: LiteRT, shared by offline Whisper dictation (`:core:voice`), the sticker editor's own background remover (`:core:content`), the scanner's PaddleOCR reader and search by meaning (`:core:intelligence`). libLiteRt.so is the runtime and the classic interpreter; liblitert_jni.so is CompiledModel's JNI, which opens libLiteRt.so by name and runs the NPU builds through the `npu` gates' dispatch libraries.",
       "play": "module",
       "google": true,
+      "googleLibrary": true,
       "maven": [
-        { "name": "libtensorflowlite_jni.so", "module": "com.google.ai.edge.litert:litert" }
+        { "name": "libLiteRt.so", "module": "com.google.ai.edge.litert:litert" },
+        { "name": "liblitert_jni.so", "module": "com.google.ai.edge.litert:litert-api" }
       ]
     },
     {
@@ -47,6 +57,7 @@
       "doc": "`:feature:handwriting`: ML Kit's digital-ink recogniser.",
       "play": "module",
       "google": true,
+      "googleLibrary": true,
       "maven": [
         { "name": "libdigitalink.so", "module": "com.google.mlkit:digital-ink-recognition" }
       ]
@@ -141,7 +152,7 @@
     {
       "id": "sherpaqnn",
       "property": "sherpaQnn",
-      "doc": "`:feature:sherpaqnn`: sherpa-onnx built a second time with its QNN recognizers (`libwmsherpa_qnn`, arm64, `:core:voice`), which run k2-fsa's ready-made QNN context binaries of Parakeet TDT 0.6B v3 and Moonshine Tiny on a Snapdragon NPU through the `npu` gate's QNN libraries. Loaded beside the `onnx` gate's ONNX Runtime, which it names as a dependency, once an NPU build of either model is used. Compiled against Qualcomm's QNN headers, so never F-Droid's.",
+      "doc": "`:feature:sherpaqnn`: sherpa-onnx built a second time with its QNN recognizers (`libwmsherpa_qnn`, arm64, `:core:voice`), which run k2-fsa's ready-made QNN context binaries of Parakeet and Moonshine models on a Snapdragon NPU through the `npu` gate's QNN libraries. Loaded beside the `onnx` gate's ONNX Runtime, which it names as a dependency, once an NPU build of either engine is used. Compiled against Qualcomm's QNN headers, so never F-Droid's.",
       "play": "split",
       "libraries": [
         { "name": "libwmsherpa_qnn.so", "dir": "core/voice/src/sherpaqnn/jniLibs", "abis": ["arm64-v8a"], "keep": ["com.wasimaster.wmkeyboard.core.voice.sherpa.SherpaQnnNative"] }
@@ -176,6 +187,7 @@
       "doc": "`:feature:webrtc`: the WebRTC library behind PairDrop in Send files (`:feature:ime`), about 12 MB per ABI and off until PairDrop is switched on. Its Java API stays in the base; only the library moves. A prebuilt binary, so not in F-Droid's build.",
       "play": "split",
       "google": true,
+      "googleLibrary": true,
       "maven": [
         { "name": "libjingle_peerconnection_so.so", "module": "io.github.webrtc-sdk:android", "catalog": "webrtc-android" }
       ]
@@ -246,6 +258,15 @@
       ]
     },
     {
+      "id": "chewing",
+      "property": "chewing",
+      "doc": "`:feature:chewing`: libchewing (`libwmchewing`, `native/chewing-jni`, `:core:input`), behind the optional Chewing engine for Zhuyin, which converts whole phrases the way Taiwan's Chewing (新酷音) does. LGPL-2.1-or-later, so its own library and its own gate, replaceable on its own. Its dictionary is a separate download; the built-in Zhuyin composer needs neither.",
+      "play": "split",
+      "libraries": [
+        { "name": "libwmchewing.so", "dir": "core/input/src/chewing/jniLibs", "fdroidBuild": "native/chewing-jni/build.sh", "keep": ["com.wasimaster.wmkeyboard.core.input.chewing.ChewingNative"] }
+      ]
+    },
+    {
       "id": "langid",
       "property": "langid",
       "doc": "`:feature:langid`: language identification on builds without ML Kit's identifier (F-Droid, offline): fastText's lid.176 (`libwmfasttext`, model compiled in) first and CLD3 (`libwmcld3`) when it is unsure, both `:core:intelligence`. Reads the source language for the translate tool's Bergamot and NLLB engines and the sticker prompt. Fetched the first time it is asked.",
@@ -280,6 +301,15 @@
       "play": "split",
       "libraries": [
         { "name": "libwmzinnia.so", "dir": "core/intelligence/src/zinnia/jniLibs", "fdroidBuild": "native/zinnia-jni/build.sh", "keep": ["com.wasimaster.wmkeyboard.core.handwriting.ZinniaNative"] }
+      ]
+    },
+    {
+      "id": "lipi",
+      "property": "lipi",
+      "doc": "`:feature:lipi`: vidyut-lipi, the transliterator between the Brahmic scripts and IAST, ISO 15919, ITRANS and the other romanisations (`libwmlipi`, `native/lipi-jni`, `:core:language`), behind the Convert script selection action and Sanskrit's Write in another script. About 860 KB, so its own gate rather than part of `wm_engine`, which loads at every keyboard start.",
+      "play": "split",
+      "libraries": [
+        { "name": "libwmlipi.so", "dir": "core/language/src/lipi/jniLibs", "fdroidBuild": "native/lipi-jni/build.sh", "keep": ["com.wasimaster.wmkeyboard.core.transliteration.LipiNative"] }
       ]
     },
     {
@@ -344,6 +374,24 @@
       ]
     },
     {
+      "id": "skottie",
+      "property": "skottie",
+      "doc": "`:feature:skottie`: Skia's Skottie Lottie player (`libwmskottie`, `native/skottie-jni`, `:core:content`), CPU raster only, with HarfBuzz shaping, FreeType and the PNG, JPEG and WebP decoders. Draws imported sticker templates whose text layers use Skottie's own auto-fit extensions (resize to fit, minimum and maximum size, maximum lines, vertical alignment) exactly as they were made. Lottie (airbnb) stays the default renderer; only such a template asks for this gate.",
+      "play": "split",
+      "libraries": [
+        { "name": "libwmskottie.so", "dir": "core/content/src/skottie/jniLibs", "fdroidBuild": "native/skottie-jni/build.sh", "keep": ["com.wasimaster.wmkeyboard.core.media.skottie.SkottieNative"] }
+      ]
+    },
+    {
+      "id": "numbat",
+      "property": "numbat",
+      "doc": "`:feature:numbat`: Numbat, the calculator language behind sums with units, constants and dates in the calculator tool and the calculator chip (`libwmnumbat`, `native/numbat-jni`, `:core:tools`). About 2 MB, so its own gate rather than part of `wm_engine`; plain arithmetic never needs it, since `CalcEngine` answers that first. Asked for the first time a sum with units is typed on the strip or in the calculator.",
+      "play": "split",
+      "libraries": [
+        { "name": "libwmnumbat.so", "dir": "core/tools/src/numbat/jniLibs", "fdroidBuild": "native/numbat-jni/build.sh", "keep": ["com.wasimaster.wmkeyboard.core.tools.NumbatNative"] }
+      ]
+    },
+    {
       "id": "imagegen",
       "property": "imagegen",
       "doc": "`:feature:imagegen`: the sticker generator's runtimes (`:core:intelligence`): MNN on the CPU (`libwmimagegen`, also the scanner's PaddleOCR runtime in builds without LiteRT, F-Droid's, the handwriting panel's PaddleOCR reader wherever ML Kit has no model, and the upscaler's in every build) and, arm64 only, the runner that drives Qualcomm AI Hub's Stable Diffusion on the NPU through the Qualcomm runtime (`libwmimagegen_qnn`, never built for F-Droid: it is compiled against Qualcomm's QNN headers). Only the libraries move; the models are separate downloads.",
@@ -383,6 +431,7 @@
       "doc": "`:feature:googlehome`: the Google Home APIs SDK, Play builds only. Every other build either compiles it in or has no Google Home at all. No flag: the SDK unpacked under feature/ime/libs/googlehome is the decision.",
       "play": "module",
       "google": true,
+      "googleLibrary": true,
       "enabledBy": {
         "buildConfig": "ENABLE_GOOGLE_HOME",
         "requiresDir": "feature/ime/libs/googlehome/m2/com/google/android/gms/play-services-home"
@@ -393,6 +442,7 @@
       "property": "scanner",
       "doc": "ML Kit's bundled text recogniser and barcode reader behind the scanner tool. Never a Play module: Play builds use the play-services twins, whose models come from Play services. Only [NativeDelivery] backs it, on a build that leaves the two libraries out of the APK.",
       "google": true,
+      "googleLibrary": true,
       "maven": [
         { "name": "libmlkit_google_ocr_pipeline.so", "module": "com.google.mlkit:text-recognition-bundled-common" },
         { "name": "libbarhopper_v3.so", "module": "com.google.mlkit:barcode-scanning" }

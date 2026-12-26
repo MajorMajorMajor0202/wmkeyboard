@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Build
+import com.wasimaster.wmkeyboard.core.media.AnimatedWebpEncoder
 import com.wasimaster.wmkeyboard.core.media.AnimatedWebpWriter
 import com.wasimaster.wmkeyboard.core.media.MediaMime
 import com.wasimaster.wmkeyboard.core.stickers.telegram.TgsFrames
@@ -27,14 +28,15 @@ import java.io.ByteArrayOutputStream
  * which sends that is.
  *
  * Animated GIF and WebP sources are stored byte for byte instead: re-encoding
- * one would cost a generation of quality for nothing. An animated WebP that
- * already meets the spec therefore still goes out as a sticker; an animated
- * GIF can only ever be sent as an image.
+ * one would cost a generation of quality for nothing. What WhatsApp would not
+ * take as a sticker as it stands is made into one when it is sent there: see
+ * [WhatsAppAnimation].
  *
  * An animated PNG is the exception, because nothing on Android plays one and
- * no app takes one as a sticker. Its frames are read with [ApngFrames], each
- * is encoded as a still WebP by the platform, and [AnimatedWebpWriter] wraps
- * those into one animated WebP, which is both.
+ * no app takes one as a sticker. Its frames are read with [ApngFrames] and
+ * encoded into one animated WebP, which is both: by libwebp's animation
+ * encoder ([AnimatedWebpEncoder]), or, when its library failed to load, as
+ * stills by the platform that [AnimatedWebpWriter] wraps.
  *
  * Telegram's two animated kinds go the same way: a `.tgs` (a gzipped Lottie
  * animation) is drawn frame by frame with [TgsFrames], and a `.webm` video
@@ -92,6 +94,9 @@ object StickerImage {
     private const val ORIGINAL_QUALITY = 82
 
     private val QUALITY_LADDER = intArrayOf(90, 80, 70, 60, 50)
+
+    /** Below [QUALITY_LADDER], for a busy picture WhatsApp would still refuse as too big. */
+    private val SQUARE_QUALITY_LADDER = QUALITY_LADDER + intArrayOf(35, 20)
 
     /** WhatsApp's animated sticker budget, which an APNG is re-encoded towards. */
     const val ANIMATED_TARGET_BYTES = 500 * 1024
@@ -218,8 +223,38 @@ object StickerImage {
         }
     }
 
-    /** One pass over [frames] at [quality]. Null when any frame fails. */
+    /**
+     * One pass over [frames] at [quality]. Null when any frame fails.
+     *
+     * libwebp's animation encoder ([AnimatedWebpEncoder]) when its library is
+     * loaded: it stores only what changed between frames, so a sticker comes
+     * out several times smaller than [AnimatedWebpWriter]'s whole frames,
+     * which remain the fallback.
+     */
     private fun encodeFramesAt(frames: FrameSource, quality: Int): ByteArray? {
+        if (AnimatedWebpEncoder.available) {
+            encodeFramesWithLibwebp(frames, quality)?.let { return it }
+        }
+        return encodeFramesAsStills(frames, quality)
+    }
+
+    private fun encodeFramesWithLibwebp(frames: FrameSource, quality: Int): ByteArray? =
+        AnimatedWebpEncoder(TARGET_SIZE, TARGET_SIZE, quality = quality.toFloat()).use { encoder ->
+            var failed = false
+            var added = 0
+            var timestampMs = 0
+            val delivered = frames.forEach { frame, durationMs ->
+                if (failed) return@forEach
+                // As below: only a canvas made here is this function's to recycle.
+                val canvas = square(frame)
+                if (encoder.addFrame(canvas, timestampMs)) added++ else failed = true
+                if (canvas !== frame) canvas.recycle()
+                timestampMs += durationMs.coerceAtLeast(0)
+            }
+            if (failed || delivered < 2 || added != delivered) null else encoder.finish(timestampMs)
+        }
+
+    private fun encodeFramesAsStills(frames: FrameSource, quality: Int): ByteArray? {
         val writer = AnimatedWebpWriter(TARGET_SIZE, TARGET_SIZE)
         var failed = false
         val delivered = frames.forEach { frame, durationMs ->
@@ -320,8 +355,24 @@ object StickerImage {
         val source = decodeStill(bytes, TARGET_SIZE) ?: return null
         val canvas = square(source)
         if (canvas !== source) source.recycle()
-        val encoded = encodeWebp(canvas, TARGET_BYTES)
+        val encoded = encodeWebp(canvas, TARGET_BYTES, SQUARE_QUALITY_LADDER)
         canvas.recycle()
+        return encoded
+    }
+
+    /**
+     * [bytes], a still, in its own shape and no bigger than [TARGET_SIZE] a
+     * side: Telegram sends a WebP as a sticker only while both sides are under
+     * 800 pixels, and opens a bigger one as a photo. Null when they are small
+     * enough already, or animated, or unreadable.
+     */
+    fun smallCopy(bytes: ByteArray): ByteArray? {
+        if (bytes.isEmpty() || bytes.size > MAX_SOURCE_BYTES || isAnimatedSource(bytes)) return null
+        val (width, height) = boundsOf(bytes) ?: return null
+        if (isWebp(bytes) && maxOf(width, height) <= TARGET_SIZE) return null
+        val source = decodeStill(bytes, TARGET_SIZE) ?: return null
+        val encoded = encodeWebp(source, TARGET_BYTES)
+        source.recycle()
         return encoded
     }
 
@@ -481,9 +532,9 @@ object StickerImage {
         return out
     }
 
-    private fun encodeWebp(bitmap: Bitmap, budget: Int): ByteArray? {
+    private fun encodeWebp(bitmap: Bitmap, budget: Int, ladder: IntArray = QUALITY_LADDER): ByteArray? {
         var last: ByteArray? = null
-        for (quality in QUALITY_LADDER) {
+        for (quality in ladder) {
             last = encodeWebpAt(bitmap, quality) ?: return last
             if (last.size <= budget) return last
         }

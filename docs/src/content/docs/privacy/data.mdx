@@ -35,11 +35,14 @@ Everything below lives under the app's private storage. No other app can read th
 | Fixes you've taught autocorrect | `learning/learned_corrections.json` | Learned automatically, separate from the revert memory above |
 | Swipe shapes, and the readings you corrected | `learning/glide_outcomes.json` and `learning/glide_shapes.bin` (`learning/glide_shapes.json` up to 0.6.5) | Learned automatically while gesture typing. The shapes file keeps its previous version beside it as `.bak`, which Android's own backup leaves out |
 | Words you've ranked higher or lower from the word card | `learning/word_ranks.json` | Adjusted automatically as you rank a word |
+| Words you capitalise in more than one way, with the words each spelling came after | `learning/word_spellings.tsv` | Grows as you type capitals away from the start of a sentence |
 | Clipboard history, including copied images | `clipboard/history.json` and `clipboard/images/` | Captured automatically while clipboard history is on |
 | Snippets you've saved | `snippets/snippets.json` | You write these yourself |
 | What you sent the AI tool and what it answered | `ai/history.json` | Only if you turn [AI history](/tools/ai/#history) on; it's off by default |
 | Your saved AI chat conversations | `ai/chats.json` | Kept automatically while [Keep your conversations](/tools/ai-chat/#whats-kept-and-where) is on; unlike the row above, it's on by default |
 | What the AI remembers about you | `ai/memory.json` | Short facts a chat saves while [AI memory](/tools/ai-memory/) is on, or that you add yourself. Never from incognito or a private chat, and every one is on <SettingsPath path="AI / Memory" /> to edit or delete |
+| Pages you opened in the [Browser](/tools/browser/) tool, and its open tabs | `browser/history.tsv` and `browser/tabs.tsv` | While **Keep history** is on, and never from an incognito tab. Left out of every backup |
+| Cookies and what sites store in the Browser tool | Android WebView's own folder, `app_webview/` | Left by the sites you open there. Left out of every backup |
 | Every keyboard setting | A DataStore file, `keyboard_settings.preferences_pb` | You choose these yourself |
 | Downloaded wordlists, CJK dictionaries and emoji-keyword packs | `dict/`, `cjk_dicts/`, `emoji_dict/` | You download these yourself, per language |
 | Downloaded offline AI and speech models <Flavor edition="google" /> | `models/`, `whisper/` | You download these yourself |
@@ -89,7 +92,7 @@ Beyond that one bulk action, clearing works two ways: per-item where the data li
 
 <SettingsPath path="About / Storage" />
 
-The storage screen lists everything above as its own row, shows what it costs you in megabytes, and gives every row a clear action. That includes the rows the panels give you no bulk control over: **Learned words** (the whole `learning/` folder, language-mix tracker included), **Clipboard**, **Typing statistics**, **AI history**, each download category, and your own themes, sticker packs and icon packs. Personal rows confirm once before deleting.
+The storage screen lists everything above as its own row, shows what it costs you in megabytes, and gives every row a clear action. That includes the rows the panels give you no bulk control over: **Learned words** (the whole `learning/` folder, language-mix tracker included), **Clipboard**, **Typing statistics**, **AI history**, **Browser**, each download category, and your own themes, sticker packs and icon packs. Personal rows confirm once before deleting.
 
 **Feature libraries** lists each library the keyboard downloaded for a feature, with a line saying what it's for. Press one to open that feature's settings. Deleting one is safe: it downloads again the next time the feature needs it.
 
@@ -103,15 +106,15 @@ Turning on Android's own backup is a separate opt-in, off by default, and covere
 
 ## Options
 
-<SettingsPath path="Privacy / Learning on this device" />
+<SettingsPath path="Typing / Suggestions / Learning on this device" />
 
 - **Learn from typing** (default **on**). Personalizes suggestions from what you type. Turn it off and no new words or pairs are recorded, though existing ones stay until you clear them.
 - **Add words to the system dictionary** (default **off**). Also writes learned words to Android's own system personal dictionary (System Settings → Languages & input → Dictionary), so other keyboards and the platform spell checker see them too. This is the one setting on this screen that writes data *outside* the app.
-- **Use the Android dictionary** (default **on**). The mirror image of the setting above. Every word in Android's own system dictionary counts as a known word: the keyboard suggests it, autocorrect leaves it alone, and typing or gliding it never brings up the "add to dictionary?" chip. The list is read again each time it changes, so a word you add in System Settings works straight away. A single-word entry is also offered with the capitals you wrote it in ("Boston", "AOSP"), but an entry with spaces in it is not: "User Dictionary Manager" makes "user", "dictionary" and "manager" known words, spelled the ordinary way, because those capitals belong to the phrase rather than to each word in it. The phrase itself comes back whole through its shortcut.
+- **Use the Android dictionary** (default **on**). The mirror image of the setting above. Every word in Android's own system dictionary counts as a known word: the keyboard suggests it, autocorrect leaves it alone, and typing or gliding it never brings up the "add to dictionary?" chip. The list is read again each time it changes, so a word you add in System Settings works straight away. A single-word entry is also offered with the capitals you wrote it in ("Boston", "AOSP"), unless your word lists write that word in small letters: since 0.6.8 a "Make" or "FOR" another keyboard left there no longer capitalises "make" or "for". An entry with spaces in it keeps no capitals either: "User Dictionary Manager" makes "user", "dictionary" and "manager" known words, spelled the ordinary way, because those capitals belong to the phrase rather than to each word in it. The phrase itself comes back whole through its shortcut.
 - **Expand Android dictionary shortcuts** (default **on**). Reads the shortcut column of that same system dictionary. A shortcut you've defined there, like "omw" for "on my way", offers the full phrase as a suggestion when you type the shortcut.
 - **Incognito mode** and **Follow private browsing** live in the same group and pause learning and clipboard capture entirely. See [Incognito & secure fields](/privacy/incognito/) for how those work.
 
-<SettingsPath path="Privacy / Android backup / Back up with Android" />
+<SettingsPath path="Data / Backup & restore / Android backup / Back up with Android" />
 
 - **Back up with Android** (default **off**). Covered in [Backup & restore](/privacy/backup/).
 

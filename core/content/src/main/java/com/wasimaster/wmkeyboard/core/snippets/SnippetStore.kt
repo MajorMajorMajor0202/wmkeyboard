@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -241,6 +242,15 @@ data class Snippet(
      */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val image: String? = null,
+    /**
+     * Offer this snippet on the strip once this many characters of one of
+     * its expansions are typed, or 0 never (#1714, #1740). Works beside the
+     * trigger rather than instead of it: `id` can still expand to an ID
+     * number while typing its first three digits offers it too. See
+     * [SnippetStarts].
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val offerFrom: Int = 0,
 ) {
 
     /**
@@ -991,6 +1001,29 @@ class SnippetStore(private val storageFile: File?) {
     /** The snippet whose trigger matches [word] exactly (case-insensitive), if any. */
     fun matchTrigger(word: String): Snippet? = index().matchTrigger(word)
 
+    /** [startOfferSnippets]'s last answer, and the index it was read beside. */
+    private var startOffering: Pair<SnippetIndex, List<Snippet>>? = null
+
+    /**
+     * The snippets that may fire which offer themselves by the start of an
+     * expansion ([Snippet.offerFrom]). Read again only when the index is, so
+     * asking on every keystroke costs an identity check.
+     */
+    @Synchronized
+    fun startOfferSnippets(): List<Snippet> {
+        val now = index()
+        startOffering?.let { (from, list) -> if (from === now) return list }
+        val list = if (triggersPaused) emptyList() else armed().filter { it.offerFrom > 0 && it.image == null }
+        startOffering = now to list
+        return list
+    }
+
+    /** True when some snippet offers itself by its start, the strip's gate for reading the field. */
+    fun hasStartOffers(): Boolean = startOfferSnippets().isNotEmpty()
+
+    /** The expansions [typed] is the start of. See [SnippetStarts.find]. */
+    fun matchStarts(typed: String): List<SnippetStarts.Hit> = SnippetStarts.find(startOfferSnippets(), typed)
+
     /** Plain triggers that expand without asking. See [SnippetIndex.expandingTriggers]. */
     fun expandingTriggers(): Set<String> = index().expandingTriggers
 
@@ -1055,6 +1088,14 @@ class SnippetStore(private val storageFile: File?) {
         confirm: Boolean = false,
         isName: ((String) -> Boolean)? = null,
     ): SnippetMatch? = index().matchPattern(window, atFieldStart, now, context, confirm, isName)
+
+    /** A dictated phrase against the patterns, whole (#1550). See [SnippetIndex.matchUtterance]. */
+    fun matchUtterance(
+        phrase: String,
+        now: Long = System.currentTimeMillis(),
+        context: Companion.Context = Companion.Context(),
+        isName: ((String) -> Boolean)? = null,
+    ): SnippetMatch? = index().matchUtterance(phrase, now, context, isName)
 
     /** True when any snippet carries a pattern, so the keyboard need not look. */
     fun hasPatterns(): Boolean = index().hasPatterns
@@ -1283,8 +1324,10 @@ class SnippetStore(private val storageFile: File?) {
 
         private const val ID_SPREAD = 1000L
 
+        // Built on first use: each compiled Regex holds native ICU sets for the
+        // life of the process, about 36 KB across this file's patterns.
         /** Any run of whitespace, which a saved trigger spelling holds as one space. */
-        private val WHITESPACE_RUN = Regex("\\s+")
+        private val WHITESPACE_RUN by lazy { Regex("\\s+") }
 
         /**
          * Marker for where the cursor should land after insertion. [expand]
@@ -1334,35 +1377,52 @@ class SnippetStore(private val storageFile: File?) {
              * picks the words `{greeting}` uses. Null means English.
              */
             val languageTag: String? = null,
+            /**
+             * The values `{get:name}` reads and `{set:name=value}` writes
+             * (#1913); null reads none and keeps nothing. See [SnippetValues].
+             */
+            val values: SnippetValueAccess? = null,
         )
 
         /** Expanded text plus where the cursor should end up inside it. */
         data class Expanded(val text: String, val cursorOffset: Int)
 
         /**
-         * `{date}`, `{date:pattern}`, `{date+3600}` and `{date-86400:pattern}`.
+         * `{date}`, `{date:pattern}`, `{date+3600}` and `{date-86400:pattern}`,
+         * and `{date@islamic:d MMMM y}` in another calendar.
          *
          * The offset sits before the colon so it can never be mistaken for part
          * of a `SimpleDateFormat` pattern, which may contain almost anything.
          * It is in seconds, which is the unit Espanso's `date` extension uses.
+         * The calendar goes there too, after the offset: one of ICU's calendar
+         * types, or an alias from [CALENDAR_ALIASES].
          */
-        private val CUSTOM_DATE = Regex("""\{date([+-]\d{1,9})?(?::([^}\n]{1,40}))?\}""")
+        private val CUSTOM_DATE by lazy {
+            Regex("""\{date(?:([+-]\d{1,9})([smhdwMy])?)?(?:@([A-Za-z][A-Za-z-]{1,23}))?(?::([^}\n]{1,40}))?\}""")
+        }
+
+        /**
+         * Names people use for a calendar that ICU calls something else. The
+         * Hijri date as Saudi Arabia's Umm al-Qura tables give it, which is
+         * the one most phones and sites show (Telegram 12043).
+         */
+        private val CALENDAR_ALIASES = mapOf("hijri" to "islamic-umalqura", "jalali" to "persian")
 
         /** `{location}` or `{location:link}`. */
-        private val LOCATION = Regex("""\{location(?::([a-z_]{1,20}))?\}""")
+        private val LOCATION by lazy { Regex("""\{location(?::([a-z_]{1,20}))?\}""") }
 
         /** `{place:Home}` or `{place:Home:address}`. */
-        private val PLACE = Regex("""\{place:([^}:\n]{1,60})(?::([a-z_]{1,20}))?\}""")
+        private val PLACE by lazy { Regex("""\{place:([^}:\n]{1,60})(?::([a-z_]{1,20}))?\}""") }
 
         /** `{ha:light.kitchen}` or `{ha:sensor.outside:unit_of_measurement}`. */
-        private val HOME_ASSISTANT = Regex("""\{ha:([a-z0-9_]{1,40}\.[a-z0-9_]{1,80})(?::([a-z0-9_]{1,40}))?\}""")
+        private val HOME_ASSISTANT by lazy { Regex("""\{ha:([a-z0-9_]{1,40}\.[a-z0-9_]{1,80})(?::([a-z0-9_]{1,40}))?\}""") }
 
         /**
          * `{bullets:3}` and `{list:3}`: that many bulleted or numbered lines.
          * A keyword of their own, so they never meet the `{clip:…}` and
          * `{selection:…}` modifiers or an `{ask:…}` field.
          */
-        private val LIST = Regex("""\{(bullets|list)(?::(\d{1,3}))?\}""")
+        private val LIST by lazy { Regex("""\{(bullets|list)(?::(\d{1,3}))?\}""") }
 
         /** Most lines one `{bullets:N}` or `{list:N}` writes. */
         const val MAX_LIST_LINES = 50
@@ -1371,7 +1431,7 @@ class SnippetStore(private val storageFile: File?) {
         private const val DEFAULT_LIST_LINES = 3
 
         /** `{random:one|two|three}`, one alternative picked per insertion. */
-        private val RANDOM = Regex("""\{random:([^}\n]{1,400})\}""")
+        private val RANDOM by lazy { Regex("""\{random:([^}\n]{1,400})\}""") }
 
         /** Default pattern for a bare `{date}` or `{date+n}`. */
         private const val DEFAULT_DATE = "d MMM yyyy"
@@ -1398,6 +1458,24 @@ class SnippetStore(private val storageFile: File?) {
         /** Longest tag, in characters. */
         const val MAX_TAG_LENGTH = 40
 
+        /**
+         * Whether a `{date:…}` pattern in [text] has a capital `Y` or `D`
+         * outside quotes (#1916). Both are real pattern letters, the week's
+         * year and the day of the year, and both are nearly always meant as
+         * the `yyyy` and `dd` of "YYYY-MM-DD": the date comes out right for
+         * most of the year and wrong at New Year, so the editor says so.
+         */
+        fun hasDateLetterSlip(text: String): Boolean {
+            if (!text.contains("{date")) return false
+            return CUSTOM_DATE.findAll(text).any { match ->
+                var quoted = false
+                match.groupValues[4].any { c ->
+                    if (c == '\'') quoted = !quoted
+                    !quoted && (c == 'Y' || c == 'D')
+                }
+            }
+        }
+
         /** Expands template variables, leaving [CURSOR_MARKER] in place. */
         fun expand(
             text: String,
@@ -1411,11 +1489,20 @@ class SnippetStore(private val storageFile: File?) {
             // other token. It is the only variable whose value is more template.
             var out = RANDOM.replace(text) { pickRandom(it.groupValues[1]) }
 
+            // Sums (#1550) next, so an alternative may hold one and nothing
+            // later can leave a `{=` that looks like a variable.
+            out = SnippetMath.expandAll(out)
+
             // Then {date...}, so a literal pattern can't be eaten by {date}.
             out = CUSTOM_DATE.replace(out) { match ->
                 val shift = match.groupValues[1].toLongOrNull() ?: 0L
-                val pattern = match.groupValues[2].ifEmpty { DEFAULT_DATE }
-                format(pattern, now + shift * 1000L)
+                val pattern = match.groupValues[4].ifEmpty { DEFAULT_DATE }
+                val calendar = match.groupValues[3].lowercase()
+                if (calendar.isEmpty()) {
+                    format(pattern, shifted(now, shift, match.groupValues[2]))
+                } else {
+                    formatIn(calendar, pattern, now, shift, match.groupValues[2])
+                }
             }
             // Lists before {cursor} is resolved, so they can tell whether the
             // snippet already chose where the caret goes.
@@ -1441,6 +1528,9 @@ class SnippetStore(private val storageFile: File?) {
                 if (!out.contains(variable.token)) continue
                 out = out.replace(variable.token, variable.value(fmt, ctx, now))
             }
+            // Saved values (#1913) once everything else is worked out, so a
+            // `{set:last={clip}}` keeps the clip and not the token.
+            out = SnippetValueTokens.apply(out, ctx.values ?: SnippetValueTokens.NONE)
             // Last, so what the user typed is never read as a variable: an
             // answer of "{clip}" is those six characters, not the clipboard.
             ctx.answers?.let { out = fillAsks(out, it) }
@@ -1548,7 +1638,7 @@ class SnippetStore(private val storageFile: File?) {
          * name stops at the first colon, so the default may hold colons of its
          * own (`{ask:Time:9:30}`), and neither may hold a brace or a newline.
          */
-        private val ASK = Regex("""\{(?i:ask):([^}:\n]{1,40})(?::([^}\n]{0,200}))?\}""")
+        private val ASK by lazy { Regex("""\{(?i:ask):([^}:\n]{1,40})(?::([^}\n]{0,200}))?\}""") }
 
         /** Most fields one snippet asks for; past this the tokens stay as typed. */
         const val MAX_ASKS = 12
@@ -1574,6 +1664,10 @@ class SnippetStore(private val storageFile: File?) {
         /** True when [text] has at least one fill-in field. */
         fun hasAsks(text: String): Boolean = text.contains('{') && asks(text).isNotEmpty()
 
+        /** Where the fill-in field that opens at [at] in [text] ends, or null when none opens there. */
+        internal fun askEndAt(text: String, at: Int): Int? =
+            if (text.startsWith("{", at)) ASK.matchAt(text, at)?.range?.last?.plus(1) else null
+
         /**
          * [text] with every fill-in field replaced by its answer from
          * [answers], looked up by name in any case; a field with no answer, or
@@ -1586,12 +1680,15 @@ class SnippetStore(private val storageFile: File?) {
             if (!text.contains('{')) return text
             val byName = answers.entries.associate { (k, v) -> k.trim().lowercase(Locale.ROOT) to v }
             val known = asks(text).mapTo(HashSet()) { it.name.lowercase(Locale.ROOT) }
-            return ASK.replace(text) { match ->
+            val answer = { match: MatchResult ->
                 val key = match.groupValues[1].trim().lowercase(Locale.ROOT)
                 // Past [MAX_ASKS] nothing was asked, so nothing is filled.
-                if (key !in known) return@replace match.value
-                byName[key]?.takeIf { it.isNotEmpty() } ?: match.groupValues[2]
+                if (key !in known) match.value else byName[key]?.takeIf { it.isNotEmpty() } ?: match.groupValues[2]
             }
+            // A sum that reads a field first (#1913), so the answer goes in as
+            // a number and never as part of the sum: `{= {ask:Amount} * 2}`.
+            val summed = SnippetMath.expandAnswered(text) { field -> ASK.matchEntire(field)?.let(answer) }
+            return ASK.replace(summed, answer)
         }
 
         /**
@@ -1623,7 +1720,7 @@ class SnippetStore(private val storageFile: File?) {
         private const val IMAGE_GRACE_MS = 24L * 60 * 60 * 1000
 
         /** File names this app gives pictures: no separators, no leading dot. */
-        private val IMAGE_NAME = Regex("""[A-Za-z0-9_-]{1,64}\.(png|jpe?g|gif|webp)""", RegexOption.IGNORE_CASE)
+        private val IMAGE_NAME by lazy { Regex("""[A-Za-z0-9_-]{1,64}\.(png|jpe?g|gif|webp)""", RegexOption.IGNORE_CASE) }
 
         /** True when [name] is a picture name this app could have made. */
         fun isImageName(name: String?): Boolean = name != null && IMAGE_NAME.matches(name)
@@ -1682,9 +1779,69 @@ class SnippetStore(private val storageFile: File?) {
             }
         }
 
+        /**
+         * [now] moved by [amount] of [unit]: a bare number is seconds, as it
+         * always was, and a letter names a calendar unit (#1439), so
+         * `{date-1M:MMMM}` is last month's name whatever its length in days.
+         */
+        private fun shifted(now: Long, amount: Long, unit: String): Long {
+            val field = when (unit) {
+                "m" -> Calendar.MINUTE
+                "h" -> Calendar.HOUR_OF_DAY
+                "d" -> Calendar.DAY_OF_MONTH
+                "w" -> Calendar.WEEK_OF_YEAR
+                "M" -> Calendar.MONTH
+                "y" -> Calendar.YEAR
+                else -> return now + amount * 1000L
+            }
+            return Calendar.getInstance().apply {
+                timeInMillis = now
+                add(field, amount.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt())
+            }.timeInMillis
+        }
+
         private fun format(pattern: String, at: Long): String =
             runCatching { SimpleDateFormat(pattern, Locale.getDefault()).format(Date(at)) }
                 .getOrDefault("")
+
+        /**
+         * [pattern] for [now] moved by [amount] of [unit], in [calendar]: an
+         * ICU calendar type such as `islamic-umalqura`, `persian` or `hebrew`,
+         * or an alias. The shift counts in that calendar, so
+         * `{date+1M@hijri:MMMM}` is next Hijri month. The pattern letters are
+         * the same; `y` is the year and `MMMM` the month's name in that
+         * calendar. An unknown calendar expands to nothing, like a bad pattern.
+         */
+        private fun formatIn(calendar: String, pattern: String, now: Long, amount: Long, unit: String): String =
+            runCatching {
+                val type = CALENDAR_ALIASES[calendar] ?: calendar
+                val known = android.icu.util.Calendar.getKeywordValuesForLocale(
+                    "calendar",
+                    android.icu.util.ULocale.ROOT,
+                    false,
+                )
+                if (type !in known) return@runCatching ""
+                val locale = android.icu.util.ULocale.forLocale(Locale.getDefault()).setKeywordValue("calendar", type)
+                val cal = android.icu.util.Calendar.getInstance(locale)
+                cal.timeInMillis = now
+                val field = when (unit) {
+                    "m" -> android.icu.util.Calendar.MINUTE
+                    "h" -> android.icu.util.Calendar.HOUR_OF_DAY
+                    "d" -> android.icu.util.Calendar.DAY_OF_MONTH
+                    "w" -> android.icu.util.Calendar.WEEK_OF_YEAR
+                    "M" -> android.icu.util.Calendar.MONTH
+                    "y" -> android.icu.util.Calendar.YEAR
+                    else -> null
+                }
+                if (field != null) {
+                    cal.add(field, amount.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt())
+                } else {
+                    cal.timeInMillis = now + amount * 1000L
+                }
+                val formatter = android.icu.text.SimpleDateFormat(pattern, locale)
+                formatter.calendar = android.icu.util.Calendar.getInstance(locale)
+                formatter.format(Date(cal.timeInMillis))
+            }.getOrDefault("")
 
         /**
          * One of the pipe-separated alternatives in [body], or the whole of it
@@ -1725,10 +1882,15 @@ class SnippetStore(private val storageFile: File?) {
             context: Context = Context(),
             casing: TriggerCasing = TriggerCasing.NONE,
         ): Expanded {
+            // One expansion's writes to saved values (#1913) wait for the text
+            // it comes out as to be typed.
+            val run = context.values?.begin()
+            val ctx = if (run != null) context.copy(values = run) else context
             // Re-cased before the marker is located, not after: a case mapping
             // may change a string's length (ß uppercases to SS), and the marker
             // is a private-use code point that no mapping touches.
-            val expanded = casing.apply(expand(text, now, context = context))
+            val expanded = casing.apply(expand(text, now, context = ctx))
+            run?.done(expanded)
             val index = expanded.indexOf(CURSOR_MARKER)
             if (index < 0) return Expanded(expanded, expanded.length)
             return Expanded(expanded.replace(CURSOR_MARKER, ""), index)

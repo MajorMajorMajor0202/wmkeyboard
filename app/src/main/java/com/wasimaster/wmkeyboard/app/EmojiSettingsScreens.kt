@@ -1,8 +1,10 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.annotation.StringRes
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -30,8 +32,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,6 +109,8 @@ internal fun EmojiSettings(
     val barMode = settings.watch { it.emojiBarMode }
     val emojiRowOverridden = settings.watch { it.modesOverridingRow(BarRow.EMOJI).isNotEmpty() }
     val extensions = LocalExtensions.current
+    // Before anything else: while it shows, the keyboard is drawing boxes.
+    MissingEmojiBanner(repository, settings)
     SettingsGroup(stringResource(R.string.langemoji_emoji_access_title)) {
         item(level = SettingLevel.ADVANCED) {
             ToggleSetting(
@@ -145,6 +151,17 @@ internal fun EmojiSettings(
                 route = "emoji/mixes",
             ) {
                 onNavigate("emoji/mixes")
+            }
+        }
+        // The words typed, drawn into sticker and meme templates: pictures
+        // sent from the stickers panel and the row over the keys.
+        item(visible = Extension.STICKERS in extensions, level = SettingLevel.STANDARD) {
+            NavRow(
+                R.string.dynsticker_screen_title,
+                stringResource(R.string.dynsticker_row_subtitle),
+                route = "dynamic_stickers",
+            ) {
+                onNavigate("dynamic_stickers")
             }
         }
     }
@@ -215,10 +232,13 @@ internal fun EmojiSettings(
                         stringResource(R.string.langemoji_emoji_recent_label),
                     EmojiBarContent.FAVOURITES to
                         stringResource(R.string.langemoji_emoji_favourites_label),
+                    EmojiBarContent.TYPING to
+                        stringResource(R.string.langemoji_emoji_bar_typing_label),
                 ),
                 selected = settings.watch { it.emojiBarContent },
                 default = SettingsDefaults.emojiBarContent,
                 detail = { content -> ChoiceDetail(stringResource(emojiBarContentDescRes(content))) },
+                info = stringResource(R.string.langemoji_emoji_bar_content_info),
             ) { scope.launch { repository.setEmojiBarContent(it) } }
         }
         item(visible = barMode != EmojiBarMode.OFF, level = SettingLevel.ADVANCED) {
@@ -350,8 +370,9 @@ internal fun EmojiSettings(
             )
             // The direct fetch of a current Noto, next to the choice it fixes:
             // "Google" above can only ask the system font provider, which
-            // serves the build it has rather than the newest one.
-            EmojiFontDownloadRow(
+            // serves the build it has rather than the newest one. A download,
+            // so not on the offline build; the file import below stays.
+            if (!OfflineBuild.isThisBuild) EmojiFontDownloadRow(
                 installedId = installedId,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             ) { fontId ->
@@ -407,7 +428,9 @@ internal fun EmojiSettings(
         }
         // Straight after the picker, because "Installed" is the option that
         // needs a font to have arrived from somewhere first.
-        item(level = SettingLevel.STANDARD) { AddonStoreRow(AddonType.EmojiFont, onNavigate) }
+        item(visible = !OfflineBuild.isThisBuild, level = SettingLevel.STANDARD, waitsOnSetting = false) {
+            EmojiFontShelf(onNavigate)
+        }
         item(level = SettingLevel.STANDARD) {
             // The phone is always the one to blame here: an emoji the chosen
             // font is missing is drawn in the phone's own emoji font instead,
@@ -481,6 +504,7 @@ internal fun EmojiPanelSettings(
                 range = EmojiTabWidthRange.first.toFloat()..EmojiTabWidthRange.last.toFloat(),
                 display = { numberFormat.format(it.roundToInt()) },
                 default = SettingsDefaults.emoji.tabMinWidth.toFloat(),
+                info = stringResource(R.string.langemoji_emoji_tab_width_info),
             ) { scope.launch { repository.setEmojiTabMinWidth(it.roundToInt()) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -523,6 +547,24 @@ internal fun EmojiPanelSettings(
                 info = stringResource(R.string.langemoji_emoji_continuous_info),
                 default = SettingsDefaults.emoji.continuousScroll,
             ) { scope.launch { repository.setEmojiContinuousScroll(it) } }
+        }
+        item(level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.langemoji_emoji_suggested_tab_title,
+                stringResource(R.string.langemoji_emoji_suggested_tab_subtitle),
+                settings.watch { it.emoji.suggestedTab },
+                info = stringResource(R.string.langemoji_emoji_suggested_tab_info),
+                default = SettingsDefaults.emoji.suggestedTab,
+            ) { scope.launch { repository.setEmojiSuggestedTab(it) } }
+        }
+        item(level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.langemoji_emoji_favourites_tab_title,
+                stringResource(R.string.langemoji_emoji_favourites_tab_subtitle),
+                settings.watch { it.emoji.favouritesTab },
+                info = stringResource(R.string.langemoji_emoji_favourites_tab_info),
+                default = SettingsDefaults.emoji.favouritesTab,
+            ) { scope.launch { repository.setEmojiFavouritesTab(it) } }
         }
         item(level = SettingLevel.STANDARD) {
             val none = stringResource(R.string.langemoji_panel_height_none)
@@ -765,6 +807,28 @@ private fun InstalledEmojiFontList(repository: SettingsRepository, settings: Liv
     Spacer(Modifier.height(8.dp))
 }
 
+private val EMOJI_FONT_SHELF = setOf(AddonType.EmojiFont)
+
+/**
+ * The emoji fonts of the add-on store, as cards (#1859): each one's picture is
+ * a sample of its emoji, which is all there is to choose by. A press opens the
+ * font's page, where one that comes in several styles has them all.
+ */
+@Composable
+private fun EmojiFontShelf(onNavigate: (String) -> Unit) {
+    val shelf = rememberAddonShelf(EMOJI_FONT_SHELF)
+    Column {
+        if (shelf.addons.isNotEmpty()) CaptionText(stringResource(R.string.langemoji_emoji_font_shelf_caption))
+        AddonShelfCards(
+            shelf,
+            modifier = Modifier.padding(horizontal = 12.dp),
+            onInstall = rememberShelfInstaller(),
+            onOpen = { onNavigate(addonDetailRoute(it.manifestUrl, it.entry.id)) },
+        )
+        AddonStoreRow(AddonType.EmojiFont, onNavigate)
+    }
+}
+
 /**
  * Picks a font file off the phone and adds it to the emoji font library,
  * selected (#657, #970), with a dialog for a file that is refused. Returned
@@ -789,7 +853,7 @@ private fun rememberEmojiFontImport(repository: SettingsRepository): () -> Unit 
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         context.contentResolver.requireInputStream(uri).use {
-                            FontFile.import(it, store, name = fontFileLabel(context, uri), emoji = true)
+                            FontFile.import(it, store, name = fontFileLabel(context, uri), emoji = true, reuseSame = true)
                         }
                     }.getOrElse {
                         FontImportResult.Failed(ContentR.string.core_content_font_error_read)
@@ -798,15 +862,25 @@ private fun rememberEmojiFontImport(repository: SettingsRepository): () -> Unit 
                 when (result) {
                     // Selected straight away: importing a face and then having to
                     // find it in the list to use it is one step too many.
-                    is FontImportResult.Imported -> repository.setInstalledEmojiFont(result.font.id)
+                    is FontImportResult.Imported -> {
+                        repository.setInstalledEmojiFont(result.font.id)
+                        // The same file again is the font already listed (#1677).
+                        if (result.alreadyInstalled) {
+                            com.wasimaster.wmkeyboard.core.util.AppToast.makeText(
+                                context,
+                                context.safeString(R.string.fonts_import_already_message, result.font.name),
+                                com.wasimaster.wmkeyboard.core.util.AppToast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
                     is FontImportResult.NotAFont -> importError = context.getString(result.messageRes)
-                    FontImportResult.TooManyFonts -> importError = context.resources.getQuantityString(
+                    FontImportResult.TooManyFonts -> importError = context.resources.safeQuantityString(
                         R.plurals.fonts_import_limit_message,
                         FontStore.MAX_FONTS,
                         FontStore.MAX_FONTS,
                     )
                     is FontImportResult.Failed -> importError =
-                        context.getString(result.messageRes, *result.messageArgs.toTypedArray())
+                        context.safeString(result.messageRes, *result.messageArgs.toTypedArray())
                 }
             }
         }
@@ -843,6 +917,7 @@ private fun emojiBarContentDescRes(content: EmojiBarContent): Int = when (conten
     EmojiBarContent.MOST_USED -> R.string.langemoji_emoji_bar_content_most_used_desc
     EmojiBarContent.RECENTS -> R.string.langemoji_emoji_bar_content_recents_desc
     EmojiBarContent.FAVOURITES -> R.string.langemoji_emoji_bar_content_favourites_desc
+    EmojiBarContent.TYPING -> R.string.langemoji_emoji_bar_content_typing_desc
 }
 
 /** Which emoji set each answer draws, for the sheet. */

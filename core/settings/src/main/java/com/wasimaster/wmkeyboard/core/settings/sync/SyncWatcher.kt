@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.drop
@@ -27,7 +28,7 @@ import kotlinx.coroutines.launch
 /**
  * The process-wide half of "soon after a change": keeps the jobs in line with
  * the settings, pushes a minute after a synced setting changes, and pulls
- * when the process starts if the last pass is old.
+ * when the process starts if the last pass, or the last try at one, is old.
  *
  * Started once from the application, so it covers the keyboard and the
  * settings app alike: they share one process. What it watches is the settings
@@ -64,6 +65,15 @@ object SyncWatcher {
                 .collect { SyncScheduler.sync(app, it) }
         }
         scope.launch {
+            // The background look for devices over KDE Connect (#308), while
+            // it is switched on and one of them is ticked under Sync through.
+            combine(repository.settings, repository.phoneSyncBackground) { s, on ->
+                NearbySyncScheduler.wanted(s.autoBackup, on)
+            }
+                .distinctUntilChanged()
+                .collect { on -> NearbySyncScheduler.sync(app, on) }
+        }
+        scope.launch {
             // The fingerprint reads the credential-protected store, which is not
             // there before the first unlock. The settings flow re-emits when the
             // repository moves to the real store, which is when this starts.
@@ -81,7 +91,12 @@ object SyncWatcher {
         }
         scope.launch {
             val auto = repository.settings.first().autoBackup
-            if (System.currentTimeMillis() - auto.sync.lastRunAtMs > STALE_MS) {
+            // The last attempt counts too: a pass that keeps failing, or that
+            // took the process down, would otherwise run again at every start
+            // and take it down again each time (#1508). The hourly pull is
+            // still there to retry it.
+            val last = maxOf(auto.sync.lastRunAtMs, auto.sync.lastAttemptAtMs)
+            if (System.currentTimeMillis() - last > STALE_MS) {
                 SyncScheduler.requestSoon(app, auto, delayMs = 0L)
             }
         }

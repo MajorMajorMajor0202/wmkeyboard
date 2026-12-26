@@ -3,7 +3,7 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_gux_gourmanche",
-    "name": "Gourmanche Gourmanché (Gboard)",
+    "name": "Gourmanché (Gboard)",
     "langId": "gux",
     "version": 1,
     "layers": {
@@ -610,10 +610,11 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
               "longPress": [
-                "!",
-                "?"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Comma"
             },
@@ -631,14 +632,11 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Period"
             },

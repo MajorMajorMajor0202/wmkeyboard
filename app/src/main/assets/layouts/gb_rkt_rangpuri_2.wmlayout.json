@@ -3,8 +3,8 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_rkt_rangpuri_2",
-    "name": "Rangpuri Bangladesh (Bengali) (Gboard)",
-    "langId": "rkt",
+    "name": "Rangpuri (Devanagari) (Gboard)",
+    "langId": "rkt-Deva",
     "version": 1,
     "layers": {
       "letters": {
@@ -807,10 +807,11 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
               "longPress": [
-                "!",
-                "?"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Comma"
             },
@@ -828,14 +829,11 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Period"
             },

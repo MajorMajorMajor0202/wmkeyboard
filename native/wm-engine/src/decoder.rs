@@ -1009,43 +1009,66 @@ fn node_of(walker: &dyn Walker, word: &[u16]) -> Option<u32> {
     Some(node)
 }
 
-/// The frequencies a trie holds, sorted, so a word's rank, and from it a
+/// The frequencies a trie holds, counted, so a word's rank, and from it a
 /// Zipf prior, can be read off its frequency: lists store frequencies on
 /// scales of their own (subtitle counts, AOSP's 0..255, a learned count), and
 /// a rank is the one thing they share.
+///
+/// Each distinct frequency once, with how many words stand at or below it:
+/// a `.wmdict` stores 16-bit frequencies, so a list has a few thousand of
+/// them at most. A frequency per word, kept for the keyboard's life, held
+/// the English AOSP list's 160,668 in 1,048,576 bytes (growth included) and
+/// the main list's 17,080 in 131,072; their ranks are now 1,568 and 33,704.
 #[derive(Clone, Debug, Default)]
 pub struct Ranks {
-    sorted: Vec<i32>,
+    /// Ascending, each once.
+    values: Vec<i32>,
+    /// `at_most[i]`: the words at `values[i]` or below.
+    at_most: Vec<u32>,
+    size: usize,
 }
 
 impl Ranks {
     pub fn of(walker: &dyn Walker) -> Ranks {
-        let mut sorted = Vec::new();
+        let mut all = Vec::new();
         let mut stack = vec![walker.root()];
         let mut kids = Vec::new();
         while let Some(node) = stack.pop() {
             if walker.is_word(node) {
-                sorted.push(walker.frequency(node));
+                all.push(walker.frequency(node));
             }
             walker.children_into(node, &mut kids);
             stack.extend(kids.iter().map(|&(_, c)| c));
         }
-        sorted.sort_unstable();
-        Ranks { sorted }
+        all.sort_unstable();
+        let mut ranks = Ranks { values: Vec::new(), at_most: Vec::new(), size: all.len() };
+        for (i, &f) in all.iter().enumerate() {
+            if ranks.values.last() == Some(&f) {
+                *ranks.at_most.last_mut().expect("a count per value") = i as u32 + 1;
+            } else {
+                ranks.values.push(f);
+                ranks.at_most.push(i as u32 + 1);
+            }
+        }
+        ranks.values.shrink_to_fit();
+        ranks.at_most.shrink_to_fit();
+        ranks
     }
 
     pub fn size(&self) -> usize {
-        self.sorted.len()
+        self.size
     }
 
     /// 1 + how many words stand above `frequency`.
     pub fn rank(&self, frequency: i32) -> usize {
-        self.sorted.len() - self.sorted.partition_point(|&f| f <= frequency) + 1
+        let distinct = self.values.partition_point(|&f| f <= frequency);
+        let at_or_below = if distinct == 0 { 0 } else { self.at_most[distinct - 1] as usize };
+        self.size - at_or_below + 1
     }
 
     /// ln P of a word stored at `frequency`.
     pub fn prior(&self, frequency: i32) -> f64 {
-        zipf(self.rank(frequency), self.sorted.len())
+        zipf(self.rank(frequency), self.size)
     }
 }
 
@@ -1148,8 +1171,15 @@ pub const KNOWN_MARGIN: f64 = 6.0;
 /// Spanish, French and Portuguese: 1.5 restored 67-71% of the accents left
 /// off (6% to 32% at the known-word bar) and took the words left wrong from
 /// 12.1/17.2/13.1% to 9.1/14.8/11.0%; 0.5 began changing correctly typed
-/// French words (1.7%).
-pub const ACCENT_MARGIN: f64 = 1.5;
+/// French words (1.7%). Raised to 3.0 in 0.6.8: the lists hold many accent
+/// pairs that are both everyday words, and against AOSP's lists 1.5 put
+/// Italian `parlo` ("I speak") as `parlò` ("he spoke") and Spanish `publico`
+/// as `público`. On clean typing of 300 recent Tatoeba sentences per
+/// language (the app's typing harness) 3.0 changed 3 correctly typed words
+/// where 1.5 changed 6 in Spanish, 3 against 7 in Italian and 9 against 11
+/// in French, and on the same sentences typed with every accent left off it
+/// put back 25 against 28, 10 against 12 and 105 against 105.
+pub const ACCENT_MARGIN: f64 = 3.0;
 /// The share of the bar a reading must reach to be offered instead.
 pub const OFFER_SHARE: f64 = 0.35;
 
@@ -1197,12 +1227,71 @@ pub fn verdict_full(
         known_margin
     };
     let lead = best.score - decoded.literal;
-    if lead >= bar {
+    if lead >= bar && !held_by_taps(decoded, best, typed) {
         Verdict { apply: Some(best.text.clone()), offer: None, lead }
     } else if lead >= bar * OFFER_SHARE {
         Verdict { apply: None, offer: Some(best.text.clone()), lead }
     } else {
         Verdict { lead, ..Verdict::default() }
+    }
+}
+
+/// How far the taps may favour the letters as typed over a reading, in nats,
+/// before that reading stops being put in place of a listed word
+/// ([`held_by_taps`]). At the decoder's spread, 1 nat is a tap about four
+/// tenths of a key towards the other letter: close enough to the edge that
+/// the finger could have meant either.
+pub const KNOWN_TAP_EVIDENCE: f64 = 1.0;
+
+/// Whether the taps themselves stand by a listed word against `best`, so
+/// that `best` may be offered and never applied.
+///
+/// A word some list holds, typed with every tap well inside its own key, is
+/// the word the user typed. The lists and the pairs can still say another
+/// word is commoner there (`vegan` beside `began`, French `mon` beside `non`,
+/// `Je` beside `Ne`), and on those grounds alone the reading used to be put
+/// in: on clean typing against a full-size list that rewrote one correctly
+/// typed word in twenty in English and one in eleven in French. So a listed
+/// word is rewritten only when the taps leave room for it: a reading made of
+/// slips alone, each tap near enough the other key that the taps lose at
+/// most [`KNOWN_TAP_EVIDENCE`] by it. A reading that needs a letter added,
+/// dropped or swapped, or a space put in, has no tap to point to at all
+/// (`Dan` to `Dans`, `ama` to `a a`), and waits for the words after it
+/// ([`recheck`]) or the chip. Accents put back and a space tap read as a
+/// letter keep their own bars: the taps say nothing against either.
+pub fn held_by_taps(decoded: &Decoded, best: &Reading, typed: &str) -> bool {
+    if !decoded.literal_listed || best.edge != 0 || folds_to(&best.text, typed) {
+        return false;
+    }
+    if best.edits > 0 || best.spaces > 0 {
+        return true;
+    }
+    let taps = (best.score - best.lexical) - (decoded.literal - decoded.literal_lexical);
+    taps < -KNOWN_TAP_EVIDENCE
+}
+
+/// The verdict the keyboard asks for: the fitted gate ([`Gate`]) at
+/// `confidence` for a buffer no list holds, when `confidence` is above 0,
+/// and the fixed bars ([`verdict_with`]) otherwise.
+///
+/// A listed word is always judged at the fixed bars. The gate was fitted on
+/// English taps against one English list, and what it learned about a listed
+/// word (a rare spelling one slip from a common one is probably the common
+/// one) does not carry: on other lists and other languages it rewrote
+/// everyday words typed right, French `a` to `à` after `il` among them.
+/// Holding new words back is where it earned its place, and it keeps that.
+pub fn decide(
+    decoded: &Decoded,
+    typed: &str,
+    confidence: f64,
+    margin: f64,
+    known_margin: f64,
+    accent_margin: f64,
+) -> Verdict {
+    if confidence > 0.0 && !decoded.literal_listed {
+        Gate::verdict(decoded, typed, confidence)
+    } else {
+        verdict_with(decoded, typed, margin, known_margin, accent_margin)
     }
 }
 
@@ -1299,6 +1388,7 @@ impl Gate {
     /// slider's `confidence` times [`GATE_CONFIDENCE_SCALE`], offers it at the
     /// offer threshold of the same.
     pub fn verdict(decoded: &Decoded, typed: &str, confidence: f64) -> Verdict {
+        let slider = confidence;
         let modelled = Gate::features(decoded, typed).is_some_and(|(_, f)| f[7] > 0.5);
         let confidence = confidence * if modelled { GATE_CONFIDENCE_SCALE } else { GATE_PLAIN_CONFIDENCE_SCALE };
         let Some((i, f)) = Gate::features(decoded, typed) else {
@@ -1308,7 +1398,7 @@ impl Gate {
         let p = Gate::probability(&f);
         let text = decoded.readings[i].text.clone();
         let lead = f[0];
-        if p >= crate::confidence::apply_threshold(confidence) {
+        if p >= crate::confidence::apply_threshold(confidence) || Gate::plain_slip(decoded, typed, lead, slider) {
             Verdict { apply: Some(text), offer: None, lead }
         } else if p >= crate::confidence::offer_threshold(confidence) {
             Verdict { apply: None, offer: Some(text), lead }
@@ -1317,6 +1407,50 @@ impl Gate {
         }
     }
 }
+
+impl Gate {
+    /// Whether the best reading is one plain slip of a listed word, far
+    /// enough ahead to apply whatever the fitted probability says: a word no
+    /// list holds, read as one letter left out, added, swapped or hit next
+    /// door (`proerly` → *properly*, `correctes` → *corrected*), leading the
+    /// letters as typed by [`PLAIN_SLIP_LEAD`] nats at the default slider
+    /// (scaled with it as the fixed bars are) and the next reading by
+    /// [`PLAIN_SLIP_GAP`].
+    ///
+    /// The gate was fitted with a large share of the list held out as new
+    /// words, so it learned that an unlisted spelling one edit from a listed
+    /// word is about as often a word of its own as a typo, and held back
+    /// even everyday typos: on one-edit typos of listed words typed with a
+    /// 0.27-key scatter it applied 30% of the fixes. This rule took that to
+    /// 45%, more than dropping the slider to ×2 did (37%), for fewer new
+    /// words rewritten than that drop (975 against 949 of 1,856 held-out
+    /// words, where the gate alone rewrote 846; the held-out words there are
+    /// mostly inflections of listed words, which the AOSP list holds on the
+    /// phone).
+    pub fn plain_slip(decoded: &Decoded, typed: &str, lead: f64, slider: f64) -> bool {
+        if decoded.literal_listed || slider <= 1.0 {
+            return false;
+        }
+        let typed = letters_of(typed);
+        let Some(best) = decoded.readings.first().filter(|r| r.text != typed) else {
+            return false;
+        };
+        if best.spaces != 0 || best.edge != 0 || best.edits + best.slips > 1 {
+            return false;
+        }
+        let gap = decoded.readings.iter().skip(1).find(|r| r.text != typed).map_or(GATE_GAP_CAP, |r| best.score - r.score);
+        let scale = slider.ln() / 4f64.ln();
+        lead >= PLAIN_SLIP_LEAD * scale && gap >= PLAIN_SLIP_GAP
+    }
+}
+
+/// How far a plain one-edit reading must lead the letters as typed at the
+/// default slider ([`Gate::plain_slip`]). Swept 2.5..5 on one-edit typos of
+/// listed words against held-out words typed right: 3.5 kept the wrong fixes
+/// near the gate's own (231 against 188 of 2,310) for 335 more right ones.
+pub const PLAIN_SLIP_LEAD: f64 = 3.5;
+/// How far it must lead the reading behind it: a near tie is a guess.
+pub const PLAIN_SLIP_GAP: f64 = 1.0;
 
 /// One hidden layer of tanh on standardised features, a logistic out.
 fn net<const N: usize>(
@@ -1809,6 +1943,33 @@ mod tests {
         Geometry { keys, space: Some((4.5, 4.5, 2.5, 0.75)) }
     }
 
+    #[test]
+    fn ranks_count_as_the_sorted_frequencies_did() {
+        let mut trie = crate::user_lexicon::UserTrie::new();
+        let mut seed = 3u64;
+        let mut all = Vec::new();
+        for i in 0..3000 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let f = [((seed >> 33) % 40) as i32, ((seed >> 33) % 100_000) as i32, -3, 0, i32::MAX][i % 5];
+            let word: String = format!("w{i}");
+            trie.insert(&word, f);
+            // A trie holds the larger of 0 and what it was given.
+            all.push(f.max(0));
+        }
+        all.sort_unstable();
+        let ranks = Ranks::of(&trie);
+        assert_eq!(all.len(), ranks.size());
+        let mut probes: Vec<i32> = all.iter().flat_map(|&f| [f.saturating_sub(1), f, f.saturating_add(1)]).collect();
+        probes.extend([i32::MIN, i32::MAX, 0, -1]);
+        for f in probes {
+            let old = all.len() - all.partition_point(|&x| x <= f) + 1;
+            assert_eq!(old, ranks.rank(f), "{f}");
+            assert_eq!(zipf(old, all.len()), ranks.prior(f));
+        }
+        let empty = Ranks::default();
+        assert_eq!((0, 1), (empty.size(), empty.rank(5)));
+    }
+
     fn tap(g: &Geometry, ch: char, dx: f32, dy: f32) -> Tap {
         if ch == ' ' {
             return Tap { typed: ' ' as u16, at: Some((4.5 + dx, 4.5 + dy)) };
@@ -2060,6 +2221,35 @@ mod tests {
         // Nothing after it yet, or nothing the taps could have been: left be.
         assert_eq!(run(&[], "on"), Recheck::default());
         assert_eq!(run(&["london"], "of").apply, None);
+    }
+
+    #[test]
+    fn a_real_word_slip_is_revised_once_the_next_words_land() {
+        // "it us a good day": `us` is a word, so nothing corrects it as it
+        // is typed; the words after it are what prove it should be `is`.
+        let g = qwerty();
+        let l = WordList::of(&[("it", 950), ("is", 960), ("us", 700), ("a", 990), ("good", 800), ("day", 700)]);
+        let rank = |f: i32| zipf(((1000 - f.min(1000)) / 50 + 1) as usize, 6);
+        let src = [Source { walker: l.dict(), prior: &rank }];
+        let bigram = |a: &str, b: &str| match (a, b) {
+            ("it", "is") | ("is", "a") => 5000,
+            ("a", "good") | ("good", "day") => 3000,
+            _ => 0,
+        };
+        let trigram = |_: &str, _: &str, _: &str| 0;
+        let ctx = Pairs { bigram: &bigram, trigram: &trigram, alpha: 1.0, tri: 0.0, cap: 9.0 };
+        // The u tapped toward the i, the s dead centre.
+        let taps = [tap(&g, 'u', 0.3, 0.0), tap(&g, 's', 0.0, 0.0)];
+        let p = Params::default();
+        let none = |_: u16, _: u16| false;
+        let run = |before: &[&str], after: &[&str]| {
+            recheck(&taps, &g, &src, &ctx, before, "us", after, &p, &none, None, RECHECK_MARGIN, RECHECK_KNOWN_MARGIN)
+        };
+        assert_eq!(run(&["it"], &["a", "good"]).apply.as_deref(), Some("is"));
+        // Before anything follows it, a listed word stays as typed.
+        assert_eq!(run(&["it"], &[]).apply, None);
+        // "tell us about it": the words around it agree with `us`.
+        assert_eq!(run(&["tell"], &["about"]).apply, None);
     }
 
     #[test]

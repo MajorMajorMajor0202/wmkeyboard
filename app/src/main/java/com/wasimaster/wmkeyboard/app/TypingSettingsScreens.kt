@@ -1,5 +1,6 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import com.wasimaster.wmkeyboard.core.settings.SpaceSwipeDistanceRange
 import com.wasimaster.wmkeyboard.core.settings.FlickReachRange
 import com.wasimaster.wmkeyboard.core.settings.LM_STRENGTH_MAX
 import com.wasimaster.wmkeyboard.core.settings.MAX_STOP_AFTER_DECLINES
+import com.wasimaster.wmkeyboard.core.settings.MAX_TYPO_PERCENT
 import com.wasimaster.wmkeyboard.core.settings.NextWordAmount
 import com.wasimaster.wmkeyboard.core.settings.NextWordSuggestions
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
@@ -41,6 +43,8 @@ import com.wasimaster.wmkeyboard.core.tools.DefaultLeader
 import com.wasimaster.wmkeyboard.core.tools.DefaultToolLetters
 import com.wasimaster.wmkeyboard.core.tools.KeyChord
 import com.wasimaster.wmkeyboard.core.tools.LeaderTrigger
+import com.wasimaster.wmkeyboard.core.tools.NoteLineExtra
+import com.wasimaster.wmkeyboard.core.tools.NoteLineJoin
 import com.wasimaster.wmkeyboard.core.tools.ReservedChords
 import com.wasimaster.wmkeyboard.core.tools.ReservedLetters
 import com.wasimaster.wmkeyboard.core.tools.TapModifier
@@ -69,14 +73,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.otp.NotificationOtpCapture
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.dictionaries.PunctuationModelCatalog
 import com.wasimaster.wmkeyboard.core.dictionaries.PunctuationModelDownloadManager
+import com.wasimaster.wmkeyboard.core.localllm.NextWordModel
+import com.wasimaster.wmkeyboard.core.modules.FeatureModules
+import com.wasimaster.wmkeyboard.core.modules.ModuleState
 import com.wasimaster.wmkeyboard.core.dictionaries.PunctuationModelVariant
 import com.wasimaster.wmkeyboard.core.settings.usableTools
 import com.wasimaster.wmkeyboard.core.tools.SmartSuggest
@@ -104,6 +113,7 @@ import com.wasimaster.wmkeyboard.core.settings.GlideLoopExtentRange
 import com.wasimaster.wmkeyboard.core.settings.GlideLoopRadiusRange
 import com.wasimaster.wmkeyboard.core.settings.GlideLoopStrengthRange
 import com.wasimaster.wmkeyboard.core.settings.GlidePauseStrengthRange
+import com.wasimaster.wmkeyboard.core.settings.GlideSentenceWeightRange
 import com.wasimaster.wmkeyboard.core.settings.GlideWiggleExtentRange
 import com.wasimaster.wmkeyboard.core.settings.GlideKeptStrokesRange
 import com.wasimaster.wmkeyboard.core.settings.GlideShapesPerWordRange
@@ -114,8 +124,10 @@ import com.wasimaster.wmkeyboard.core.settings.GlideCommitColor
 import com.wasimaster.wmkeyboard.core.settings.GlideCommitColorScope
 import com.wasimaster.wmkeyboard.core.settings.GlideLookAhead
 import com.wasimaster.wmkeyboard.core.settings.GlideDrawnLetters
+import com.wasimaster.wmkeyboard.core.settings.GlidePauseLetters
 import com.wasimaster.wmkeyboard.core.settings.GlidePreviewSteadiness
 import com.wasimaster.wmkeyboard.core.settings.GlideSandbox
+import com.wasimaster.wmkeyboard.core.settings.GlideTrailColor
 import com.wasimaster.wmkeyboard.core.settings.GlideVocabulary
 import com.wasimaster.wmkeyboard.core.settings.OctopusDuringGlide
 import com.wasimaster.wmkeyboard.core.settings.OctopusFlickSensitivity
@@ -134,10 +146,12 @@ import com.wasimaster.wmkeyboard.core.settings.NumberGrouping
 import com.wasimaster.wmkeyboard.core.settings.RankControl
 import com.wasimaster.wmkeyboard.core.settings.RecentWordPlacement
 import com.wasimaster.wmkeyboard.core.settings.RetypeButtonPlace
+import com.wasimaster.wmkeyboard.core.settings.RetypeTarget
 import com.wasimaster.wmkeyboard.core.settings.stripHidden
 import com.wasimaster.wmkeyboard.core.settings.SuggestionOverflow
 import com.wasimaster.wmkeyboard.core.settings.SpaceSwipeAction
 import com.wasimaster.wmkeyboard.core.settings.SpaceSwipeUp
+import com.wasimaster.wmkeyboard.core.layout.PhysicalLayouts
 import com.wasimaster.wmkeyboard.core.layout.SpaceSwipeSlot
 import com.wasimaster.wmkeyboard.core.layout.bindingOf
 import com.wasimaster.wmkeyboard.core.layout.secondaryLayouts
@@ -151,6 +165,7 @@ import kotlinx.coroutines.launch
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Block
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FiberManualRecord
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.KeyboardTab
+import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.Undo
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /** One spacebar-swipe slot (quick or hold+swipe): nothing, language, cursor, … or another action. */
@@ -288,6 +303,15 @@ internal fun TypingSettings(
                 default = SettingsDefaults.layoutBehavior.shiftEnterNewline,
             ) { scope.launch { repository.setShiftEnterNewline(it) } }
         }
+        item {
+            ToggleSetting(
+                R.string.typing_enter_hold_newline_title,
+                stringResource(R.string.typing_enter_hold_newline_subtitle),
+                settings.watch { it.layoutBehavior.enterHoldNewline },
+                info = stringResource(R.string.typing_enter_hold_newline_info),
+                default = SettingsDefaults.layoutBehavior.enterHoldNewline,
+            ) { scope.launch { repository.setEnterHoldNewline(it) } }
+        }
     }
 
     SettingsGroup(stringResource(R.string.typing_group_volume_title), level = SettingLevel.ADVANCED) {
@@ -325,8 +349,9 @@ internal fun TypingCorrectionsSettings(
     val autocorrectOn = settings.watch { it.correction.enabled }
     val undoChipOn = settings.watch { it.suggestionStrip.undoCorrectionChip }
     val detectionOn = settings.watch { it.suggestionStrip.languageDetection }
-    val numberRowOn = settings.watch { it.numberRow }
     val neuralOn = settings.watch { it.suggestionStrip.neuralContext }
+    val largeNextWordsOn = settings.watch { it.suggestionStrip.largeNextWords }
+    val llamaModule by FeatureModules.llama.state.collectAsState()
     SettingsGroup(stringResource(R.string.typing_group_corrections_title)) {
         item {
             ToggleSetting(
@@ -337,7 +362,9 @@ internal fun TypingCorrectionsSettings(
                 default = SettingsDefaults.correction.enabled,
             ) { scope.launch { repository.setAutocorrect(it) } }
         }
-        if (autocorrectOn) {
+        // Rows that wait on the switch rather than vanish behind it, so Show
+        // switched-off settings can grey them in with autocorrect off (#1112).
+        dependsOn(autocorrectOn) {
             item(level = SettingLevel.ADVANCED) {
                 val valueFormat = stringResource(R.string.typing_value_multiplier_prefix)
                 SliderSetting(
@@ -349,6 +376,24 @@ internal fun TypingCorrectionsSettings(
                     info = stringResource(R.string.typing_autocorrect_confidence_info),
                     default = SettingsDefaults.correction.confidence,
                 ) { scope.launch { repository.setAutocorrectConfidence(it) } }
+            }
+            item {
+                ToggleSetting(
+                    R.string.typing_space_takes_top_title,
+                    stringResource(R.string.typing_space_takes_top_subtitle),
+                    settings.watch { it.correction.spaceTakesTop },
+                    info = stringResource(R.string.typing_space_takes_top_info),
+                    default = SettingsDefaults.correction.spaceTakesTop,
+                ) { scope.launch { repository.setAutocorrectSpaceTakesTop(it) } }
+            }
+            item {
+                ToggleSetting(
+                    R.string.typing_spacebar_preview_title,
+                    stringResource(R.string.typing_spacebar_preview_subtitle),
+                    settings.watch { it.correction.spacebarPreview },
+                    info = stringResource(R.string.typing_spacebar_preview_info),
+                    default = SettingsDefaults.correction.spacebarPreview,
+                ) { scope.launch { repository.setSpacebarPreview(it) } }
             }
             item(level = SettingLevel.ADVANCED) {
                 ToggleSetting(
@@ -440,6 +485,29 @@ internal fun TypingCorrectionsSettings(
             }
             item(level = SettingLevel.ADVANCED) {
                 ToggleSetting(
+                    R.string.typing_two_letter_words_title,
+                    stringResource(R.string.typing_two_letter_words_subtitle),
+                    settings.watch { it.correction.twoLetterWords },
+                    info = stringResource(R.string.typing_two_letter_words_info),
+                    default = SettingsDefaults.correction.twoLetterWords,
+                ) { scope.launch { repository.setAutocorrectTwoLetterWords(it) } }
+            }
+            item(level = SettingLevel.ADVANCED) {
+                val auto = stringResource(R.string.typing_typo_percent_auto)
+                val percentFormat = stringResource(R.string.typing_value_percent)
+                SliderSetting(
+                    R.string.typing_typo_percent_title,
+                    subtitle = stringResource(R.string.typing_typo_percent_subtitle),
+                    value = settings.watch { it.correction.typoPercent }.toFloat(),
+                    range = 0f..MAX_TYPO_PERCENT.toFloat(),
+                    steps = MAX_TYPO_PERCENT / 5 - 1,
+                    display = { if (it.toInt() <= 0) auto else percentFormat.format(it.toInt()) },
+                    info = stringResource(R.string.typing_typo_percent_info),
+                    default = SettingsDefaults.correction.typoPercent.toFloat(),
+                ) { scope.launch { repository.setAutocorrectTypoPercent(it.toInt()) } }
+            }
+            item(level = SettingLevel.ADVANCED) {
+                ToggleSetting(
                     R.string.typing_learned_gate_title,
                     stringResource(R.string.typing_learned_gate_subtitle),
                     settings.watch { it.correction.learnedGate },
@@ -494,6 +562,15 @@ internal fun TypingCorrectionsSettings(
             }
             item(level = SettingLevel.ADVANCED) {
                 ToggleSetting(
+                    R.string.typing_autocorrect_in_address_fields_title,
+                    stringResource(R.string.typing_autocorrect_in_address_fields_subtitle),
+                    settings.watch { it.correction.inAddressFields },
+                    info = stringResource(R.string.typing_autocorrect_in_address_fields_info),
+                    default = SettingsDefaults.correction.inAddressFields,
+                ) { scope.launch { repository.setAutocorrectInAddressFields(it) } }
+            }
+            item(level = SettingLevel.ADVANCED) {
+                ToggleSetting(
                     R.string.typing_autocorrect_splits_title,
                     stringResource(R.string.typing_autocorrect_splits_subtitle),
                     settings.watch { it.suggestionStrip.autocorrectSplits },
@@ -505,6 +582,17 @@ internal fun TypingCorrectionsSettings(
         // Not autocorrect's own: learning from fixes made by hand, the strip's
         // spelling, filtering and ranking, and language detection all work
         // with autocorrect off, so they stay on the page with it off (#1112).
+        // The strip's two-word splits have their own switch apart from
+        // "Add missing spaces" (#413).
+        item(level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.typing_strip_splits_title,
+                stringResource(R.string.typing_strip_splits_subtitle),
+                settings.watch { it.suggestionStrip.stripSplits },
+                info = stringResource(R.string.typing_strip_splits_info),
+                default = SettingsDefaults.suggestionStrip.stripSplits,
+            ) { scope.launch { repository.setStripSplits(it) } }
+        }
         item(level = SettingLevel.STANDARD) {
             ToggleSetting(
                 R.string.typing_undo_delete_chip_title,
@@ -523,7 +611,10 @@ internal fun TypingCorrectionsSettings(
                 default = SettingsDefaults.suggestionStrip.learnFromCorrections,
             ) { scope.launch { repository.setLearnFromCorrections(it) } }
         }
-        item(level = SettingLevel.STANDARD) {
+        // At every level (#620): the list of what was learned is where a
+        // correction the keyboard keeps making is undone, and search sends
+        // people here for it whatever level they are on.
+        item {
             NavRow(
                 R.string.typing_learned_corrections_title,
                 stringResource(R.string.typing_learned_corrections_subtitle),
@@ -596,6 +687,7 @@ internal fun TypingCorrectionsSettings(
                 stringResource(R.string.typing_shortcuts_converting_subtitle),
                 settings.watch { it.suggestionStrip.shortcutsWhileConverting },
                 default = SettingsDefaults.suggestionStrip.shortcutsWhileConverting,
+                info = stringResource(R.string.typing_shortcuts_converting_info),
             ) { scope.launch { repository.setShortcutsWhileConverting(it) } }
         }
         item {
@@ -604,6 +696,7 @@ internal fun TypingCorrectionsSettings(
                 stringResource(R.string.typing_chips_at_end_subtitle),
                 settings.watch { it.suggestionStrip.chipsAtEnd },
                 default = SettingsDefaults.suggestionStrip.chipsAtEnd,
+                info = stringResource(R.string.typing_chips_at_end_info),
             ) { scope.launch { repository.setStripChipsAtEnd(it) } }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -614,6 +707,23 @@ internal fun TypingCorrectionsSettings(
                 info = stringResource(R.string.typing_phrase_completion_info),
                 default = SettingsDefaults.suggestionStrip.phraseCompletion,
             ) { scope.launch { repository.setPhraseCompletion(it) } }
+        }
+        // Experimental, and left out of a build without on-device AI
+        // (NextWordModel.offered).
+        item(visible = NextWordModel.offered, level = SettingLevel.ADVANCED) {
+            LargeNextWordsToggle(repository, settings)
+        }
+        item(visible = NextWordModel.offered && largeNextWordsOn && llamaModule != ModuleState.Installed, level = SettingLevel.ADVANCED) {
+            LargeNextWordsLibraryRow(llamaModule, settings)
+        }
+        item(visible = NextWordModel.offered && largeNextWordsOn, level = SettingLevel.ADVANCED) {
+            LargeNextWordsChoice(repository, settings)
+        }
+        item(visible = NextWordModel.offered && largeNextWordsOn, level = SettingLevel.ADVANCED) {
+            LargeNextWordsModelRow(settings)
+        }
+        item(visible = NextWordModel.offered && largeNextWordsOn, level = SettingLevel.ADVANCED) {
+            LargeNextWordsImport()
         }
         item(level = SettingLevel.STANDARD) {
             ToggleSetting(
@@ -652,7 +762,9 @@ internal fun TypingCorrectionsSettings(
                 default = SettingsDefaults.suggestionStrip.languageDetectionByApp,
             ) { scope.launch { repository.setLanguageDetectionByApp(it) } }
         }
-        item(visible = numberRowOn, level = SettingLevel.ADVANCED) {
+        // Whatever the number row's own setting says: the digits may be in a
+        // row of the user's own (#970).
+        item(level = SettingLevel.ADVANCED) {
             ToggleSetting(
                 R.string.typing_number_row_corrections_title,
                 stringResource(R.string.typing_number_row_corrections_subtitle),
@@ -721,6 +833,15 @@ internal fun TypingCorrectionsSettings(
                 default = SettingsDefaults.autoText.apostrophe,
             ) { scope.launch { repository.setAutoApostrophe(it) } }
         }
+        item(level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.typing_curly_apostrophe_title,
+                stringResource(R.string.typing_curly_apostrophe_subtitle),
+                settings.watch { it.autoText.curlyApostrophe },
+                info = stringResource(R.string.typing_curly_apostrophe_info),
+                default = SettingsDefaults.autoText.curlyApostrophe,
+            ) { scope.launch { repository.setCurlyApostrophe(it) } }
+        }
     }
     // The other half of what this page used to hold: capitals, the double
     // space, brackets and lists. A page of its own now, reached from here and
@@ -750,12 +871,22 @@ internal fun TypingWritingSettings(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     // What decides which rows the groups hold; each row reads its own value.
-    val doubleSpaceOn = settings.watch { it.autoText.doubleSpacePeriod || it.autoText.doubleSpaceTab }
+    val doubleSpaceOn = settings.watch {
+        it.autoText.doubleSpacePeriod || it.autoText.doubleSpaceTab || it.autoText.doubleSpaceUndo
+    }
+    // Undo on a double space is the choice that most needs the speed row: two
+    // spaces typed on purpose must stay slower than it (#1414).
+    val doubleSpaceUndoOn = settings.watch { it.autoText.doubleSpaceUndo }
     val autoSpaceOn = settings.watch { it.autoText.spaceAfterPunctuation }
     val hugOn = settings.watch { it.autoText.hugPunctuation }
+    val closeBracketsOn = settings.watch { it.textEditing.autoCloseBrackets }
     val smartPunctuationOn = settings.watch { it.autoText.smartPunctuation }
     val recaseOn = settings.watch { it.textEditing.recapitalizeSelectionWithShift }
     val capitalizeOn = settings.watch { it.autoText.capitalize }
+    val capitalizeWordsOn = settings.watch { it.autoText.capitalizeWords }
+    val wordPartsOn = settings.watch { it.autoText.capitalizeWordParts }
+    val spaceAfterPickOn = settings.watch { it.suggestionStrip.autoSpaceAfterSuggestion }
+    val spaceAfterGlideOn = settings.watch { it.gesture.autoSpaceAfterGlide }
     SettingsGroup(stringResource(R.string.typing_group_capitals_title)) {
         item {
             ToggleSetting(
@@ -774,6 +905,47 @@ internal fun TypingWritingSettings(
                 info = stringResource(R.string.typing_auto_capitalize_words_info),
                 default = SettingsDefaults.autoText.capitalizeWords,
             ) { scope.launch { repository.setAutoCapitalizeWords(it) } }
+        }
+        item(visible = capitalizeOn && capitalizeWordsOn, level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.typing_auto_capitalize_word_parts_title,
+                stringResource(R.string.typing_auto_capitalize_word_parts_subtitle),
+                settings.watch { it.autoText.capitalizeWordParts },
+                info = stringResource(R.string.typing_auto_capitalize_word_parts_info),
+                default = SettingsDefaults.autoText.capitalizeWordParts,
+            ) { scope.launch { repository.setAutoCapitalizeWordParts(it) } }
+        }
+        // Which marks open a part (#1621), digits included for 4K.
+        item(
+            visible = capitalizeOn && capitalizeWordsOn && wordPartsOn,
+            level = SettingLevel.ADVANCED,
+        ) {
+            TextFieldSetting(
+                label = stringResource(R.string.typing_auto_capitalize_part_marks_title),
+                value = settings.watch { it.autoText.capitalizeAfterMarks },
+                hint = stringResource(R.string.typing_auto_capitalize_part_marks_hint),
+                default = SettingsDefaults.autoText.capitalizeAfterMarks,
+            ) { repository.setCapitalizeAfterMarks(it) }
+        }
+        // Capitals where the app never asked for any (#1341).
+        item(visible = capitalizeOn, level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.typing_auto_capitalize_any_field_title,
+                stringResource(R.string.typing_auto_capitalize_any_field_subtitle),
+                settings.watch { it.autoText.capitalizeAnyField },
+                info = stringResource(R.string.typing_auto_capitalize_any_field_info),
+                default = SettingsDefaults.autoText.capitalizeAnyField,
+            ) { scope.launch { repository.setAutoCapitalizeAnyField(it) } }
+        }
+        // A message sent starts the next one without the lock (#1819), or with it (#1687).
+        item(level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.typing_caps_lock_after_send_title,
+                stringResource(R.string.typing_caps_lock_after_send_subtitle),
+                settings.watch { it.autoText.capsLockAfterSend },
+                info = stringResource(R.string.typing_caps_lock_after_send_info),
+                default = SettingsDefaults.autoText.capsLockAfterSend,
+            ) { scope.launch { repository.setCapsLockAfterSend(it) } }
         }
         item(level = SettingLevel.STANDARD) {
             ToggleSetting(
@@ -802,11 +974,34 @@ internal fun TypingWritingSettings(
                 default = SettingsDefaults.textEditing.shiftRecasesWordAroundCaret,
             ) { scope.launch { repository.setShiftRecasesWordAroundCaret(it) } }
         }
+        // The word just ended with a space, SwiftKey's way (Mail M4).
+        item(visible = recaseOn, level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.typing_shift_recase_space_title,
+                stringResource(R.string.typing_shift_recase_space_subtitle),
+                settings.watch { it.textEditing.shiftRecasesWordBeforeSpace },
+                info = stringResource(R.string.typing_shift_recase_space_info),
+                default = SettingsDefaults.textEditing.shiftRecasesWordBeforeSpace,
+            ) { scope.launch { repository.setShiftRecasesWordBeforeSpace(it) } }
+        }
+        // The cycle's order, for whoever reaches for Title Case most (#1555).
+        item(visible = recaseOn, level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.typing_shift_recase_title_first_title,
+                stringResource(R.string.typing_shift_recase_title_first_subtitle),
+                settings.watch { it.textEditing.recaseTitleFirst },
+                info = stringResource(R.string.typing_shift_recase_title_first_info),
+                default = SettingsDefaults.textEditing.recaseTitleFirst,
+            ) { scope.launch { repository.setRecaseTitleFirst(it) } }
+        }
     }
+    // Apps whose own capitals are overruled (#1341).
+    if (capitalizeOn) CapitalsAppsGroup(repository, settings)
     SettingsGroup(stringResource(R.string.typing_group_punctuation_title)) {
         item {
             val doubleSpace = settings.watch {
                 when {
+                    it.autoText.doubleSpaceUndo -> DoubleSpaceAction.UNDO
                     it.autoText.doubleSpaceTab -> DoubleSpaceAction.TAB
                     it.autoText.doubleSpacePeriod -> DoubleSpaceAction.PERIOD
                     else -> DoubleSpaceAction.NONE
@@ -824,16 +1019,20 @@ internal fun TypingWritingSettings(
                 scope.launch {
                     repository.setDoubleSpacePeriod(action == DoubleSpaceAction.PERIOD)
                     repository.setDoubleSpaceTab(action == DoubleSpaceAction.TAB)
+                    repository.setDoubleSpaceUndo(action == DoubleSpaceAction.UNDO)
                 }
             }
         }
-        item(visible = doubleSpaceOn, level = SettingLevel.ADVANCED) {
+        item(
+            visible = doubleSpaceOn,
+            level = if (doubleSpaceUndoOn) SettingLevel.BASIC else SettingLevel.ADVANCED,
+        ) {
             SliderSetting(
                 R.string.typing_double_space_window_title,
                 subtitle = stringResource(R.string.typing_double_space_window_subtitle),
                 value = settings.watch { it.textEditing.doubleSpaceWindowMs }.toFloat(),
-                range = 200f..800f,
-                display = { context.getString(R.string.keypress_value_ms, it.toInt()) },
+                range = 50f..800f,
+                display = { context.safeString(R.string.keypress_value_ms, it.toInt()) },
                 info = stringResource(R.string.typing_double_space_window_info),
                 default = SettingsDefaults.textEditing.doubleSpaceWindowMs.toFloat(),
             ) { scope.launch { repository.setDoubleSpaceWindowMs(it.toInt()) } }
@@ -863,6 +1062,15 @@ internal fun TypingWritingSettings(
                 default = SettingsDefaults.autoText.mixedScriptAutoSpace,
             ) { scope.launch { repository.setMixedScriptAutoSpace(it) } }
         }
+        item(visible = autoSpaceOn, level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.typing_dot_endings_title,
+                stringResource(R.string.typing_dot_endings_subtitle),
+                settings.watch { it.autoText.joinDotEndings },
+                info = stringResource(R.string.typing_dot_endings_info),
+                default = SettingsDefaults.autoText.joinDotEndings,
+            ) { scope.launch { repository.setJoinDotEndings(it) } }
+        }
         item(level = SettingLevel.ADVANCED) {
             ToggleSetting(
                 R.string.typing_hug_punctuation_title,
@@ -888,6 +1096,15 @@ internal fun TypingWritingSettings(
                 info = stringResource(R.string.typing_language_punctuation_spacing_info),
                 default = SettingsDefaults.autoText.languagePunctuationSpacing,
             ) { scope.launch { repository.setLanguagePunctuationSpacing(it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.typing_space_mixed_scripts_title,
+                stringResource(R.string.typing_space_mixed_scripts_subtitle),
+                settings.watch { it.autoText.spaceMixedScripts },
+                info = stringResource(R.string.typing_space_mixed_scripts_info),
+                default = SettingsDefaults.autoText.spaceMixedScripts,
+            ) { scope.launch { repository.setSpaceMixedScripts(it) } }
         }
         item(level = SettingLevel.STANDARD) {
             // The model's download state in the subtitle, so a key that still
@@ -916,7 +1133,7 @@ internal fun TypingWritingSettings(
                 if (it) PunctuationModelDownloadManager.start(filesDir)
             }
         }
-        item(visible = smartPunctuationOn && PunctuationModelCatalog.variants.size > 1, level = SettingLevel.STANDARD) {
+        item(visible = smartPunctuationOn && PunctuationModelCatalog.variants.size > 1, level = SettingLevel.STANDARD, waitsOnSetting = PunctuationModelCatalog.variants.size > 1) {
             // Which size to fetch; the choice is the marker the download
             // manager keeps, not a setting, the way the context model's is.
             val filesDir = context.filesDir
@@ -946,6 +1163,15 @@ internal fun TypingWritingSettings(
                 default = SettingsDefaults.autoText.smartPunctuationComma,
             ) { scope.launch { repository.setSmartPunctuationComma(it) } }
         }
+        // Question words of the user's own (#1858).
+        item(visible = smartPunctuationOn, level = SettingLevel.ADVANCED) {
+            TextFieldSetting(
+                label = stringResource(R.string.typing_smart_punctuation_question_words_title),
+                value = settings.watch { it.autoText.smartPunctuationQuestionWords },
+                hint = stringResource(R.string.typing_smart_punctuation_question_words_hint),
+                default = SettingsDefaults.autoText.smartPunctuationQuestionWords,
+            ) { repository.setSmartPunctuationQuestionWords(it) }
+        }
         item(level = SettingLevel.STANDARD) {
             // Bangla's own switch is off out of the box (#813), so with this
             // row on a Bangla pick still got no space and the row did not say
@@ -970,6 +1196,16 @@ internal fun TypingWritingSettings(
                 default = SettingsDefaults.suggestionStrip.autoSpaceAfterSuggestion,
             ) { scope.launch { repository.setAutoSpaceAfterSuggestion(it) } }
         }
+        // The address bar's space waits for the next key (#679).
+        item(visible = spaceAfterPickOn, level = SettingLevel.ADVANCED) { AddressBarSpaceRow(repository, settings, scope) }
+        // A full stop joins the address bar's words into an address (#679).
+        item(level = SettingLevel.ADVANCED) { AddressBarDotJoinsRow(repository, settings, scope) }
+        // Every word's space waits for the next key (#1682).
+        item(visible = spaceAfterPickOn || spaceAfterGlideOn || autoSpaceOn, level = SettingLevel.ADVANCED) {
+            NextKeySpaceRow(repository, settings, scope)
+        }
+        // A paste against the word before it gets a space (#1682).
+        item(level = SettingLevel.ADVANCED) { PasteSpaceRow(repository, settings, scope) }
     }
     SettingsGroup(stringResource(R.string.typing_group_brackets_title)) {
         item(level = SettingLevel.ADVANCED) {
@@ -990,12 +1226,22 @@ internal fun TypingWritingSettings(
                 default = SettingsDefaults.textEditing.autoCloseBrackets,
             ) { scope.launch { repository.setAutoCloseBrackets(it) } }
         }
+        // Pairs of the user's own, closed the same way (#1361).
+        item(visible = closeBracketsOn, level = SettingLevel.ADVANCED) {
+            TextFieldSetting(
+                label = stringResource(R.string.typing_auto_close_custom_pairs_title),
+                value = settings.watch { it.textEditing.autoCloseCustomPairs },
+                hint = stringResource(R.string.typing_auto_close_custom_pairs_hint),
+                default = SettingsDefaults.textEditing.autoCloseCustomPairs,
+            ) { repository.setAutoCloseCustomPairs(it) }
+        }
         item(level = SettingLevel.ADVANCED) {
             ToggleSetting(
                 R.string.typing_auto_close_quotes_title,
                 stringResource(R.string.typing_auto_close_quotes_subtitle),
                 settings.watch { it.textEditing.autoCloseQuotes },
                 default = SettingsDefaults.textEditing.autoCloseQuotes,
+                info = stringResource(R.string.typing_auto_close_quotes_info),
             ) { scope.launch { repository.setAutoCloseQuotes(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -1008,6 +1254,8 @@ internal fun TypingWritingSettings(
             ) { scope.launch { repository.setContinueLists(it) } }
         }
     }
+    // Apps that carry their lists on by themselves (#1738).
+    if (settings.watch { it.autoText.continueLists }) ContinueListsAppsGroup(repository, settings)
     SettingsGroup(stringResource(R.string.typing_group_composing_title), level = SettingLevel.STANDARD) {
         item {
             ToggleSetting(
@@ -1069,7 +1317,7 @@ internal fun TypingSuggestionsSettings(
         }
         // The strip refresh returns before it reads any of this while
         // suggestions are off, so the chips never get built.
-        if (suggestionsOn) item {
+        item(visible = suggestionsOn) {
             ToggleSetting(
                 R.string.typing_punctuation_suggestions_title,
                 stringResource(R.string.typing_punctuation_suggestions_subtitle),
@@ -1080,7 +1328,7 @@ internal fun TypingSuggestionsSettings(
         }
         // Next-word suggestions: one switch over the empty strip, and how
         // eagerly it guesses (the engine's NextWordReach).
-        if (suggestionsOn) item {
+        item(visible = suggestionsOn) {
             ChoiceSetting(
                 R.string.typing_next_words_title,
                 subtitle = stringResource(R.string.typing_next_words_subtitle),
@@ -1168,6 +1416,7 @@ internal fun TypingSuggestionsSettings(
                 stringResource(R.string.typing_rtl_words_from_right_subtitle),
                 settings.watch { it.suggestionStrip.rtlWordsFromRight },
                 default = SettingsDefaults.suggestionStrip.rtlWordsFromRight,
+                info = stringResource(R.string.typing_rtl_words_from_right_info),
             ) { scope.launch { repository.setRtlWordsFromRight(it) } }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -1195,6 +1444,7 @@ internal fun TypingSuggestionsSettings(
                 stringResource(R.string.typing_suggestion_pages_emoji_subtitle),
                 settings.watch { it.suggestionStrip.pagesEmoji },
                 default = SettingsDefaults.suggestionStrip.pagesEmoji,
+                info = stringResource(R.string.typing_suggestion_pages_emoji_info),
             ) { scope.launch { repository.setSuggestionPagesEmoji(it) } }
         }
         item(visible = pagesGridOn, level = SettingLevel.ADVANCED) {
@@ -1203,6 +1453,7 @@ internal fun TypingSuggestionsSettings(
                 stringResource(R.string.typing_suggestion_pages_fancy_subtitle),
                 settings.watch { it.suggestionStrip.pagesFancy },
                 default = SettingsDefaults.suggestionStrip.pagesFancy,
+                info = stringResource(R.string.typing_suggestion_pages_fancy_info),
             ) { scope.launch { repository.setSuggestionPagesFancy(it) } }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -1221,6 +1472,7 @@ internal fun TypingSuggestionsSettings(
                 stringResource(R.string.typing_suggestion_expanded_grid_subtitle),
                 settings.watch { it.suggestionStrip.expandedGrid },
                 default = SettingsDefaults.suggestionStrip.expandedGrid,
+                info = stringResource(R.string.typing_suggestion_expanded_grid_info),
             ) { scope.launch { repository.setSuggestionsExpandedGrid(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -1289,7 +1541,7 @@ internal fun TypingSuggestionsSettings(
         }
         // A near miss is only ever offered from the autocorrect branch, so
         // with autocorrect off there is nothing to widen.
-        if (autocorrectOn) item {
+        item(visible = autocorrectOn) {
             ToggleSetting(
                 R.string.typing_offer_near_miss_title,
                 stringResource(R.string.typing_offer_near_miss_subtitle),
@@ -1329,12 +1581,15 @@ internal fun TypingSuggestionsSettings(
                 default = SettingsDefaults.suggestionSources.inAllFields,
             ) { scope.launch { repository.setShowSuggestionsInAllFields(it) } }
         }
-        if (suggestionsOn) item {
+        item(visible = suggestionsOn) {
+            val reason = stripAtRestReason(settings.watch { stripAtRestBlock(it.toolbarBehavior) })
             ToggleSetting(
                 R.string.typing_suggestions_first_title,
-                stringResource(R.string.typing_suggestions_first_subtitle),
+                reason?.text ?: stringResource(R.string.typing_suggestions_first_subtitle),
                 settings.watch { it.suggestionStrip.suggestionsFirst },
                 info = stringResource(R.string.typing_suggestions_first_info),
+                enabled = reason == null,
+                disabledReason = reason,
                 default = SettingsDefaults.suggestionStrip.suggestionsFirst,
             ) { scope.launch { repository.setSuggestionsFirst(it) } }
         }
@@ -1407,14 +1662,29 @@ internal fun TypingSuggestionsSettings(
                 }
             }
         }
-        item(visible = contactEmailsOn, level = SettingLevel.ADVANCED) {
+        // Its own switch, not a child of the one above (Telegram): addresses
+        // in email fields only is a choice of its own.
+        item(level = SettingLevel.STANDARD) {
+            val permissionContext = LocalContext.current
+            val emailPermission =
+                rememberDisclosedPermissionRequest(PermissionDisclosures.CONTACT_EMAILS) {
+                    scope.launch { repository.setContactEmailSuggestionsInEmailFields(true) }
+                }
             ToggleSetting(
                 R.string.typing_contact_emails_in_email_fields_title,
                 stringResource(R.string.typing_contact_emails_in_email_fields_subtitle),
                 settings.watch { it.suggestionSources.contactEmailsInEmailFields },
                 info = stringResource(R.string.typing_contact_emails_in_email_fields_info),
                 default = SettingsDefaults.suggestionSources.contactEmailsInEmailFields,
-            ) { scope.launch { repository.setContactEmailSuggestionsInEmailFields(it) } }
+            ) { enabled ->
+                when {
+                    !enabled -> scope.launch { repository.setContactEmailSuggestionsInEmailFields(false) }
+                    permissionContext.checkSelfPermission(Manifest.permission.READ_CONTACTS) ==
+                        PackageManager.PERMISSION_GRANTED ->
+                        scope.launch { repository.setContactEmailSuggestionsInEmailFields(true) }
+                    else -> emailPermission()
+                }
+            }
         }
         item(level = SettingLevel.STANDARD) {
             ToggleSetting(
@@ -1444,6 +1714,25 @@ internal fun TypingSuggestionsSettings(
                 default = SettingsDefaults.suggestionSources.appNames,
             ) { scope.launch { repository.setAppNameSuggestions(it) } }
         }
+        // #1453: the words of recent clips and of notes.
+        item(level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.typing_clipboard_words_title,
+                stringResource(R.string.typing_clipboard_words_subtitle),
+                settings.watch { it.suggestionSources.clipboardWords },
+                info = stringResource(R.string.typing_clipboard_words_info),
+                default = SettingsDefaults.suggestionSources.clipboardWords,
+            ) { scope.launch { repository.setClipboardWordSuggestions(it) } }
+        }
+        item(level = SettingLevel.STANDARD) {
+            ToggleSetting(
+                R.string.typing_notes_words_title,
+                stringResource(R.string.typing_notes_words_subtitle),
+                settings.watch { it.suggestionSources.notesWords },
+                info = stringResource(R.string.typing_notes_words_info),
+                default = SettingsDefaults.suggestionSources.notesWords,
+            ) { scope.launch { repository.setNotesWordSuggestions(it) } }
+        }
         item(level = SettingLevel.STANDARD) {
             ToggleSetting(
                 R.string.typing_inline_emoji_search_title,
@@ -1453,7 +1742,7 @@ internal fun TypingSuggestionsSettings(
                 default = SettingsDefaults.suggestionSources.inlineEmojiSearch,
             ) { scope.launch { repository.setInlineEmojiSearch(it) } }
         }
-        item(visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R, level = SettingLevel.STANDARD) {
+        item(visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.typing_inline_autofill_title,
                 stringResource(R.string.typing_inline_autofill_subtitle),
@@ -1462,7 +1751,7 @@ internal fun TypingSuggestionsSettings(
                 default = SettingsDefaults.suggestionSources.inlineAutofill,
             ) { scope.launch { repository.setInlineAutofill(it) } }
         }
-        item(visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P, level = SettingLevel.STANDARD) {
+        item(visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.typing_password_manager_chip_title,
                 stringResource(R.string.typing_password_manager_chip_subtitle),
@@ -1471,7 +1760,7 @@ internal fun TypingSuggestionsSettings(
                 default = SettingsDefaults.suggestionSources.passwordManagerChip,
             ) { scope.launch { repository.setPasswordManagerChip(it) } }
         }
-        item(visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P, level = SettingLevel.ADVANCED) {
+        item(visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.typing_password_manager_chip_wm_pass_title,
                 stringResource(R.string.typing_password_manager_chip_wm_pass_subtitle),
@@ -1480,7 +1769,7 @@ internal fun TypingSuggestionsSettings(
                 default = SettingsDefaults.suggestionSources.passwordManagerChipWmPassTool,
             ) { scope.launch { repository.setPasswordManagerChipWmPassTool(it) } }
         }
-        item(visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R, level = SettingLevel.STANDARD) {
+        item(visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R, level = SettingLevel.STANDARD, waitsOnSetting = false) {
             ToggleSetting(
                 R.string.typing_smart_replies_title,
                 stringResource(R.string.typing_smart_replies_subtitle),
@@ -1500,10 +1789,29 @@ internal fun TypingSuggestionsSettings(
         }
         item(level = SettingLevel.ADVANCED) {
             ToggleSetting(
+                R.string.typing_compound_parts_title,
+                stringResource(R.string.typing_compound_parts_subtitle),
+                settings.watch { it.suggestionSources.compoundParts },
+                info = stringResource(R.string.typing_compound_parts_info),
+                default = SettingsDefaults.suggestionSources.compoundParts,
+            ) { scope.launch { repository.setCompoundParts(it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.typing_in_addresses_title,
+                stringResource(R.string.typing_in_addresses_subtitle),
+                settings.watch { it.suggestionSources.inAddresses },
+                info = stringResource(R.string.typing_in_addresses_info),
+                default = SettingsDefaults.suggestionSources.inAddresses,
+            ) { scope.launch { repository.setSuggestInAddresses(it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            ToggleSetting(
                 R.string.typing_typed_word_first_title,
                 stringResource(R.string.typing_typed_word_first_subtitle),
                 settings.watch { it.suggestionStrip.typedWordFirst },
                 default = SettingsDefaults.suggestionStrip.typedWordFirst,
+                info = stringResource(R.string.typing_typed_word_first_info),
             ) { scope.launch { repository.setTypedWordFirst(it) } }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -1512,6 +1820,7 @@ internal fun TypingSuggestionsSettings(
                 stringResource(R.string.typing_rank_marks_subtitle),
                 settings.watch { it.suggestionStrip.rankMarks },
                 default = SettingsDefaults.suggestionStrip.rankMarks,
+                info = stringResource(R.string.typing_rank_marks_info),
             ) { scope.launch { repository.setSuggestionRankMarks(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -1529,7 +1838,8 @@ internal fun TypingSuggestionsSettings(
         item(level = SettingLevel.STANDARD) {
             val place = settings.watch { it.suggestionStrip.retypeButton }
             val recentOn = settings.watch { it.suggestionStrip.recentWordBar }
-            val recentInline = settings.watch { it.rows.recentWordPlacement == RecentWordPlacement.INLINE }
+            // At the start of the strip or stacked in it, the words have no row for the button.
+            val recentInline = settings.watch { it.rows.recentWordPlacement != RecentWordPlacement.OWN_ROW }
             val stripHidden = settings.watch { it.toolbarBehavior.stripHidden }
             val blockers = buildList {
                 if (place != RetypeButtonPlace.OFF && stripHidden) {
@@ -1680,6 +1990,8 @@ internal fun TypingSuggestionsSettings(
             ) { scope.launch { repository.setDeleteEditsImportedLists(it) } }
         }
     }
+    // What is learned from typing (#134), here beside the personal dictionary.
+    LearningGroup(repository, settings)
     // Where Synonyms looks (#321), in the order it asks: a provider is only
     // asked when those above it had nothing or were unreachable.
     ProvidersGroup(
@@ -1725,7 +2037,7 @@ internal fun TypingAutopilotSettings(
                     subtitle = stringResource(R.string.typing_autopilot_strength_subtitle),
                     value = settings.watch { it.layoutBehavior.autopilotStrength }.toFloat(),
                     range = 1f..20f,
-                    display = { context.getString(R.string.values_number, it.toInt()) },
+                    display = { context.safeString(R.string.values_number, it.toInt()) },
                     info = stringResource(R.string.typing_autopilot_strength_info),
                     default = SettingsDefaults.layoutBehavior.autopilotStrength.toFloat(),
                 ) { scope.launch { repository.setAutopilotStrength(it.toInt()) } }
@@ -1819,7 +2131,7 @@ internal fun TypingOctopusSettings(
                     value = settings.watch { it.octopus.density }.toFloat(),
                     range = OctopusSettings.MIN_DENSITY.toFloat()..
                         OctopusSettings.MAX_DENSITY.toFloat(),
-                    display = { context.getString(R.string.values_number, it.toInt()) },
+                    display = { context.safeString(R.string.values_number, it.toInt()) },
                     info = stringResource(R.string.typing_octopus_density_info),
                     default = SettingsDefaults.octopus.density.toFloat(),
                 ) { scope.launch { repository.setOctopusDensity(it.toInt()) } }
@@ -1921,7 +2233,7 @@ internal fun TypingOctopusSettings(
                     subtitle = stringResource(R.string.typing_octopus_stack_subtitle),
                     value = settings.watch { it.octopus.wordsPerKey },
                     range = OctopusSettings.WORDS_PER_KEY_RANGE.toList(),
-                    display = { context.getString(R.string.values_number, it) },
+                    display = { context.safeString(R.string.values_number, it) },
                     info = stringResource(R.string.typing_octopus_stack_info),
                     default = SettingsDefaults.octopus.wordsPerKey,
                 ) { scope.launch { repository.setOctopusWordsPerKey(it) } }
@@ -1948,8 +2260,11 @@ internal fun TypingSmartChipsSettings(
     val intentsOn = settings.watch { it.smartChips.intents }
     val gifsOn = settings.watch { it.smartChips.gifs }
     val numbersOn = settings.watch { it.smartChips.numbers }
+    val coloursOn = settings.watch { it.smartChips.colours }
     val repeatsOn = settings.watch { it.smartChips.repeats }
     val contactsOn = settings.watch { it.smartChips.contacts }
+    val noteLinesOn = settings.watch { it.smartChips.noteLines }
+    val noteLineClipsOn = settings.watch { NoteLineExtra.CLIPS in it.smartChips.noteLineExtras }
     // The keyboard gates on the usable set, so the banners ask the same one.
     val usable = settings.watch { usableTools(it) }
     SettingsGroup(stringResource(R.string.typing_group_smart_chips_title)) {
@@ -1969,7 +2284,18 @@ internal fun TypingSmartChipsSettings(
                     stringResource(R.string.typing_smart_calc_subtitle),
                     calcOn,
                     default = SettingsDefaults.smartCalc,
+                    info = stringResource(R.string.typing_smart_calc_info),
                 ) { scope.launch { repository.setSmartCalc(it) } }
+            }
+            // #1651: a chip for each of a sum's two answers.
+            item(visible = calcOn, level = SettingLevel.ADVANCED) {
+                ToggleSetting(
+                    R.string.typing_smart_two_for_sums_title,
+                    stringResource(R.string.typing_smart_two_for_sums_subtitle),
+                    settings.watch { it.smartChips.twoForSums },
+                    info = stringResource(R.string.typing_smart_two_for_sums_info),
+                    default = SettingsDefaults.smartChips.twoForSums,
+                ) { scope.launch { repository.setSmartChipTwoForSums(it) } }
             }
             chipToolsOffItem(SmartSuggest.Family.CALC, calcOn, usable, repository)
             item(level = SettingLevel.STANDARD) {
@@ -1978,6 +2304,7 @@ internal fun TypingSmartChipsSettings(
                     stringResource(R.string.typing_smart_currency_subtitle, settings.watch { it.currencyTo }),
                     currencyOn,
                     default = SettingsDefaults.smartCurrency,
+                    info = stringResource(R.string.typing_smart_currency_info),
                 ) { scope.launch { repository.setSmartCurrency(it) } }
             }
             chipToolsOffItem(SmartSuggest.Family.CURRENCY, currencyOn, usable, repository)
@@ -1987,6 +2314,7 @@ internal fun TypingSmartChipsSettings(
                     stringResource(R.string.typing_smart_units_subtitle),
                     unitsOn,
                     default = SettingsDefaults.smartUnits,
+                    info = stringResource(R.string.typing_smart_units_info),
                 ) { scope.launch { repository.setSmartUnits(it) } }
             }
             chipToolsOffItem(SmartSuggest.Family.UNITS, unitsOn, usable, repository)
@@ -2005,6 +2333,7 @@ internal fun TypingSmartChipsSettings(
                     stringResource(R.string.typing_smart_dates_subtitle),
                     datesOn,
                     default = SettingsDefaults.smartChips.dates,
+                    info = stringResource(R.string.typing_smart_dates_info),
                 ) { scope.launch { repository.setSmartChipDates(it) } }
             }
             // Issue #1089: the date written the user's own way, or ways.
@@ -2017,12 +2346,13 @@ internal fun TypingSmartChipsSettings(
                 ) { repository.setSmartChipDateFormats(it) }
             }
             chipToolsOffItem(SmartSuggest.Family.DATES, datesOn, usable, repository)
-            item(level = SettingLevel.STANDARD) {
+            item(visible = !OfflineBuild.isThisBuild, level = SettingLevel.STANDARD, waitsOnSetting = false) {
                 ToggleSetting(
                     R.string.typing_smart_weather_title,
                     stringResource(R.string.typing_smart_weather_subtitle),
                     weatherOn,
                     default = SettingsDefaults.smartChips.weather,
+                    info = stringResource(R.string.typing_smart_weather_info),
                 ) { scope.launch { repository.setSmartChipWeather(it) } }
             }
             chipToolsOffItem(SmartSuggest.Family.WEATHER, weatherOn, usable, repository)
@@ -2032,6 +2362,7 @@ internal fun TypingSmartChipsSettings(
                     stringResource(R.string.typing_smart_lookups_subtitle),
                     lookupsOn,
                     default = SettingsDefaults.smartChips.lookups,
+                    info = stringResource(R.string.typing_smart_lookups_info),
                 ) { scope.launch { repository.setSmartChipLookups(it) } }
             }
             chipToolsOffItem(SmartSuggest.Family.LOOKUPS, lookupsOn, usable, repository)
@@ -2041,6 +2372,7 @@ internal fun TypingSmartChipsSettings(
                     stringResource(R.string.typing_smart_intents_subtitle),
                     intentsOn,
                     default = SettingsDefaults.smartChips.intents,
+                    info = stringResource(R.string.typing_smart_intents_info),
                 ) { scope.launch { repository.setSmartChipIntents(it) } }
             }
             chipToolsOffItem(SmartSuggest.Family.TRANSLATE, intentsOn, usable, repository)
@@ -2050,6 +2382,7 @@ internal fun TypingSmartChipsSettings(
                     stringResource(R.string.typing_smart_gifs_subtitle),
                     gifsOn,
                     default = SettingsDefaults.smartChips.gifs,
+                    info = stringResource(R.string.typing_smart_gifs_info),
                 ) { scope.launch { repository.setSmartChipGifs(it) } }
             }
             // Celebrations are read inside the translate hints (see chips.mdx),
@@ -2070,6 +2403,15 @@ internal fun TypingSmartChipsSettings(
                 ) { scope.launch { repository.setSmartChipNumbers(it) } }
             }
             chipToolsOffItem(SmartSuggest.Family.NUMBERS, numbersOn, usable, repository)
+            item(level = SettingLevel.ADVANCED) {
+                ToggleSetting(
+                    R.string.typing_smart_colours_title,
+                    stringResource(R.string.typing_smart_colours_subtitle),
+                    coloursOn,
+                    info = stringResource(R.string.typing_smart_colours_info),
+                    default = SettingsDefaults.smartChips.colours,
+                ) { scope.launch { repository.setSmartChipColours(it) } }
+            }
             item(visible = numbersOn, level = SettingLevel.ADVANCED) {
                 ChoiceSetting(
                     R.string.typing_smart_number_grouping_title,
@@ -2091,6 +2433,7 @@ internal fun TypingSmartChipsSettings(
                     detail = { style ->
                         ChoiceDetail(stringResource(numberGroupingDescRes(style)))
                     },
+                    info = stringResource(R.string.typing_smart_number_grouping_info),
                 ) { scope.launch { repository.setSmartChipNumberGrouping(it) } }
             }
             // #656: a contact's name typed → call or text them. Reads the
@@ -2134,7 +2477,70 @@ internal fun TypingSmartChipsSettings(
                     selected = settings.watch { it.smartChips.contactMessageApp },
                     onChange = { scope.launch { repository.setSmartChipContactMessageApp(it) } },
                     default = SettingsDefaults.smartChips.contactMessageApp,
+                    info = stringResource(R.string.typing_smart_contact_message_info),
                 )
+            }
+            // #656: an installed app's name typed → open it.
+            item(level = SettingLevel.STANDARD) {
+                ToggleSetting(
+                    R.string.typing_smart_apps_title,
+                    stringResource(R.string.typing_smart_apps_subtitle),
+                    settings.watch { it.smartChips.apps },
+                    info = stringResource(R.string.typing_smart_apps_info),
+                    default = SettingsDefaults.smartChips.apps,
+                ) { scope.launch { repository.setSmartChipApps(it) } }
+            }
+            // #1099: the first words of a line in a note → the line, then the next.
+            item(level = SettingLevel.STANDARD) {
+                ToggleSetting(
+                    R.string.typing_smart_note_lines_title,
+                    stringResource(R.string.typing_smart_note_lines_subtitle),
+                    noteLinesOn,
+                    info = stringResource(R.string.typing_smart_note_lines_info),
+                    default = SettingsDefaults.smartChips.noteLines,
+                ) { scope.launch { repository.setSmartChipNoteLines(it) } }
+            }
+            item(visible = noteLinesOn, level = SettingLevel.STANDARD) {
+                ChoiceSetting(
+                    title = R.string.typing_smart_note_line_join_title,
+                    subtitle = stringResource(R.string.typing_smart_note_line_join_subtitle),
+                    options = listOf(
+                        NoteLineJoin.OWN_LINE to stringResource(R.string.typing_smart_note_line_join_own),
+                        NoteLineJoin.SAME_LINE to stringResource(R.string.typing_smart_note_line_join_same),
+                        NoteLineJoin.AS_IN_NOTE to stringResource(R.string.typing_smart_note_line_join_note),
+                    ),
+                    selected = settings.watch { it.smartChips.noteLineJoin },
+                    onChange = { scope.launch { repository.setSmartChipNoteLineJoin(it) } },
+                    default = SettingsDefaults.smartChips.noteLineJoin,
+                    info = stringResource(R.string.typing_smart_note_line_join_info),
+                )
+            }
+            item(visible = noteLinesOn, level = SettingLevel.STANDARD) {
+                TextFieldSetting(
+                    label = stringResource(R.string.typing_smart_note_line_marks_title),
+                    value = settings.watch { it.smartChips.noteLineMarks },
+                    hint = stringResource(R.string.typing_smart_note_line_marks_hint),
+                    default = SettingsDefaults.smartChips.noteLineMarks,
+                ) { repository.setSmartChipNoteLineMarks(it) }
+            }
+            item(visible = noteLinesOn, level = SettingLevel.ADVANCED) {
+                MultiChoiceSetting(
+                    R.string.typing_smart_note_line_extras_title,
+                    subtitle = stringResource(R.string.typing_smart_note_line_extras_subtitle),
+                    info = stringResource(R.string.typing_smart_note_line_extras_info),
+                    options = listOf(
+                        NoteLineExtra.CLIPS to stringResource(R.string.typing_smart_note_line_extras_clips),
+                        NoteLineExtra.PICK_LINE to stringResource(R.string.typing_smart_note_line_extras_pick),
+                        NoteLineExtra.ONE_WORD to stringResource(R.string.typing_smart_note_line_extras_word),
+                        NoteLineExtra.SHORT_START to stringResource(R.string.typing_smart_note_line_extras_short),
+                    ),
+                    selected = settings.watch { it.smartChips.noteLineExtras },
+                    default = SettingsDefaults.smartChips.noteLineExtras,
+                ) { scope.launch { repository.setSmartChipNoteLineExtras(it) } }
+            }
+            // #1099: Read clips too in incognito as well.
+            item(visible = noteLinesOn && noteLineClipsOn, level = SettingLevel.ADVANCED) {
+                NoteLineClipsIncognitoSetting(repository, settings)
             }
             // The same text typed a few times in a row → the Text repeat tool,
             // opened on it with the count already set.
@@ -2156,6 +2562,7 @@ internal fun TypingSmartChipsSettings(
                     range = (TextRepeat.MIN_REPEAT_AFTER..TextRepeat.MAX_REPEAT_AFTER).toList(),
                     display = { it.toString() },
                     default = SettingsDefaults.smartChips.repeatAfter,
+                    info = stringResource(R.string.typing_smart_repeat_after_info),
                 ) { scope.launch { repository.setSmartChipRepeatAfter(it) } }
             }
             // #665: the gear on a chip takes the text it answered out of the
@@ -2226,6 +2633,7 @@ private fun RedactedCodesRow(settings: LiveSettings, onUnblocked: () -> Unit) {
     val copied = stringResource(R.string.typing_otp_redacted_copied)
     WmRow(
         title = stringResource(R.string.typing_otp_redacted_title),
+        icon = SettingsRowIcons[R.string.typing_otp_redacted_title],
         subtitle = stringResource(
             when {
                 shell -> R.string.typing_otp_redacted_subtitle_shell
@@ -2244,10 +2652,10 @@ private fun RedactedCodesRow(settings: LiveSettings, onUnblocked: () -> Unit) {
                     NotificationOtpCapture.clearRedacted(context)
                     onUnblocked()
                 }
-                android.widget.Toast.makeText(
+                com.wasimaster.wmkeyboard.core.util.AppToast.makeText(
                     context,
                     if (ok) R.string.typing_otp_redacted_unblocked else R.string.shell_access_result_failed,
-                    android.widget.Toast.LENGTH_LONG,
+                    com.wasimaster.wmkeyboard.core.util.AppToast.LENGTH_LONG,
                 ).show()
             }
         } else {
@@ -2255,7 +2663,7 @@ private fun RedactedCodesRow(settings: LiveSettings, onUnblocked: () -> Unit) {
                 "${context.packageName} RECEIVE_SENSITIVE_NOTIFICATIONS allow"
             context.getSystemService(android.content.ClipboardManager::class.java)
                 ?.setPrimaryClip(android.content.ClipData.newPlainText("adb", command))
-            android.widget.Toast.makeText(context, copied, android.widget.Toast.LENGTH_LONG).show()
+            com.wasimaster.wmkeyboard.core.util.AppToast.makeText(context, copied, com.wasimaster.wmkeyboard.core.util.AppToast.LENGTH_LONG).show()
         }
     }
 }
@@ -2296,8 +2704,10 @@ internal fun TypingCodesSettings(
                 if (on && !hasNotificationAccess(accessContext)) codesAccess()
             }
         }
-        if (otpOn) {
-            item(visible = !notificationCodesGranted) {
+        // Waiting on the switch rather than gone behind it (#1112); the two
+        // notices go for good once access is there, so they never grey in.
+        dependsOn(otpOn) {
+            item(visible = !notificationCodesGranted, waitsOnSetting = false) {
                 val codesAccessRow =
                     rememberDisclosedSpecialAccess(SpecialAccess.NOTIFICATION_CODES)
                 NavRow(
@@ -2306,7 +2716,7 @@ internal fun TypingCodesSettings(
                 ) { codesAccessRow() }
             }
             // Android's own redaction: said here because the chip simply never comes.
-            item(visible = codesRedacted && !codesUnblocked) {
+            item(visible = codesRedacted && !codesUnblocked, waitsOnSetting = false) {
                 RedactedCodesRow(settings) { codesUnblocked = true }
             }
             item(level = SettingLevel.ADVANCED) {
@@ -2327,6 +2737,7 @@ internal fun TypingCodesSettings(
                     steps = wholeSteps(1f..10f),
                     display = { minutesFormat.format(it.toInt()) },
                     default = SettingsDefaults.otp.expiryMinutes.toFloat(),
+                    info = stringResource(R.string.typing_otp_expiry_info),
                 ) { scope.launch { repository.setOtpExpiryMinutes(it.toInt()) } }
             }
             item(level = SettingLevel.STANDARD) {
@@ -2437,8 +2848,8 @@ internal fun TypingGesturesSettings(
     settings: LiveSettings,
     onNavigate: (String) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val glideOn = settings.watch { it.gestureTyping }
+    val setGlide = rememberGlideTypingSwitch(repository, settings)
     // A hub of three pages (SETTINGS_REDESIGN.md §4). Glide typing's master
     // switch stays on its row here, so the one thing most people come to this
     // screen for is a press away, and the page behind it holds the rest.
@@ -2451,7 +2862,7 @@ internal fun TypingGesturesSettings(
                 route = "typing/gestures/glide",
                 info = stringResource(R.string.typing_glide_typing_info),
                 default = SettingsDefaults.gestureTyping,
-                onChange = { scope.launch { repository.setGestureTyping(it) } },
+                onChange = setGlide,
                 onOpen = { onNavigate("typing/gestures/glide") },
             )
         }
@@ -2486,15 +2897,19 @@ internal fun TypingGlideSettings(
     val scope = rememberCoroutineScope()
     // What decides which rows the groups hold; each row reads its own value.
     val glideOn = settings.watch { it.gestureTyping }
+    val setGlide = rememberGlideTypingSwitch(repository, settings)
     val swipeAction = settings.watch { it.letterSwipeAction }
     val shiftCapitals = settings.watch { it.gesture.shiftGlideCapitals }
     val twoThumb = settings.watch { it.gesture.twoThumbGlide }
     val twoThumbWordEnd = settings.watch { it.gesture.twoThumbWordEnd }
+    val retypes = settings.watch { it.gesture.twoThumbBackspace } == TwoThumbBackspace.RETYPE_WORD ||
+        settings.watch { it.suggestionStrip.retypeButton } != RetypeButtonPlace.OFF
     // Two-thumb typing turns off the features that read one swipe as a
     // whole word (#745). Their rows stay editable, since the values come
     // back when it is turned off, but say so instead of their usual line.
     val offWithTwoThumb = stringResource(R.string.typing_off_with_two_thumb)
     val pickerOn = settings.watch { it.gesture.ambiguityPicker }
+    val pauseLettersOn = settings.watch { it.gesture.pauseLetters }
     val pickerAsksAtEveryPause =
         settings.watch { it.gesture.pickerSensitivity == GlidePickerSensitivity.EVERY_PAUSE }
     val learnSwipeStyle = settings.watch { it.gesture.learnSwipeStyle }
@@ -2511,7 +2926,8 @@ internal fun TypingGlideSettings(
                 glideOn,
                 info = stringResource(R.string.typing_glide_typing_info),
                 default = SettingsDefaults.gestureTyping,
-            ) { scope.launch { repository.setGestureTyping(it) } }
+                onChange = setGlide,
+            )
         }
         // What a letter swipe does — glide a word, handwrite it (not on
         // F-Droid: it needs the ML Kit handwriting model), or slide to one key and
@@ -2581,11 +2997,16 @@ internal fun TypingGlideSettings(
                                 stringResource(R.string.typing_two_thumb_word_end_space_label),
                             TwoThumbWordEnd.ALL_UP to
                                 stringResource(R.string.typing_two_thumb_word_end_all_up_label),
+                            TwoThumbWordEnd.LIFT to
+                                stringResource(R.string.typing_two_thumb_word_end_lift_label),
                         ),
                         selected = twoThumbWordEnd,
                         onChange = { scope.launch { repository.setGestureTwoThumbWordEnd(it) } },
                         default = SettingsDefaults.gesture.twoThumbWordEnd,
                     )
+                }
+                item(visible = twoThumb, level = SettingLevel.ADVANCED) {
+                    TwoThumbWordsOnlyRow(repository, settings, scope)
                 }
                 // How long the thumbs have to stay off before an all-up word
                 // ends (#674, #676); only the all-up word end has a pause.
@@ -2671,9 +3092,10 @@ internal fun TypingGlideSettings(
                         default = SettingsDefaults.gesture.twoThumbPauseBand,
                     ) { scope.launch { repository.setGestureTwoThumbPauseBand(it) } }
                 }
-                // What Backspace does to a two-thumb word (#1188), apart from
-                // the ordinary glide switch further down.
-                twoThumbBackspaceRows(settings, repository, scope, twoThumb, twoThumbWordEnd)
+                // Whether either pause ends a Pinyin reading too (45ec65bda kept it open).
+                item(visible = twoThumb && twoThumbWordEnd != TwoThumbWordEnd.SPACE, level = SettingLevel.ADVANCED) {
+                    TwoThumbPinyinPauseRow(repository, settings, scope)
+                }
                 item(visible = !twoThumb, level = SettingLevel.ADVANCED) {
                     ToggleSetting(
                         R.string.typing_swipe_continues_typed_title,
@@ -2691,6 +3113,16 @@ internal fun TypingGlideSettings(
                         info = stringResource(R.string.typing_shift_glide_capitals_info),
                         default = SettingsDefaults.gesture.shiftGlideCapitals,
                     ) { scope.launch { repository.setGestureShiftCapitals(it) } }
+                }
+                // #1386: the delete key and the strip as places a stroke can go.
+                item(level = SettingLevel.STANDARD) {
+                    ToggleSetting(
+                        R.string.typing_glide_edit_targets_title,
+                        stringResource(R.string.typing_glide_edit_targets_subtitle),
+                        settings.watch { it.gesture.glideEditTargets },
+                        info = stringResource(R.string.typing_glide_edit_targets_info),
+                        default = SettingsDefaults.gesture.glideEditTargets,
+                    ) { scope.launch { repository.setGestureEditTargets(it) } }
                 }
                 // How a crossing reads, only while crossings mean anything.
                 item(visible = shiftCapitals, level = SettingLevel.ADVANCED) {
@@ -2720,7 +3152,8 @@ internal fun TypingGlideSettings(
                 }
                 // The picker's own knobs, only while it is on: how sure the
                 // keyboard has to be, how long to hold, whether a sure stroke
-                // can still be second-guessed, and how many words to offer.
+                // can still be second-guessed, how many words to offer, and
+                // whether a pick can carry on into the next word.
                 if (pickerOn) {
                     item(level = SettingLevel.ADVANCED) {
                         ChoiceSetting(
@@ -2734,6 +3167,10 @@ internal fun TypingGlideSettings(
                             detail = { tier -> ChoiceDetail(stringResource(glidePickerSensitivityDescRes(tier))) },
                         )
                     }
+                }
+                // The hold is shared with the letters a pause offers (#1519),
+                // so it shows while either of them is on.
+                if (pickerOn || pauseLettersOn) {
                     item(level = SettingLevel.ADVANCED) {
                         val msFormat = stringResource(R.string.typing_value_milliseconds)
                         SliderSetting(
@@ -2747,8 +3184,8 @@ internal fun TypingGlideSettings(
                         ) { scope.launch { repository.setGesturePickerDwellMs(it.roundToInt()) } }
                     }
                     // Redundant under "Every pause", which already asks at
-                    // the first hold.
-                    item(visible = !pickerAsksAtEveryPause, level = SettingLevel.ADVANCED) {
+                    // the first hold; the word picker's alone.
+                    item(visible = pickerOn && !pickerAsksAtEveryPause, level = SettingLevel.ADVANCED) {
                         ToggleSetting(
                             R.string.typing_glide_picker_hold_title,
                             if (twoThumb) offWithTwoThumb else stringResource(R.string.typing_glide_picker_hold_subtitle),
@@ -2757,6 +3194,8 @@ internal fun TypingGlideSettings(
                             default = SettingsDefaults.gesture.pickerHoldToAsk,
                         ) { scope.launch { repository.setGesturePickerHoldToAsk(it) } }
                     }
+                }
+                if (pickerOn) {
                     item(level = SettingLevel.ADVANCED) {
                         val numberFormat = stringResource(R.string.values_number)
                         SliderSetting(
@@ -2769,6 +3208,49 @@ internal fun TypingGlideSettings(
                             default = SettingsDefaults.gesture.pickerChoices.toFloat(),
                         ) { scope.launch { repository.setGesturePickerChoices(it.roundToInt()) } }
                     }
+                    // A pick without lifting, and the next word after it (#1639).
+                    item(level = SettingLevel.ADVANCED) {
+                        ToggleSetting(
+                            R.string.typing_glide_picker_carry_title,
+                            if (twoThumb) offWithTwoThumb else stringResource(R.string.typing_glide_picker_carry_subtitle),
+                            settings.watch { it.gesture.pickerCarryOn },
+                            info = stringResource(R.string.typing_glide_picker_carry_info),
+                            default = SettingsDefaults.gesture.pickerCarryOn,
+                        ) { scope.launch { repository.setGesturePickerCarryOn(it) } }
+                    }
+                }
+                // A pause on a key offers its extra letters mid-glide (#1519):
+                // the other thing holding still can ask for.
+                item(level = SettingLevel.STANDARD) {
+                    ToggleSetting(
+                        R.string.typing_glide_pause_letters_title,
+                        if (twoThumb) offWithTwoThumb else stringResource(R.string.typing_glide_pause_letters_subtitle),
+                        pauseLettersOn,
+                        info = stringResource(R.string.typing_glide_pause_letters_info),
+                        default = SettingsDefaults.gesture.pauseLetters,
+                    ) { scope.launch { repository.setGesturePauseLetters(it) } }
+                }
+                item(visible = pauseLettersOn, level = SettingLevel.STANDARD) {
+                    ChoiceSetting(
+                        title = R.string.typing_glide_pause_letter_source_title,
+                        subtitle = if (twoThumb) offWithTwoThumb else stringResource(R.string.typing_glide_pause_letter_source_subtitle),
+                        info = stringResource(R.string.typing_glide_pause_letter_source_info),
+                        options = GlidePauseLetters.entries.map { it to stringResource(it.labelRes) },
+                        selected = settings.watch { it.gesture.pauseLetterSource },
+                        onChange = { scope.launch { repository.setGesturePauseLetterSource(it) } },
+                        default = SettingsDefaults.gesture.pauseLetterSource,
+                    )
+                }
+                // The same letters, to start a word with. A switch of its own,
+                // since it takes the place of those keys' press and hold.
+                item(visible = pauseLettersOn, level = SettingLevel.ADVANCED) {
+                    ToggleSetting(
+                        R.string.typing_glide_hold_first_letter_title,
+                        if (twoThumb) offWithTwoThumb else stringResource(R.string.typing_glide_hold_first_letter_subtitle),
+                        settings.watch { it.gesture.holdFirstLetter },
+                        info = stringResource(R.string.typing_glide_hold_first_letter_info),
+                        default = SettingsDefaults.gesture.holdFirstLetter,
+                    ) { scope.launch { repository.setGestureHoldFirstLetter(it) } }
                 }
                 item(level = SettingLevel.ADVANCED) {
                     ToggleSetting(
@@ -2827,6 +3309,7 @@ internal fun TypingGlideSettings(
                         default = SettingsDefaults.gesture.autoSpaceAfterGlide,
                     ) { scope.launch { repository.setGestureAutoSpace(it) } }
                 }
+                item(level = SettingLevel.STANDARD) { GlideLeadingSpaceRow(repository, settings, scope) }
                 item(level = SettingLevel.STANDARD) {
                     // Two-thumb typing has its own Backspace choice (#1188);
                     // under "Current behavior" this switch still decides there.
@@ -2919,6 +3402,21 @@ internal fun TypingGlideSettings(
             }
         }
     }
+    // What Backspace does to a two-thumb word (#1188), apart from the
+    // ordinary glide switch: a fold of its own, so the five rows about one key
+    // stop splitting the two-thumb timing rows from the rest of glide typing.
+    // Only rows that apply are drawn, and a fold with none draws nothing.
+    if (glideOn && swipeAction == LetterSwipeAction.TYPE_WORDS) {
+        SettingsGroup(
+            stringResource(R.string.typing_group_two_thumb_backspace_title),
+            level = SettingLevel.STANDARD,
+            foldKey = "typing/two_thumb_backspace",
+            info = stringResource(R.string.typing_two_thumb_backspace_info),
+            foldSummary = { stringResource(R.string.typing_group_two_thumb_backspace_summary) },
+        ) {
+            twoThumbBackspaceRows(settings, repository, scope, twoThumb, twoThumbWordEnd, retypes)
+        }
+    }
     // How the decoder reads a stroke: the three tolerances (#222) and the
     // three marks for a doubled letter (#270). A fold, because they are for
     // the people who want to tune and measure, and a screen that opens on
@@ -2964,7 +3462,16 @@ internal fun TypingGlideSettings(
     // the list builder below is not composable.
     val pinned = themePin(settings) { it.gestureTrailWidthDp } != null ||
         themePin(settings) { it.gestureTrailOpacity } != null
+    val savedAway = powerSavingDrops(settings) { it.dropGlideTrail }
     SettingsGroup(stringResource(R.string.typing_group_glide_trail_title)) {
+        // Everything below goes on reading as if there were a trail, so the
+        // reason there is none comes first, with the way to it.
+        item(visible = savedAway && glideOn && swipeAction != LetterSwipeAction.SELECT_KEY) {
+            NavRow(
+                R.string.typing_trail_power_saving_title,
+                stringResource(R.string.typing_trail_power_saving_subtitle),
+            ) { onNavigate("tool/${ToolbarTool.POWER_SAVING.name}") }
+        }
         // A slide-to-select lights the key it is over and draws no trail.
         if (glideOn && swipeAction != LetterSwipeAction.SELECT_KEY) {
             // One choice over the three sliders under it (SETTINGS_REDESIGN.md
@@ -2996,6 +3503,19 @@ internal fun TypingGlideSettings(
                     }
                 }
             }
+            item(level = SettingLevel.STANDARD) {
+                ChoiceSetting(
+                    title = R.string.typing_trail_color_title,
+                    subtitle = stringResource(R.string.typing_trail_color_subtitle),
+                    info = stringResource(R.string.typing_trail_color_info),
+                    options = listOf(
+                        GlideTrailColor.THEME to stringResource(R.string.typing_trail_color_theme_label),
+                        GlideTrailColor.RAINBOW to stringResource(R.string.typing_trail_color_rainbow_label),
+                    ),
+                    selected = settings.watch { it.gesture.trailColor },
+                    default = SettingsDefaults.gesture.trailColor,
+                ) { scope.launch { repository.setGestureTrailColor(it) } }
+            }
             item(level = SettingLevel.ADVANCED) {
                 val dpFormat = stringResource(R.string.typing_value_dp)
                 // Width and opacity are among the sizes a theme's "Layout for
@@ -3010,6 +3530,7 @@ internal fun TypingGlideSettings(
                     enabled = pin == null,
                     disabledReason = pin,
                     default = SettingsDefaults.gesture.trailWidthDp,
+                    info = stringResource(R.string.typing_trail_width_info),
                 ) { scope.launch { repository.setGestureTrailWidthDp(it) } }
             }
             item(level = SettingLevel.ADVANCED) {
@@ -3021,6 +3542,7 @@ internal fun TypingGlideSettings(
                     range = 100f..1200f,
                     display = { msFormat.format(it.roundToInt()) },
                     default = SettingsDefaults.gesture.trailDurationMs.toFloat(),
+                    info = stringResource(R.string.typing_trail_length_info),
                 ) { scope.launch { repository.setGestureTrailDurationMs(it.roundToInt()) } }
             }
             item(level = SettingLevel.ADVANCED) {
@@ -3039,6 +3561,7 @@ internal fun TypingGlideSettings(
                     enabled = pin == null,
                     disabledReason = pin,
                     default = SettingsDefaults.gesture.trailOpacity,
+                    info = stringResource(R.string.typing_trail_opacity_info),
                 ) { scope.launch { repository.setGestureTrailOpacity(it) } }
             }
             // The pill that rides above the finger with the word the stroke has
@@ -3119,6 +3642,15 @@ internal fun TypingGlideSettings(
                         info = stringResource(R.string.typing_glide_strip_preview_info),
                         default = SettingsDefaults.gesture.stripPreviewOnly,
                     ) { scope.launch { repository.setGestureStripPreviewOnly(it) } }
+                }
+                item(level = SettingLevel.STANDARD) {
+                    ToggleSetting(
+                        R.string.typing_glide_next_words_title,
+                        stringResource(R.string.typing_glide_next_words_subtitle),
+                        settings.watch { it.gesture.nextWordsAfterGlide },
+                        info = stringResource(R.string.typing_glide_next_words_info),
+                        default = SettingsDefaults.gesture.nextWordsAfterGlide,
+                    ) { scope.launch { repository.setGestureNextWordsAfterGlide(it) } }
                 }
             }
         }
@@ -3223,7 +3755,7 @@ internal fun TypingSpacebarSettings(
                 subtitle = stringResource(R.string.typing_space_swipe_distance_subtitle),
                 value = settings.watch { it.textEditing.spaceSwipeDistanceDp }.toFloat(),
                 range = SpaceSwipeDistanceRange.first.toFloat()..SpaceSwipeDistanceRange.last.toFloat(),
-                display = { context.getString(R.string.typing_value_dp, it.roundToInt()) },
+                display = { context.safeString(R.string.typing_value_dp, it.roundToInt()) },
                 info = stringResource(R.string.typing_space_swipe_distance_info),
                 default = SettingsDefaults.textEditing.spaceSwipeDistanceDp.toFloat(),
             ) { scope.launch { repository.setSpaceSwipeDistanceDp(it.roundToInt()) } }
@@ -3277,7 +3809,7 @@ internal fun TypingSpacebarSettings(
                     value = settings.watch { it.textEditing.spaceCursorStepDp }.toFloat(),
                     // Down to 4 dp for the people who want it much faster (#970).
                     range = 4f..32f,
-                    display = { context.getString(R.string.typing_value_dp, it.toInt()) },
+                    display = { context.safeString(R.string.typing_value_dp, it.toInt()) },
                     info = stringResource(R.string.typing_space_cursor_step_info),
                     default = SettingsDefaults.textEditing.spaceCursorStepDp.toFloat(),
                 ) { scope.launch { repository.setSpaceCursorStepDp(it.toInt()) } }
@@ -3301,6 +3833,16 @@ internal fun TypingSpacebarSettings(
                     info = stringResource(R.string.typing_space_cursor_direct_info),
                     default = SettingsDefaults.textEditing.spaceCursorDirect,
                 ) { scope.launch { repository.setSpaceCursorDirect(it) } }
+            }
+            // Issue #1421: a shift still up from a capital need not select.
+            item(level = SettingLevel.ADVANCED) {
+                ToggleSetting(
+                    R.string.typing_space_cursor_shift_selects_title,
+                    stringResource(R.string.typing_space_cursor_shift_selects_subtitle),
+                    settings.watch { it.textEditing.spaceCursorShiftSelects },
+                    info = stringResource(R.string.typing_space_cursor_shift_selects_info),
+                    default = SettingsDefaults.textEditing.spaceCursorShiftSelects,
+                ) { scope.launch { repository.setSpaceCursorShiftSelects(it) } }
             }
             // Issue #505: the drag goes on past the end of the spacebar.
             item(level = SettingLevel.ADVANCED) {
@@ -3349,6 +3891,7 @@ internal fun TypingSpacebarSettings(
                     stringResource(R.string.typing_magnifier_follows_subtitle),
                     settings.watch { it.textEditing.magnifierFollowsText },
                     default = SettingsDefaults.textEditing.magnifierFollowsText,
+                    info = stringResource(R.string.typing_magnifier_follows_info),
                 ) { scope.launch { repository.setMagnifierFollowsText(it) } }
             }
         }
@@ -3388,6 +3931,16 @@ internal fun TypingSpacebarSettings(
                     info = stringResource(R.string.typing_language_echo_info),
                     default = SettingsDefaults.layoutBehavior.languageEchoMs.toFloat(),
                 ) { scope.launch { repository.setLanguageEchoMs((it / 50f).roundToInt() * 50) } }
+            }
+            item(level = SettingLevel.ADVANCED) {
+                // Issue #1698: past either end of the ring, on round it.
+                ToggleSetting(
+                    R.string.typing_language_swipe_loops_title,
+                    stringResource(R.string.typing_language_swipe_loops_subtitle),
+                    settings.watch { it.layoutBehavior.languageSwipeLoops },
+                    info = stringResource(R.string.typing_language_swipe_loops_info),
+                    default = SettingsDefaults.layoutBehavior.languageSwipeLoops,
+                ) { scope.launch { repository.setLanguageSwipeLoops(it) } }
             }
         }
     }
@@ -3548,6 +4101,18 @@ internal fun TypingFlicksSettings(
             ) { scope.launch { repository.setFlickHints(it) } }
         }
         item(level = SettingLevel.ADVANCED) {
+            // Issue #1821: a honeycomb key with a flick up in two halves.
+            val armsDrawn = settings.watch { it.layoutBehavior.flickHints }
+            ToggleSetting(
+                R.string.typing_divided_flick_title,
+                stringResource(R.string.typing_divided_flick_subtitle),
+                settings.watch { it.layoutBehavior.dividedFlickKeys },
+                info = stringResource(R.string.typing_divided_flick_info),
+                enabled = armsDrawn,
+                default = SettingsDefaults.layoutBehavior.dividedFlickKeys,
+            ) { scope.launch { repository.setDividedFlickKeys(it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
             ToggleSetting(
                 R.string.typing_flick_popup_title,
                 stringResource(R.string.typing_flick_popup_subtitle),
@@ -3636,11 +4201,22 @@ internal fun TypingFlicksSettings(
                 default = SettingsDefaults.layoutBehavior.edgeSwipeBack,
             ) { scope.launch { repository.setEdgeSwipeBack(it) } }
         }
+        item(level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.typing_back_hides_first_title,
+                stringResource(R.string.typing_back_hides_first_subtitle),
+                settings.watch { it.layoutBehavior.backHidesFirst },
+                info = stringResource(R.string.typing_back_hides_first_info),
+                default = SettingsDefaults.layoutBehavior.backHidesFirst,
+            ) { scope.launch { repository.setBackHidesFirst(it) } }
+        }
     }
     // Issue #647: two, three and four finger swipes over the keys.
     FingerSwipeSettings(repository, settings)
     // Gap list item 18: pinch and stretch on the keys, split and merge by default.
     PinchSettings(repository, settings)
+    // Issue #1429: shake the phone to run an action, nothing by default.
+    ShakeSettings(repository, settings)
     // Gap list item 44: one finger swiped across the letters, glide off only.
     OneFingerSwipeSettings(repository, settings)
     // Issue #754: hold ?123 still and tap a key to run an action.
@@ -3831,6 +4407,7 @@ internal fun TypingHardwareSettings(
                 stringResource(R.string.typing_hw_lang_alt_space_subtitle),
                 settings.watch { it.hardwareKeyboard.languageSwitchAltSpace },
                 default = SettingsDefaults.hardwareKeyboard.languageSwitchAltSpace,
+                info = stringResource(R.string.typing_hw_lang_alt_space_info),
             ) { scope.launch { repository.setHwLanguageSwitchAltSpace(it) } }
         }
         item(level = SettingLevel.ADVANCED) {
@@ -3839,7 +4416,25 @@ internal fun TypingHardwareSettings(
                 stringResource(R.string.typing_hw_lang_shift_space_subtitle),
                 settings.watch { it.hardwareKeyboard.languageSwitchShiftSpace },
                 default = SettingsDefaults.hardwareKeyboard.languageSwitchShiftSpace,
+                info = stringResource(R.string.typing_hw_lang_shift_space_info),
             ) { scope.launch { repository.setHwLanguageSwitchShiftSpace(it) } }
+        }
+        item(level = SettingLevel.STANDARD) {
+            // Named in the phone's language, as the country's own layout: the
+            // same words Android's list of physical layouts uses.
+            val locale = LocalConfiguration.current.locales[0]
+            ChoiceSetting(
+                R.string.typing_hw_physical_layout_title,
+                subtitle = stringResource(R.string.typing_hw_physical_layout_subtitle),
+                info = stringResource(R.string.typing_hw_physical_layout_info),
+                options = listOf("" to stringResource(R.string.typing_hw_physical_layout_phone)) +
+                    PhysicalLayouts.all.map { layout ->
+                        layout.id to java.util.Locale.forLanguageTag(layout.languageTag).getDisplayName(locale)
+                            .replaceFirstChar { it.titlecase(locale) }
+                    },
+                selected = PhysicalLayouts.byId(settings.watch { it.hardwareKeyboard.physicalLayout })?.id.orEmpty(),
+                default = SettingsDefaults.hardwareKeyboard.physicalLayout,
+            ) { scope.launch { repository.setHwPhysicalLayout(it) } }
         }
         item(level = SettingLevel.STANDARD) {
             ToggleSetting(
@@ -4236,6 +4831,11 @@ private enum class DoubleSpaceAction(
         R.string.typing_double_space_tab_desc,
         Icons.Outlined.KeyboardTab,
     ),
+    UNDO(
+        R.string.typing_double_space_undo_label,
+        R.string.typing_double_space_undo_desc,
+        Icons.AutoMirrored.Outlined.Undo,
+    ),
 }
 
 /**
@@ -4276,6 +4876,7 @@ private enum class TrailStyle(
 private val DefaultTrailStyle = TrailStyle.of(SettingsDefaults.gesture)
 
 private val DefaultDoubleSpace = when {
+    SettingsDefaults.autoText.doubleSpaceUndo -> DoubleSpaceAction.UNDO
     SettingsDefaults.autoText.doubleSpaceTab -> DoubleSpaceAction.TAB
     SettingsDefaults.autoText.doubleSpacePeriod -> DoubleSpaceAction.PERIOD
     else -> DoubleSpaceAction.NONE
@@ -4438,6 +5039,8 @@ private fun SettingsGroupScope.twoThumbBackspaceRows(
     scope: CoroutineScope,
     twoThumb: Boolean,
     wordEnd: TwoThumbWordEnd,
+    /** Backspace's action is Retype word, or the Retype button is on. */
+    retypes: Boolean,
 ) {
     item(visible = twoThumb, level = SettingLevel.STANDARD) {
         val action = settings.watch { it.gesture.twoThumbBackspace }
@@ -4544,6 +5147,32 @@ private fun SettingsGroupScope.twoThumbBackspaceRows(
             ),
             default = SettingsDefaults.gesture.twoThumbBackspaceJoinFirst,
         ) { scope.launch { repository.setGestureTwoThumbBackspaceJoinFirst(it) } }
+    }
+    // Which word Retype takes while a later one is open: asked wherever a
+    // Retype can happen, by Backspace's action or by the button.
+    item(visible = twoThumb && retypes, level = SettingLevel.STANDARD) {
+        ChoiceSetting(
+            title = R.string.typing_retype_target_title,
+            subtitle = stringResource(R.string.typing_retype_target_subtitle),
+            info = stringResource(R.string.typing_retype_target_info),
+            options = listOf(
+                RetypeTarget.WORD_AT_CARET to stringResource(R.string.typing_retype_target_caret_label),
+                RetypeTarget.LAST_FINISHED to stringResource(R.string.typing_retype_target_finished_label),
+            ),
+            selected = settings.watch { it.gesture.retypeTarget },
+            onChange = { scope.launch { repository.setGestureRetypeTarget(it) } },
+            default = SettingsDefaults.gesture.retypeTarget,
+            detail = { option ->
+                ChoiceDetail(
+                    stringResource(
+                        when (option) {
+                            RetypeTarget.WORD_AT_CARET -> R.string.typing_retype_target_caret_desc
+                            RetypeTarget.LAST_FINISHED -> R.string.typing_retype_target_finished_desc
+                        },
+                    ),
+                )
+            },
+        )
     }
 }
 
@@ -4822,6 +5451,20 @@ private fun SettingsGroupScope.glideIntentRows(
             info = stringResource(R.string.typing_glide_pause_strength_info),
             default = SettingsDefaults.gesture.pauseStrength,
         ) { scope.launch { repository.setGesturePauseStrength(it) } }
+    }
+    // How much the sentence counts against the stroke (#1250): at 0 the
+    // stroke alone decides, the "gesture is king" a careful hand asked for.
+    item {
+        val valueFormat = stringResource(R.string.typing_value_multiplier_suffix)
+        SliderSetting(
+            R.string.typing_glide_sentence_weight_title,
+            subtitle = stringResource(R.string.typing_glide_sentence_weight_subtitle),
+            value = settings.watch { it.gesture.sentenceWeight },
+            range = GlideSentenceWeightRange,
+            display = { valueFormat.format("%.1f".format(it)) },
+            info = stringResource(R.string.typing_glide_sentence_weight_info),
+            default = SettingsDefaults.gesture.sentenceWeight,
+        ) { scope.launch { repository.setGestureSentenceWeight(it) } }
     }
     // The circle, and the three things that decide whether a curl is one.
     item {

@@ -1,5 +1,9 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Dns
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.AppShortcut
+import com.wasimaster.wmkeyboard.core.settings.remote.RemoteAdapters
 import com.wasimaster.wmkeyboard.core.settings.key
 import com.wasimaster.wmkeyboard.core.netlog.InternetPermission
 import android.content.ComponentName
@@ -29,12 +33,18 @@ import com.wasimaster.wmkeyboard.app.media.MusicApps
 import com.wasimaster.wmkeyboard.app.launcher.LauncherAppIcons
 import com.wasimaster.wmkeyboard.app.launcher.LauncherCombos
 import com.wasimaster.wmkeyboard.core.settings.SearchResultTap
+import com.wasimaster.wmkeyboard.core.settings.WikiSource
 import com.wasimaster.wmkeyboard.core.settings.PrivacyShadeSettings
 import com.wasimaster.wmkeyboard.core.settings.PrivacyShadeStyle
 import com.wasimaster.wmkeyboard.core.settings.LauncherOpenMode
 import com.wasimaster.wmkeyboard.core.settings.MAX_SEARCH_RESULTS
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.ime.AppLaunchModes
+import com.wasimaster.wmkeyboard.ime.handwriting.onyx.OnyxInkSupport
 import com.wasimaster.wmkeyboard.core.accessibility.SystemButtonsService
+import com.wasimaster.wmkeyboard.core.accessibility.TouchMouseService
 import com.wasimaster.wmkeyboard.core.accessibility.SplitScreenHelperService
 import com.wasimaster.wmkeyboard.core.endpoints.ServiceEndpoint
 import com.wasimaster.wmkeyboard.core.media.hasNotificationAccess
@@ -45,12 +55,14 @@ import com.wasimaster.wmkeyboard.core.settings.AppSortOrder
 import com.wasimaster.wmkeyboard.core.settings.LauncherFloatFallback
 import com.wasimaster.wmkeyboard.core.settings.LauncherIconShape
 import com.wasimaster.wmkeyboard.core.shell.ShellAccess
+import com.wasimaster.wmkeyboard.core.shell.ShellFeatures
 import com.wasimaster.wmkeyboard.app.launcher.LauncherFreeformRow
 import com.wasimaster.wmkeyboard.app.launcher.LauncherRouteCheckRow
 import com.wasimaster.wmkeyboard.app.launcher.LauncherShizukuRow
 import com.wasimaster.wmkeyboard.core.settings.PhotoSearchEngine
 import com.wasimaster.wmkeyboard.core.settings.PhotoSearchTarget
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
+import com.wasimaster.wmkeyboard.core.settings.TrackpadSpeedRange
 import com.wasimaster.wmkeyboard.core.settings.toolKeywordScripts
 import com.wasimaster.wmkeyboard.core.settings.HandwritingFullScreenMode
 import com.wasimaster.wmkeyboard.core.tools.PasswordGen
@@ -61,8 +73,10 @@ import com.wasimaster.wmkeyboard.core.tools.ReplyLength
 import com.wasimaster.wmkeyboard.core.tools.CryptoCatalog
 import com.wasimaster.wmkeyboard.core.tools.TextRepeat
 import com.wasimaster.wmkeyboard.core.tools.CurrencyLabel
+import com.wasimaster.wmkeyboard.core.tools.weekStartDay
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.CheckCircle
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Download
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.OpenInNew
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Lock
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Settings
@@ -98,8 +112,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.wasimaster.wmkeyboard.core.ui.toolAccentColorArgb
 import com.wasimaster.wmkeyboard.core.ui.toolAccentEndColorArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.providers.ProviderTool
@@ -116,7 +128,7 @@ import com.wasimaster.wmkeyboard.core.handwriting.HandwritingModels
 import com.wasimaster.wmkeyboard.core.handwriting.InkPackImports
 import com.wasimaster.wmkeyboard.core.icons.IconSlots
 import com.wasimaster.wmkeyboard.core.util.runCancellable
-import com.wasimaster.wmkeyboard.ime.KeyboardAutomation
+import com.wasimaster.wmkeyboard.ime.floating.ToolScreens
 import com.wasimaster.wmkeyboard.ime.WMKeyboardService
 import com.wasimaster.wmkeyboard.ime.ui.SlotIcon
 import com.wasimaster.wmkeyboard.core.settings.GifContentFilter
@@ -133,6 +145,8 @@ import com.wasimaster.wmkeyboard.core.settings.MediaSendMode
 import com.wasimaster.wmkeyboard.core.settings.QrEccLevel
 import com.wasimaster.wmkeyboard.core.settings.StickerSuggestStyle
 import com.wasimaster.wmkeyboard.core.settings.StickerTriggerAction
+import com.wasimaster.wmkeyboard.core.settings.offersStickerTray
+import com.wasimaster.wmkeyboard.core.settings.offersStickersWhileTyping
 import com.wasimaster.wmkeyboard.core.tools.AltCalendar
 import com.wasimaster.wmkeyboard.core.tools.DeviceCalendar
 import com.wasimaster.wmkeyboard.core.settings.CalendarSaveMode
@@ -181,6 +195,7 @@ import com.wasimaster.wmkeyboard.core.settings.PowerSavingTrigger
 import com.wasimaster.wmkeyboard.core.settings.PowerSavingPreset
 import com.wasimaster.wmkeyboard.core.settings.preset
 import com.wasimaster.wmkeyboard.core.settings.CursorWordSteps
+import com.wasimaster.wmkeyboard.core.settings.DigitShuffle
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.settings.ToolHoldAction
@@ -225,10 +240,11 @@ private fun ToolHoldRow(
     val selects = settings.watch { tool == ToolbarTool.SELECT_MODE && it.textEditing.selectionModeHold }
     val tracks = settings.watch { tool == ToolbarTool.TRACKPAD && it.trackpad.holdToOpen }
     val picksVoiceMode = settings.watch { tool == ToolbarTool.VOICE && it.voiceBar.holdPicksTypingMode }
+    val startsVoice = settings.watch { tool == ToolbarTool.VOICE && it.voiceBar.holdEngine.isNotEmpty() }
     val bound = settings.watch { it.toolbarBehavior.holdActions[tool] }
     val resolved = settings.watch { it.toolbarBehavior.holdActionOf(tool) }
     val pairing = DefaultToolHoldActions[tool]
-    if (repeats || selects || tracks || picksVoiceMode) {
+    if (repeats || selects || tracks || picksVoiceMode || startsVoice) {
         // Reads rather than opens: this tool's hold has none to give.
         WmRow(
             title = stringResource(R.string.tooldetail_hold_title),
@@ -237,6 +253,7 @@ private fun ToolHoldRow(
                     repeats -> R.string.tooldetail_hold_repeats_subtitle
                     selects -> R.string.tooldetail_hold_selects_subtitle
                     tracks -> R.string.tooldetail_hold_trackpad_subtitle
+                    startsVoice -> R.string.tooldetail_hold_voice_engine_subtitle
                     else -> R.string.tooldetail_hold_voice_modes_subtitle
                 },
             ),
@@ -252,6 +269,7 @@ private fun ToolHoldRow(
             ToolHoldAction.None -> stringResource(R.string.tooldetail_hold_nothing_value)
             ToolHoldAction.Floating -> stringResource(R.string.tooldetail_hold_floating_title)
             is ToolHoldAction.Run -> stringResource(toolTitle(resolved.tool))
+            is ToolHoldAction.RunCustom -> customButtonName(resolved.id)
         },
     ) { editing = true }
     if (editing) {
@@ -293,10 +311,87 @@ private fun ToolHoldRow(
                 editing = false
                 scope.launch { repository.setToolHoldAction(tool, ToolHoldAction.None) }
             },
+            // The user's own buttons (#1300): an app shortcut, a switch, a page.
+            customCurrent = (bound as? ToolHoldAction.RunCustom)?.id,
+            onPickCustom = { id ->
+                editing = false
+                scope.launch { repository.setToolHoldAction(tool, ToolHoldAction.RunCustom(id)) }
+            },
             memoryKey = "tool-hold",
         )
     }
 }
+/**
+ * What a swipe up or down on this tool does while it is pinned to the
+ * toolbar or the second toolbar (#1525), with the hold's own picker. Unset is
+ * the swipe as it was: up floats a tool that floats (with Swipe up to float
+ * on), down is the bar's, where Swipe down to hide answers it. A binding takes
+ * that direction on this tool only.
+ */
+@Composable
+private fun ToolSwipeRow(
+    repository: SettingsRepository,
+    settings: LiveSettings,
+    tool: ToolbarTool,
+    up: Boolean,
+) {
+    val scope = rememberCoroutineScope()
+    var editing by remember { mutableStateOf(false) }
+    val bound = settings.watch {
+        if (up) it.toolbarBehavior.swipeUpActions[tool] else it.toolbarBehavior.swipeDownActions[tool]
+    }
+    val title = if (up) R.string.tooldetail_swipe_up_title else R.string.tooldetail_swipe_down_title
+    fun bind(action: ToolHoldAction?) {
+        editing = false
+        scope.launch { repository.setToolSwipeAction(tool, up, action) }
+    }
+    NavRow(
+        title = title,
+        subtitle = stringResource(R.string.tooldetail_swipe_subtitle),
+        value = when (bound) {
+            null -> stringResource(R.string.tooldetail_hold_default_title)
+            ToolHoldAction.OpenSettings -> stringResource(R.string.tooldetail_hold_settings_value)
+            ToolHoldAction.None -> stringResource(R.string.tooldetail_hold_nothing_value)
+            ToolHoldAction.Floating -> stringResource(R.string.tooldetail_hold_floating_title)
+            is ToolHoldAction.Run -> stringResource(toolTitle(bound.tool))
+            is ToolHoldAction.RunCustom -> customButtonName(bound.id)
+        },
+    ) { editing = true }
+    if (editing) {
+        ToolPickerDialog(
+            title = stringResource(
+                if (up) R.string.tooldetail_swipe_up_pick_title else R.string.tooldetail_swipe_down_pick_title,
+                stringResource(toolTitle(tool)),
+            ),
+            current = (bound as? ToolHoldAction.Run)?.tool,
+            // Every tool but this one: a swipe that runs the tool itself is a tap.
+            options = ToolbarTool.entries.filter { isSupportedTool(it) && it != tool },
+            noneTitle = stringResource(R.string.tooldetail_hold_default_title),
+            noneSubtitle = stringResource(
+                when {
+                    !up -> R.string.tooldetail_swipe_down_default_subtitle
+                    tool.floats -> R.string.tooldetail_swipe_up_default_float_subtitle
+                    else -> R.string.tooldetail_swipe_up_default_subtitle
+                },
+            ),
+            nothingSubtitle = stringResource(R.string.tooldetail_swipe_nothing_subtitle),
+            nothingSelected = bound == ToolHoldAction.None,
+            settingsSubtitle = stringResource(R.string.tooldetail_swipe_settings_subtitle),
+            settingsSelected = bound == ToolHoldAction.OpenSettings,
+            onPickSettings = { bind(ToolHoldAction.OpenSettings) },
+            floatingSubtitle = if (tool.floats) stringResource(R.string.tooldetail_hold_floating_subtitle) else null,
+            floatingSelected = bound == ToolHoldAction.Floating,
+            onPickFloating = { bind(ToolHoldAction.Floating) },
+            onDismiss = { editing = false },
+            onPick = { picked -> bind(picked?.let(ToolHoldAction::Run)) },
+            onPickNothing = { bind(ToolHoldAction.None) },
+            customCurrent = (bound as? ToolHoldAction.RunCustom)?.id,
+            onPickCustom = { id -> bind(ToolHoldAction.RunCustom(id)) },
+            memoryKey = "tool-hold",
+        )
+    }
+}
+
 /**
  * Picks one tool out of every tool, or none. Its own dialog rather than a
  * [ChoiceSetting] because the list is forty entries long and has to scroll.
@@ -334,7 +429,15 @@ internal fun ToolPickerDialog(
     onPickFloating: () -> Unit = {},
     /** Which remembered folds and scroll the page opens with; see [ActionPickerPage]. */
     memoryKey: String = "tools",
+    /**
+     * Offers the user's custom buttons as a group of their own (#1300) when
+     * set; [customCurrent] is the one picked now, if it is one of them.
+     */
+    customCurrent: String? = null,
+    onPickCustom: ((String) -> Unit)? = null,
 ) {
+    // The app shortcut list over this page, for a new custom button (#1300).
+    var newShortcut by remember { mutableStateOf(false) }
     // A page of its own now (#665), grouped the way the Tools screen groups
     // them, with the answers that are not a tool above the groups.
     val special = buildList {
@@ -403,8 +506,56 @@ internal fun ToolPickerDialog(
                 ),
             )
         }
+        val yours = com.wasimaster.wmkeyboard.ime.ui.CustomButtonFaces.buttons.filter { it.usable }
+        if (onPickCustom != null) {
+            add(
+                PickerGroup(
+                    "group-custom",
+                    stringResource(R.string.custombuttons_yours_title),
+                    yours.map { button ->
+                        val action = com.wasimaster.wmkeyboard.core.settings.FloatingAction.Custom(button.id)
+                        PickerRow(
+                            key = "custom:${button.id}",
+                            title = customButtonName(button.id),
+                            subtitle = stringResource(R.string.floating_button_pick_custom_subtitle),
+                            selected = customCurrent == button.id,
+                            leading = { FloatingActionGlyph(action, Modifier.size(24.dp)) },
+                            onPick = { onPickCustom(button.id) },
+                        )
+                    } +
+                        // Any app's shortcut straight from here (#1300): it
+                        // becomes one of the buttons above and is picked.
+                        // The group was left out with no buttons made, so an
+                        // app shortcut could not be found from any picker.
+                        PickerRow(
+                            key = "custom:new-shortcut",
+                            title = stringResource(R.string.custombuttons_pick_new_shortcut_title),
+                            subtitle = stringResource(R.string.custombuttons_pick_new_shortcut_subtitle),
+                            leading = { Icon(Icons.Outlined.AppShortcut, contentDescription = null) },
+                            onPick = { newShortcut = true },
+                        ),
+                ),
+            )
+        }
     }
     ActionPickerPage(memoryKey = memoryKey, title = title, groups = groups, onDismiss = onDismiss)
+    if (newShortcut && onPickCustom != null) {
+        NewShortcutButtonPicker(
+            onDismiss = { newShortcut = false },
+            onMade = { id ->
+                newShortcut = false
+                onPickCustom(id)
+            },
+        )
+    }
+}
+
+/** A custom button's name (#1300), as the toolbar and the floating button give it. */
+@Composable
+internal fun customButtonName(id: String): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val buttons = com.wasimaster.wmkeyboard.ime.ui.CustomButtonFaces.buttons
+    return remember(buttons, id) { com.wasimaster.wmkeyboard.ime.ui.customToolName(context, buttons, id) }
 }
 
 /** One tool as a picker row: its name, what it does, and its glyph. */
@@ -462,6 +613,7 @@ private fun WordStepsGroup(repository: SettingsRepository, settings: LiveSetting
                 stringResource(R.string.tooldetail_word_steps_capitals_subtitle),
                 settings.watch { it.textEditing.cursorWordStopsAtCapitals },
                 default = SettingsDefaults.textEditing.cursorWordStopsAtCapitals,
+                info = stringResource(R.string.tooldetail_word_steps_capitals_info),
             ) { scope.launch { repository.setCursorWordStopsAtCapitals(it) } }
         }
         item(visible = steps != CursorWordSteps.APP, level = SettingLevel.ADVANCED) {
@@ -470,12 +622,13 @@ private fun WordStepsGroup(repository: SettingsRepository, settings: LiveSetting
                 stringResource(R.string.tooldetail_word_steps_digits_subtitle),
                 settings.watch { it.textEditing.cursorWordStopsAtDigits },
                 default = SettingsDefaults.textEditing.cursorWordStopsAtDigits,
+                info = stringResource(R.string.tooldetail_word_steps_digits_info),
             ) { scope.launch { repository.setCursorWordStopsAtDigits(it) } }
         }
     }
 }
 
-/** The tools whose Add to home screen opens their screen in this app, not the keyboard. */
+/** The tools whose own settings carry their Add to home screen, further down the page. */
 private val ScreenShortcutTools = setOf(ToolbarTool.CLOCK, ToolbarTool.NOTES, ToolbarTool.TODO)
 
 @Composable
@@ -535,12 +688,56 @@ internal fun ToolDetailSettings(
                 default = usable && tool in SettingsDefaults.enabledTools,
             ) { scope.launch { repository.setToolEnabled(tool, it) } }
         }
+        // The tool as an app: full screen where the keyboard can run it so,
+        // over a text box of its own otherwise, its own screen for the notes
+        // and the to-do list.
+        val launchable = ToolLaunch.launchable(tool)
+        item(visible = launchable, waitsOnSetting = false) {
+            val context = LocalContext.current
+            ActionRow(
+                R.string.tool_open_title,
+                subtitle = stringResource(
+                    when {
+                        ToolLaunch.screenRoute(tool) != null -> R.string.tool_open_page_subtitle
+                        ToolScreens.runs(tool) -> R.string.tool_open_screen_subtitle
+                        else -> R.string.tool_open_box_subtitle
+                    },
+                ),
+                action = stringResource(R.string.tool_open_action),
+            ) { runCatching { context.startActivity(ToolLaunch.intent(context, tool)) } }
+        }
         // Any tool with a panel can go on the home screen (#970). The clock,
-        // notes and to-do list pin their own screens instead, further down.
-        item(
-            visible = KeyboardAutomation.panelTool(tool.name) != null && tool !in ScreenShortcutTools,
-            level = SettingLevel.STANDARD,
-        ) { ToolHomeScreenShortcutRow(tool) }
+        // notes and to-do list have the row further down, beside their screens.
+        item(visible = launchable && tool !in ScreenShortcutTools, level = SettingLevel.STANDARD, waitsOnSetting = false) {
+            ToolHomeScreenShortcutRow(tool)
+        }
+        // An entry of its own in the app list, and a line in the menu a press
+        // and hold on the app icon opens: Tools › Shortcuts to tools has them
+        // for every tool at once.
+        item(visible = launchable, level = SettingLevel.STANDARD, waitsOnSetting = false) {
+            val context = LocalContext.current
+            var listed by remember(tool) { mutableStateOf(ToolAppList.isShown(context, tool)) }
+            ToggleSetting(
+                R.string.tool_app_list_title,
+                stringResource(R.string.tool_app_list_subtitle),
+                listed,
+            ) { on ->
+                ToolAppList.setShown(context, tool, on)
+                listed = on
+            }
+        }
+        item(visible = launchable, level = SettingLevel.STANDARD, waitsOnSetting = false) {
+            val context = LocalContext.current
+            var inMenu by remember(tool) { mutableStateOf(AppIconMenu.contains(context, tool)) }
+            ToggleSetting(
+                R.string.tool_icon_menu_title,
+                stringResource(R.string.tool_icon_menu_subtitle),
+                inMenu,
+            ) { on ->
+                AppIconMenu.setTool(context, tool, on)
+                inMenu = on
+            }
+        }
     }
     when (tool) {
         ToolbarTool.KDE_CONNECT ->
@@ -553,6 +750,16 @@ internal fun ToolDetailSettings(
                     stringResource(R.string.statistics_subtitle),
                     route = "statistics",
                 ) { onNavigate("statistics") }
+            }
+        }
+        // The same for the Resources screen (#1380).
+        ToolbarTool.RESOURCES -> SettingsGroup {
+            item {
+                NavRow(
+                    R.string.about_resources_title,
+                    stringResource(R.string.about_resources_subtitle),
+                    route = "resources",
+                ) { onNavigate("resources") }
             }
         }
         // The search history lives in its own file, not in the settings (see
@@ -569,6 +776,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_find_history_subtitle),
                         remembering,
                         default = true,
+                        info = stringResource(R.string.tooldetail_find_history_info),
                     ) {
                         history.enabled = it
                         remembering = it
@@ -682,6 +890,7 @@ internal fun ToolDetailSettings(
                 item(
                     visible = ChannelFeatures.SPLIT_SCREEN_HELPER && AppLaunchModes.splitHelperApplies,
                     level = SettingLevel.ADVANCED,
+                    waitsOnSetting = false,
                 ) {
                     NavRow(
                         R.string.tooldetail_launcher_split_helper_title,
@@ -730,7 +939,7 @@ internal fun ToolDetailSettings(
                 item(level = SettingLevel.ADVANCED) {
                     LauncherShizukuRow()
                 }
-                item(visible = ShellAccess.suPresent, level = SettingLevel.ADVANCED) {
+                item(visible = ShellAccess.suPresent, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
                     ToggleSetting(
                         R.string.tooldetail_launcher_root_title,
                         stringResource(R.string.tooldetail_launcher_root_subtitle),
@@ -768,6 +977,7 @@ internal fun ToolDetailSettings(
                         ),
                         selected = settings.watch { it.launcher.sortOrder },
                         default = SettingsDefaults.launcher.sortOrder,
+                        info = stringResource(R.string.tooldetail_launcher_sort_info),
                     ) { scope.launch { repository.setLauncherSortOrder(it) } }
                 }
                 item(level = SettingLevel.ADVANCED) {
@@ -776,6 +986,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_launcher_labels_subtitle),
                         settings.watch { it.launcher.showLabels },
                         default = SettingsDefaults.launcher.showLabels,
+                        info = stringResource(R.string.tooldetail_launcher_labels_info),
                     ) { scope.launch { repository.setLauncherShowLabels(it) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -937,6 +1148,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_launcher_sole_subtitle),
                         settings.watch { it.launcher.openSoleMatch },
                         default = SettingsDefaults.launcher.openSoleMatch,
+                        info = stringResource(R.string.tooldetail_launcher_sole_info),
                     ) { scope.launch { repository.setLauncherOpenSoleMatch(it) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -960,6 +1172,40 @@ internal fun ToolDetailSettings(
                         highlightKey = R.string.tooldetail_launcher_folders_title,
                         onClick = { scope.launch { repository.clearLauncherFolders() } },
                     )
+                }
+                item(level = SettingLevel.STANDARD) {
+                    // Notes on apps (#1836) are written in the panel. Typed
+                    // text, so unlike the rows above this one asks first.
+                    val noteCount = settings.watch { it.launcher.appNotes.size }
+                    var asking by remember { mutableStateOf(false) }
+                    WmRow(
+                        title = stringResource(R.string.tooldetail_launcher_notes_title),
+                        subtitle = if (noteCount == 0) {
+                            stringResource(R.string.tooldetail_launcher_notes_none_subtitle)
+                        } else {
+                            pluralStringResource(R.plurals.tooldetail_launcher_notes_count, noteCount, noteCount)
+                        },
+                        icon = SettingsRowIcons[R.string.tooldetail_launcher_notes_title],
+                        enabled = noteCount > 0,
+                        highlightKey = R.string.tooldetail_launcher_notes_title,
+                        onClick = { asking = true },
+                    )
+                    if (asking) {
+                        AlertDialog(
+                            onDismissRequest = { asking = false },
+                            title = { Text(stringResource(R.string.tooldetail_launcher_notes_delete_title)) },
+                            text = { Text(stringResource(R.string.tooldetail_launcher_notes_delete_body)) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    asking = false
+                                    scope.launch { repository.clearLauncherAppNotes() }
+                                }) { Text(stringResource(CommonR.string.common_delete)) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { asking = false }) { Text(stringResource(CommonR.string.common_cancel)) }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -1004,7 +1250,17 @@ internal fun ToolDetailSettings(
                     stringResource(R.string.expander_titles_only_subtitle),
                     settings.watch { it.suggestionStrip.snippetTitlesOnly },
                     default = SettingsDefaults.suggestionStrip.snippetTitlesOnly,
+                    info = stringResource(R.string.expander_titles_only_info),
                 ) { scope.launch { repository.setSnippetTitlesOnly(it) } }
+            }
+            item(level = SettingLevel.STANDARD) {
+                ToggleSetting(
+                    R.string.expander_show_triggers_title,
+                    stringResource(R.string.expander_show_triggers_subtitle),
+                    settings.watch { it.suggestionStrip.snippetShowTriggers },
+                    default = SettingsDefaults.suggestionStrip.snippetShowTriggers,
+                    info = stringResource(R.string.expander_show_triggers_info),
+                ) { scope.launch { repository.setSnippetShowTriggers(it) } }
             }
             item(level = SettingLevel.STANDARD) {
                 ToggleSetting(
@@ -1012,6 +1268,7 @@ internal fun ToolDetailSettings(
                     stringResource(R.string.expander_panel_stays_subtitle),
                     settings.watch { it.suggestionStrip.snippetPanelStays },
                     default = SettingsDefaults.suggestionStrip.snippetPanelStays,
+                    info = stringResource(R.string.expander_panel_stays_info),
                 ) { scope.launch { repository.setSnippetPanelStays(it) } }
             }
             item {
@@ -1080,6 +1337,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_compass_degrees_subtitle),
                         settings.watch { it.sensorTools.compassDegrees },
                         default = SettingsDefaults.sensorTools.compassDegrees,
+                        info = stringResource(R.string.tooldetail_compass_degrees_info),
                     ) { scope.launch { repository.setCompassShowDegrees(it) } }
                 }
                 item {
@@ -1107,6 +1365,7 @@ internal fun ToolDetailSettings(
                     stringResource(R.string.tooldetail_level_angles_subtitle),
                     settings.watch { it.sensorTools.levelAngles },
                     default = SettingsDefaults.sensorTools.levelAngles,
+                    info = stringResource(R.string.tooldetail_level_angles_info),
                 ) { scope.launch { repository.setLevelShowAngles(it) } }
             }
         }
@@ -1132,6 +1391,7 @@ internal fun ToolDetailSettings(
                     // region, so reset has to land back on that and not on
                     // the northern hemisphere the data class declares.
                     default = isSouthernHemisphere(repository.deviceRegion),
+                    info = stringResource(R.string.tooldetail_moon_southern_info),
                 ) { scope.launch { repository.setMoonSouthernHemisphere(it) } }
             }
             item {
@@ -1140,6 +1400,7 @@ internal fun ToolDetailSettings(
                     stringResource(R.string.tooldetail_moon_arabic_subtitle),
                     settings.watch { it.sensorTools.moonArabicNames },
                     default = SettingsDefaults.sensorTools.moonArabicNames,
+                    info = stringResource(R.string.tooldetail_moon_arabic_info),
                 ) { scope.launch { repository.setMoonArabicNames(it) } }
             }
         }
@@ -1155,6 +1416,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_weather_fahrenheit_subtitle),
                         settings.watch { it.weather.fahrenheit },
                         default = SettingsDefaults.weather.fahrenheit,
+                        info = stringResource(R.string.tooldetail_weather_fahrenheit_info),
                     ) { scope.launch { repository.setWeatherFahrenheit(it) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -1165,6 +1427,15 @@ internal fun ToolDetailSettings(
                         info = stringResource(R.string.tooldetail_weather_auto_fetch_info),
                         default = SettingsDefaults.weather.autoFetch,
                     ) { scope.launch { repository.setWeatherAutoFetch(it) } }
+                }
+                item(level = SettingLevel.STANDARD) {
+                    ToggleSetting(
+                        R.string.tooldetail_weather_moon_title,
+                        stringResource(R.string.tooldetail_weather_moon_subtitle),
+                        settings.watch { it.weather.showMoon },
+                        info = stringResource(R.string.tooldetail_weather_moon_info),
+                        default = SettingsDefaults.weather.showMoon,
+                    ) { scope.launch { repository.setWeatherShowMoon(it) } }
                 }
                 item(level = SettingLevel.ADVANCED) {
                     val weatherMinutesFormat = stringResource(R.string.values_minutes)
@@ -1221,6 +1492,50 @@ internal fun ToolDetailSettings(
                         scope.launch { repository.setCalendarWeekend(it) }
                     }
                 }
+                // #1717: the week's first day, the phone's region's out of the box.
+                item(level = SettingLevel.STANDARD) {
+                    val dayNames = remember { java.text.DateFormatSymbols.getInstance().weekdays }
+                    val likePhone = stringResource(
+                        R.string.tooldetail_calendar_week_start_phone,
+                        dayNames[weekStartDay(-1) + 1],
+                    )
+                    ChoiceSetting(
+                        R.string.tooldetail_calendar_week_start_title,
+                        subtitle = stringResource(R.string.tooldetail_calendar_week_start_subtitle),
+                        info = stringResource(R.string.tooldetail_calendar_week_start_info),
+                        options = listOf(-1 to likePhone) + (0..6).map { it to dayNames[it + 1] },
+                        selected = settings.watch { it.calendarTool.weekStart },
+                        default = SettingsDefaults.calendarTool.weekStart,
+                    ) { scope.launch { repository.setCalendarWeekStart(it) } }
+                }
+                // #1790: the events' names in the month's cells.
+                item(level = SettingLevel.STANDARD) {
+                    ToggleSetting(
+                        R.string.tooldetail_calendar_month_titles_title,
+                        stringResource(R.string.tooldetail_calendar_month_titles_subtitle),
+                        settings.watch { it.calendarTool.monthTitles },
+                        info = stringResource(R.string.tooldetail_calendar_month_titles_info),
+                        default = SettingsDefaults.calendarTool.monthTitles,
+                    ) { scope.launch { repository.setCalendarMonthTitles(it) } }
+                }
+                // #1445: swipes between the views, arrows for the date.
+                item(level = SettingLevel.STANDARD) {
+                    ToggleSetting(
+                        R.string.tooldetail_calendar_swipe_view_title,
+                        stringResource(R.string.tooldetail_calendar_swipe_view_subtitle),
+                        settings.watch { it.calendarTool.swipeChangesView },
+                        info = stringResource(R.string.tooldetail_calendar_swipe_view_info),
+                        default = SettingsDefaults.calendarTool.swipeChangesView,
+                    ) { scope.launch { repository.setCalendarSwipeChangesView(it) } }
+                }
+                item(level = SettingLevel.ADVANCED) {
+                    ToggleSetting(
+                        R.string.tooldetail_calendar_agenda_middle_title,
+                        stringResource(R.string.tooldetail_calendar_agenda_middle_subtitle),
+                        settings.watch { it.calendarTool.agendaInMiddle },
+                        default = SettingsDefaults.calendarTool.agendaInMiddle,
+                    ) { scope.launch { repository.setCalendarAgendaInMiddle(it) } }
+                }
                 item(visible = showsHijri, level = SettingLevel.ADVANCED) {
                     SliderSetting(
                         R.string.tooldetail_calendar_hijri_title,
@@ -1236,8 +1551,13 @@ internal fun ToolDetailSettings(
                     ) { scope.launch { repository.setHijriAdjustDays(it.roundToInt()) } }
                 }
             }
+            CalendarHolidaysGroup(repository, settings)
+            CalendarOnThisDayGroup(repository, settings)
             CalendarNewEventRows(repository, settings)
-            SettingsGroup(stringResource(R.string.tooldetail_calendar_weather_group), level = SettingLevel.STANDARD) {
+            CalendarFilesGroup()
+            WmCalendarLinkGroup()
+            // The forecast is fetched, so the offline build leaves the group out.
+            if (!OfflineBuild.isThisBuild) SettingsGroup(stringResource(R.string.tooldetail_calendar_weather_group), level = SettingLevel.STANDARD) {
                 item {
                     ToggleSetting(
                         R.string.tooldetail_calendar_weather_title,
@@ -1262,6 +1582,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_camera_front_subtitle),
                         settings.watch { it.camera.preferFront },
                         default = SettingsDefaults.camera.preferFront,
+                        info = stringResource(R.string.tooldetail_camera_front_info),
                     ) { scope.launch { repository.setCameraPreferFront(it) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -1361,6 +1682,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.location_camera_stamp_subtitle),
                         settings.watch { it.camera.locationStamp },
                         default = SettingsDefaults.camera.locationStamp,
+                        info = stringResource(R.string.location_camera_stamp_info),
                     ) { scope.launch { repository.setCameraLocationStamp(it) } }
                 }
                 item {
@@ -1384,6 +1706,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_camera_search_button_subtitle),
                         settings.watch { it.camera.searchButton },
                         default = SettingsDefaults.camera.searchButton,
+                        info = stringResource(R.string.tooldetail_camera_search_button_info),
                     ) { scope.launch { repository.setCameraSearchButton(it) } }
                 }
                 item {
@@ -1392,7 +1715,13 @@ internal fun ToolDetailSettings(
                         info = stringResource(R.string.tooldetail_camera_search_with_info),
                         options = listOf(
                             PhotoSearchTarget.LENS to stringResource(R.string.tooldetail_camera_search_with_lens),
-                            PhotoSearchTarget.WEB to stringResource(R.string.tooldetail_camera_search_with_web),
+                            // An upload, which the offline build cannot make; Lens
+                            // and the share sheet hand the photo to another app.
+                            *if (OfflineBuild.isThisBuild) {
+                                emptyArray<Pair<PhotoSearchTarget, String>>()
+                            } else {
+                                arrayOf(PhotoSearchTarget.WEB to stringResource(R.string.tooldetail_camera_search_with_web))
+                            },
                             PhotoSearchTarget.SHARE to stringResource(R.string.tooldetail_camera_search_with_share),
                         ),
                         selected = settings.watch { it.camera.searchWith },
@@ -1410,7 +1739,7 @@ internal fun ToolDetailSettings(
                         },
                     ) { scope.launch { repository.setCameraSearchWith(it) } }
                 }
-                item(visible = onWeb) {
+                item(visible = onWeb && !OfflineBuild.isThisBuild, waitsOnSetting = !OfflineBuild.isThisBuild) {
                     ChoiceSetting(
                         R.string.tooldetail_camera_search_engine_title,
                         info = stringResource(R.string.tooldetail_camera_search_engine_info),
@@ -1463,6 +1792,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_camera_shutter_subtitle),
                         settings.watch { it.camera.shutterSound },
                         default = SettingsDefaults.camera.shutterSound,
+                        info = stringResource(R.string.tooldetail_camera_shutter_info),
                     ) { scope.launch { repository.setCameraShutterSound(it) } }
                 }
             }
@@ -1478,6 +1808,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_camera_mode_rail_subtitle),
                         settings.watch { it.camera.modeRail },
                         default = SettingsDefaults.camera.modeRail,
+                        info = stringResource(R.string.tooldetail_camera_mode_rail_info),
                     ) { scope.launch { repository.setCameraModeRail(it) } }
                 }
                 item {
@@ -1486,6 +1817,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_camera_spot_codes_subtitle),
                         settings.watch { it.camera.spotCodes },
                         default = SettingsDefaults.camera.spotCodes,
+                        info = stringResource(R.string.tooldetail_camera_spot_codes_info),
                     ) { scope.launch { repository.setCameraSpotCodes(it) } }
                 }
             }
@@ -1501,6 +1833,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_dictionary_auto_subtitle),
                         settings.watch { it.dictionaryAutoLookup },
                         default = SettingsDefaults.dictionaryAutoLookup,
+                        info = stringResource(R.string.tooldetail_dictionary_auto_info),
                     ) { scope.launch { repository.setDictionaryAutoLookup(it) } }
                 }
             }
@@ -1529,7 +1862,18 @@ internal fun ToolDetailSettings(
                     range = 30f..200f,
                     display = { msFormat.format(it.toInt()) },
                     default = SettingsDefaults.textEditing.repeatMs.toFloat(),
+                    info = stringResource(R.string.tooldetail_text_edit_repeat_info),
                 ) { scope.launch { repository.setTextEditRepeatMs(it.toInt()) } }
+            }
+            // The panel's Copy and Cut keys answer to the same switch as the tools (#1753).
+            item {
+                ToggleSetting(
+                    R.string.tooldetail_copy_cut_whole_title,
+                    stringResource(R.string.tooldetail_copy_cut_whole_subtitle),
+                    settings.watch { it.textEditing.copyCutWholeField },
+                    info = stringResource(R.string.tooldetail_copy_cut_whole_info),
+                    default = SettingsDefaults.textEditing.copyCutWholeField,
+                ) { scope.launch { repository.setCopyCutWholeField(it) } }
             }
             // The panel's grid is a panel layout (issue #63), edited in the
             // layout editor's own controls: rows, widths, spans, alternates.
@@ -1562,6 +1906,7 @@ internal fun ToolDetailSettings(
                         range = 4f..48f,
                         display = { dpFormat.format(it.toInt()) },
                         default = SettingsDefaults.trackpad.stepXDp.toFloat(),
+                        info = stringResource(R.string.tooldetail_trackpad_step_x_info),
                     ) { scope.launch { repository.setTrackpadStepXDp(it.toInt()) } }
                 }
                 item(level = SettingLevel.ADVANCED) {
@@ -1572,6 +1917,7 @@ internal fun ToolDetailSettings(
                         range = 8f..96f,
                         display = { dpFormat.format(it.toInt()) },
                         default = SettingsDefaults.trackpad.stepYDp.toFloat(),
+                        info = stringResource(R.string.tooldetail_trackpad_step_y_info),
                     ) { scope.launch { repository.setTrackpadStepYDp(it.toInt()) } }
                 }
                 item {
@@ -1589,6 +1935,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_trackpad_taps_subtitle),
                         settings.watch { it.trackpad.multiTap },
                         default = SettingsDefaults.trackpad.multiTap,
+                        info = stringResource(R.string.tooldetail_trackpad_taps_info),
                     ) { scope.launch { repository.setTrackpadMultiTap(it) } }
                 }
                 item {
@@ -1597,6 +1944,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_trackpad_haptics_subtitle),
                         settings.watch { it.trackpad.haptics },
                         default = SettingsDefaults.trackpad.haptics,
+                        info = stringResource(R.string.tooldetail_trackpad_haptics_info),
                     ) { scope.launch { repository.setTrackpadHaptics(it) } }
                 }
                 item {
@@ -1605,6 +1953,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_trackpad_trail_subtitle),
                         settings.watch { it.trackpad.trail },
                         default = SettingsDefaults.trackpad.trail,
+                        info = stringResource(R.string.tooldetail_trackpad_trail_info),
                     ) { scope.launch { repository.setTrackpadTrail(it) } }
                 }
                 item {
@@ -1633,6 +1982,7 @@ internal fun ToolDetailSettings(
                     ) { onNavigate(panelEditRoute(PanelKind.TRACKPAD)) }
                 }
             }
+            if (ChannelFeatures.TOUCH_MOUSE) TrackpadMouseSettings(repository, settings)
         }
         ToolbarTool.SELECT_MODE -> {
             SettingsGroup(
@@ -1657,6 +2007,21 @@ internal fun ToolDetailSettings(
                         info = stringResource(R.string.tooldetail_select_mode_taps_info),
                         default = SettingsDefaults.textEditing.selectionModeMultiTap,
                     ) { scope.launch { repository.setSelectionModeMultiTap(it) } }
+                }
+            }
+        }
+        // What Copy and Cut do with nothing selected (#1753), one switch for
+        // both tools, the panel's keys and the holds on C and X.
+        ToolbarTool.COPY, ToolbarTool.CUT -> {
+            SettingsGroup(stringResource(R.string.tooldetail_options_group), level = SettingLevel.STANDARD) {
+                item {
+                    ToggleSetting(
+                        R.string.tooldetail_copy_cut_whole_title,
+                        stringResource(R.string.tooldetail_copy_cut_whole_subtitle),
+                        settings.watch { it.textEditing.copyCutWholeField },
+                        info = stringResource(R.string.tooldetail_copy_cut_whole_info),
+                        default = SettingsDefaults.textEditing.copyCutWholeField,
+                    ) { scope.launch { repository.setCopyCutWholeField(it) } }
                 }
             }
         }
@@ -1705,6 +2070,7 @@ internal fun ToolDetailSettings(
                             range = 30f..200f,
                             display = { msFormat.format(it.toInt()) },
                             default = SettingsDefaults.textEditing.repeatMs.toFloat(),
+                            info = stringResource(R.string.tooldetail_text_edit_repeat_info),
                         ) { scope.launch { repository.setTextEditRepeatMs(it.toInt()) } }
                     }
                 }
@@ -1720,7 +2086,24 @@ internal fun ToolDetailSettings(
                     stringResource(R.string.tooldetail_numpad_calc_subtitle),
                     settings.watch { it.numpadCalculatorLayout },
                     default = SettingsDefaults.numpadCalculatorLayout,
+                    info = stringResource(R.string.tooldetail_numpad_calc_info),
                 ) { scope.launch { repository.setNumpadCalculatorLayout(it) } }
+            }
+            item {
+                // Against someone watching the pad (#1927); the PIN field's
+                // keypad follows it too, so it is not only this tool's.
+                ChoiceSetting(
+                    R.string.tooldetail_numpad_shuffle_title,
+                    subtitle = stringResource(R.string.tooldetail_numpad_shuffle_subtitle),
+                    options = listOf(
+                        DigitShuffle.OFF to stringResource(R.string.tooldetail_numpad_shuffle_off),
+                        DigitShuffle.EACH_OPEN to stringResource(R.string.tooldetail_numpad_shuffle_open),
+                        DigitShuffle.EACH_DIGIT to stringResource(R.string.tooldetail_numpad_shuffle_digit),
+                    ),
+                    selected = settings.watch { it.numpadDigitShuffle },
+                    info = stringResource(R.string.tooldetail_numpad_shuffle_info),
+                    default = SettingsDefaults.numpadDigitShuffle,
+                ) { scope.launch { repository.setNumpadDigitShuffle(it) } }
             }
             item(level = SettingLevel.ADVANCED) {
                 // The pad is a panel layout now (issue #63): the same editor
@@ -1740,6 +2123,8 @@ internal fun ToolDetailSettings(
             }
         }
         ToolbarTool.INCOGNITO -> {
+            // Read up here: the group's builder is not composable.
+            val incognitoTint = settings.watch { it.incognitoTint }
             SettingsGroup(stringResource(R.string.tooldetail_incognito_group), level = SettingLevel.STANDARD) {
                 item(level = SettingLevel.ADVANCED) {
                     ToggleSetting(
@@ -1747,6 +2132,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_incognito_learning_subtitle),
                         settings.watch { it.incognitoPausesLearning },
                         default = SettingsDefaults.incognitoPausesLearning,
+                        info = stringResource(R.string.tooldetail_incognito_learning_info),
                     ) { scope.launch { repository.setIncognitoPausesLearning(it) } }
                 }
                 item {
@@ -1755,6 +2141,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_incognito_clipboard_subtitle),
                         settings.watch { it.incognitoPausesClipboard },
                         default = SettingsDefaults.incognitoPausesClipboard,
+                        info = stringResource(R.string.tooldetail_incognito_clipboard_info),
                     ) { scope.launch { repository.setIncognitoPausesClipboard(it) } }
                 }
                 item {
@@ -1772,6 +2159,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_incognito_watermark_subtitle),
                         settings.watch { it.incognitoWatermark },
                         default = SettingsDefaults.incognitoWatermark,
+                        info = stringResource(R.string.tooldetail_incognito_watermark_info),
                     ) { scope.launch { repository.setIncognitoWatermark(it) } }
                 }
                 item {
@@ -1780,7 +2168,43 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_incognito_badge_subtitle),
                         settings.watch { it.incognitoBadge },
                         default = SettingsDefaults.incognitoBadge,
+                        info = stringResource(R.string.tooldetail_incognito_badge_info),
                     ) { scope.launch { repository.setIncognitoBadge(it) } }
+                }
+                // A colour behind the keys while incognito (#1570): the whole
+                // keyboard looks different, not just a faint sign on it.
+                item {
+                    ToggleSetting(
+                        R.string.tooldetail_incognito_tint_title,
+                        stringResource(R.string.tooldetail_incognito_tint_subtitle),
+                        incognitoTint != null,
+                        default = false,
+                        info = stringResource(R.string.tooldetail_incognito_tint_info),
+                    ) { on -> scope.launch { repository.setIncognitoTint(if (on) INCOGNITO_TINT_DEFAULT else null) } }
+                }
+                item(visible = incognitoTint != null) {
+                    val title = stringResource(R.string.tooldetail_incognito_tint_color_title)
+                    var picking by remember { mutableStateOf(false) }
+                    WmRow(
+                        title = title,
+                        icon = SettingsRowIcons[R.string.tooldetail_incognito_tint_color_title],
+                        trailing = { Swatch(incognitoTint ?: INCOGNITO_TINT_DEFAULT) },
+                        onClick = { picking = true },
+                    )
+                    if (picking) {
+                        ColorPickerDialog(
+                            title = title,
+                            initial = incognitoTint ?: INCOGNITO_TINT_DEFAULT,
+                            supportsAlpha = true,
+                            showReset = false,
+                            onPick = { picked ->
+                                scope.launch { repository.setIncognitoTint(picked) }
+                                picking = false
+                            },
+                            onReset = {},
+                            onDismiss = { picking = false },
+                        )
+                    }
                 }
                 item {
                     NavRow(
@@ -1802,6 +2226,7 @@ internal fun ToolDetailSettings(
                         R.string.tooldetail_privacy_shade_on_title,
                         stringResource(R.string.tooldetail_privacy_shade_on_subtitle),
                         settings.watch { it.privacyShade.on },
+                        info = stringResource(R.string.tooldetail_privacy_shade_on_info),
                     ) { scope.launch { repository.setPrivacyShadeOn(it) } }
                 }
                 item {
@@ -1809,12 +2234,14 @@ internal fun ToolDetailSettings(
                         R.string.tooldetail_privacy_shade_style_title,
                         options = listOf(
                             PrivacyShadeStyle.DARK to stringResource(R.string.tooldetail_privacy_shade_style_dark),
+                            PrivacyShadeStyle.BLACK to stringResource(R.string.tooldetail_privacy_shade_style_black),
                             PrivacyShadeStyle.GREY to stringResource(R.string.tooldetail_privacy_shade_style_grey),
                             PrivacyShadeStyle.LIGHT to stringResource(R.string.tooldetail_privacy_shade_style_light),
                             PrivacyShadeStyle.WARM to stringResource(R.string.tooldetail_privacy_shade_style_warm),
                         ),
                         selected = settings.watch { it.privacyShade.style },
                         default = SettingsDefaults.privacyShade.style,
+                        info = stringResource(R.string.tooldetail_privacy_shade_style_info),
                     ) { scope.launch { repository.setPrivacyShadeStyle(it) } }
                 }
                 item {
@@ -1825,7 +2252,18 @@ internal fun ToolDetailSettings(
                         range = PrivacyShadeSettings.MIN_OPACITY * 100f..100f,
                         display = { percentFormat.format(it.toInt()) },
                         default = SettingsDefaults.privacyShade.opacity * 100f,
+                        info = stringResource(R.string.tooldetail_privacy_shade_opacity_info),
                     ) { scope.launch { repository.setPrivacyShadeOpacity(it / 100f) } }
+                }
+                // The same opacity, set on the shade itself while it is up (#1564).
+                item {
+                    ToggleSetting(
+                        R.string.tooldetail_privacy_shade_opacity_slider_title,
+                        stringResource(R.string.tooldetail_privacy_shade_opacity_slider_subtitle),
+                        settings.watch { it.privacyShade.opacitySlider },
+                        default = SettingsDefaults.privacyShade.opacitySlider,
+                        info = stringResource(R.string.tooldetail_privacy_shade_opacity_slider_info),
+                    ) { scope.launch { repository.setPrivacyShadeOpacitySlider(it) } }
                 }
                 item {
                     ToggleSetting(
@@ -1839,9 +2277,45 @@ internal fun ToolDetailSettings(
                         ),
                         settings.watch { it.privacyShade.touchThrough },
                         default = SettingsDefaults.privacyShade.touchThrough,
+                        info = stringResource(R.string.tooldetail_privacy_shade_touch_info),
                     ) { scope.launch { repository.setPrivacyShadeTouchThrough(it) } }
                 }
+                // A black screen over a video or a download (#1428).
+                item {
+                    ToggleSetting(
+                        R.string.tooldetail_privacy_shade_keep_on_title,
+                        stringResource(R.string.tooldetail_privacy_shade_keep_on_subtitle),
+                        settings.watch { it.privacyShade.keepScreenOn },
+                        default = SettingsDefaults.privacyShade.keepScreenOn,
+                        info = stringResource(R.string.tooldetail_privacy_shade_keep_on_info),
+                    ) { scope.launch { repository.setPrivacyShadeKeepScreenOn(it) } }
+                }
+                item {
+                    ToggleSetting(
+                        R.string.tooldetail_privacy_shade_dim_title,
+                        stringResource(R.string.tooldetail_privacy_shade_dim_subtitle),
+                        settings.watch { it.privacyShade.dimScreen },
+                        default = SettingsDefaults.privacyShade.dimScreen,
+                        info = stringResource(R.string.tooldetail_privacy_shade_dim_info),
+                    ) { scope.launch { repository.setPrivacyShadeDimScreen(it) } }
+                }
+                item {
+                    ChoiceSetting(
+                        R.string.tooldetail_privacy_shade_timer_title,
+                        options = PrivacyShadeSettings.TIMER_CHOICES.map { minutes ->
+                            minutes to if (minutes == 0) {
+                                stringResource(R.string.tooldetail_privacy_shade_timer_never)
+                            } else {
+                                pluralStringResource(R.plurals.tooldetail_privacy_shade_timer_minutes, minutes, minutes)
+                            }
+                        },
+                        selected = settings.watch { it.privacyShade.timerMinutes },
+                        default = SettingsDefaults.privacyShade.timerMinutes,
+                        info = stringResource(R.string.tooldetail_privacy_shade_timer_info),
+                    ) { scope.launch { repository.setPrivacyShadeTimerMinutes(it) } }
+                }
             }
+            PrivacyShadePhotoGroup(repository, settings)
             PrivacyShadeAppsGroup(repository, settings)
         }
         ToolbarTool.POWER_SAVING -> {
@@ -1893,6 +2367,7 @@ internal fun ToolDetailSettings(
                             range = 5f..50f,
                             display = { percentFormat.format(it.toInt()) },
                             default = SettingsDefaults.powerSaving.batteryPercent.toFloat(),
+                            info = stringResource(R.string.tooldetail_power_battery_info),
                         ) { scope.launch { repository.setPowerSavingBatteryPercent(it.toInt()) } }
                     }
                 }
@@ -1931,6 +2406,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_power_drop_haptics_subtitle),
                         settings.watch { it.powerSaving.dropHaptics },
                         default = SettingsDefaults.powerSaving.dropHaptics,
+                        info = stringResource(R.string.tooldetail_power_drop_haptics_info),
                     ) { scope.launch { repository.setPowerSavingDropHaptics(it) } }
                 }
                 item {
@@ -1939,6 +2415,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_power_drop_sound_subtitle),
                         settings.watch { it.powerSaving.dropKeySound },
                         default = SettingsDefaults.powerSaving.dropKeySound,
+                        info = stringResource(R.string.tooldetail_power_drop_sound_info),
                     ) { scope.launch { repository.setPowerSavingDropKeySound(it) } }
                 }
                 item {
@@ -1947,6 +2424,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_power_drop_anim_subtitle),
                         settings.watch { it.powerSaving.dropAnimations },
                         default = SettingsDefaults.powerSaving.dropAnimations,
+                        info = stringResource(R.string.tooldetail_power_drop_anim_info),
                     ) { scope.launch { repository.setPowerSavingDropAnimations(it) } }
                 }
                 item {
@@ -1964,6 +2442,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_power_drop_glass_blur_subtitle),
                         settings.watch { it.powerSaving.dropGlassBlur },
                         default = SettingsDefaults.powerSaving.dropGlassBlur,
+                        info = stringResource(R.string.tooldetail_power_drop_glass_blur_info),
                     ) { scope.launch { repository.setPowerSavingDropGlassBlur(it) } }
                 }
                 item {
@@ -2001,6 +2480,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_power_drop_emoji_subtitle),
                         settings.watch { it.powerSaving.dropEmojiPrediction },
                         default = SettingsDefaults.powerSaving.dropEmojiPrediction,
+                        info = stringResource(R.string.tooldetail_power_drop_emoji_info),
                     ) { scope.launch { repository.setPowerSavingDropEmojiPrediction(it) } }
                 }
                 item {
@@ -2009,6 +2489,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_power_drop_chips_subtitle),
                         settings.watch { it.powerSaving.dropSmartChips },
                         default = SettingsDefaults.powerSaving.dropSmartChips,
+                        info = stringResource(R.string.tooldetail_power_drop_chips_info),
                     ) { scope.launch { repository.setPowerSavingDropSmartChips(it) } }
                 }
                 item {
@@ -2022,7 +2503,7 @@ internal fun ToolDetailSettings(
                 }
             }
             SettingsGroup(stringResource(R.string.tooldetail_power_drop_background_group), level = SettingLevel.ADVANCED) {
-                item {
+                item(visible = !OfflineBuild.isThisBuild, waitsOnSetting = false) {
                     ToggleSetting(
                         R.string.tooldetail_power_drop_network_title,
                         stringResource(R.string.tooldetail_power_drop_network_subtitle),
@@ -2037,6 +2518,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_power_drop_screenshot_subtitle),
                         settings.watch { it.powerSaving.dropScreenshotWatch },
                         default = SettingsDefaults.powerSaving.dropScreenshotWatch,
+                        info = stringResource(R.string.tooldetail_power_drop_screenshot_info),
                     ) { scope.launch { repository.setPowerSavingDropScreenshotWatch(it) } }
                 }
                 item {
@@ -2054,6 +2536,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_power_drop_media_pin_subtitle),
                         settings.watch { it.powerSaving.dropMediaPin },
                         default = SettingsDefaults.powerSaving.dropMediaPin,
+                        info = stringResource(R.string.tooldetail_power_drop_media_pin_info),
                     ) { scope.launch { repository.setPowerSavingDropMediaPin(it) } }
                 }
                 item {
@@ -2083,6 +2566,7 @@ internal fun ToolDetailSettings(
                     stringResource(R.string.tooldetail_autocorrect_subtitle),
                     settings.watch { it.correction.enabled },
                     default = SettingsDefaults.correction.enabled,
+                    info = stringResource(R.string.tooldetail_autocorrect_info),
                 ) { scope.launch { repository.setAutocorrect(it) } }
             }
             item {
@@ -2123,6 +2607,7 @@ internal fun ToolDetailSettings(
                     stringResource(R.string.tooldetail_selection_actions_subtitle),
                     settings.watch { it.selectionMacros.enabled },
                     default = SettingsDefaults.selectionMacros.enabled,
+                    info = stringResource(R.string.tooldetail_selection_actions_info),
                 ) { scope.launch { repository.setSelectionMacrosEnabled(it) } }
             }
             item {
@@ -2245,6 +2730,7 @@ internal fun ToolDetailSettings(
                     stringResource(R.string.hardware_sound_key_subtitle),
                     settings.watch { it.sound.enabled },
                     default = SettingsDefaults.sound.enabled,
+                    info = stringResource(R.string.hardware_sound_key_info),
                 ) { scope.launch { repository.setKeySound(it) } }
             }
             item {
@@ -2267,17 +2753,27 @@ internal fun ToolDetailSettings(
                         default = SettingsDefaults.handwritingStylusOnly,
                     ) { scope.launch { repository.setHandwritingStylusOnly(it) } }
                 }
+                item(visible = OnyxInkSupport.deviceSupported, level = SettingLevel.ADVANCED) {
+                    ToggleSetting(
+                        R.string.tooldetail_handwriting_onyx_pen_title,
+                        stringResource(R.string.tooldetail_handwriting_onyx_pen_subtitle),
+                        settings.watch { it.handwritingInk.onyxPen },
+                        info = stringResource(R.string.tooldetail_handwriting_onyx_pen_info),
+                        default = SettingsDefaults.handwritingInk.onyxPen,
+                    ) { scope.launch { repository.setHandwritingOnyxPen(it) } }
+                }
                 item(level = SettingLevel.ADVANCED) {
                     ToggleSetting(
                         R.string.tooldetail_handwriting_auto_space_title,
                         stringResource(R.string.tooldetail_handwriting_auto_space_subtitle),
                         settings.watch { it.handwritingAutoSpace },
                         default = SettingsDefaults.handwritingAutoSpace,
+                        info = stringResource(R.string.tooldetail_handwriting_auto_space_info),
                     ) { scope.launch { repository.setHandwritingAutoSpace(it) } }
                 }
                 // Only a choice where ML Kit is in the build: without it
                 // zinnia is all Chinese and Japanese have.
-                item(visible = HandwritingModels.mlKitInBuild, level = SettingLevel.ADVANCED) {
+                item(visible = HandwritingModels.mlKitInBuild, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
                     ToggleSetting(
                         R.string.tooldetail_handwriting_zinnia_title,
                         stringResource(R.string.tooldetail_handwriting_zinnia_subtitle),
@@ -2305,6 +2801,7 @@ internal fun ToolDetailSettings(
                         range = HandwritingPenWidthRange.start..HandwritingPenWidthRange.endInclusive,
                         display = { penFormat.format(it.roundToInt()) },
                         default = SettingsDefaults.handwritingInk.penWidthDp,
+                        info = stringResource(R.string.tooldetail_handwriting_pen_width_info),
                     ) { scope.launch { repository.setHandwritingPenWidth(it) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -2313,6 +2810,7 @@ internal fun ToolDetailSettings(
                         subtitle = stringResource(R.string.tooldetail_handwriting_pen_color_subtitle),
                         color = settings.watch { it.handwritingInk.penColor },
                         fallback = 0xFF6750A4L,
+                        info = stringResource(R.string.tooldetail_handwriting_pen_color_info),
                     ) { color -> scope.launch { repository.setHandwritingPenColor(color) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -2328,6 +2826,7 @@ internal fun ToolDetailSettings(
                         ),
                         selected = settings.watch { it.handwritingInk.fade },
                         default = SettingsDefaults.handwritingInk.fade,
+                        info = stringResource(R.string.tooldetail_handwriting_ink_fade_info),
                     ) { fade -> scope.launch { repository.setHandwritingInkFade(fade) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -2343,6 +2842,7 @@ internal fun ToolDetailSettings(
                             if (dp == 0) none else taller.format(dp)
                         },
                         default = SettingsDefaults.handwritingInk.panelExtraHeightDp.toFloat(),
+                        info = stringResource(R.string.tooldetail_handwriting_height_info),
                     ) { scope.launch { repository.setHandwritingPanelExtraHeight(it.roundToInt()) } }
                 }
                 // The canvas and the keys around it are a panel layout (#568),
@@ -2364,7 +2864,7 @@ internal fun ToolDetailSettings(
                 // Issue #386. Automatic rides on Android's own stylus
                 // handwriting, which only exists from Android 14; below that
                 // the row would offer a choice of one.
-                item(visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                item(visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE, waitsOnSetting = false) {
                     ChoiceSetting(
                         title = R.string.tooldetail_handwriting_full_screen_title,
                         subtitle = stringResource(R.string.tooldetail_handwriting_full_screen_subtitle),
@@ -2465,14 +2965,45 @@ internal fun ToolDetailSettings(
                 )
             }
             val manualTranslate = settings.watch { it.translate.manual }
+            WmTranslateLinkGroup()
             SettingsGroup(stringResource(R.string.tooldetail_options_group)) {
                 item { TranslateLanguageSetting(repository, settings) }
+                // Issue #1624: no Insert to press, and half the height while typing.
+                item {
+                    ToggleSetting(
+                        R.string.tooldetail_translate_type_into_field_title,
+                        stringResource(R.string.tooldetail_translate_type_into_field_subtitle),
+                        settings.watch { it.translate.typeIntoField },
+                        default = SettingsDefaults.translate.typeIntoField,
+                        info = stringResource(R.string.tooldetail_translate_type_into_field_info),
+                    ) { scope.launch { repository.setTranslateTypeIntoField(it) } }
+                }
+                item {
+                    ToggleSetting(
+                        R.string.tooldetail_translate_small_panel_title,
+                        stringResource(R.string.tooldetail_translate_small_panel_subtitle),
+                        settings.watch { it.translate.smallPanel },
+                        default = SettingsDefaults.translate.smallPanel,
+                        info = stringResource(R.string.tooldetail_translate_small_panel_info),
+                    ) { scope.launch { repository.setTranslateSmallPanel(it) } }
+                }
+                // Issue #1920: sideways, the text on a row of its own and the buttons under it.
+                item {
+                    ToggleSetting(
+                        R.string.tooldetail_translate_two_rows_title,
+                        stringResource(R.string.tooldetail_translate_two_rows_subtitle),
+                        settings.watch { it.translate.twoRowsSideways },
+                        default = SettingsDefaults.translate.twoRowsSideways,
+                        info = stringResource(R.string.tooldetail_translate_two_rows_info),
+                    ) { scope.launch { repository.setTranslateTwoRowsSideways(it) } }
+                }
                 item {
                     ToggleSetting(
                         R.string.tooldetail_translate_clear_on_insert_title,
                         stringResource(R.string.tooldetail_translate_clear_on_insert_subtitle),
                         settings.watch { it.translate.clearOnInsert },
                         default = SettingsDefaults.translate.clearOnInsert,
+                        info = stringResource(R.string.tooldetail_translate_clear_on_insert_info),
                     ) { scope.launch { repository.setTranslateClearOnInsert(it) } }
                 }
                 // Issue #1226: a provider with a request limit, sent every pause in the typing.
@@ -2495,6 +3026,7 @@ internal fun ToolDetailSettings(
                         steps = (TRANSLATE_LIVE_DELAY_RANGE.last - TRANSLATE_LIVE_DELAY_RANGE.first) / 100 - 1,
                         display = { msFormat.format(it.roundToInt()) },
                         default = SettingsDefaults.translate.liveDelayMs.toFloat(),
+                        info = stringResource(R.string.tooldetail_translate_live_delay_info),
                     ) { scope.launch { repository.setTranslateLiveDelay(it.roundToInt()) } }
                 }
                 item {
@@ -2503,7 +3035,18 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_translate_hint_replaces_subtitle),
                         settings.watch { it.translate.hintReplaces },
                         default = SettingsDefaults.translate.hintReplaces,
+                        info = stringResource(R.string.tooldetail_translate_hint_replaces_info),
                     ) { scope.launch { repository.setTranslateHintReplaces(it) } }
+                }
+                // Issue #1085: the word at the caret, without selecting it first.
+                item {
+                    ToggleSetting(
+                        R.string.tooldetail_translate_word_at_caret_title,
+                        stringResource(R.string.tooldetail_translate_word_at_caret_subtitle),
+                        settings.watch { it.translate.wordAtCaret },
+                        default = SettingsDefaults.translate.wordAtCaret,
+                        info = stringResource(R.string.tooldetail_translate_word_at_caret_info),
+                    ) { scope.launch { repository.setTranslateWordAtCaret(it) } }
                 }
                 // The offline build has only the device to choose.
                 if (onDevice && !offlineBuild) {
@@ -2557,6 +3100,7 @@ internal fun ToolDetailSettings(
                             stringResource(R.string.tooldetail_translate_downloaded_first_subtitle),
                             settings.watch { it.translate.downloadedFirst },
                             default = SettingsDefaults.translate.downloadedFirst,
+                            info = stringResource(R.string.tooldetail_translate_downloaded_first_info),
                         ) { scope.launch { repository.setTranslateDownloadedFirst(it) } }
                     }
                     item {
@@ -2565,6 +3109,7 @@ internal fun ToolDetailSettings(
                             stringResource(R.string.tooldetail_translate_only_downloaded_subtitle),
                             settings.watch { it.translate.onlyDownloaded },
                             default = SettingsDefaults.translate.onlyDownloaded,
+                            info = stringResource(R.string.tooldetail_translate_only_downloaded_info),
                         ) { scope.launch { repository.setTranslateOnlyDownloaded(it) } }
                     }
                 }
@@ -2586,6 +3131,7 @@ internal fun ToolDetailSettings(
                 // Decides which rows the suggest group holds; the rows read
                 // everything else.
                 val stickerSuggest = settings.watch { it.gif.stickerSuggest }
+                val stickerTiming = settings.watch { it.offersStickersWhileTyping to it.offersStickerTray }
                 SettingsGroup(stringResource(R.string.tooldetail_sticker_packs_group)) {
                     item {
                         NavRow(
@@ -2593,6 +3139,31 @@ internal fun ToolDetailSettings(
                             stringResource(R.string.tooldetail_sticker_packs_subtitle),
                             route = "sticker_packs",
                             onClick = { onNavigate("sticker_packs") },
+                        )
+                    }
+                    // Your own stickers in the order you send them (#1893).
+                    item {
+                        val context = LocalContext.current
+                        ToggleSetting(
+                            R.string.tooldetail_sticker_recent_first_title,
+                            stringResource(R.string.tooldetail_sticker_recent_first_subtitle),
+                            settings.watch { it.gif.ownStickersRecentFirst },
+                            info = stringResource(R.string.tooldetail_sticker_recent_first_info),
+                            default = SettingsDefaults.gif.ownStickersRecentFirst,
+                        ) { on ->
+                            scope.launch {
+                                repository.setOwnStickersRecentFirst(on)
+                                if (!on) withContext(Dispatchers.IO) { com.wasimaster.wmkeyboard.core.stickers.StickerUses.clear(context) }
+                            }
+                        }
+                    }
+                    // Templates the words typed are drawn into: the panel's Text chip.
+                    item {
+                        NavRow(
+                            R.string.dynsticker_screen_title,
+                            stringResource(R.string.dynsticker_row_subtitle),
+                            route = "dynamic_stickers",
+                            onClick = { onNavigate("dynamic_stickers") },
                         )
                     }
                 }
@@ -2637,6 +3208,7 @@ internal fun ToolDetailSettings(
                                         ),
                                     )
                                 },
+                                info = stringResource(R.string.tooldetail_sticker_suggest_style_info),
                             ) { scope.launch { repository.setStickerSuggestStyle(it) } }
                         }
                         item(level = SettingLevel.ADVANCED) {
@@ -2661,6 +3233,7 @@ internal fun ToolDetailSettings(
                                         ),
                                     )
                                 },
+                                info = stringResource(R.string.tooldetail_sticker_suggest_trigger_info),
                             ) { scope.launch { repository.setStickerSuggestTrigger(it) } }
                         }
                         item(level = SettingLevel.ADVANCED) {
@@ -2669,9 +3242,11 @@ internal fun ToolDetailSettings(
                                 stringResource(R.string.tooldetail_sticker_suggest_magnify_subtitle),
                                 settings.watch { it.gif.stickerSuggestMagnify },
                                 default = SettingsDefaults.gif.stickerSuggestMagnify,
+                                info = stringResource(R.string.tooldetail_sticker_suggest_magnify_info),
                             ) { scope.launch { repository.setStickerSuggestMagnify(it) } }
                         }
                     }
+                    stickerTimingRows(repository, settings, scope, waits = stickerTiming.first, tray = stickerTiming.second)
                 }
             }
             SettingsGroup(stringResource(R.string.tooldetail_media_layout_group), level = SettingLevel.STANDARD) {
@@ -2717,6 +3292,7 @@ internal fun ToolDetailSettings(
                         range = MediaGridSpacingRange.first.toFloat()..MediaGridSpacingRange.last.toFloat(),
                         display = { spacing.format(it.roundToInt()) },
                         default = SettingsDefaults.gif.gridSpacing.toFloat(),
+                        info = stringResource(R.string.tooldetail_media_spacing_info),
                     ) { scope.launch { repository.setMediaGridSpacing(it.roundToInt()) } }
                 }
                 item {
@@ -2746,15 +3322,8 @@ internal fun ToolDetailSettings(
                         default = SettingsDefaults.gif.hideHeaderOnScroll,
                     ) { scope.launch { repository.setMediaHideHeaderOnScroll(it) } }
                 }
-                item(level = SettingLevel.ADVANCED) {
-                    ToggleSetting(
-                        R.string.tooldetail_media_remember_search_title,
-                        stringResource(R.string.tooldetail_media_remember_search_subtitle),
-                        settings.watch { it.gif.rememberSearch },
-                        info = stringResource(R.string.tooldetail_media_remember_search_info),
-                        default = SettingsDefaults.gif.rememberSearch,
-                    ) { scope.launch { repository.setMediaRememberSearch(it) } }
-                }
+                mediaOpenOnRows(repository, settings, scope)
+                recentMediaSearchesRow()
                 item(level = SettingLevel.ADVANCED) {
                     // A panel layout like the emoji panel's (#538): the keys
                     // under the results, and where the switch sits.
@@ -2817,6 +3386,8 @@ internal fun ToolDetailSettings(
                             }
                         }
                     }
+                    favouritesToOfflineGifsRow(context, repository, settings, scope)
+                    videoGifShareRow(context, repository, scope)
                 }
             }
             // Resolved out here: the group builder lambda is not composable.
@@ -2912,6 +3483,7 @@ internal fun ToolDetailSettings(
                         range = 6f..48f,
                         display = { numberFormat.format(it.roundToInt()) },
                         default = SettingsDefaults.gif.resultLimit.toFloat(),
+                        info = stringResource(R.string.tooldetail_media_limit_info),
                     ) { scope.launch { repository.setGifResultLimit(it.roundToInt()) } }
                 }
             }
@@ -2944,6 +3516,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_search_safe_subtitle),
                         settings.watch { it.webSearch.safe },
                         default = SettingsDefaults.webSearch.safe,
+                        info = stringResource(R.string.tooldetail_search_safe_info),
                     ) { scope.launch { repository.setSearchSafe(it) } }
                 }
                 item(level = SettingLevel.ADVANCED) {
@@ -2954,6 +3527,7 @@ internal fun ToolDetailSettings(
                         range = 1f..MAX_SEARCH_RESULTS.toFloat(),
                         display = { numberFormat.format(it.roundToInt()) },
                         default = SettingsDefaults.webSearch.resultCount.toFloat(),
+                        info = stringResource(R.string.tooldetail_search_count_info),
                     ) { scope.launch { repository.setSearchResultCount(it.roundToInt()) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -2987,6 +3561,7 @@ internal fun ToolDetailSettings(
                                 ),
                             )
                         },
+                        info = stringResource(R.string.tooldetail_search_open_browser_info),
                     ) { scope.launch { repository.setSearchResultTap(it) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -3015,47 +3590,22 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_ocr_select_all_subtitle),
                         settings.watch { it.scanner.ocrAutoSelectWords },
                         default = SettingsDefaults.scanner.ocrAutoSelectWords,
+                        info = stringResource(R.string.tooldetail_ocr_select_all_info),
                     ) { scope.launch { repository.setOcrAutoSelectWords(it) } }
-                }
-                item(level = SettingLevel.ADVANCED) {
-                    ChoiceSetting(
-                        R.string.tooldetail_ocr_engine_title,
-                        info = stringResource(
-                            // F-Droid's build: PaddleOCR or online, nothing else.
-                            if (BuildConfig.ENABLE_ML_KIT_SCANNERS || TesseractOcr.available) R.string.tooldetail_ocr_engine_info
-                            else R.string.tooldetail_ocr_engine_info_paddle,
-                        ),
-                        // Only what this build has: F-Droid's has neither
-                        // ML Kit nor Tesseract, and a choice of either
-                        // restored from a backup reads as Automatic.
-                        options = OcrLanguages.engines(TesseractOcr.available).map { engine ->
-                            engine to stringResource(
-                                when (engine) {
-                                    OcrEngine.AUTO -> R.string.tooldetail_ocr_engine_auto
-                                    OcrEngine.ML_KIT -> R.string.tooldetail_ocr_engine_mlkit
-                                    OcrEngine.TESSERACT -> R.string.tooldetail_ocr_engine_tesseract
-                                    OcrEngine.ONLINE -> R.string.tooldetail_ocr_engine_online
-                                },
-                            )
-                        },
-                        selected = settings.watch { OcrLanguages.usable(it.scanner.ocrEngine, TesseractOcr.available) },
-                        default = SettingsDefaults.scanner.ocrEngine,
-                    ) { scope.launch { repository.setOcrEngine(it) } }
                 }
             }
             // Issue #469: a model that reads images, behind an
             // OpenAI-compatible address of the user's choosing; #727 adds
-            // Rens servers. Readers are a provider list, asked in order or
-            // chosen in the panel.
-            if (settings.watch { it.scanner.ocrEngine == OcrEngine.ONLINE }) {
-                ProvidersGroup(
-                    repository,
-                    settings,
-                    ProviderTool.OCR,
-                    titleRes = R.string.tooldetail_ocr_online_group,
-                    info = stringResource(R.string.tooldetail_ocr_online_info),
-                )
-            }
+            // Rens servers. The engines on the phone are rows of the same
+            // list now: the first row that is on reads, and the old engine
+            // setting is derived from it.
+            ProvidersGroup(
+                repository,
+                settings,
+                ProviderTool.OCR,
+                titleRes = R.string.tooldetail_ocr_readers_group,
+                info = stringResource(R.string.tooldetail_ocr_readers_info),
+            )
             val usableEngine = settings.watch { OcrLanguages.usable(it.scanner.ocrEngine, TesseractOcr.available) }
             if (usableEngine != OcrEngine.ML_KIT && usableEngine != OcrEngine.ONLINE) {
                 SectionHeader(
@@ -3083,6 +3633,7 @@ internal fun ToolDetailSettings(
                             stringResource(R.string.tooldetail_qr_scan_zxing_subtitle),
                             settings.watch { it.scanner.qrZxing },
                             default = SettingsDefaults.scanner.qrZxing,
+                            info = stringResource(R.string.tooldetail_qr_scan_zxing_info),
                         ) { scope.launch { repository.setQrScanZxing(it) } }
                     }
                 }
@@ -3092,7 +3643,23 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_qr_scan_auto_subtitle),
                         settings.watch { it.scanner.qrScanAutoInsert },
                         default = SettingsDefaults.scanner.qrScanAutoInsert,
+                        info = stringResource(R.string.tooldetail_qr_scan_auto_info),
                     ) { scope.launch { repository.setQrScanAutoInsert(it) } }
+                }
+                item {
+                    // The scans are clips, so there is nowhere to keep them with the history off.
+                    ToggleSetting(
+                        R.string.tooldetail_qr_scan_keep_title,
+                        stringResource(R.string.tooldetail_qr_scan_keep_subtitle),
+                        settings.watch { it.scanner.qrScanKeep },
+                        enabled = settings.watch { it.clipboard.history },
+                        disabledReason = rememberDisabledReason(
+                            stringResource(R.string.tooldetail_qr_scan_keep_off_reason),
+                            R.string.clipboard_history_title,
+                        ),
+                        default = SettingsDefaults.scanner.qrScanKeep,
+                        info = stringResource(R.string.tooldetail_qr_scan_keep_info),
+                    ) { scope.launch { repository.setQrScanKeep(it) } }
                 }
                 item(level = SettingLevel.ADVANCED) {
                     ToggleSetting(
@@ -3100,14 +3667,16 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_qr_scan_haptics_subtitle),
                         settings.watch { it.scanner.qrScanHaptics },
                         default = SettingsDefaults.scanner.qrScanHaptics,
+                        info = stringResource(R.string.tooldetail_qr_scan_haptics_info),
                     ) { scope.launch { repository.setQrScanHaptics(it) } }
                 }
-                item {
+                item(visible = !OfflineBuild.isThisBuild, waitsOnSetting = false) {
                     ToggleSetting(
                         R.string.tooldetail_qr_scan_preview_title,
                         stringResource(R.string.tooldetail_qr_scan_preview_subtitle),
                         settings.watch { it.scanner.qrScanLinkPreviews },
                         default = SettingsDefaults.scanner.qrScanLinkPreviews,
+                        info = stringResource(R.string.tooldetail_qr_scan_preview_info),
                     ) { scope.launch { repository.setQrScanLinkPreviews(it) } }
                 }
             }
@@ -3129,6 +3698,7 @@ internal fun ToolDetailSettings(
                             stringResource(R.string.tooldetail_doc_scan_builtin_subtitle),
                             settings.watch { it.scanner.docBuiltIn },
                             default = SettingsDefaults.scanner.docBuiltIn,
+                            info = stringResource(R.string.tooldetail_doc_scan_builtin_info),
                         ) { scope.launch { repository.setDocScanBuiltIn(it) } }
                     }
                 }
@@ -3140,6 +3710,7 @@ internal fun ToolDetailSettings(
                             stringResource(R.string.tooldetail_doc_scan_in_keyboard_subtitle),
                             settings.watch { it.scanner.docInKeyboard },
                             default = SettingsDefaults.scanner.docInKeyboard,
+                            info = stringResource(R.string.tooldetail_doc_scan_in_keyboard_info),
                         ) { scope.launch { repository.setDocScanInKeyboard(it) } }
                     }
                 }
@@ -3149,6 +3720,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_doc_scan_gallery_subtitle),
                         settings.watch { it.scanner.docSaveToGallery },
                         default = SettingsDefaults.scanner.docSaveToGallery,
+                        info = stringResource(R.string.tooldetail_doc_scan_gallery_info),
                     ) { scope.launch { repository.setDocScanSaveToGallery(it) } }
                 }
             }
@@ -3185,6 +3757,7 @@ internal fun ToolDetailSettings(
                         options = GrammarDialect.entries.map { it to stringResource(it.labelRes) },
                         selected = settings.watch { it.grammarDialect },
                         default = SettingsDefaults.grammarDialect,
+                        info = stringResource(R.string.tooldetail_grammar_dialect_info),
                     ) { scope.launch { repository.setGrammarDialect(it) } }
                 }
                 item(level = SettingLevel.ADVANCED) {
@@ -3195,6 +3768,7 @@ internal fun ToolDetailSettings(
                         range = 100f..1500f,
                         display = { msFormat.format(it.toInt()) },
                         default = SettingsDefaults.grammarDebounceMs.toFloat(),
+                        info = stringResource(R.string.tooldetail_grammar_debounce_info),
                     ) { scope.launch { repository.setGrammarDebounceMs(it.toInt()) } }
                 }
             }
@@ -3265,7 +3839,39 @@ internal fun ToolDetailSettings(
                             onClick = { openSpellCheckerSettings(context) },
                         )
                     }
-                    item(visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S, level = SettingLevel.ADVANCED) {
+                    item {
+                        ToggleSetting(
+                            R.string.tooldetail_spell_all_languages_title,
+                            stringResource(R.string.tooldetail_spell_all_languages_subtitle),
+                            settings.watch { it.spellChecker.allLanguages },
+                            default = SettingsDefaults.spellChecker.allLanguages,
+                            info = stringResource(R.string.tooldetail_spell_all_languages_info),
+                        ) { scope.launch { repository.setSpellCheckerAllLanguages(it) } }
+                    }
+                    item(level = SettingLevel.ADVANCED) {
+                        ToggleSetting(
+                            R.string.tooldetail_spell_engines_first_title,
+                            stringResource(R.string.tooldetail_spell_engines_first_subtitle),
+                            settings.watch { it.spellChecker.enginesFirst },
+                            default = SettingsDefaults.spellChecker.enginesFirst,
+                            info = stringResource(R.string.tooldetail_spell_engines_first_info),
+                        ) { scope.launch { repository.setSpellCheckerEnginesFirst(it) } }
+                    }
+                    item(level = SettingLevel.ADVANCED) {
+                        val lengths = SettingsRepository.SPELL_CHECKER_MIN_LENGTHS
+                        val lettersFormat = stringResource(R.string.values_number)
+                        SliderSetting(
+                            R.string.tooldetail_spell_min_length_title,
+                            subtitle = stringResource(R.string.tooldetail_spell_min_length_subtitle),
+                            value = settings.watch { it.spellChecker.minWordLength }.toFloat(),
+                            range = lengths.first.toFloat()..lengths.last.toFloat(),
+                            display = { lettersFormat.format(it.roundToInt()) },
+                            info = stringResource(R.string.tooldetail_spell_min_length_info),
+                            default = SettingsDefaults.spellChecker.minWordLength.toFloat(),
+                            steps = lengths.last - lengths.first - 1,
+                        ) { scope.launch { repository.setSpellCheckerMinWordLength(it.roundToInt()) } }
+                    }
+                    item(visible = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
                         ToggleSetting(
                             R.string.tooldetail_grammar_no_suggestions_title,
                             stringResource(
@@ -3273,6 +3879,7 @@ internal fun ToolDetailSettings(
                             ),
                             settings.watch { it.spellCheckerNoSuggestions },
                             default = SettingsDefaults.spellCheckerNoSuggestions,
+                            info = stringResource(R.string.tooldetail_grammar_no_suggestions_info),
                         ) {
                             scope.launch {
                                 repository.setSpellCheckerNoSuggestions(it)
@@ -3287,7 +3894,22 @@ internal fun ToolDetailSettings(
                 stringResource(R.string.tooldetail_options_group),
                 info = stringResource(R.string.tooldetail_wiki_info),
             ) {
-                item {
+                item(visible = !OfflineBuild.isThisBuild, waitsOnSetting = false) {
+                    ChoiceSetting(
+                        R.string.tooldetail_wiki_source_title,
+                        subtitle = stringResource(R.string.tooldetail_wiki_source_subtitle),
+                        options = listOf(
+                            WikiSource.ONLINE to stringResource(R.string.tooldetail_wiki_source_online),
+                            WikiSource.ONLINE_THEN_FILES to stringResource(R.string.tooldetail_wiki_source_online_files),
+                            WikiSource.FILES_THEN_ONLINE to stringResource(R.string.tooldetail_wiki_source_files_online),
+                            WikiSource.FILES to stringResource(R.string.tooldetail_wiki_source_files),
+                        ),
+                        selected = settings.watch { it.webSearch.wikiSource },
+                        default = SettingsDefaults.webSearch.wikiSource,
+                        info = stringResource(R.string.tooldetail_wiki_source_info),
+                    ) { scope.launch { repository.setWikiSource(it) } }
+                }
+                item(visible = !OfflineBuild.isThisBuild, waitsOnSetting = false) {
                     TextFieldSetting(
                         label = stringResource(R.string.tooldetail_wiki_language_label),
                         value = settings.watch { it.webSearch.wikiLanguage },
@@ -3302,6 +3924,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_wiki_markdown_subtitle),
                         settings.watch { it.webSearch.wikiLinksMarkdown },
                         default = SettingsDefaults.webSearch.wikiLinksMarkdown,
+                        info = stringResource(R.string.tooldetail_wiki_markdown_info),
                     ) { scope.launch { repository.setWikiLinksMarkdown(it) } }
                 }
                 item(level = SettingLevel.ADVANCED) {
@@ -3319,6 +3942,7 @@ internal fun ToolDetailSettings(
                     }
                 }
             }
+            ZimFilesGroup()
         }
         ToolbarTool.SYMBOLS -> {
             SettingsGroup(
@@ -3362,6 +3986,7 @@ internal fun ToolDetailSettings(
                     stringResource(R.string.tooldetail_calc_degrees_subtitle),
                     settings.watch { it.calcDegrees },
                     default = SettingsDefaults.calcDegrees,
+                    info = stringResource(R.string.tooldetail_calc_degrees_info),
                 ) { scope.launch { repository.setCalcDegrees(it) } }
             }
             item(level = SettingLevel.STANDARD) {
@@ -3370,7 +3995,17 @@ internal fun ToolDetailSettings(
                     stringResource(R.string.tooldetail_calc_phone_layout_subtitle),
                     settings.watch { it.calcPhoneLayout },
                     default = SettingsDefaults.calcPhoneLayout,
+                    info = stringResource(R.string.tooldetail_calc_phone_layout_info),
                 ) { scope.launch { repository.setCalcPhoneLayout(it) } }
+            }
+            item(level = SettingLevel.STANDARD) {
+                ToggleSetting(
+                    R.string.tooldetail_calc_paper_title,
+                    stringResource(R.string.tooldetail_calc_paper_subtitle),
+                    settings.watch { it.toolbox.calcPaper },
+                    default = SettingsDefaults.toolbox.calcPaper,
+                    info = stringResource(R.string.tooldetail_calc_paper_info),
+                ) { scope.launch { repository.setCalcPaper(it) } }
             }
             item(level = SettingLevel.ADVANCED) {
                 SliderSetting(
@@ -3381,6 +4016,7 @@ internal fun ToolDetailSettings(
                     steps = wholeSteps(0f..12f),
                     display = { numberFormat.format(it.roundToInt()) },
                     default = SettingsDefaults.calcPrecision.toFloat(),
+                    info = stringResource(R.string.tooldetail_calc_precision_info),
                 ) { scope.launch { repository.setCalcPrecision(it.roundToInt()) } }
             }
         }
@@ -3436,7 +4072,7 @@ internal fun ToolDetailSettings(
                         onClick = { onNavigate("typing/chips") },
                     )
                 }
-                item(level = SettingLevel.STANDARD) {
+                item(visible = !OfflineBuild.isThisBuild, level = SettingLevel.STANDARD, waitsOnSetting = false) {
                     ToggleSetting(
                         R.string.tooldetail_currency_auto_fetch_title,
                         stringResource(R.string.tooldetail_currency_auto_fetch_subtitle),
@@ -3464,6 +4100,7 @@ internal fun ToolDetailSettings(
                         steps = wholeSteps(0f..6f),
                         display = { numberFormat.format(it.toInt()) },
                         default = SettingsDefaults.currencyDecimals.toFloat(),
+                        info = stringResource(R.string.tooldetail_currency_decimals_info),
                     ) { scope.launch { repository.setCurrencyDecimals(it.toInt()) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -3480,7 +4117,7 @@ internal fun ToolDetailSettings(
                         default = SettingsDefaults.currencyLabel,
                     ) { scope.launch { repository.setCurrencyLabel(it) } }
                 }
-                item(level = SettingLevel.ADVANCED) {
+                item(visible = !OfflineBuild.isThisBuild, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
                     SliderSetting(
                         R.string.tooldetail_currency_refresh_title,
                         subtitle = stringResource(R.string.tooldetail_currency_refresh_subtitle),
@@ -3492,6 +4129,7 @@ internal fun ToolDetailSettings(
                     ) { scope.launch { repository.setCurrencyCacheHours(it.toInt()) } }
                 }
             }
+            RatesPasteGroup()
             // Where rates come from, best first; the next is asked when one fails.
             ProvidersGroup(
                 repository,
@@ -3528,9 +4166,10 @@ internal fun ToolDetailSettings(
                                 if (it.toInt() == 0) auto else numberFormat.format(it.toInt())
                             },
                             default = SettingsDefaults.rateSources.cryptoDecimals.toFloat(),
+                            info = stringResource(R.string.tooldetail_crypto_decimals_info),
                         ) { scope.launch { repository.setCryptoDecimals(it.toInt()) } }
                     }
-                    item(level = SettingLevel.ADVANCED) {
+                    item(visible = !OfflineBuild.isThisBuild, level = SettingLevel.ADVANCED, waitsOnSetting = false) {
                         SliderSetting(
                             R.string.tooldetail_crypto_refresh_title,
                             subtitle = stringResource(R.string.tooldetail_crypto_refresh_subtitle),
@@ -3538,6 +4177,7 @@ internal fun ToolDetailSettings(
                             range = 1f..60f,
                             display = { minutesFormat.format(it.toInt()) },
                             default = SettingsDefaults.rateSources.cryptoCacheMinutes.toFloat(),
+                            info = stringResource(R.string.tooldetail_crypto_refresh_info),
                         ) { scope.launch { repository.setCryptoCacheMinutes(it.toInt()) } }
                     }
                     item(level = SettingLevel.STANDARD) { CryptoCoinPicker(repository, settings) }
@@ -3570,6 +4210,7 @@ internal fun ToolDetailSettings(
                         range = 256f..2048f,
                         display = { pixelsFormat.format(it.roundToInt()) },
                         default = SettingsDefaults.scanner.qrSizePx.toFloat(),
+                        info = stringResource(R.string.tooldetail_qr_gen_size_info),
                     ) { scope.launch { repository.setQrSizePx(it.roundToInt()) } }
                 }
                 item(level = SettingLevel.ADVANCED) {
@@ -3602,6 +4243,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_qr_gen_gallery_subtitle),
                         settings.watch { it.scanner.qrSaveToGallery },
                         default = SettingsDefaults.scanner.qrSaveToGallery,
+                        info = stringResource(R.string.tooldetail_qr_gen_gallery_info),
                     ) { scope.launch { repository.setQrSaveToGallery(it) } }
                 }
             }
@@ -3615,6 +4257,7 @@ internal fun ToolDetailSettings(
                         selected = settings.watch { it.scanner.qrEcc },
                         default = SettingsDefaults.scanner.qrEcc,
                         detail = { level -> ChoiceDetail(stringResource(qrEccDescRes(level))) },
+                        info = stringResource(R.string.tooldetail_qr_gen_ecc_info),
                     ) { level -> scope.launch { repository.setQrEcc(level) } }
                 }
                 item {
@@ -3649,6 +4292,7 @@ internal fun ToolDetailSettings(
                         range = 4f..64f,
                         display = { numberFormat.format(it.roundToInt()) },
                         default = SettingsDefaults.passwordGenerator.pwLength.toFloat(),
+                        info = stringResource(R.string.tooldetail_password_length_info),
                     ) { scope.launch { repository.setPwLength(it.roundToInt()) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -3657,6 +4301,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_password_uppercase_subtitle),
                         settings.watch { it.passwordGenerator.pwUppercase },
                         default = SettingsDefaults.passwordGenerator.pwUppercase,
+                        info = stringResource(R.string.tooldetail_password_uppercase_info),
                     ) { scope.launch { repository.setPwUppercase(it) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -3665,6 +4310,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_password_digits_subtitle),
                         settings.watch { it.passwordGenerator.pwDigits },
                         default = SettingsDefaults.passwordGenerator.pwDigits,
+                        info = stringResource(R.string.tooldetail_password_digits_info),
                     ) { scope.launch { repository.setPwDigits(it) } }
                 }
                 item(level = SettingLevel.STANDARD) {
@@ -3673,6 +4319,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_password_symbols_subtitle),
                         pwSymbols,
                         default = SettingsDefaults.passwordGenerator.pwSymbols,
+                        info = stringResource(R.string.tooldetail_password_symbols_info),
                     ) { scope.launch { repository.setPwSymbols(it) } }
                 }
                 item(visible = pwSymbols, level = SettingLevel.ADVANCED) {
@@ -3689,6 +4336,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_password_ambiguous_subtitle),
                         settings.watch { it.passwordGenerator.pwExcludeAmbiguous },
                         default = SettingsDefaults.passwordGenerator.pwExcludeAmbiguous,
+                        info = stringResource(R.string.tooldetail_password_ambiguous_info),
                     ) { scope.launch { repository.setPwExcludeAmbiguous(it) } }
                 }
             }
@@ -3705,6 +4353,7 @@ internal fun ToolDetailSettings(
                         steps = wholeSteps(2f..10f),
                         display = { numberFormat.format(it.roundToInt()) },
                         default = SettingsDefaults.passwordGenerator.ppWordCount.toFloat(),
+                        info = stringResource(R.string.tooldetail_passphrase_words_info),
                     ) { scope.launch { repository.setPpWordCount(it.roundToInt()) } }
                 }
                 item {
@@ -3721,6 +4370,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_passphrase_capitalize_subtitle),
                         settings.watch { it.passwordGenerator.ppCapitalize },
                         default = SettingsDefaults.passwordGenerator.ppCapitalize,
+                        info = stringResource(R.string.tooldetail_passphrase_capitalize_info),
                     ) { scope.launch { repository.setPpCapitalize(it) } }
                 }
                 item(level = SettingLevel.ADVANCED) {
@@ -3729,6 +4379,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_passphrase_digit_subtitle),
                         settings.watch { it.passwordGenerator.ppIncludeDigit },
                         default = SettingsDefaults.passwordGenerator.ppIncludeDigit,
+                        info = stringResource(R.string.tooldetail_passphrase_digit_info),
                     ) { scope.launch { repository.setPpIncludeDigit(it) } }
                 }
             }
@@ -3741,6 +4392,7 @@ internal fun ToolDetailSettings(
                         range = PasswordGen.PIN_LENGTHS.first.toFloat()..PasswordGen.PIN_LENGTHS.last.toFloat(),
                         display = { numberFormat.format(it.roundToInt()) },
                         default = SettingsDefaults.passwordGenerator.pinLength.toFloat(),
+                        info = stringResource(R.string.tooldetail_pin_length_info),
                     ) { scope.launch { repository.setPinLength(it.roundToInt()) } }
                 }
                 item {
@@ -3749,6 +4401,7 @@ internal fun ToolDetailSettings(
                         stringResource(R.string.tooldetail_pin_avoid_weak_subtitle),
                         settings.watch { it.passwordGenerator.pinAvoidWeak },
                         default = SettingsDefaults.passwordGenerator.pinAvoidWeak,
+                        info = stringResource(R.string.tooldetail_pin_avoid_weak_info),
                     ) { scope.launch { repository.setPinAvoidWeak(it) } }
                 }
             }
@@ -3757,6 +4410,8 @@ internal fun ToolDetailSettings(
         ToolbarTool.READ_BACK -> ReadBackToolSettings(settings)
         ToolbarTool.TYPING_TEST -> TypingTestToolSettings(repository, settings)
         ToolbarTool.SPEED_TEST -> SpeedTestToolSettings(repository, settings)
+        ToolbarTool.REMOTE -> RemoteToolSettings()
+        ToolbarTool.BROWSER -> BrowserToolSettings(repository, settings, onNavigate)
         ToolbarTool.AI -> AiToolSettings(repository, settings, onNavigate)
         ToolbarTool.AI_REPLY -> AiReplyToolSettings(repository, settings, onNavigate)
         ToolbarTool.VOCABULARY -> VocabularyToolSettings(repository, settings, onNavigate)
@@ -3778,9 +4433,34 @@ internal fun ToolDetailSettings(
                 }
             }
         }
+        ToolbarTool.WM_CHROMA -> {
+            // The palettes and the link's switch are WM Chroma's; here is only the way there.
+            val context = LocalContext.current
+            val installed = remember { com.wasimaster.wmkeyboard.ime.wmchroma.WmChromaBridge.installed(context) }
+            SettingsGroup {
+                item {
+                    if (installed) {
+                        NavRow(
+                            R.string.tooldetail_wmchroma_open_title,
+                            stringResource(R.string.tooldetail_wmchroma_open_subtitle),
+                            icon = Icons.Outlined.OpenInNew,
+                        ) { com.wasimaster.wmkeyboard.ime.wmchroma.WmChromaBridge.open(context) }
+                    } else {
+                        NavRow(
+                            R.string.tooldetail_wmchroma_get_title,
+                            stringResource(R.string.tooldetail_wmchroma_get_subtitle),
+                            icon = Icons.Outlined.Download,
+                        ) { com.wasimaster.wmkeyboard.ime.wmchroma.WmChromaBridge.openStore(context) }
+                    }
+                }
+            }
+        }
         ToolbarTool.LOCATION -> LocationToolSettings(repository, settings)
-        // Its one setting is Android's: the service that presses the button (#1148).
-        ToolbarTool.SCREENSHOT -> {
+        // Its one setting is Android's: the service that presses the button
+        // (#1148), and the same for Back, Home and Recent apps (#1521).
+        ToolbarTool.SCREENSHOT, ToolbarTool.SYSTEM_BACK, ToolbarTool.SYSTEM_HOME, ToolbarTool.SYSTEM_RECENTS,
+        ToolbarTool.SYSTEM_NOTIFICATIONS, ToolbarTool.SYSTEM_QUICK_SETTINGS,
+        -> {
             val on = rememberGrantState { SystemButtonsService.isEnabled(it) }
             val ask = rememberDisclosedSpecialAccess(SpecialAccess.SYSTEM_BUTTONS)
             SettingsGroup {
@@ -3788,10 +4468,11 @@ internal fun ToolDetailSettings(
                     NavRow(
                         R.string.tooldetail_screenshot_service_title,
                         subtitle = stringResource(
-                            if (on) {
-                                R.string.tooldetail_screenshot_service_on_subtitle
-                            } else {
-                                R.string.tooldetail_screenshot_service_off_subtitle
+                            when {
+                                tool == ToolbarTool.SCREENSHOT && on -> R.string.tooldetail_screenshot_service_on_subtitle
+                                tool == ToolbarTool.SCREENSHOT -> R.string.tooldetail_screenshot_service_off_subtitle
+                                on -> R.string.tooldetail_system_button_service_on_subtitle
+                                else -> R.string.tooldetail_system_button_service_off_subtitle
                             },
                         ),
                     ) { ask() }
@@ -3803,14 +4484,76 @@ internal fun ToolDetailSettings(
         ToolbarTool.HOME_ASSISTANT -> com.wasimaster.wmkeyboard.app.homeassistant.SmartHomeToolSettings(repository, settings, onNavigate)
         ToolbarTool.GALLERY -> GalleryToolSettings(repository, settings)
         // The panel's own header switches it too; this is the same setting (#1267).
-        ToolbarTool.FILES -> SettingsGroup {
-            item {
-                ToggleSetting(
-                    R.string.files_tool_two_panes_title,
-                    stringResource(R.string.files_tool_two_panes_subtitle),
-                    settings.watch { it.filesTwoPanes },
-                    default = SettingsDefaults.filesTwoPanes,
-                ) { scope.launch { repository.setFilesTwoPanes(it) } }
+        ToolbarTool.FILES -> {
+            // Servers and clouds: the offline build can reach none of them.
+            if (!OfflineBuild.isThisBuild) {
+                val servers = settings.watch { s -> s.autoBackup.locations.count { it.type in RemoteAdapters.BROWSABLE } }
+                SettingsGroup {
+                    item {
+                        NavRow(
+                            R.string.files_servers_title,
+                            stringResource(R.string.files_servers_subtitle),
+                            value = servers.takeIf { it > 0 }?.toString(),
+                            icon = Icons.Outlined.Dns,
+                        ) { onNavigate("files/servers") }
+                    }
+                }
+            }
+            SettingsGroup {
+                item {
+                    ToggleSetting(
+                        R.string.files_tool_two_panes_title,
+                        stringResource(R.string.files_tool_two_panes_subtitle),
+                        settings.watch { it.filesTool.twoPanes },
+                        default = SettingsDefaults.filesTool.twoPanes,
+                        info = stringResource(R.string.files_tool_two_panes_info),
+                    ) { scope.launch { repository.setFilesTwoPanes(it) } }
+                }
+                item {
+                    ToggleSetting(
+                        R.string.files_tool_grid_title,
+                        stringResource(R.string.files_tool_grid_subtitle),
+                        settings.watch { it.filesTool.grid },
+                        default = SettingsDefaults.filesTool.grid,
+                        info = stringResource(R.string.files_tool_grid_info),
+                    ) { scope.launch { repository.setFilesGrid(it) } }
+                }
+                item {
+                    ToggleSetting(
+                        R.string.files_tool_tap_previews_title,
+                        stringResource(R.string.files_tool_tap_previews_subtitle),
+                        settings.watch { it.filesTool.tapPreviews },
+                        default = SettingsDefaults.filesTool.tapPreviews,
+                        info = stringResource(R.string.files_tool_tap_previews_info),
+                    ) { scope.launch { repository.setFilesTapPreviews(it) } }
+                }
+                item {
+                    ToggleSetting(
+                        R.string.files_tool_thumbnails_title,
+                        stringResource(R.string.files_tool_thumbnails_subtitle),
+                        settings.watch { it.filesTool.thumbnails },
+                        default = SettingsDefaults.filesTool.thumbnails,
+                        info = stringResource(R.string.files_tool_thumbnails_info),
+                    ) { scope.launch { repository.setFilesThumbnails(it) } }
+                }
+                item {
+                    ToggleSetting(
+                        R.string.files_tool_folders_first_title,
+                        stringResource(R.string.files_tool_folders_first_subtitle),
+                        settings.watch { it.filesTool.foldersFirst },
+                        default = SettingsDefaults.filesTool.foldersFirst,
+                        info = stringResource(R.string.files_tool_folders_first_info),
+                    ) { scope.launch { repository.setFilesFoldersFirst(it) } }
+                }
+                item {
+                    ToggleSetting(
+                        R.string.files_tool_show_hidden_title,
+                        stringResource(R.string.files_tool_show_hidden_subtitle),
+                        settings.watch { it.filesTool.showHidden },
+                        default = SettingsDefaults.filesTool.showHidden,
+                        info = stringResource(R.string.files_tool_show_hidden_info),
+                    ) { scope.launch { repository.setFilesShowHidden(it) } }
+                }
             }
         }
         ToolbarTool.SEND_FILES -> com.wasimaster.wmkeyboard.app.send.SendToolSettings(repository, settings, onNavigate)
@@ -3849,6 +4592,7 @@ internal fun ToolDetailSettings(
                 stringResource(R.string.tooldetail_show_in_toolbox_subtitle),
                 settings.watch { tool.key !in it.toolbox.hiddenTools },
                 default = tool.key !in SettingsDefaults.toolbox.hiddenTools,
+                info = stringResource(R.string.tooldetail_show_in_toolbox_info),
             ) { scope.launch { repository.setToolHiddenInToolbox(tool.key, !it) } }
         }
         // Recolour just this tool's icon. Only meaningful while the global
@@ -3866,6 +4610,7 @@ internal fun ToolDetailSettings(
                     color = settings.watch { it.toolColorOverrides[tool] },
                     fallback = toolAccentColorArgb(tool),
                     onChange = { scope.launch { repository.setToolColor(tool, it) } },
+                    info = stringResource(R.string.tooldetail_icon_colour_start_info),
                 )
             }
             item(visible = gradient, level = SettingLevel.ADVANCED) {
@@ -3876,28 +4621,34 @@ internal fun ToolDetailSettings(
                     // is, so the pair moves together until it is pinned.
                     fallback = settings.watch { toolAccentEndColorArgb(tool, it.toolColorOverrides) },
                     onChange = { scope.launch { repository.setToolColorEnd(tool, it) } },
+                    info = stringResource(R.string.tooldetail_icon_colour_end_info),
                 )
             }
         }
         item { ToolHoldRow(repository, settings, tool) }
+        // Two more gestures on the same button (#1525), off unless set.
+        item { ToolSwipeRow(repository, settings, tool, up = true) }
+        item { ToolSwipeRow(repository, settings, tool, up = false) }
         // A tap that opens the tool in its floating box (#1259), for a tool that has one.
-        item(visible = tool.floats) {
+        item(visible = tool.floats, waitsOnSetting = false) {
             ToggleSetting(
                 title = R.string.tooldetail_float_on_tap_title,
                 subtitle = stringResource(R.string.tooldetail_float_on_tap_subtitle),
                 checked = settings.watch { tool in it.toolbarBehavior.floatOnTap },
                 onChange = { scope.launch { repository.setToolFloatsOnTap(tool, it) } },
                 default = false,
+                info = stringResource(R.string.tooldetail_float_on_tap_info),
             )
         }
         // This tool's box on a tap outside it (#1262), set apart from every other box's.
-        item(visible = tool.floats) {
+        item(visible = tool.floats, waitsOnSetting = false) {
             ToggleSetting(
                 title = R.string.tooldetail_box_close_outside_title,
                 subtitle = stringResource(R.string.tooldetail_box_close_outside_subtitle),
                 checked = settings.watch { it.boxClosesOutside(tool) },
                 onChange = { scope.launch { repository.setToolBoxClosesOutside(tool, it) } },
                 default = settings.watch { it.summonButton.boxClosesOutside },
+                info = stringResource(R.string.tooldetail_box_close_outside_info),
             )
         }
     }
@@ -4019,6 +4770,7 @@ private fun TextRepeatToolSettings(repository: SettingsRepository, settings: Liv
                 range = TextRepeat.MIN_COUNT.toFloat()..TextRepeat.MAX_COUNT.toFloat(),
                 display = { numberFormat.format(it.roundToInt()) },
                 default = SettingsDefaults.textRepeat.count.toFloat(),
+                info = stringResource(R.string.tooldetail_repeat_count_info),
             ) { scope.launch { repository.setTextRepeatCount(it.roundToInt()) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -4043,6 +4795,7 @@ private fun TextRepeatToolSettings(repository: SettingsRepository, settings: Liv
                         ),
                     )
                 },
+                info = stringResource(R.string.tooldetail_repeat_mode_info),
             ) { scope.launch { repository.setTextRepeatMode(it) } }
         }
         item(visible = hasCopies, level = SettingLevel.STANDARD) {
@@ -4058,6 +4811,7 @@ private fun TextRepeatToolSettings(repository: SettingsRepository, settings: Liv
                 ),
                 selected = separator,
                 default = SettingsDefaults.textRepeat.separator,
+                info = stringResource(R.string.tooldetail_repeat_separator_info),
             ) { scope.launch { repository.setTextRepeatSeparator(it) } }
         }
         item(visible = hasCopies && separator == TextRepeat.Separator.CUSTOM, level = SettingLevel.STANDARD) {
@@ -4074,6 +4828,7 @@ private fun TextRepeatToolSettings(repository: SettingsRepository, settings: Liv
                 stringResource(R.string.tooldetail_repeat_numbered_subtitle),
                 settings.watch { it.textRepeat.numbered },
                 default = SettingsDefaults.textRepeat.numbered,
+                info = stringResource(R.string.tooldetail_repeat_numbered_info),
             ) { scope.launch { repository.setTextRepeatNumbered(it) } }
         }
         item(visible = hasCopies, level = SettingLevel.STANDARD) {
@@ -4082,6 +4837,7 @@ private fun TextRepeatToolSettings(repository: SettingsRepository, settings: Liv
                 stringResource(R.string.tooldetail_repeat_alternate_subtitle),
                 settings.watch { it.textRepeat.alternateCase },
                 default = SettingsDefaults.textRepeat.alternateCase,
+                info = stringResource(R.string.tooldetail_repeat_alternate_info),
             ) { scope.launch { repository.setTextRepeatAlternateCase(it) } }
         }
     }
@@ -4094,6 +4850,7 @@ private fun TextRepeatToolSettings(repository: SettingsRepository, settings: Liv
                 range = TextRepeat.MIN_MAX_CHARS.toFloat()..TextRepeat.MAX_MAX_CHARS.toFloat(),
                 display = { numberFormat.format(it.roundToInt()) },
                 default = SettingsDefaults.toolLimits.textRepeatMaxChars.toFloat(),
+                info = stringResource(R.string.tooldetail_repeat_max_chars_info),
             ) { scope.launch { repository.setTextRepeatMaxChars(it.roundToInt()) } }
         }
         item {
@@ -4116,6 +4873,7 @@ private fun TextRepeatToolSettings(repository: SettingsRepository, settings: Liv
                         ),
                     )
                 },
+                info = stringResource(R.string.tooldetail_repeat_chip_insert_info),
             ) { scope.launch { repository.setTextRepeatChipInsert(it) } }
         }
         // The same row as Typing → Smart chips; the chip is this tool's door.
@@ -4127,6 +4885,7 @@ private fun TextRepeatToolSettings(repository: SettingsRepository, settings: Liv
                 range = (TextRepeat.MIN_REPEAT_AFTER..TextRepeat.MAX_REPEAT_AFTER).toList(),
                 display = { numberFormat.format(it) },
                 default = SettingsDefaults.smartChips.repeatAfter,
+                info = stringResource(R.string.tooldetail_repeat_chip_after_info),
             ) { scope.launch { repository.setSmartChipRepeatAfter(it) } }
         }
     }
@@ -4200,6 +4959,7 @@ private fun TypingTestToolSettings(repository: SettingsRepository, settings: Liv
                 },
                 selected = testMode,
                 default = SettingsDefaults.typingTest.mode,
+                info = stringResource(R.string.toolai_typing_default_test_info),
             ) { mode -> scope.launch { repository.setTypingTestMode(mode) } }
         }
     }
@@ -4217,6 +4977,7 @@ private fun TypingTestToolSettings(repository: SettingsRepository, settings: Liv
                     range = 15f..120f,
                     display = { secondsFormat.format(it.roundToInt()) },
                     default = SettingsDefaults.typingTest.duration.toFloat(),
+                    info = stringResource(R.string.toolai_typing_seconds_info),
                 ) { scope.launch { repository.setTypingTestDuration(it.roundToInt()) } }
             }
             TypingTestMode.WORDS -> item {
@@ -4226,6 +4987,7 @@ private fun TypingTestToolSettings(repository: SettingsRepository, settings: Liv
                     range = 10f..100f,
                     display = { numberFormat.format(it.roundToInt()) },
                     default = SettingsDefaults.typingTest.wordCount.toFloat(),
+                    info = stringResource(R.string.toolai_typing_words_info),
                 ) { scope.launch { repository.setTypingTestWordCount(it.roundToInt()) } }
             }
             // Quotes come at whatever length they were written.
@@ -4241,6 +5003,7 @@ private fun TypingTestToolSettings(repository: SettingsRepository, settings: Liv
                     stringResource(R.string.toolai_typing_punctuation_subtitle),
                     settings.watch { it.typingTest.punctuation },
                     default = SettingsDefaults.typingTest.punctuation,
+                    info = stringResource(R.string.toolai_typing_punctuation_info),
                 ) { scope.launch { repository.setTypingTestPunctuation(it) } }
             }
             item {
@@ -4249,6 +5012,7 @@ private fun TypingTestToolSettings(repository: SettingsRepository, settings: Liv
                     stringResource(R.string.toolai_typing_numbers_subtitle),
                     settings.watch { it.typingTest.numbers },
                     default = SettingsDefaults.typingTest.numbers,
+                    info = stringResource(R.string.toolai_typing_numbers_info),
                 ) { scope.launch { repository.setTypingTestNumbers(it) } }
             }
         }
@@ -4267,6 +5031,7 @@ private fun TypingTestToolSettings(repository: SettingsRepository, settings: Liv
                 stringResource(R.string.toolai_typing_glide_subtitle),
                 settings.watch { it.typingTest.glide },
                 default = SettingsDefaults.typingTest.glide,
+                info = stringResource(R.string.toolai_typing_glide_info),
             ) { scope.launch { repository.setTypingTestGlide(it) } }
         }
         item {
@@ -4275,6 +5040,7 @@ private fun TypingTestToolSettings(repository: SettingsRepository, settings: Liv
                 stringResource(R.string.toolai_typing_suggestions_subtitle),
                 settings.watch { it.typingTest.suggestions },
                 default = SettingsDefaults.typingTest.suggestions,
+                info = stringResource(R.string.toolai_typing_suggestions_info),
             ) { scope.launch { repository.setTypingTestSuggestions(it) } }
         }
     }
@@ -4284,6 +5050,7 @@ private fun TypingTestToolSettings(repository: SettingsRepository, settings: Liv
             val completed = settings.watch { it.typingTest.completed }
             WmRow(
                 title = stringResource(R.string.toolai_typing_tests_completed_title),
+                icon = SettingsRowIcons[R.string.toolai_typing_tests_completed_title],
                 trailing = { Text("$completed") },
             )
         }
@@ -4291,6 +5058,7 @@ private fun TypingTestToolSettings(repository: SettingsRepository, settings: Liv
             item {
                 WmRow(
                     title = stringResource(R.string.toolai_typing_recent_average_title),
+                    icon = SettingsRowIcons[R.string.toolai_typing_recent_average_title],
                     subtitle = pluralStringResource(
                         R.plurals.toolai_typing_recent_average_subtitle,
                         history.size,
@@ -4466,7 +5234,7 @@ private fun ToolKeywordSetting(
                 ),
             ) { scope.launch { repository.setToolKeywordCaseSensitive(tool, it) } }
         }
-        item(visible = saved != defaults) {
+        item(visible = saved != defaults, waitsOnSetting = false) {
             WmRow(
                 title = stringResource(CommonR.string.common_reset_defaults),
                 subtitle = defaults.joinToString(", "),
@@ -4528,6 +5296,7 @@ internal fun DeepLWriteSettingsGroup(repository: SettingsRepository, settings: L
                 options = DeepLWriteStyle.entries.map { it to stringResource(it.labelRes) },
                 selected = settings.watch { it.translate.deepl.writeStyle },
                 default = defaults.writeStyle,
+                info = stringResource(R.string.tooldetail_deepl_style_info),
             ) { scope.launch { repository.setDeepLWriteStyle(it) } }
         }
     }
@@ -4854,8 +5623,31 @@ private fun missingSubtitle(tag: String, installedBytes: Long): String {
     )
 }
 
+/**
+ * Why [tag]'s download failed. When it stopped at the engine library, the
+ * library's own reason (a server error, a full phone, data saving), which the
+ * row used to hide behind "check your network connection" whatever happened
+ * (#1498); the model's own failure keeps that sentence.
+ */
+@Composable
+private fun failedSubtitle(tag: String): String {
+    val library = HandwritingModels.libraryGateFor(tag).state.collectAsState().value
+    return if (library is ModuleState.Missing && library.failed) {
+        moduleFailedText(library, R.string.privacy_handwriting_status_failed)
+    } else {
+        stringResource(R.string.privacy_handwriting_status_failed)
+    }
+}
+
 /** How long with nothing arriving before the row admits it is stuck. */
 private const val HANDWRITING_STALL_HINT_MS = 20_000L
+
+/** How [tag]'s model stands on disk: "downloaded", "newer" when a better one can replace it, or "missing". */
+private suspend fun handwritingStatusOf(tag: String): String = when {
+    !HandwritingModels.isDownloaded(tag) -> "missing"
+    HandwritingModels.hasNewer(tag) -> "newer"
+    else -> "downloaded"
+}
 
 /**
  * Which control a handwriting row's [status] draws at its end: the spinner,
@@ -4901,7 +5693,7 @@ private fun HandwritingModelManager(settings: LiveSettings) {
     LaunchedEffect(languages, imports) {
         for (language in languages) {
             statuses[language.tag] =
-                if (HandwritingModels.isDownloaded(language.tag)) "downloaded" else "missing"
+                handwritingStatusOf(language.tag)
             sizes[language.tag] = HandwritingModelSizes.installedBytes(context, language.tag)
         }
     }
@@ -4913,7 +5705,7 @@ private fun HandwritingModelManager(settings: LiveSettings) {
                 val urls = InkPackImports.packUrls(context, language.tag)
                 urls.mapIndexed { index, url ->
                     OfflineLink(
-                        context.getString(
+                        context.safeString(
                             R.string.offline_import_handwriting_link_label,
                             language.displayName, index + 1, urls.size,
                         ),
@@ -4941,7 +5733,7 @@ private fun HandwritingModelManager(settings: LiveSettings) {
                                 scope.launch {
                                     HandwritingModels.delete(language.tag)
                                     statuses[language.tag] =
-                                        if (HandwritingModels.isDownloaded(language.tag)) "downloaded" else "missing"
+                                        handwritingStatusOf(language.tag)
                                 }
                             },
                         )
@@ -4952,7 +5744,11 @@ private fun HandwritingModelManager(settings: LiveSettings) {
                             "checking" -> stringResource(R.string.privacy_handwriting_status_checking)
                             "downloaded" -> stringResource(R.string.privacy_handwriting_status_downloaded)
                             "downloading" -> downloadSubtitle(progress[language.tag])
-                            "error" -> stringResource(R.string.privacy_handwriting_status_failed)
+                            "error" -> failedSubtitle(language.tag)
+                            "newer" -> stringResource(
+                                R.string.privacy_handwriting_status_newer_sized,
+                                Formatter.formatShortFileSize(context, sizes[language.tag] ?: 0L),
+                            )
                             else -> missingSubtitle(language.tag, sizes[language.tag] ?: 0L)
                         },
                     trailing = {
@@ -4985,7 +5781,7 @@ private fun HandwritingModelManager(settings: LiveSettings) {
                                         scope.launch {
                                             HandwritingModels.delete(language.tag)
                                             statuses[language.tag] =
-                                                if (HandwritingModels.isDownloaded(language.tag)) "downloaded" else "missing"
+                                                handwritingStatusOf(language.tag)
                                         }
                                     }) {
                                         Icon(
@@ -5007,7 +5803,7 @@ private fun HandwritingModelManager(settings: LiveSettings) {
                                         // than anyone waits on the screen.
                                         val notify = startDownload(
                                             DownloadKeys.handwriting(language.tag),
-                                            context.getString(
+                                            context.safeString(
                                                 CommonR.string.common_notify_download_handwriting,
                                                 language.displayName,
                                             ),
@@ -5393,6 +6189,7 @@ private fun AiReplyToolSettings(
                 range = 1f..AiPrompts.MAX_REPLIES.toFloat(),
                 display = { numberFormat.format(it.roundToInt()) },
                 default = SettingsDefaults.ai.reply.count.toFloat(),
+                info = stringResource(R.string.toolai_reply_count_info),
             ) { scope.launch { repository.setAiReplyCount(it.roundToInt()) } }
         }
         item {
@@ -5406,6 +6203,7 @@ private fun AiReplyToolSettings(
                 ),
                 selected = settings.watch { it.ai.reply.length },
                 default = SettingsDefaults.ai.reply.length,
+                info = stringResource(R.string.toolai_reply_length_info),
             ) { scope.launch { repository.setAiReplyLength(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -5419,6 +6217,7 @@ private fun AiReplyToolSettings(
                 ),
                 selected = settings.watch { it.ai.reply.emoji },
                 default = SettingsDefaults.ai.reply.emoji,
+                info = stringResource(R.string.toolai_reply_emoji_info),
             ) { scope.launch { repository.setAiReplyEmoji(it) } }
         }
     }
@@ -5445,6 +6244,7 @@ private fun AiReplyToolSettings(
                 range = 300f..8_000f,
                 display = { charsFormat.format(it.roundToInt()) },
                 default = SettingsDefaults.ai.reply.contextChars.toFloat(),
+                info = stringResource(R.string.toolai_reply_context_info),
             ) { scope.launch { repository.setAiReplyContextChars(it.roundToInt()) } }
         }
     }
@@ -5458,9 +6258,11 @@ private fun AiReplyToolSettings(
                     ReplyImageMode.AUTO to stringResource(R.string.toolai_reply_image_mode_auto),
                     ReplyImageMode.IMAGE to stringResource(R.string.toolai_reply_image_mode_image),
                     ReplyImageMode.OCR to stringResource(R.string.toolai_reply_image_mode_ocr),
+                    ReplyImageMode.DESCRIBE to stringResource(R.string.toolai_reply_image_mode_describe),
                 ),
                 selected = settings.watch { it.ai.reply.imageMode },
                 default = SettingsDefaults.ai.reply.imageMode,
+                info = stringResource(R.string.toolai_reply_image_mode_info),
             ) { scope.launch { repository.setAiReplyImageMode(it) } }
         }
         item {
@@ -5469,7 +6271,17 @@ private fun AiReplyToolSettings(
                 stringResource(R.string.toolai_reply_catch_shots_subtitle),
                 settings.watch { it.ai.reply.catchScreenshots },
                 default = SettingsDefaults.ai.reply.catchScreenshots,
+                info = stringResource(R.string.toolai_reply_catch_shots_info),
             ) { scope.launch { repository.setAiReplyCatchScreenshots(it) } }
+        }
+        item {
+            ToggleSetting(
+                R.string.toolai_reply_strip_chip_title,
+                stringResource(R.string.toolai_reply_strip_chip_subtitle),
+                settings.watch { it.ai.reply.stripChip },
+                default = SettingsDefaults.ai.reply.stripChip,
+                info = stringResource(R.string.toolai_reply_strip_chip_info),
+            ) { scope.launch { repository.setAiReplyStripChip(it) } }
         }
     }
 
@@ -5489,6 +6301,7 @@ private fun AiReplyToolSettings(
                 stringResource(R.string.toolai_reply_tidy_subtitle),
                 settings.watch { it.ai.reply.tidyUp },
                 default = SettingsDefaults.ai.reply.tidyUp,
+                info = stringResource(R.string.toolai_reply_tidy_info),
             ) { scope.launch { repository.setAiReplyTidyUp(it) } }
         }
         item {
@@ -5497,6 +6310,7 @@ private fun AiReplyToolSettings(
                 stringResource(R.string.toolai_reply_history_subtitle),
                 settings.watch { it.ai.reply.keepHistory },
                 default = SettingsDefaults.ai.reply.keepHistory,
+                info = stringResource(R.string.toolai_reply_history_info),
             ) { scope.launch { repository.setAiReplyKeepHistory(it) } }
         }
     }
@@ -5550,6 +6364,7 @@ private fun CalendarNewEventRows(repository: SettingsRepository, settings: LiveS
                     options = options,
                     selected = if (options.any { it.first == chosen }) chosen else -1L,
                     default = SettingsDefaults.calendarTool.defaultCalendarId,
+                    info = stringResource(R.string.tooldetail_calendar_default_calendar_info),
                 ) { scope.launch { repository.setCalendarDefaultCalendar(it) } }
             } else {
                 NavRow(
@@ -5567,6 +6382,7 @@ private fun CalendarNewEventRows(repository: SettingsRepository, settings: LiveS
                     if (m in CALENDAR_LENGTHS) m else SettingsDefaults.calendarTool.defaultDurationMinutes
                 },
                 default = SettingsDefaults.calendarTool.defaultDurationMinutes,
+                info = stringResource(R.string.tooldetail_calendar_default_length_info),
             ) { scope.launch { repository.setCalendarDefaultDuration(it) } }
         }
         item {
@@ -5578,6 +6394,7 @@ private fun CalendarNewEventRows(repository: SettingsRepository, settings: LiveS
                     if (m in CALENDAR_REMINDERS) m else SettingsDefaults.calendarTool.defaultReminderMinutes
                 },
                 default = SettingsDefaults.calendarTool.defaultReminderMinutes,
+                info = stringResource(R.string.tooldetail_calendar_default_reminder_info),
             ) { scope.launch { repository.setCalendarDefaultReminder(it) } }
         }
     }
@@ -5602,3 +6419,125 @@ private fun calendarReminderLabel(minutes: Int): String = when {
     minutes % 60 == 0 -> pluralStringResource(R.plurals.tooldetail_calendar_hours_before, minutes / 60, minutes / 60)
     else -> pluralStringResource(R.plurals.tooldetail_calendar_minutes_before, minutes, minutes)
 }
+
+/**
+ * The Trackpad tool's mouse mode (#1411): the switch that offers it on the
+ * trackpad, which door its clicks go through, and the pointer's feel. Which
+ * mode the trackpad is in is switched on the trackpad itself.
+ */
+@Composable
+private fun TrackpadMouseSettings(repository: SettingsRepository, settings: LiveSettings) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val percentFormat = stringResource(R.string.typing_value_percent)
+    val enabled = settings.watch { it.trackpad.mouseEnabled }
+    LaunchedEffect(Unit) {
+        ShellAccess.init(context)
+        ShellAccess.refresh()
+    }
+    // The keyboard's Shizuku switch, the same one Privacy › Permissions ›
+    // Shizuku or root keeps: it lives in device preferences, not the settings
+    // store, so this page holds its own copy for the row.
+    var shellOn by remember { mutableStateOf(ShellFeatures.isEnabled(context)) }
+    val shizukuGranted by ShellAccess.shizukuGranted.collectAsState()
+    val serviceOn = rememberGrantState { TouchMouseService.isEnabled(it) }
+    val shell = shellOn && shizukuGranted
+    val ask = rememberDisclosedSpecialAccess(SpecialAccess.TOUCH_MOUSE)
+    val range = TrackpadSpeedRange.first.toFloat()..TrackpadSpeedRange.last.toFloat()
+    SettingsGroup(
+        stringResource(R.string.tooldetail_trackpad_mouse_group),
+        info = stringResource(R.string.tooldetail_trackpad_mouse_info),
+        level = SettingLevel.STANDARD,
+    ) {
+        item {
+            ToggleSetting(
+                R.string.tooldetail_trackpad_mouse_enabled_title,
+                stringResource(R.string.tooldetail_trackpad_mouse_enabled_subtitle),
+                enabled,
+                default = SettingsDefaults.trackpad.mouseEnabled,
+            ) { scope.launch { repository.setTrackpadMouseEnabled(it) } }
+        }
+        item(visible = enabled) {
+            NavRow(
+                R.string.tooldetail_trackpad_mouse_route_title,
+                subtitle = stringResource(
+                    when {
+                        shell -> R.string.tooldetail_trackpad_mouse_route_shell
+                        serviceOn -> R.string.tooldetail_trackpad_mouse_route_service
+                        else -> R.string.tooldetail_trackpad_mouse_route_off
+                    },
+                ),
+            ) {
+                when {
+                    // Already clicking through Shizuku: nothing to set here.
+                    shell -> Unit
+                    // On already: no disclosure for a grant that is given.
+                    // Android's page is where it is turned off again.
+                    serviceOn -> runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                    else -> ask()
+                }
+            }
+        }
+        // Shizuku's door, for anyone who has it: the master switch and the
+        // row that gets, starts or allows it, as on the permissions page.
+        item(visible = enabled && ShellFeatures.offered, waitsOnSetting = ShellFeatures.offered) {
+            ToggleSetting(
+                R.string.tooldetail_trackpad_mouse_shizuku_title,
+                stringResource(R.string.tooldetail_trackpad_mouse_shizuku_subtitle),
+                shellOn,
+                default = false,
+            ) {
+                shellOn = it
+                ShellFeatures.setEnabled(context, it)
+            }
+        }
+        item(visible = enabled && ShellFeatures.offered && shellOn, waitsOnSetting = ShellFeatures.offered) { LauncherShizukuRow() }
+        item(visible = enabled) {
+            SliderSetting(
+                R.string.tooldetail_trackpad_pointer_speed_title,
+                subtitle = stringResource(R.string.tooldetail_trackpad_pointer_speed_subtitle),
+                value = settings.watch { it.trackpad.pointerSpeed }.toFloat(),
+                range = range,
+                display = { percentFormat.format(it.toInt()) },
+                default = SettingsDefaults.trackpad.pointerSpeed.toFloat(),
+            ) { scope.launch { repository.setTrackpadPointerSpeed(it.toInt()) } }
+        }
+        item(visible = enabled) {
+            ToggleSetting(
+                R.string.tooldetail_trackpad_pointer_accel_title,
+                stringResource(R.string.tooldetail_trackpad_pointer_accel_subtitle),
+                settings.watch { it.trackpad.pointerAcceleration },
+                default = SettingsDefaults.trackpad.pointerAcceleration,
+            ) { scope.launch { repository.setTrackpadPointerAcceleration(it) } }
+        }
+        item(visible = enabled) {
+            SliderSetting(
+                R.string.tooldetail_trackpad_scroll_speed_title,
+                subtitle = stringResource(R.string.tooldetail_trackpad_scroll_speed_subtitle),
+                value = settings.watch { it.trackpad.scrollSpeed }.toFloat(),
+                range = range,
+                display = { percentFormat.format(it.toInt()) },
+                default = SettingsDefaults.trackpad.scrollSpeed.toFloat(),
+            ) { scope.launch { repository.setTrackpadScrollSpeed(it.toInt()) } }
+        }
+        item(visible = enabled) {
+            ToggleSetting(
+                R.string.tooldetail_trackpad_natural_scroll_title,
+                stringResource(R.string.tooldetail_trackpad_natural_scroll_subtitle),
+                settings.watch { it.trackpad.naturalScroll },
+                default = SettingsDefaults.trackpad.naturalScroll,
+            ) { scope.launch { repository.setTrackpadNaturalScroll(it) } }
+        }
+    }
+}
+
+/**
+ * The colour incognito's tint starts with when it is switched on (#1570): a
+ * deep purple at 40%, enough to tell the board apart under any theme while
+ * the keys and their labels stay as they were.
+ */
+private const val INCOGNITO_TINT_DEFAULT = 0x66512DA8L

@@ -144,8 +144,10 @@
     <string name="ime_voice_engine_moonshine" translatable="false">Moonshine</string>
     <string name="ime_voice_engine_sherpa" translatable="false">Sherpa</string>
     <string name="ime_voice_engine_omnilingual" translatable="false">Omnilingual</string>
+    <string name="ime_voice_engine_qwen3" translatable="false">Qwen3-ASR</string>
     <string name="ime_voice_engine_vosk" translatable="false">Vosk</string>
     <string name="ime_voice_engine_server">Server</string>
+    <string name="ime_voice_engine_gemini">Gemini</string>
     <!-- The bar's expand button: go back to the surface it replaced. -->
     <string name="ime_voice_bar_expand_panel_desc">Open the voice panel</string>
     <string name="ime_voice_bar_expand_strip_desc">Open the bar over the keys</string>
@@ -178,10 +180,13 @@
     <string name="ime_handwriting_need_model_sized_and_library_body">Handwriting for <xliff:g id="language" example="English">%1$s</xliff:g> needs two one-time downloads: first the handwriting engine, then the <xliff:g id="language" example="English">%1$s</xliff:g> model (<xliff:g id="model_size" example="25.8 MB">%2$s</xliff:g>).</string>
     <string name="ime_handwriting_library_step_progress">Step 1 of 2: downloading the handwriting engine…</string>
     <string name="ime_handwriting_model_step_progress">Step 2 of 2: downloading the <xliff:g id="language" example="English">%1$s</xliff:g> model…</string>
+    <!-- On the empty canvas while it writes with an older model. A tap starts the download. %1$s is its size. -->
+    <string name="ime_handwriting_newer_model_action">Get the better model (<xliff:g id="size" example="27.2 MB">%1$s</xliff:g>)</string>
     <string name="ime_handwriting_canvas_hint">Write here</string>
     <string name="ime_handwriting_undo_stroke_desc">Undo the last stroke</string>
     <string name="ime_handwriting_full_screen_desc">Write over the whole screen</string>
     <string name="ime_handwriting_exit_full_screen_desc">Back to the handwriting panel</string>
+    <string name="ime_handwriting_bar_handle_desc">Move the bar: drag it, or tap to send it to the other end of the screen</string>
     <string name="ime_handwriting_ink_on_desc">Writing. Tap to use the app instead</string>
     <string name="ime_handwriting_ink_off_desc">Using the app. Tap to write</string>
     <string name="ime_handwriting_stylus_hint">Write with your stylus over a text field</string>
@@ -252,6 +257,9 @@
     <!-- Bar over the grid when the text field takes no pictures. -->
     <string name="ime_gif_unsupported_field_notice">This field does not accept GIFs. Try a chat app or a notes app.</string>
     <string name="ime_sticker_unsupported_field_notice">This field does not accept stickers. Try a chat app or a notes app.</string>
+    <!-- GIPHY is a service name. Shown when GIPHY refuses requests made with the key that ships in the app. -->
+    <string name="ime_media_giphy_shared_key_limited">GIPHY has hit its limit for now. Without a key of your own, the keyboard uses the developer\'s key, which everyone in the same position shares. A free GIPHY key of your own gets past the limit.</string>
+    <string name="ime_media_add_own_key_action">Add your own key</string>
     <string name="ime_gif_need_key_body">The GIF tool needs an API key from KLIPY or GIPHY. Both keys are free. Add a key in the settings for this tool.</string>
     <string name="ime_sticker_need_key_body">The sticker tool needs an API key from KLIPY or GIPHY. Both keys are free. Add a key in the settings for this tool.</string>
     <string name="ime_media_trending_empty">No trending results now</string>
@@ -261,8 +269,22 @@
     <string name="ime_gif_recent_label">Recent</string>
     <string name="ime_gif_favourites_empty">No favourites yet. Long-press a GIF to add it.</string>
     <string name="ime_gif_recent_empty">The GIFs you send show here.</string>
+    <!-- Shown when the GIF panel opens on the Recent GIFs list, and the list is empty. -->
+    <string name="ime_gif_recent_home_empty">No recent GIFs yet. Search for a GIF and send it, and it shows here.</string>
+    <!-- The same, when the Recent GIFs setting is off. "Recent GIFs" is the name of that setting. -->
+    <string name="ime_gif_recent_home_off">Recent GIFs is off, so there is nothing to show. Turn it on in the settings for this tool, or search for a GIF.</string>
+    <!-- TalkBack reads these three. The first is a chip that runs a recent search again, the second is its cross. %1$s is what the user searched for. -->
+    <string name="ime_media_recent_search_desc">Search again for “<xliff:g id="query" example="cat">%1$s</xliff:g>”</string>
+    <string name="ime_media_recent_search_remove">Remove “<xliff:g id="query" example="cat">%1$s</xliff:g>” from recent searches</string>
+    <string name="ime_media_recent_searches_clear">Clear recent GIF and sticker searches</string>
+    <!-- The empty panel before a search, when the Trending view is turned off. -->
+    <string name="ime_gif_home_empty">Search to find GIFs.</string>
+    <string name="ime_sticker_home_empty">Search to find stickers.</string>
+    <string name="ime_meme_home_empty">Search to find memes.</string>
     <string name="ime_gif_favourite_add_action">Add to favourites</string>
     <string name="ime_gif_favourite_remove_action">Remove from favourites</string>
+    <string name="ime_gif_offline_add_action">Add to offline GIFs</string>
+    <string name="ime_gif_offline_remove_action">Remove from offline GIFs</string>
     <!-- %1$s is what the user typed in the search box. -->
     <string name="ime_gif_search_empty">No GIFs for “<xliff:g id="query" example="cat">%1$s</xliff:g>”</string>
     <!-- %1$s is what the user typed in the search box. -->

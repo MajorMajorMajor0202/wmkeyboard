@@ -163,12 +163,130 @@ Handles are native pointers as `Long`; 0 means failure.
 - `nativeScore(session, tokens) -> FloatArray?`: each token's log-probability
   given the ones before it, in nats; element 0 is NaN. Batches of 32 with
   every position's logits kept. Replaces the cache's contents.
+- `nativeWordsOpen(model, threads)`, `nativeWordsNext(search, text, count) ->
+  ByteArray?`, `nativeWordsClose(search)`: the whole words a small base model
+  expects after a text, one per line, best first (`word_search.h`). It has a
+  context of its own, always on the CPU. It takes byte-pair and SentencePiece
+  vocabularies that spell a leading space as U+0120 (GPT-2, SmolLM2) or U+2581
+  (Gemma), words in a to z only; 0 from open for any other, and for encoders
+  and recurrent, hybrid and diffusion models. Opening it lets go of the model
+  file's resident pages (`mapped_file.h`): repacked weights are copies, and the
+  file's pages would otherwise stay beside them. Close it before its model.
+  The libraries committed since 2026-11-30 have these three calls; U+2581 and
+  the page release need the ones rebuilt later that day. Older ones do not, and `NextWordModel`
+  treats such a library as having no word search. The setting is in every build with on-device AI
+  (`NextWordModel.offered`), off by default. It had not run in the keyboard
+  when it was first shown.
 - `nativeTokenize`, `nativeTokenPiece`, `nativeContextSize`,
   `nativeTokensUsed`, `nativeLastReused`, `nativeSystemInfo`.
 
 Text crosses as UTF-8 bytes, never `NewStringUTF`: a token can end inside a
 character, and JNI's modified UTF-8 has no room for four-byte characters.
 Logging goes to logcat (tag `WMLlama`), warnings and errors only.
+
+## The word search, measured
+
+2026-11-29/30, SmolLM2-135M Q4_K_M on a OnePlus CPH2481 (Helio G99), run
+through `adb shell` against llama.cpp's own Android build of b11951 (not this
+library), two threads. `word_search.h` gave the same words and
+probabilities as the test program on all 304 test words. With a word every
+1.5 seconds the test program took a median of 68 ms and 95% of words came
+within 87 ms. Back to back, with battery saver on, both took a median of
+about 100 ms. The process held 171 MB (PSS) at the end.
+
+2026-11-30, the same phone and test setup, battery saver on (18 to 19%
+charge), through `word_search.h`, 304 words back to back, all Q4_K_M. Memory
+is the test program's PSS at the end of a separate 60-word run:
+
+| Model | Median | 95% of words within | Over 250 ms | PSS |
+|---|---|---|---|---|
+| GPT-2 | 84 ms | 104 ms | 1 word | 196 MB |
+| SmolLM2-135M | 104 ms | 135 ms | none | 171 MB |
+| SmolLM2-360M | 252 ms | 374 ms | 202 words | 406 MB |
+
+The phone fell asleep during the run with a word every 1.5 seconds. GPT-2's
+first 174 seconds (96 timed words, the phone awake at every check) gave a
+median of 88 ms, 95% within 103 ms, through the first test program.
+
+Later that day, a word every 1.5 seconds with battery saver off, charging at
+9 to 10%, 36 to 37 °C, through the first test program. The phone was awake at
+every check, and the first five words of each run are not counted:
+
+| Model | Words | Median | 95% of words within | Slowest | Over 250 ms |
+|---|---|---|---|---|---|
+| SmolLM2-360M | 105 | 141 ms | 182 ms | 214 ms | none |
+| SmolLM2-135M | 55 | 67 ms | 77 ms | 96 ms | none |
+
+Battery saver and the pace both changed between the two tests, so they do
+not show which one made the 360M slower. Not run: the 360M at this pace with
+battery saver on, GPT-2 at this pace with it off, and any other phone.
+
+### The rebuilt libraries, 2026-11-30
+
+The seven `libwmllama*.so` files were rebuilt at b11951 for the word search:
+six on a Mac with NDK r29, the Hexagon one by `llama-hexagon.yml`. Each went
+from 23 exported functions to 26, with the same SONAME and needed libraries
+and 16 KB segment alignment. `libwmllama_v82.so` ran on the CPH2481 through
+its JNI functions (`app_process`, no app install): it opened all three
+models and answered all 304 test words. The other six have not run on a
+phone. Chat and zenz have not been run on any of the seven.
+
+The Hexagon skels (`libggml-htp-v*.so`) were left as they were. The rebuilt
+ones differ only in the name of the build's temporary folder, which is in
+their `__FILE__` strings, and in 4 bytes of a block at the end that is not
+loaded (it looks like a checksum, which is not proven).
+
+On those 304 words the v82 library and llama.cpp's own Android build gave the
+same first word 271 times with SmolLM2-135M, 267 with SmolLM2-360M and 170
+with GPT-2. Against the full-precision model, GPT-2's first word matched 173
+times with this library and 178 with llama.cpp's own build (SmolLM2-135M:
+227 and 228). So GPT-2 at Q4_K_M strays further from its full-precision
+self in both builds. The cause is not proven.
+
+### Gemma and the page release, 2026-11-30 and 12-01
+
+All seven `libwmllama*.so` files were rebuilt at b11951 again, the same way:
+26 exports and the same SONAMEs, needed libraries and 16 KB alignment as
+before. The Hexagon skels were left as they were again: the rebuilt ones
+differ only as described above. Only `libwmllama_v82.so` has run on a phone
+(the CPH2481), through its JNI functions in a small `app_process` test.
+Chat and zenz have not been run on any of the seven.
+
+The rebuilt v82 gave exactly the same words as the one before it: all 304
+test words with both SmolLM2-135M and GPT-2, and 45 at typing pace with
+SmolLM2-135M and SmolLM2-360M. The older one cannot open the Gemma model.
+PSS in MB, minus the 50 to 59 MB the test program held before it opened a
+model:
+
+| Model | Before | After |
+|---|---|---|
+| SmolLM2-135M Q4_K_M | 161 to 162 | 124 to 125 |
+| GPT-2 Q4_K_M | 193 to 199 | 127 to 136 |
+| SmolLM2-360M Q4_K_M | 397 to 399 | 299 to 302 |
+| Gemma 3 270M Q8_0 | not readable | 325 |
+
+Dropping the pages costs page faults: in the two repeated runs of each
+library with GPT-2 and SmolLM2-360M, the new one read pages back from
+storage only during the first word (1 with GPT-2, 9 and 21 with the 360M),
+and the old one not at all. Late words did not change. With the phone on
+battery at 41 to 43% and battery saver on when checked after the last run,
+each run timed 40 words, 1.5 seconds apart: the 360M had 36 late words in
+80 with the old library and 35 in 80 with the new one (the new one's
+first run, without the old one beside it, had 19 in 40). SmolLM2-135M had 1
+in 80 and 2 in 80. GPT-2 had none of its 40 words late at that pace, and
+Gemma 3 270M none of 40 (median 112 ms, 95% within 219 ms). In the repeated
+back-to-back runs of 304 words (299 timed), GPT-2 had 10 late words in 598
+with the old library and 0 in 598 with the new one. The phone was dozing in
+the first set of runs and awake for most of the second. These timings vary
+between runs, so they do not rank the libraries.
+
+Accuracy used llama.cpp's own Android build of b11951, not this library:
+1,226 words from 180 of the Tatoeba sentences, reading the last 8 words,
+SmolLM2-135M Q4_K_M 27.3% first guess, 40.8% first three; Gemma 3 270M
+Q8_0 29.0% and 44.0%. Gemma's lead was -0.2 to +3.5 points (95% range) for
+the first guess and +1.2 to +5.1 for the first three. On the same build
+the search gave GPT-2 and SmolLM2-135M the same words and probabilities
+as before the change, on all 304 words each.
 
 ## Checking it on a desktop
 
@@ -196,8 +314,9 @@ UTF-8 streaming; `<|im_start|>system` inside a user message stayed 17 text
 tokens; an abort from another thread ended the answer within one token; and
 scoring put "tomorow" 11 nats below "tomorrow" under Qwen.
 
-Library sizes (stripped), b11951 with NDK r29: arm64 7.3 MB each, the
-OpenCL build 10.5 MB, armeabi-v7a 5.1 MB. With libmtmd on b11753 and NDK r27
+Library sizes (stripped), b11951 with NDK r29, rebuilt 2026-11-30: arm64
+7.4 MB each, the OpenCL build 10.7 MB, Vulkan 42.0 MB, armeabi-v7a 5.1 MB
+(the Hexagon build, from Qualcomm's container, 7.7 MB). With libmtmd on b11753 and NDK r27
 (2026-10-21) they were 7.15, 10.1 and 4.9 MB. libmtmd
 added about 0.8 MB to each; the OpenCL backend and its kernels (embedded as
 OpenCL C source, compiled by the phone's driver on first use) about 3 MB.

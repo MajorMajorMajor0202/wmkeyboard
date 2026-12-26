@@ -130,8 +130,9 @@ def grid(*children, columns=3, key=None):
     return Container("grid", children, columns=columns, id=key)
 
 
-def card(*children, title=None, on_click=None, key=None):
-    return Container("card", children, title=title, on_click=on_click, id=key)
+def card(*children, title=None, on_click=None, on_hold=None, key=None):
+    """A raised box. on_click makes the whole card a button; on_hold() hears a long press on it."""
+    return Container("card", children, title=title, on_click=on_click, on_hold=on_hold, id=key)
 
 
 def section(title, *children, collapsible=False, open=True, key=None):
@@ -202,14 +203,15 @@ def empty(text, icon=None, action=None, on_click=None):
 
 # MARK: - controls
 
-def button(text, on_click=None, style=None, primary=False, enabled=True, icon=None, color=None, id=None, key=None):
-    """`ui.button("Go", on_click=go, primary=True)`."""
+def button(text, on_click=None, style=None, primary=False, enabled=True, icon=None, color=None, on_hold=None, id=None, key=None):
+    """`ui.button("Go", on_click=go, primary=True)`. on_hold() hears a long press."""
     return Widget("button", id=id or key, text=text, on_click=on_click, style="primary" if primary else style,
-                  enabled=enabled, icon=icon, color=_role(color))
+                  enabled=enabled, icon=icon, color=_role(color), on_hold=on_hold)
 
 
-def icon_button(icon, on_click=None, label=None, enabled=True, id=None, key=None):
-    return Widget("button", id=id or key, text=label or "", icon=icon, on_click=on_click, enabled=enabled, compact=True)
+def icon_button(icon, on_click=None, label=None, enabled=True, on_hold=None, id=None, key=None):
+    return Widget("button", id=id or key, text=label or "", icon=icon, on_click=on_click, enabled=enabled, compact=True,
+                  on_hold=on_hold)
 
 
 def toggle(label, value=False, on_change=None, id=None, key=None):
@@ -311,7 +313,7 @@ def image(src, alt=None, height=None, insertable=False, on_click=None, key=None)
     """A picture: a file bundled in the plugin ("assets/logo.png"), an https
     address the plugin is allowed to reach, or bytes."""
     if isinstance(src, bytes):
-        src = "data:" + _core._wm.b64(src)
+        src = _core._wm.data_uri(src)
     return Widget("image", id=key, src=src, alt=alt, height=height, insertable=insertable, on_click=on_click)
 
 
@@ -343,6 +345,38 @@ def chart(data, kind="line", labels=None, height=None, key=None):
     else:
         series = [{"name": "", "values": [float(x) for x in data]}]
     return Widget("chart", id=key, kind=kind, series=series, labels=[str(l) for l in (labels or [])], height=height)
+
+
+# MARK: - tables, code and fonts
+
+def table(rows, header=None, align=None, key=None):
+    """A grid of text, scrolled sideways when it is wide: `rows` is a list of
+    rows, each a list of cells (any value, shown as str()). `header` is the
+    first row, drawn bold and kept in view. `align` gives each column
+    "start", "center" or "end". The keyboard shows 500 rows of 30 columns."""
+    shown = [[_cell(c) for c in r] for r in rows]
+    head = None if header is None else [_cell(c) for c in header]
+    return Widget("table", id=key, rows=shown, header=head, align=None if align is None else [str(a) for a in align])
+
+
+def _cell(c):
+    if c is None:
+        return ""
+    return c if isinstance(c, str) else str(c)
+
+
+def code(text, language=None, line_numbers=True, key=None):
+    """Source text in a fixed-width font, coloured by the keyboard's
+    highlighter for [language] (a file extension such as "py" or "json", or
+    one a plugin's `syntax` grammar adds)."""
+    return Widget("code", id=key, text=text, language=language, line_numbers=bool(line_numbers))
+
+
+def font_sample(text=None, sizes=None):
+    """In a file preview of a font, sample text drawn in that font itself, at
+    each of [sizes] (sp). Only the keyboard can load the font, so this works
+    only in a preview of the font file."""
+    return Widget("font_sample", text=text, sizes=[int(s) for s in (sizes or [14, 20, 32])])
 
 
 # MARK: - drawing

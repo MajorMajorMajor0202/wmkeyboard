@@ -6,7 +6,10 @@ import com.wasimaster.wmkeyboard.core.settings.providerCredentials
 import android.content.Intent
 import android.text.format.DateUtils
 import android.text.format.Formatter
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeString
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -66,8 +69,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
@@ -355,7 +356,7 @@ private fun HeroCard(
                     period = period,
                     colorOf = { looks.getValue(it).accent },
                     modifier = Modifier.padding(top = 16.dp).clearAndSetSemantics {
-                        contentDescription = context.getString(R.string.netlog_chart_desc, periodName, requests, size)
+                        contentDescription = context.safeString(R.string.netlog_chart_desc, periodName, requests, size)
                     },
                 )
                 Row(
@@ -799,6 +800,7 @@ private fun Options(
                 stringResource(R.string.netlog_keyboard_dot_subtitle),
                 settings.watch { it.networkLog.showOnKeyboard },
                 default = SettingsDefaults.networkLog.showOnKeyboard,
+                info = stringResource(R.string.netlog_keyboard_dot_info),
             ) { scope.launch { repository.setNetworkLogOnKeyboard(it) } }
         }
         item {
@@ -970,4 +972,4 @@ private const val MIN_SHARE = 0.03f
 private const val TICK_MS = 30_000L
 private const val PULSE_MS = 700
 private const val DAY_MS = 86_400_000L
-private const val DOCS_GOOGLE_PARTS = "$DOCS_URL/privacy/network/#google-components-and-what-they-report"
+private val DOCS_GOOGLE_PARTS: String get() = "$DOCS_URL/privacy/network/#google-components-and-what-they-report"

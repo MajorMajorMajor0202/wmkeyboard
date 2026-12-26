@@ -14,6 +14,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
@@ -36,7 +37,9 @@ import androidx.compose.runtime.setValue
 import android.graphics.Typeface
 import coil3.compose.AsyncImage
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Image
+import com.wasimaster.wmkeyboard.core.plugins.PluginSyntax.Kind
 import com.wasimaster.wmkeyboard.core.tools.CodeHighlight
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import java.io.File
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.CheckBox
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.CheckBoxOutlineBlank
@@ -60,7 +63,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -145,6 +147,18 @@ fun ChatMarkdown(
      * an address that is not the caller's, which then opens as any link does.
      */
     customLink: ((String) -> ChatLink?)? = null,
+    /**
+     * A note's own pictures (#1586): the file an address like
+     * `attachments/x.jpg` stands for, drawn straight away since it is on the
+     * phone already. Null, or null back, leaves an image as a tap-to-load
+     * placeholder, as a chat answer's are.
+     */
+    localImage: ((String) -> Any?)? = null,
+    /**
+     * A note's folded sections, and where its blocks are for the heading kept
+     * in view (#1588). Null draws every block, as a chat answer is.
+     */
+    folds: NoteReadFolds? = null,
 ) {
     val canSelect = selectable && LocalSelectionOverlay.current != null
     val blocks = remember(text) { AiMarkdownBlocks.parse(text) }
@@ -154,16 +168,36 @@ fun ChatMarkdown(
     // Most answers hold no maths; they skip the typesetter altogether.
     val hasMath = remember(blocks) { blocks.any { it is Block.Math } || '$' in text || "\\(" in text }
     val math = if (hasMath) rememberMathScope(fontSize) else null
-    fun md(inline: AiMarkdownBlocks.Inline) = annotated(inline, colors, onLink, customLink, math != null)
+    fun md(inline: AiMarkdownBlocks.Inline) = annotated(inline, colors, onLink, customLink, math != null, drawnUnderlines = true)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (block in blocks) {
+        var skipUntil = -1
+        for ((index, block) in blocks.withIndex()) {
+            if (index <= skipUntil) continue
+            if (folds?.folding?.hides(block.line) == true) continue
+            // Pictures on one line are a row, side by side (#1586).
+            if (block is Block.Image) {
+                var last = index
+                while (last + 1 < blocks.size && (blocks[last + 1] as? Block.Image)?.line == block.line) last++
+                if (last > index) {
+                    skipUntil = last
+                    val row = blocks.subList(index, last + 1).filterIsInstance<Block.Image>()
+                    val spot = rememberNoteSpot(folds?.spots, block.line)
+                    Row(spot.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (image in row) {
+                            Box(Modifier.weight(1f)) { ImageBlock(image, colors, fontSize, lineHeight, onLink, localImage, inRow = true) }
+                        }
+                    }
+                    continue
+                }
+            }
             val tappable = if (onBlockTap != null && block !is Block.Task) {
                 Modifier.fillMaxWidth().clickable { onBlockTap(block) }
             } else {
                 Modifier
             }
             val tap = onBlockTap?.let { { it(block) } }
-            Box(tappable) {
+            val folded = if (block is Block.Heading) folds?.folding?.headings?.get(block.line) else null
+            Box(rememberNoteSpot(folds?.spots, block.line).then(tappable)) {
             when (block) {
                 is Block.Paragraph -> BlockText(
                     md(block.inline),
@@ -175,18 +209,20 @@ fun ChatMarkdown(
                     onTap = tap,
                     math = math,
                 )
-                is Block.Heading -> BlockText(
-                    md(block.inline),
-                    // h6 is the one level below body text, so it steps back in colour.
-                    color = if (block.level >= 6) colors.dim else colors.text,
-                    fontSize = fontSize * HEADING_SCALE[(block.level - 1).coerceIn(0, HEADING_SCALE.lastIndex)],
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = lineHeight * 1.12f,
-                    selectable = canSelect,
-                    ask = ask,
-                    onTap = tap,
-                    math = math,
-                )
+                is Block.Heading -> FoldableHeading(folded, colors, onToggle = { folds?.onToggle?.invoke(block.line) }) {
+                    BlockText(
+                        md(block.inline),
+                        // h6 is the one level below body text, so it steps back in colour.
+                        color = if (block.level >= 6) colors.dim else colors.text,
+                        fontSize = fontSize * HEADING_SCALE[(block.level - 1).coerceIn(0, HEADING_SCALE.lastIndex)],
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = lineHeight * 1.12f,
+                        selectable = canSelect,
+                        ask = ask,
+                        onTap = tap,
+                        math = math,
+                    )
+                }
                 is Block.Bullet -> Row(Modifier.padding(start = (block.indent * 12).dp)) {
                     Text(block.marker, color = colors.dim, fontSize = fontSize, lineHeight = lineHeight)
                     Spacer(Modifier.width(6.dp))
@@ -227,7 +263,7 @@ fun ChatMarkdown(
                 is Block.Code -> CodeBlock(block, colors, fontSize, codeActions)
                 is Block.Math -> if (math != null && block.latex.isNotBlank()) MathBlock(block.latex, colors.text, math)
                 is Block.Table -> TableBlock(block, colors, fontSize, lineHeight, onLink, customLink, math)
-                is Block.Image -> ImageBlock(block, colors, fontSize, lineHeight, onLink)
+                is Block.Image -> ImageBlock(block, colors, fontSize, lineHeight, onLink, localImage)
                 is Block.Footnote -> Row {
                     Text("${block.number}.", color = colors.dim, fontSize = fontSize * 0.85f, lineHeight = lineHeight)
                     Spacer(Modifier.width(6.dp))
@@ -243,6 +279,19 @@ fun ChatMarkdown(
             }
             }
         }
+    }
+}
+
+/** A heading, with the arrow that folds its section at its end; alone when [folded] is null. */
+@Composable
+private fun FoldableHeading(folded: Boolean?, colors: ChatMarkdownColors, onToggle: () -> Unit, heading: @Composable () -> Unit) {
+    if (folded == null) {
+        heading()
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { heading() }
+        NoteFoldButton(folded, if (folded) colors.text else colors.dim, onToggle)
     }
 }
 
@@ -262,14 +311,55 @@ private fun BlockText(
     val inline = text.inlineContent(math, color)
     val lines = text.lineHeight(math, fontSize, lineHeight)
     if (selectable) {
-        SelectableText(text.text, color, fontSize, lineHeight = lines, fontWeight = fontWeight, ask = ask, onTap = onTap, inlineContent = inline)
-    } else {
+        // The styled underlines (#1586) drawn from the selectable text's own layout.
+        val underline: (androidx.compose.ui.graphics.drawscope.DrawScope.(androidx.compose.ui.text.TextLayoutResult) -> Unit)? =
+            if (text.underlines.isEmpty()) {
+                null
+            } else {
+                { l -> with(NoteRichStyle) { for (u in text.underlines) drawStyledUnderline(l, u.start, u.end, u.style, u.color ?: color) } }
+            }
+        SelectableText(
+            text.text,
+            color,
+            fontSize,
+            lineHeight = lines,
+            fontWeight = fontWeight,
+            ask = ask,
+            onTap = onTap,
+            inlineContent = inline,
+            decorations = underline,
+        )
+    } else if (text.underlines.isEmpty()) {
         Text(text.text, color = color, fontSize = fontSize, fontWeight = fontWeight, lineHeight = lines, inlineContent = inline)
+    } else {
+        var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+        Text(
+            text.text,
+            color = color,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            lineHeight = lines,
+            inlineContent = inline,
+            onTextLayout = { layout = it },
+            modifier = Modifier.drawBehind {
+                val l = layout ?: return@drawBehind
+                with(NoteRichStyle) {
+                    for (u in text.underlines) drawStyledUnderline(l, u.start, u.end, u.style, u.color ?: color)
+                }
+            },
+        )
     }
 }
 
-/** A run of text built for a `Text`, and the LaTeX of the formulas sitting in its placeholders. */
-private class Md(val text: AnnotatedString, val formulas: List<String>)
+/**
+ * A run of text built for a `Text`, the LaTeX of the formulas sitting in its
+ * placeholders, and the styled underlines (#1586) the caller draws itself.
+ */
+private class Md(
+    val text: AnnotatedString,
+    val formulas: List<String>,
+    val underlines: List<NoteRichStyle.Underline> = emptyList(),
+)
 
 @Composable
 private fun Md.inlineContent(math: MathScope?, color: Color): Map<String, InlineTextContent> =
@@ -461,7 +551,25 @@ private fun ImageBlock(
     fontSize: TextUnit,
     lineHeight: TextUnit,
     onLink: (String) -> Unit,
+    localImage: ((String) -> Any?)? = null,
+    inRow: Boolean = false,
 ) {
+    val local = remember(block.url, localImage) { localImage?.invoke(block.url) }
+    if (local != null) {
+        AsyncImage(
+            model = local,
+            imageLoader = rememberMediaImageLoader(),
+            contentDescription = block.alt.ifBlank { null },
+            contentScale = if (inRow) ContentScale.Crop else ContentScale.Fit,
+            alignment = Alignment.CenterStart,
+            modifier = if (inRow) {
+                Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp))
+            } else {
+                Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(6.dp))
+            },
+        )
+        return
+    }
     val loadable = openable(block.url)
     val link = block.link?.takeIf(::openable)
     var load by rememberSaveable(block.url) { mutableStateOf(false) }
@@ -516,7 +624,10 @@ private fun annotated(
     onLink: (String) -> Unit,
     customLink: ((String) -> ChatLink?)? = null,
     drawMath: Boolean = false,
+    /** The caller draws styled underlines itself ([Md.underlines]); otherwise they are plain ones. */
+    drawnUnderlines: Boolean = false,
 ): Md {
+    val underlines = ArrayList<NoteRichStyle.Underline>()
     val formulas = if (drawMath) {
         inline.spans.filter { it.style == AiMarkdownBlocks.Style.FORMULA && it.url != null }.sortedBy { it.start }
     } else {
@@ -546,8 +657,21 @@ private fun annotated(
                     background = colors.codeBackground,
                 )
                 AiMarkdownBlocks.Style.STRIKE -> SpanStyle(textDecoration = TextDecoration.LineThrough)
-                AiMarkdownBlocks.Style.UNDERLINE -> SpanStyle(textDecoration = TextDecoration.Underline)
+                AiMarkdownBlocks.Style.UNDERLINE -> {
+                    val styled = span.value
+                    if (styled != null && drawnUnderlines) {
+                        val tint = inline.spans.firstOrNull { it.style == AiMarkdownBlocks.Style.COLOR && it.start <= span.start && it.end >= span.end }
+                        underlines += NoteRichStyle.Underline(span.start, span.end, styled, tint?.value?.let(NoteRichStyle::color))
+                        continue
+                    }
+                    SpanStyle(textDecoration = TextDecoration.Underline)
+                }
                 AiMarkdownBlocks.Style.HIGHLIGHT -> SpanStyle(background = HIGHLIGHT)
+                // A note's rich text (#1586): a colour, a highlight colour, a font and a size.
+                AiMarkdownBlocks.Style.COLOR -> NoteRichStyle.color(span.value)?.let { SpanStyle(color = it) } ?: continue
+                AiMarkdownBlocks.Style.BACKGROUND -> SpanStyle(background = NoteRichStyle.highlight(span.value))
+                AiMarkdownBlocks.Style.FONT -> NoteRichStyle.font(span.value)?.let { SpanStyle(fontFamily = it) } ?: continue
+                AiMarkdownBlocks.Style.SIZE -> NoteRichStyle.size(span.value)?.let { SpanStyle(fontSize = it) } ?: continue
                 AiMarkdownBlocks.Style.SUPERSCRIPT -> SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.75.em)
                 AiMarkdownBlocks.Style.SUBSCRIPT -> SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.75.em)
                 AiMarkdownBlocks.Style.MATH -> SpanStyle(fontFamily = FontFamily.Serif)
@@ -584,7 +708,7 @@ private fun annotated(
             addStyle(style, span.start, span.end)
         }
     }
-    return Md(text, formulas.map { it.url.orEmpty() })
+    return Md(text, formulas.map { it.url.orEmpty() }, underlines)
 }
 
 /**
@@ -639,6 +763,53 @@ internal fun highlight(code: String, language: String, dark: Boolean): Annotated
             token.start,
             token.end,
         )
+    }
+}
+
+/**
+ * [code] coloured by a plugin's [grammar] when there is one, else by the
+ * keyboard's own tokenizer for [language]. The grammar's richer kinds share
+ * the five colours: tags and keywords alike, attributes and constants as
+ * numbers, functions as types, headings bold, links underlined. A grammar
+ * can take a while, so never call this on the main thread; it gives up soon
+ * after [isActive] turns false.
+ */
+internal fun highlightWith(
+    code: String,
+    language: String,
+    dark: Boolean,
+    grammar: com.wasimaster.wmkeyboard.core.plugins.PluginSyntax.Grammar?,
+    isActive: () -> Boolean,
+): AnnotatedString =
+    if (grammar == null) {
+        highlight(code, language, dark)
+    } else {
+        highlightTokens(code, com.wasimaster.wmkeyboard.core.plugins.PluginSyntax.tokens(code, grammar, isActive), dark)
+    }
+
+/** [code] with a plugin grammar's [tokens] coloured. */
+internal fun highlightTokens(code: String, tokens: List<com.wasimaster.wmkeyboard.core.plugins.PluginSyntax.Token>, dark: Boolean): AnnotatedString = buildAnnotatedString {
+    append(code)
+    val palette = if (dark) SYNTAX_DARK else SYNTAX_LIGHT
+    for (token in tokens) {
+        if (token.start < 0 || token.end > code.length || token.start >= token.end) continue
+        addStyle(pluginSpan(token.kind, palette), token.start, token.end)
+    }
+}
+
+private fun pluginSpan(kind: com.wasimaster.wmkeyboard.core.plugins.PluginSyntax.Kind, palette: Array<Color>): SpanStyle {
+    // Named through the import: a val holding the enum class itself is its
+    // companion object, which has no entries.
+    return when (kind) {
+        Kind.COMMENT -> SpanStyle(color = palette[0], fontStyle = FontStyle.Italic)
+        Kind.STRING -> SpanStyle(color = palette[1])
+        Kind.NUMBER, Kind.CONSTANT, Kind.ATTRIBUTE -> SpanStyle(color = palette[2])
+        Kind.KEYWORD, Kind.TAG, Kind.OPERATOR -> SpanStyle(color = palette[3])
+        Kind.TYPE, Kind.FUNCTION -> SpanStyle(color = palette[4])
+        Kind.HEADING -> SpanStyle(color = palette[3], fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Kind.LINK -> SpanStyle(color = palette[1], textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
+        Kind.EMPHASIS -> SpanStyle(fontStyle = FontStyle.Italic)
+        Kind.PUNCTUATION -> SpanStyle(color = palette[0])
     }
 }
 

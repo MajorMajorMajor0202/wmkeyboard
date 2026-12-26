@@ -1,25 +1,23 @@
 package com.wasimaster.wmkeyboard.app
 
 import android.content.Context
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Check
-import com.wasimaster.wmkeyboard.core.addons.AddonType
 import com.wasimaster.wmkeyboard.core.settings.AlternateGroup
+import com.wasimaster.wmkeyboard.core.settings.AlternatesGapRange
+import com.wasimaster.wmkeyboard.core.settings.DeleteSpeedUpRange
 import com.wasimaster.wmkeyboard.core.settings.KeyPreviewRadiusRange
 import com.wasimaster.wmkeyboard.core.settings.KeyPreviewWidthScaleRange
+import com.wasimaster.wmkeyboard.core.settings.PopTextCopiesRange
 import com.wasimaster.wmkeyboard.core.settings.PopTextMode
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.ui.DisabledReason
@@ -27,6 +25,9 @@ import com.wasimaster.wmkeyboard.core.settings.GboardHoldSymbols
 import com.wasimaster.wmkeyboard.core.settings.GboardNumberRowHoldSymbols
 import com.wasimaster.wmkeyboard.core.settings.SamsungHoldSymbols
 import com.wasimaster.wmkeyboard.core.settings.SwiftKeyHoldSymbols
+import com.wasimaster.wmkeyboard.core.settings.holdSymbolLetterRows
+import com.wasimaster.wmkeyboard.core.settings.holdSymbolsByPosition
+import com.wasimaster.wmkeyboard.core.settings.isOneLetter
 import com.wasimaster.wmkeyboard.core.settings.BackspaceSwipeUnit
 import com.wasimaster.wmkeyboard.core.settings.TopRowHolds
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
@@ -34,9 +35,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,14 +49,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.common.R as CommonR
-import com.wasimaster.wmkeyboard.feedback.R as FeedbackR
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -68,14 +67,13 @@ import com.wasimaster.wmkeyboard.core.feedback.HapticPlayer
 import com.wasimaster.wmkeyboard.core.feedback.KeySoundPlayer
 import com.wasimaster.wmkeyboard.core.settings.ShiftCapsLockMsRange
 import com.wasimaster.wmkeyboard.core.settings.DefaultCurrencyKeys
-import com.wasimaster.wmkeyboard.core.util.requireInputStream
 import com.wasimaster.wmkeyboard.core.settings.HapticStyle
 import com.wasimaster.wmkeyboard.core.settings.KeySoundOutput
 import com.wasimaster.wmkeyboard.core.settings.KeySoundStream
 import com.wasimaster.wmkeyboard.core.settings.KeySoundStyle
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import com.wasimaster.wmkeyboard.core.settings.DEFAULT_LONG_PRESS_LETTERS
+import com.wasimaster.wmkeyboard.core.layout.CornerHintSource
+import com.wasimaster.wmkeyboard.core.layout.ShiftHintMode
 import com.wasimaster.wmkeyboard.core.layout.resolveLayoutName
 import com.wasimaster.wmkeyboard.core.settings.KeySoundSettings
 import com.wasimaster.wmkeyboard.core.settings.LongPressLetterActions
@@ -84,13 +82,8 @@ import com.wasimaster.wmkeyboard.core.settings.ACTION_POSITION_MAX
 import com.wasimaster.wmkeyboard.core.theme.popupOnKeyOrNull
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import kotlin.math.roundToInt
-import com.wasimaster.wmkeyboard.core.feedback.SoundFile
-import com.wasimaster.wmkeyboard.core.feedback.SoundImportResult
-import com.wasimaster.wmkeyboard.core.feedback.SoundPackFile
 import com.wasimaster.wmkeyboard.core.feedback.SoundPackImportResult
-import com.wasimaster.wmkeyboard.core.feedback.InstalledSoundPack
 import com.wasimaster.wmkeyboard.core.feedback.SoundPackStore
-import com.wasimaster.wmkeyboard.core.feedback.SoundStore
 import kotlinx.coroutines.launch
 
 // ---- key press ----
@@ -116,10 +109,13 @@ internal fun KeySoundGroup(
     // rows read their own values below.
     val soundStyle = settings.watch { it.sound.style }
     val soundOn = settings.watch { it.sound.enabled }
+    val severalLayouts = settings.watch { it.enabledLayoutIds.size > 1 }
     // The previews on this screen play on the slider being picked here, not
     // on whatever the keyboard last used.
     val soundStream = settings.watch { it.sound.stream }
     LaunchedEffect(soundStream) { KeySoundPlayer.useStream(soundStream) }
+    val pitchVariation = settings.watch { it.sound.pitchVariation }
+    LaunchedEffect(pitchVariation) { KeySoundPlayer.usePitchVariation(pitchVariation) }
     SettingsGroup(stringResource(R.string.hardware_sound_group_title)) {
         item {
             ToggleSetting(
@@ -127,6 +123,7 @@ internal fun KeySoundGroup(
                 stringResource(R.string.hardware_sound_key_subtitle),
                 settings.watch { it.sound.enabled },
                 default = SettingsDefaults.sound.enabled,
+                info = stringResource(R.string.hardware_sound_key_info),
             ) {
                 scope.launch { repository.setKeySound(it) }
                 if (it) {
@@ -146,6 +143,7 @@ internal fun KeySoundGroup(
                 ),
                 selected = settings.watch { it.sound.output },
                 default = SettingsDefaults.sound.output,
+                info = stringResource(R.string.hardware_sound_output_info),
             ) { scope.launch { repository.setKeySoundOutput(it) } }
         }
         item(visible = soundOn) {
@@ -159,6 +157,7 @@ internal fun KeySoundGroup(
                 ),
                 selected = settings.watch { it.sound.stream },
                 default = SettingsDefaults.sound.stream,
+                info = stringResource(R.string.hardware_sound_stream_info),
             ) {
                 scope.launch { repository.setKeySoundStream(it) }
                 KeySoundPlayer.useStream(it)
@@ -167,145 +166,12 @@ internal fun KeySoundGroup(
             }
         }
         item {
-            // A ControlSetting rather than a ChoiceSetting: each chip acts the
-            // moment it is tapped (it previews the sound, and Custom and Pack
-            // pick a sound as well as a style). The row keys its highlight on
-            // its own string resource — this is where the Sound addon's Use
-            // button lands — so the match holds in every language.
-            ControlSetting(
-                R.string.hardware_sound_style_title,
-                info = stringResource(R.string.hardware_sound_style_info),
-            ) {
-                // Custom is a segment like any other, so the styles read as one
-                // choice rather than five here and a sixth hidden in a list. It
-                // names a file rather than a fixed waveform, so it needs a sound
-                // installed before it can be picked — the list below is where that
-                // sound is chosen and where the "install one" note lives.
-                val soundStore = remember { SoundStore.get(context) }
-                val soundRevision by soundStore.revision.collectAsStateWithLifecycle()
-                val installedSounds = remember(soundRevision) { soundStore.sounds() }
-                // Sound pack is the same shape of chip and needs the same
-                // fallback: the pack list below only appears once the style is
-                // Pack, so a chip that switched the style without choosing a
-                // pack left every key on the system click until the user
-                // guessed that a second tap was owed.
-                val packStore = remember { SoundPackStore.get(context) }
-                val packRevision by packStore.revision.collectAsStateWithLifecycle()
-                val installedPacks = remember(packRevision) { packStore.packs() }
-                val selectedStyle = settings.watch { it.sound.style }
-                // Chips rather than a segmented row. Six equal segments across a
-                // phone leave ~55dp of label each, which truncated "Chime" to
-                // "Chim" and "Custom" to "Custo"; a segmented row set to scroll is
-                // worse still, since SegmentedButton has a wide minimum and only
-                // three and a half fit. Chips size to their own text, so every
-                // style keeps its real name, and the row scrolls only as far as it
-                // has to. Same control the addon type filter uses.
-                Row(
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    for (style in KeySoundStyle.entries) {
-                        FilterChip(
-                            selected = selectedStyle == style,
-                            onClick = {
-                                val sound = settings.value.sound
-                                scope.launch {
-                                    when (style) {
-                                        KeySoundStyle.CUSTOM -> {
-                                            // Falls back to the first installed
-                                            // sound when none has been chosen yet,
-                                            // so the chip always makes a sound.
-                                            // With nothing installed it still
-                                            // selects — the section it reveals is
-                                            // where a sound is imported, so a
-                                            // disabled chip would hide its own
-                                            // remedy.
-                                            val id = sound.customId
-                                                .takeIf { id -> installedSounds.any { it.id == id } }
-                                                ?: installedSounds.firstOrNull()?.id
-                                            if (id == null) {
-                                                repository.setKeySoundStyle(style)
-                                            } else {
-                                                repository.setKeySoundCustomId(id)
-                                                KeySoundPlayer.preview(
-                                                    context, style, sound.volume, id,
-                                                )
-                                            }
-                                        }
-                                        KeySoundStyle.PACK -> {
-                                            // Same, for packs. The whole keystroke
-                                            // previews, since a pack that recorded
-                                            // the key coming back up is only half
-                                            // itself on the way down.
-                                            val id = sound.packId
-                                                .takeIf { id -> installedPacks.any { it.id == id } }
-                                                ?: installedPacks.firstOrNull()?.id
-                                            if (id == null) {
-                                                repository.setKeySoundStyle(style)
-                                            } else {
-                                                repository.setKeySoundPackId(id)
-                                                KeySoundPlayer.previewStroke(
-                                                    context, style, sound.volume, id,
-                                                )
-                                            }
-                                        }
-                                        else -> {
-                                            repository.setKeySoundStyle(style)
-                                            // Sound the freshly picked style so the
-                                            // user hears the choice immediately.
-                                            KeySoundPlayer.preview(
-                                                context, style, sound.volume,
-                                            )
-                                        }
-                                    }
-                                }
-                            },
-                            label = {
-                                Text(
-                                    stringResource(
-                                        when (style) {
-                                            KeySoundStyle.CLICK ->
-                                                R.string.hardware_sound_style_click_label
-                                            KeySoundStyle.STANDARD ->
-                                                R.string.hardware_sound_style_standard_label
-                                            KeySoundStyle.POP ->
-                                                R.string.hardware_sound_style_pop_label
-                                            KeySoundStyle.THOCK ->
-                                                R.string.hardware_sound_style_thock_label
-                                            KeySoundStyle.CHIME ->
-                                                R.string.hardware_sound_style_chime_label
-                                            KeySoundStyle.CUSTOM -> CommonR.string.common_custom
-                                            KeySoundStyle.PACK ->
-                                                R.string.hardware_sound_pack_style_label
-                                        },
-                                    ),
-                                    maxLines = 1,
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-        }
-        // Only under Custom. The sound library and its import button are what
-        // Custom *means*; showing them under Click is offering a choice that
-        // has no effect until the style changes too.
-        if (soundStyle == KeySoundStyle.CUSTOM) {
-            item { InstalledSoundSection(repository, settings, onNavigate) }
-        }
-        if (soundStyle == KeySoundStyle.PACK) {
-            item { InstalledSoundPackSection(repository, settings, onNavigate) }
-            item { KeyReleaseSoundToggle(repository, settings) }
-        }
-        item {
             SliderSetting(
                 R.string.hardware_sound_volume_title,
                 subtitle = stringResource(R.string.hardware_sound_volume_subtitle),
                 value = settings.watch { it.sound.volume },
-                range = 0.05f..1f,
+                // Up to twice the sound as recorded, for files made too quiet (#1774).
+                range = KeySoundPlayer.MIN_VOLUME..KeySoundPlayer.MAX_VOLUME,
                 display = { percentFormat.format((it * 100).roundToInt()) },
                 default = SettingsDefaults.sound.volume,
                 // Debounced inside the player, so dragging previews smoothly.
@@ -314,9 +180,40 @@ internal fun KeySoundGroup(
                     val sound = settings.value.sound
                     KeySoundPlayer.preview(context, sound.style, it, sound.previewId())
                 },
+                info = stringResource(R.string.hardware_sound_volume_info),
             ) {
                 scope.launch { repository.setKeySoundVolume(it) }
             }
+        }
+        item(visible = soundOn) {
+            val offLabel = stringResource(CommonR.string.common_off)
+            val spreadFormat = stringResource(R.string.hardware_sound_pitch_value)
+            SliderSetting(
+                R.string.hardware_sound_pitch_title,
+                subtitle = stringResource(R.string.hardware_sound_pitch_subtitle),
+                value = settings.watch { it.sound.pitchVariation },
+                range = 0f..KeySoundPlayer.MAX_PITCH_VARIATION,
+                display = {
+                    val percent = (it * 100).roundToInt()
+                    if (percent == 0) offLabel else spreadFormat.format(percent)
+                },
+                default = SettingsDefaults.sound.pitchVariation,
+                preview = {
+                    KeySoundPlayer.usePitchVariation(it)
+                    val sound = settings.value.sound
+                    KeySoundPlayer.preview(context, sound.style, sound.volume, sound.previewId())
+                },
+                info = stringResource(R.string.hardware_sound_pitch_info),
+            ) {
+                scope.launch { repository.setKeySoundPitchVariation(it) }
+            }
+        }
+        // Every sound in one list, the store's included (#1859), and
+        // last, so the sliders are not at the far end of it.
+        item { KeySoundList(repository, settings, onNavigate) }
+        if (soundStyle == KeySoundStyle.PACK) {
+            if (severalLayouts) item { PerLayoutSoundPackSection(repository, settings) }
+            item { KeyReleaseSoundToggle(repository, settings) }
         }
     }
 }
@@ -333,156 +230,13 @@ private fun KeySoundSettings.previewId(): String = when (style) {
 }
 
 /**
- * The installed key sounds — whatever came from an addon repository, plus
- * anything imported here — and the import button.
- *
- * Picking one also switches the style to [KeySoundStyle.CUSTOM]; choosing a
- * sound and then finding the keyboard still clicking would be baffling.
- */
-@Composable
-private fun InstalledSoundSection(
-    repository: SettingsRepository,
-    settings: LiveSettings,
-    onNavigate: (String) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val store = remember { SoundStore.get(context) }
-    val revision by store.revision.collectAsStateWithLifecycle()
-    val sounds = remember(revision) { store.sounds() }
-    var message by remember { mutableStateOf<String?>(null) }
-
-    val importLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.requireInputStream(uri).use {
-                        SoundFile.import(it, store, name = fontFileLabel(context, uri))
-                    }
-                }.getOrElse {
-                    SoundImportResult.Failed(FeedbackR.string.core_feedback_sound_import_read_error)
-                }
-            }
-            when (result) {
-                is SoundImportResult.Imported -> {
-                    repository.setKeySoundCustomId(result.sound.id)
-                    KeySoundPlayer.preview(
-                        context, KeySoundStyle.CUSTOM, settings.value.sound.volume, result.sound.id,
-                    )
-                }
-                is SoundImportResult.NotASound -> message = context.getString(result.messageRes)
-                SoundImportResult.TooManySounds ->
-                    message = context.resources.getQuantityString(
-                        R.plurals.hardware_sound_limit_error,
-                        SoundStore.MAX_SOUNDS,
-                        SoundStore.MAX_SOUNDS,
-                    )
-                // The refusal carries at most one argument, and "" means none.
-                is SoundImportResult.Failed -> message = if (result.messageArg.isEmpty()) {
-                    context.getString(result.messageRes)
-                } else {
-                    context.getString(result.messageRes, result.messageArg)
-                }
-            }
-        }
-    }
-
-    message?.let { text ->
-        AlertDialog(
-            onDismissRequest = { message = null },
-            text = { Text(text) },
-            confirmButton = {
-                TextButton(onClick = { message = null }) {
-                    Text(stringResource(CommonR.string.common_ok))
-                }
-            },
-        )
-    }
-
-    val selectedId = settings.watch { s -> s.sound.customId.takeIf { s.sound.style == KeySoundStyle.CUSTOM } }
-    Column(modifier = Modifier.padding(vertical = 4.dp)) {
-        if (sounds.isEmpty()) {
-            CaptionText(stringResource(R.string.hardware_sound_empty))
-        }
-        for (sound in sounds) key(sound.id) {
-            val selected = selectedId == sound.id
-            val deleteSound = {
-                scope.launch {
-                    if (selected) repository.setKeySoundStyle(KeySoundStyle.CLICK)
-                    withContext(Dispatchers.IO) { store.delete(sound.id) }
-                    KeySoundPlayer.forgetCustom(sound.id)
-                }
-                Unit
-            }
-            HighlightableItem(sound.id) {
-                WmRow(
-                    title = sound.name,
-                    supporting = sound.author.takeIf { it.isNotBlank() }?.let { { Text(it) } },
-                    swipeActions = listOf(
-                        deleteSwipeAction(
-                            stringResource(R.string.hardware_sound_delete_desc, sound.name),
-                            deleteSound,
-                        ),
-                    ),
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (selected) {
-                                Icon(
-                                    Icons.Outlined.Check,
-                                    contentDescription = stringResource(
-                                        R.string.hardware_sound_selected_desc,
-                                    ),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            IconButton(onClick = {
-                                scope.launch {
-                                    if (selected) repository.setKeySoundStyle(KeySoundStyle.CLICK)
-                                    withContext(Dispatchers.IO) { store.delete(sound.id) }
-                                    // The pool keeps its decoded copy independently
-                                    // of the file, so it has to be told too.
-                                    KeySoundPlayer.forgetCustom(sound.id)
-                                }
-                            }) {
-                                Icon(
-                                    Icons.Outlined.Delete,
-                                    contentDescription = stringResource(
-                                        R.string.hardware_sound_delete_desc,
-                                        sound.name,
-                                    ),
-                                )
-                            }
-                        }
-                    },
-                    onClick = {
-                        scope.launch { repository.setKeySoundCustomId(sound.id) }
-                        KeySoundPlayer.preview(
-                            context, KeySoundStyle.CUSTOM, settings.value.sound.volume, sound.id,
-                        )
-                    },
-                )
-            }
-        }
-        // Beside the file importer: the store is the other way to get a sound,
-        // and it is the one that works when the user has no file to import.
-        AddonStoreRow(AddonType.Sound, onNavigate)
-        OutlinedButton(
-            onClick = { importLauncher.launch(SoundFile.IMPORT_MIME_TYPES) },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        ) { Text(stringResource(R.string.hardware_sound_import_action)) }
-    }
-}
-/**
  * What importing a sound pack came to, in words.
  *
  * Shared with the open-a-file dialog, which reports every outcome including the
  * good one; the section below stays quiet on success and plays the pack instead.
  */
 internal fun describeSoundPackImport(context: Context, result: SoundPackImportResult): String = when (result) {
-    is SoundPackImportResult.Imported -> context.resources.getQuantityString(
+    is SoundPackImportResult.Imported -> context.resources.safeQuantityString(
         R.plurals.import_sound_pack_done,
         result.pack.sampleCount,
         result.pack.name,
@@ -492,7 +246,7 @@ internal fun describeSoundPackImport(context: Context, result: SoundPackImportRe
     SoundPackImportResult.NotASoundPack ->
         context.getString(R.string.hardware_sound_pack_not_a_pack_error)
 
-    SoundPackImportResult.TooManyPacks -> context.resources.getQuantityString(
+    SoundPackImportResult.TooManyPacks -> context.resources.safeQuantityString(
         R.plurals.hardware_sound_pack_limit_error,
         SoundPackStore.MAX_PACKS,
         SoundPackStore.MAX_PACKS,
@@ -502,193 +256,10 @@ internal fun describeSoundPackImport(context: Context, result: SoundPackImportRe
     is SoundPackImportResult.Rejected -> if (result.messageArg.isEmpty()) {
         context.getString(result.messageRes)
     } else {
-        context.getString(result.messageRes, result.messageArg)
+        context.safeString(result.messageRes, result.messageArg)
     }
 
     SoundPackImportResult.Failed -> context.getString(R.string.hardware_sound_pack_read_error)
-}
-
-/**
- * The installed sound packs, and the import button.
- *
- * A pack differs from a single sound in the one way worth showing on the row:
- * how many recordings it holds, and which key roles it recorded separately.
- * Tapping one plays a variant, so tapping twice actually demonstrates the
- * variation rather than repeating itself.
- *
- * There is no file-picker mime type worth narrowing to — a `.wmsoundpack` is a
- * ZIP, and providers report a custom extension as `application/octet-stream` as
- * often as not — so the importer's own list is used and the real check is the
- * manifest inside.
- */
-@Composable
-private fun InstalledSoundPackSection(
-    repository: SettingsRepository,
-    settings: LiveSettings,
-    onNavigate: (String) -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val store = remember { SoundPackStore.get(context) }
-    val revision by store.revision.collectAsStateWithLifecycle()
-    val packs = remember(revision) { store.packs() }
-    var message by remember { mutableStateOf<String?>(null) }
-
-    val importLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.requireInputStream(uri).use {
-                        SoundPackFile.import(it, store, fallbackName = fontFileLabel(context, uri))
-                    }
-                }.getOrElse { SoundPackImportResult.Failed }
-            }
-            if (result is SoundPackImportResult.Imported) {
-                repository.setKeySoundPackId(result.pack.id)
-                // Nothing is said on success here: the pack that was just
-                // selected plays itself, which says it better.
-                KeySoundPlayer.previewStroke(
-                    context, KeySoundStyle.PACK, settings.value.sound.volume, result.pack.id,
-                )
-            } else {
-                message = describeSoundPackImport(context, result)
-            }
-        }
-    }
-
-    message?.let { text ->
-        AlertDialog(
-            onDismissRequest = { message = null },
-            text = { Text(text) },
-            confirmButton = {
-                TextButton(onClick = { message = null }) {
-                    Text(stringResource(CommonR.string.common_ok))
-                }
-            },
-        )
-    }
-
-    val selectedId = settings.watch { s -> s.sound.packId.takeIf { s.sound.style == KeySoundStyle.PACK } }
-    Column(modifier = Modifier.padding(vertical = 4.dp)) {
-        if (packs.isEmpty()) {
-            CaptionText(stringResource(R.string.hardware_sound_pack_empty))
-        }
-        for (pack in packs) key(pack.id) {
-            val selected = selectedId == pack.id
-            val deletePack = {
-                scope.launch {
-                    if (selected) repository.setKeySoundStyle(KeySoundStyle.CLICK)
-                    withContext(Dispatchers.IO) { store.delete(pack.id) }
-                    KeySoundPlayer.forgetPack(pack.id)
-                }
-                Unit
-            }
-            HighlightableItem(pack.id) {
-                WmRow(
-                    title = pack.name,
-                    supporting = {
-                        val roles = pack.roles
-                        // Format-safe: Play's machine translation broke these
-                        // placeholders once and the row crashed the screen.
-                        val variants = formatSafePluralStringResource(
-                            R.plurals.hardware_sound_pack_variants,
-                            pack.variantCount,
-                            pack.variantCount,
-                        )
-                        val withRoles = if (roles.isEmpty()) {
-                            variants
-                        } else {
-                            formatSafeStringResource(
-                                R.string.hardware_sound_pack_variants_and_roles,
-                                variants,
-                                roles.joinToString(", "),
-                            )
-                        }
-                        // How many keys the pack recorded individually, which
-                        // is the one thing that tells a voice pack apart from a
-                        // switch pack at a glance.
-                        val counts = if (pack.keyCount > 0) {
-                            formatSafePluralStringResource(
-                                R.plurals.hardware_sound_pack_with_keys,
-                                pack.keyCount,
-                                withRoles,
-                                pack.keyCount,
-                            )
-                        } else {
-                            withRoles
-                        }
-                        // Appended rather than given its own line: it is one
-                        // more fact about the pack, and the row already has a
-                        // subtitle that reads as a list.
-                        Text(
-                            if (pack.hasRelease == true) {
-                                formatSafeStringResource(
-                                    R.string.hardware_sound_pack_with_release,
-                                    counts,
-                                )
-                            } else {
-                                counts
-                            },
-                        )
-                    },
-                    swipeActions = listOf(
-                        deleteSwipeAction(
-                            stringResource(R.string.hardware_sound_delete_desc, pack.name),
-                            deletePack,
-                        ),
-                    ),
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (selected) {
-                                Icon(
-                                    Icons.Outlined.Check,
-                                    contentDescription = stringResource(
-                                        R.string.hardware_sound_selected_desc,
-                                    ),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            IconButton(onClick = {
-                                scope.launch {
-                                    if (selected) repository.setKeySoundStyle(KeySoundStyle.CLICK)
-                                    withContext(Dispatchers.IO) { store.delete(pack.id) }
-                                    // The pool keeps its decoded samples
-                                    // independently of the files.
-                                    KeySoundPlayer.forgetPack(pack.id)
-                                }
-                            }) {
-                                Icon(
-                                    Icons.Outlined.Delete,
-                                    contentDescription = stringResource(
-                                        R.string.hardware_sound_delete_desc,
-                                        pack.name,
-                                    ),
-                                )
-                            }
-                        }
-                    },
-                    onClick = {
-                        scope.launch { repository.setKeySoundPackId(pack.id) }
-                        // The whole keystroke, not just the way down: a pack
-                        // that recorded the switch returning is being judged on
-                        // both halves, and half of it is a different pack.
-                        KeySoundPlayer.previewStroke(
-                            context, KeySoundStyle.PACK, settings.value.sound.volume, pack.id,
-                        )
-                    },
-                )
-            }
-        }
-        PerLayoutSoundPackSection(repository, settings, packs)
-        AddonStoreRow(AddonType.SoundPack, onNavigate)
-        OutlinedButton(
-            onClick = { importLauncher.launch(SoundPackFile.IMPORT_MIME_TYPES) },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        ) { Text(stringResource(R.string.hardware_sound_pack_import_action)) }
-    }
 }
 
 /**
@@ -707,8 +278,11 @@ private fun InstalledSoundPackSection(
 private fun PerLayoutSoundPackSection(
     repository: SettingsRepository,
     settings: LiveSettings,
-    packs: List<InstalledSoundPack>,
 ) {
+    val context = LocalContext.current
+    val store = remember { SoundPackStore.get(context) }
+    val revision by store.revision.collectAsStateWithLifecycle()
+    val packs = remember(revision) { store.packs() }
     val layoutIds = settings.watch { it.enabledLayoutIds }
     if (packs.isEmpty() || layoutIds.size < 2) return
 
@@ -823,6 +397,7 @@ private fun KeyReleaseSoundToggle(
         stringResource(R.string.hardware_sound_pack_release_subtitle),
         settings.watch { it.sound.playRelease },
         default = SettingsDefaults.sound.playRelease,
+        info = stringResource(R.string.hardware_sound_pack_release_info),
     ) { on ->
         scope.launch { repository.setKeySoundPlayRelease(on) }
         // Turning it on previews the whole keystroke, which is the only way to
@@ -965,6 +540,15 @@ internal fun KeyPressDeleteSettings(
                     default = SettingsDefaults.textEditing.backspaceSwipePreview,
                 ) { scope.launch { repository.setBackspaceSwipePreview(it) } }
             }
+            item(level = SettingLevel.ADVANCED) {
+                ToggleSetting(
+                    R.string.typing_backspace_selects_title,
+                    stringResource(R.string.typing_backspace_selects_subtitle),
+                    settings.watch { it.textEditing.backspaceSwipeSelects },
+                    info = stringResource(R.string.typing_backspace_selects_info),
+                    default = SettingsDefaults.textEditing.backspaceSwipeSelects,
+                ) { scope.launch { repository.setBackspaceSwipeSelects(it) } }
+            }
             if (swipeUnit == BackspaceSwipeUnit.WORD) {
                 item(level = SettingLevel.ADVANCED) {
                     SliderSetting(
@@ -972,7 +556,7 @@ internal fun KeyPressDeleteSettings(
                         subtitle = stringResource(R.string.typing_backspace_step_subtitle),
                         value = settings.watch { it.textEditing.backspaceWordStepDp }.toFloat(),
                         range = 32f..120f,
-                        display = { context.getString(R.string.typing_value_dp, it.toInt()) },
+                        display = { context.safeString(R.string.typing_value_dp, it.toInt()) },
                         info = stringResource(R.string.typing_backspace_step_info),
                         default = SettingsDefaults.textEditing.backspaceWordStepDp.toFloat(),
                     ) { scope.launch { repository.setBackspaceWordStepDp(it.toInt()) } }
@@ -984,7 +568,7 @@ internal fun KeyPressDeleteSettings(
                         subtitle = stringResource(R.string.typing_backspace_char_step_subtitle),
                         value = settings.watch { it.textEditing.backspaceCharStepDp }.toFloat(),
                         range = 8f..48f,
-                        display = { context.getString(R.string.typing_value_dp, it.toInt()) },
+                        display = { context.safeString(R.string.typing_value_dp, it.toInt()) },
                         info = stringResource(R.string.typing_backspace_char_step_info),
                         default = SettingsDefaults.textEditing.backspaceCharStepDp.toFloat(),
                     ) { scope.launch { repository.setBackspaceCharStepDp(it.toInt()) } }
@@ -1011,7 +595,7 @@ internal fun KeyPressDeleteSettings(
         }
         // Each direction on its own (#1269), so one can be kept without the
         // other. While Swipe up to clear all is on, it has the swipe up.
-        if (lineSwipes) {
+        dependsOn(lineSwipes) {
             item(level = SettingLevel.STANDARD) {
                 ToggleSetting(
                     R.string.typing_backspace_lines_up_title,
@@ -1021,6 +605,7 @@ internal fun KeyPressDeleteSettings(
                     ),
                     settings.watch { it.textEditing.deleteLineSwipeUp },
                     default = SettingsDefaults.textEditing.deleteLineSwipeUp,
+                    info = stringResource(R.string.typing_backspace_lines_up_info),
                 ) { scope.launch { repository.setDeleteLineSwipeUp(it) } }
             }
             item(level = SettingLevel.STANDARD) {
@@ -1029,6 +614,7 @@ internal fun KeyPressDeleteSettings(
                     stringResource(R.string.typing_backspace_lines_down_subtitle),
                     settings.watch { it.textEditing.deleteLineSwipeDown },
                     default = SettingsDefaults.textEditing.deleteLineSwipeDown,
+                    info = stringResource(R.string.typing_backspace_lines_down_info),
                 ) { scope.launch { repository.setDeleteLineSwipeDown(it) } }
             }
         }
@@ -1043,12 +629,30 @@ internal fun KeyPressDeleteSettings(
         }
         item(level = SettingLevel.ADVANCED) {
             ToggleSetting(
+                R.string.typing_shift_backspace_forward_title,
+                stringResource(R.string.typing_shift_backspace_forward_subtitle),
+                settings.watch { it.textEditing.shiftBackspaceForwardDelete },
+                info = stringResource(R.string.typing_shift_backspace_forward_info),
+                default = SettingsDefaults.textEditing.shiftBackspaceForwardDelete,
+            ) { scope.launch { repository.setShiftBackspaceForwardDelete(it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            ToggleSetting(
                 R.string.typing_modifier_drag_title,
                 stringResource(R.string.typing_modifier_drag_subtitle),
                 settings.watch { it.layoutBehavior.modifierDrag },
                 info = stringResource(R.string.typing_modifier_drag_info),
                 default = SettingsDefaults.layoutBehavior.modifierDrag,
             ) { scope.launch { repository.setModifierDrag(it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.typing_layer_drag_title,
+                stringResource(R.string.typing_layer_drag_subtitle),
+                settings.watch { it.layoutBehavior.layerDrag },
+                info = stringResource(R.string.typing_layer_drag_info),
+                default = SettingsDefaults.layoutBehavior.layerDrag,
+            ) { scope.launch { repository.setLayerDrag(it) } }
         }
         item(level = SettingLevel.ADVANCED) {
             ToggleSetting(
@@ -1075,13 +679,26 @@ internal fun KeyPressAlternatesSettings(
     // fixed box, and sharing the bubble's font slider was what kept them small
     // (issue #64).
     SettingsGroup(stringResource(R.string.keypress_alternates_group_title)) {
+        // Where the popup sits (#1897). The preview bubble's distance, under
+        // Key popup, never moved this one.
+        item {
+            SliderSetting(
+                R.string.keypress_alternates_gap_title,
+                subtitle = stringResource(R.string.keypress_alternates_gap_subtitle),
+                value = settings.watch { it.popup.alternatesGapDp }.toFloat(),
+                range = AlternatesGapRange.first.toFloat()..AlternatesGapRange.last.toFloat(),
+                display = { context.safeString(R.string.keypress_value_dp, it.toInt()) },
+                info = stringResource(R.string.keypress_alternates_gap_info),
+                default = SettingsDefaults.popup.alternatesGapDp.toFloat(),
+            ) { scope.launch { repository.setAlternatesGapDp(it.toInt()) } }
+        }
         item {
             SliderSetting(
                 R.string.keypress_alternates_size_title,
                 subtitle = stringResource(R.string.keypress_alternates_size_subtitle),
                 value = settings.watch { it.popup.alternatesFontScale },
                 range = 0.7f..3.2f,
-                display = { context.getString(R.string.keypress_value_multiplier, it) },
+                display = { context.safeString(R.string.keypress_value_multiplier, it) },
                 info = stringResource(R.string.keypress_alternates_size_info),
                 default = SettingsDefaults.popup.alternatesFontScale,
             ) { scope.launch { repository.setAlternatesFontScale(it) } }
@@ -1092,7 +709,7 @@ internal fun KeyPressAlternatesSettings(
                 subtitle = stringResource(R.string.keypress_alternates_padding_subtitle),
                 value = settings.watch { it.popup.alternatesPaddingDp }.toFloat(),
                 range = 0f..32f,
-                display = { context.getString(R.string.keypress_value_dp, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_dp, it.toInt()) },
                 info = stringResource(R.string.keypress_alternates_padding_info),
                 default = SettingsDefaults.popup.alternatesPaddingDp.toFloat(),
             ) { scope.launch { repository.setAlternatesPaddingDp(it.toInt()) } }
@@ -1152,6 +769,16 @@ internal fun KeyPressAlternatesSettings(
                 info = stringResource(R.string.keypress_remember_punctuation_info),
                 default = SettingsDefaults.popup.rememberPunctuationPick,
             ) { scope.launch { repository.setRememberPunctuationPick(it) } }
+        }
+        item {
+            // Issue #1408: a key's hold lists what is picked most first.
+            ToggleSetting(
+                R.string.keypress_alternates_by_use_title,
+                stringResource(R.string.keypress_alternates_by_use_subtitle),
+                settings.watch { it.popup.alternatesByUse },
+                info = stringResource(R.string.keypress_alternates_by_use_info),
+                default = SettingsDefaults.popup.alternatesByUse,
+            ) { scope.launch { repository.setAlternatesByUse(it) } }
         }
         item {
             // Issue #385: which group a letter's popup leads with.
@@ -1227,7 +854,7 @@ internal fun KeyPressTimingSettings(
                 // key as a held press, and 800 ms ran out before a TalkBack
                 // user had heard which key they were on.
                 range = 100f..3000f,
-                display = { context.getString(R.string.keypress_value_ms, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_ms, it.toInt()) },
                 info = stringResource(R.string.keypress_long_press_delay_info),
                 default = SettingsDefaults.longPressDelayMs.toFloat(),
             ) { scope.launch { repository.setLongPressDelayMs(it.toInt()) } }
@@ -1238,7 +865,7 @@ internal fun KeyPressTimingSettings(
                 subtitle = stringResource(R.string.keypress_multitap_timeout_subtitle),
                 value = settings.watch { it.layoutBehavior.multitapTimeoutMs }.toFloat(),
                 range = 300f..3000f,
-                display = { context.getString(R.string.keypress_value_ms, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_ms, it.toInt()) },
                 info = stringResource(R.string.keypress_multitap_timeout_info),
                 default = SettingsDefaults.layoutBehavior.multitapTimeoutMs.toFloat(),
             ) { scope.launch { repository.setMultitapTimeoutMs(it.toInt()) } }
@@ -1249,7 +876,7 @@ internal fun KeyPressTimingSettings(
                 subtitle = stringResource(R.string.keypress_repeat_start_subtitle),
                 value = settings.watch { it.keyRepeat.startDelayMs }.toFloat(),
                 range = 150f..3000f,
-                display = { context.getString(R.string.keypress_value_ms, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_ms, it.toInt()) },
                 info = stringResource(R.string.keypress_repeat_start_info),
                 default = SettingsDefaults.keyRepeat.startDelayMs.toFloat(),
             ) { scope.launch { repository.setKeyRepeatStartDelayMs(it.toInt()) } }
@@ -1260,7 +887,7 @@ internal fun KeyPressTimingSettings(
                 subtitle = stringResource(R.string.keypress_delete_repeat_subtitle),
                 value = settings.watch { it.keyRepeat.deleteMs }.toFloat(),
                 range = 20f..200f,
-                display = { context.getString(R.string.keypress_value_ms, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_ms, it.toInt()) },
                 info = stringResource(R.string.keypress_delete_repeat_info),
                 default = SettingsDefaults.keyRepeat.deleteMs.toFloat(),
             ) { scope.launch { repository.setDeleteRepeatIntervalMs(it.toInt()) } }
@@ -1273,6 +900,17 @@ internal fun KeyPressTimingSettings(
                 info = stringResource(R.string.keypress_hold_words_info),
                 default = SettingsDefaults.textEditing.deleteHoldDeletesWords,
             ) { scope.launch { repository.setDeleteHoldDeletesWords(it) } }
+        }
+        item(visible = holdDeletesWords, level = SettingLevel.ADVANCED) {
+            SliderSetting(
+                R.string.keypress_letters_first_title,
+                subtitle = stringResource(R.string.keypress_letters_first_subtitle),
+                value = settings.watch { it.keyRepeat.lettersFirstMs }.toFloat(),
+                range = 0f..5000f,
+                display = { context.safeString(R.string.keypress_value_ms, it.toInt()) },
+                info = stringResource(R.string.keypress_letters_first_info),
+                default = SettingsDefaults.keyRepeat.lettersFirstMs.toFloat(),
+            ) { scope.launch { repository.setDeleteLettersFirstMs(it.toInt()) } }
         }
         // What one word is, for every delete that takes words: this hold, and a
         // backspace swipe set to words (#662).
@@ -1291,6 +929,7 @@ internal fun KeyPressTimingSettings(
                 stringResource(R.string.keypress_word_stops_capitals_subtitle),
                 settings.watch { it.textEditing.deleteWordStopsAtCapitals },
                 default = SettingsDefaults.textEditing.deleteWordStopsAtCapitals,
+                info = stringResource(R.string.keypress_word_stops_capitals_info),
             ) { scope.launch { repository.setDeleteWordStopsAtCapitals(it) } }
         }
         item(visible = holdDeletesWords || (swipeDelete && swipeUnit == BackspaceSwipeUnit.WORD), level = SettingLevel.ADVANCED) {
@@ -1299,7 +938,17 @@ internal fun KeyPressTimingSettings(
                 stringResource(R.string.keypress_word_stops_digits_subtitle),
                 settings.watch { it.textEditing.deleteWordStopsAtDigits },
                 default = SettingsDefaults.textEditing.deleteWordStopsAtDigits,
+                info = stringResource(R.string.keypress_word_stops_digits_info),
             ) { scope.launch { repository.setDeleteWordStopsAtDigits(it) } }
+        }
+        item(visible = holdDeletesWords || (swipeDelete && swipeUnit == BackspaceSwipeUnit.WORD), level = SettingLevel.ADVANCED) {
+            ToggleSetting(
+                R.string.keypress_word_whole_addresses_title,
+                stringResource(R.string.keypress_word_whole_addresses_subtitle),
+                settings.watch { it.textEditing.deleteWordWholeAddresses },
+                default = SettingsDefaults.textEditing.deleteWordWholeAddresses,
+                info = stringResource(R.string.keypress_word_whole_addresses_info),
+            ) { scope.launch { repository.setDeleteWordWholeAddresses(it) } }
         }
         item(visible = holdDeletesWords, level = SettingLevel.ADVANCED) {
             SliderSetting(
@@ -1307,10 +956,25 @@ internal fun KeyPressTimingSettings(
                 subtitle = stringResource(R.string.keypress_word_delete_repeat_subtitle),
                 value = settings.watch { it.keyRepeat.wordDeleteMs }.toFloat(),
                 range = 60f..500f,
-                display = { context.getString(R.string.keypress_value_ms, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_ms, it.toInt()) },
                 info = stringResource(R.string.keypress_word_delete_repeat_info),
                 default = SettingsDefaults.keyRepeat.wordDeleteMs.toFloat(),
             ) { scope.launch { repository.setWordDeleteRepeatIntervalMs(it.toInt()) } }
+        }
+        // Letters and words both speed up, so the row shows whatever the hold takes (#1756).
+        item(level = SettingLevel.ADVANCED) {
+            val times = stringResource(R.string.keypress_delete_speed_up_value)
+            val off = stringResource(R.string.keypress_delete_speed_up_off)
+            SliderSetting(
+                R.string.keypress_delete_speed_up_title,
+                subtitle = stringResource(R.string.keypress_delete_speed_up_subtitle),
+                value = settings.watch { it.keyRepeat.deleteSpeedUp }.toFloat(),
+                range = DeleteSpeedUpRange.first.toFloat()..DeleteSpeedUpRange.last.toFloat(),
+                steps = DeleteSpeedUpRange.last - DeleteSpeedUpRange.first - 1,
+                display = { if (it.roundToInt() <= 1) off else times.format(it.roundToInt()) },
+                info = stringResource(R.string.keypress_delete_speed_up_info),
+                default = SettingsDefaults.keyRepeat.deleteSpeedUp.toFloat(),
+            ) { scope.launch { repository.setDeleteSpeedUp(it.roundToInt()) } }
         }
         item(level = SettingLevel.ADVANCED) {
             SliderSetting(
@@ -1318,7 +982,7 @@ internal fun KeyPressTimingSettings(
                 subtitle = stringResource(R.string.keypress_space_repeat_subtitle),
                 value = settings.watch { it.keyRepeat.spaceMs }.toFloat(),
                 range = 20f..200f,
-                display = { context.getString(R.string.keypress_value_ms, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_ms, it.toInt()) },
                 info = stringResource(R.string.keypress_space_repeat_info),
                 default = SettingsDefaults.keyRepeat.spaceMs.toFloat(),
             ) { scope.launch { repository.setSpaceRepeatIntervalMs(it.toInt()) } }
@@ -1329,7 +993,7 @@ internal fun KeyPressTimingSettings(
                 subtitle = stringResource(R.string.keypress_custom_repeat_subtitle),
                 value = settings.watch { it.keyRepeat.customKeyMs }.toFloat(),
                 range = 20f..200f,
-                display = { context.getString(R.string.keypress_value_ms, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_ms, it.toInt()) },
                 info = stringResource(R.string.keypress_custom_repeat_info),
                 default = SettingsDefaults.keyRepeat.customKeyMs.toFloat(),
             ) { scope.launch { repository.setCustomKeyRepeatIntervalMs(it.toInt()) } }
@@ -1340,6 +1004,7 @@ internal fun KeyPressTimingSettings(
                 stringResource(R.string.keypress_flicks_repeat_subtitle),
                 settings.watch { it.keyRepeat.flicksRepeat },
                 default = SettingsDefaults.keyRepeat.flicksRepeat,
+                info = stringResource(R.string.keypress_flicks_repeat_info),
             ) { scope.launch { repository.setFlicksRepeat(it) } }
         }
         item(level = SettingLevel.STANDARD) {
@@ -1348,7 +1013,7 @@ internal fun KeyPressTimingSettings(
                 subtitle = stringResource(R.string.keypress_caps_lock_subtitle),
                 value = settings.watch { it.layoutBehavior.shiftCapsLockMs }.toFloat(),
                 range = ShiftCapsLockMsRange.first.toFloat()..ShiftCapsLockMsRange.last.toFloat(),
-                display = { context.getString(R.string.keypress_value_ms, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_ms, it.toInt()) },
                 info = stringResource(R.string.keypress_caps_lock_info),
                 default = SettingsDefaults.layoutBehavior.shiftCapsLockMs.toFloat(),
             ) { scope.launch { repository.setShiftCapsLockMs(it.toInt()) } }
@@ -1430,7 +1095,7 @@ internal fun KeyPressHapticsSettings(
                 subtitle = stringResource(R.string.keypress_haptic_strength_subtitle),
                 value = settings.watch { it.haptics.strengthMs }.toFloat(),
                 range = 5f..60f,
-                display = { context.getString(R.string.keypress_value_ms, it.roundToInt()) },
+                display = { context.safeString(R.string.keypress_value_ms, it.roundToInt()) },
                 info = stringResource(R.string.keypress_haptic_strength_info),
                 default = SettingsDefaults.haptics.strengthMs.toFloat(),
                 // Debounced inside the player, so dragging previews smoothly.
@@ -1449,7 +1114,7 @@ internal fun KeyPressHapticsSettings(
                 value = settings.watch { it.haptics.amplitude }.toFloat(),
                 range = 1f..255f,
                 display = {
-                    context.getString(R.string.keypress_value_percent, it.roundToInt() * 100 / 255)
+                    context.safeString(R.string.keypress_value_percent, it.roundToInt() * 100 / 255)
                 },
                 info = stringResource(R.string.keypress_haptic_intensity_info),
                 default = SettingsDefaults.haptics.amplitude.toFloat(),
@@ -1533,7 +1198,7 @@ internal fun KeyPressHapticsSettings(
         // when it cannot.
         val touchWarning = hapticsOn && !respectSystemTouch && !systemTouchOn &&
             HapticPlayer.isDirectStyle(hapticStyle)
-        item(visible = touchWarning) {
+        item(visible = touchWarning, waitsOnSetting = false) {
             val bypassing = asHardware && HapticPlayer.canBypassSystemTouch()
             StateBanner(
                 text = stringResource(
@@ -1551,6 +1216,7 @@ internal fun KeyPressHapticsSettings(
         item(
             visible = hapticsOn && !respectSystemTouch && HapticPlayer.canBypassSystemTouch(),
             level = if (touchWarning) SettingLevel.BASIC else SettingLevel.ADVANCED,
+            waitsOnSetting = HapticPlayer.canBypassSystemTouch(),
         ) {
             ToggleSetting(
                 R.string.keypress_haptics_hardware_title,
@@ -1643,7 +1309,7 @@ internal fun KeyPressPopupSettings(
                 subtitle = stringResource(R.string.keypress_popup_min_duration_subtitle),
                 value = settings.watch { it.popup.minDurationMs }.toFloat(),
                 range = 0f..300f,
-                display = { context.getString(R.string.keypress_value_ms, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_ms, it.toInt()) },
                 info = stringResource(R.string.keypress_popup_min_duration_info),
                 default = SettingsDefaults.popup.minDurationMs.toFloat(),
             ) { scope.launch { repository.setKeyPopupMinDurationMs(it.toInt()) } }
@@ -1676,7 +1342,7 @@ internal fun KeyPressPopupSettings(
                 subtitle = stringResource(R.string.keypress_popup_font_size_subtitle),
                 value = settings.watch { it.popup.fontScale },
                 range = 0.7f..1.6f,
-                display = { context.getString(R.string.keypress_value_multiplier, it) },
+                display = { context.safeString(R.string.keypress_value_multiplier, it) },
                 info = stringResource(R.string.keypress_popup_font_size_info),
                 default = SettingsDefaults.popup.fontScale,
             ) { scope.launch { repository.setPopupFontScale(it) } }
@@ -1693,7 +1359,7 @@ internal fun KeyPressPopupSettings(
                 subtitle = pin?.text ?: stringResource(R.string.keypress_popup_height_subtitle),
                 value = settings.watch { it.popup.heightDp }.toFloat(),
                 range = 32f..160f,
-                display = { context.getString(R.string.keypress_value_dp, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_dp, it.toInt()) },
                 info = stringResource(R.string.keypress_popup_height_info),
                 enabled = pin == null,
                 disabledReason = pin,
@@ -1712,7 +1378,7 @@ internal fun KeyPressPopupSettings(
                 subtitle = stringResource(R.string.keypress_popup_offset_y_subtitle),
                 value = settings.watch { it.popup.floatingOffsetYDp }.toFloat(),
                 range = 0f..96f,
-                display = { context.getString(R.string.keypress_value_dp, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_dp, it.toInt()) },
                 info = stringResource(R.string.keypress_popup_offset_y_info),
                 default = SettingsDefaults.popup.floatingOffsetYDp.toFloat(),
             ) { scope.launch { repository.setKeyPopupFloatingOffsetYDp(it.toInt()) } }
@@ -1723,7 +1389,7 @@ internal fun KeyPressPopupSettings(
                 subtitle = stringResource(R.string.keypress_popup_offset_x_subtitle),
                 value = settings.watch { it.popup.floatingOffsetXDp }.toFloat(),
                 range = -64f..64f,
-                display = { context.getString(R.string.keypress_value_dp, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_dp, it.toInt()) },
                 info = stringResource(R.string.keypress_popup_offset_x_info),
                 default = SettingsDefaults.popup.floatingOffsetXDp.toFloat(),
             ) { scope.launch { repository.setKeyPopupFloatingOffsetXDp(it.toInt()) } }
@@ -1745,10 +1411,21 @@ internal fun KeyPressPopupSettings(
                 subtitle = stringResource(R.string.keypress_popup_radius_subtitle),
                 value = settings.watch { it.popup.cornerRadiusDp }.toFloat(),
                 range = 0f..40f,
-                display = { context.getString(R.string.keypress_value_dp, it.toInt()) },
+                display = { context.safeString(R.string.keypress_value_dp, it.toInt()) },
                 info = stringResource(R.string.keypress_popup_radius_info),
                 default = SettingsDefaults.popup.cornerRadiusDp.toFloat(),
             ) { scope.launch { repository.setKeyPopupCornerRadiusDp(it.toInt()) } }
+        }
+        // The long-press popup's look beside the shape it is drawn in (#1461).
+        // Not tied to the switch at the top: that one is the preview bubble.
+        item {
+            ToggleSetting(
+                R.string.keypress_alternates_tiles_title,
+                stringResource(R.string.keypress_alternates_tiles_subtitle),
+                settings.watch { it.popup.alternatesTiles },
+                info = stringResource(R.string.keypress_alternates_tiles_info),
+                default = SettingsDefaults.popup.alternatesTiles,
+            ) { scope.launch { repository.setAlternatesTiles(it) } }
         }
         // Gap list item 30: the preview bubble's own width and corners, beside
         // its height. These two stop at the bubble; the radius above is every
@@ -1759,7 +1436,7 @@ internal fun KeyPressPopupSettings(
                 subtitle = stringResource(R.string.keypress_preview_width_subtitle),
                 value = settings.watch { it.popup.previewWidthScale },
                 range = KeyPreviewWidthScaleRange,
-                display = { context.getString(R.string.keypress_value_multiplier, it) },
+                display = { context.safeString(R.string.keypress_value_multiplier, it) },
                 info = stringResource(R.string.keypress_preview_width_info),
                 default = SettingsDefaults.popup.previewWidthScale,
             ) { scope.launch { repository.setKeyPreviewWidthScale(it) } }
@@ -1774,7 +1451,7 @@ internal fun KeyPressPopupSettings(
                     if (it < 0f) {
                         context.getString(R.string.keypress_preview_radius_follow)
                     } else {
-                        context.getString(R.string.keypress_value_dp, it.toInt())
+                        context.safeString(R.string.keypress_value_dp, it.toInt())
                     }
                 },
                 info = stringResource(R.string.keypress_preview_radius_info),
@@ -1807,6 +1484,8 @@ internal fun KeyPressPopupSettings(
     }
     // Gap list item 45: text floating up off the keys. Its own group, since
     // it has nothing to do with the bubble and shows with the bubble off too.
+    val popTextMode = settings.watch { it.popup.popText }
+    val popTextKeys = popTextMode == PopTextMode.KEYS || popTextMode == PopTextMode.EVERY_KEY
     SettingsGroup(stringResource(R.string.keypress_pop_text_group_title), level = SettingLevel.ADVANCED) {
         item {
             val still = settings.watch { it.reduceMotion }
@@ -1820,13 +1499,57 @@ internal fun KeyPressPopupSettings(
                     PopTextMode.NEVER to stringResource(R.string.keypress_pop_text_never),
                     PopTextMode.CORRECTIONS to stringResource(R.string.keypress_pop_text_corrections),
                     PopTextMode.WORDS to stringResource(R.string.keypress_pop_text_words),
+                    PopTextMode.KEYS to stringResource(R.string.keypress_pop_text_keys),
                     PopTextMode.EVERY_KEY to stringResource(R.string.keypress_pop_text_every_key),
                 ),
-                selected = settings.watch { it.popup.popText },
+                selected = popTextMode,
                 default = SettingsDefaults.popup.popText,
             ) { scope.launch { repository.setPopText(it) } }
         }
+        // Only a character rises more than once, so the row goes with the modes that float them.
+        if (popTextKeys) item {
+            SliderSetting(
+                R.string.keypress_pop_text_copies_title,
+                subtitle = stringResource(R.string.keypress_pop_text_copies_subtitle),
+                value = settings.watch { it.popup.popTextCopies }.toFloat(),
+                range = PopTextCopiesRange.first.toFloat()..PopTextCopiesRange.last.toFloat(),
+                steps = PopTextCopiesRange.last - PopTextCopiesRange.first - 1,
+                display = { it.roundToInt().toString() },
+                info = stringResource(R.string.keypress_pop_text_copies_info),
+                default = SettingsDefaults.popup.popTextCopies.toFloat(),
+            ) { scope.launch { repository.setPopTextCopies(it.roundToInt()) } }
+        }
     }
+}
+
+/** What a [CornerHintSource] is called, here and in the layout editor. */
+@StringRes
+internal fun hintSourceTitle(source: CornerHintSource): Int = when (source) {
+    CornerHintSource.LONG_PRESS -> R.string.keypress_hint_source_hold
+    CornerHintSource.SHIFT -> R.string.keypress_hint_source_shift
+}
+
+/** What a [CornerHintSource] shows, under its name in the picker. */
+@StringRes
+internal fun hintSourceDesc(source: CornerHintSource): Int = when (source) {
+    CornerHintSource.LONG_PRESS -> R.string.keypress_hint_source_hold_desc
+    CornerHintSource.SHIFT -> R.string.keypress_hint_source_shift_desc
+}
+
+/** What a [ShiftHintMode] is called, here and in the layout editor. */
+@StringRes
+internal fun shiftHintModeTitle(mode: ShiftHintMode): Int = when (mode) {
+    ShiftHintMode.HIDE -> R.string.keypress_shift_hints_hide
+    ShiftHintMode.NEXT_OR_HIDE -> R.string.keypress_shift_hints_next
+    ShiftHintMode.KEEP -> R.string.keypress_shift_hints_keep
+}
+
+/** What a [ShiftHintMode] does, under its name in the picker. */
+@StringRes
+internal fun shiftHintModeDesc(mode: ShiftHintMode): Int = when (mode) {
+    ShiftHintMode.HIDE -> R.string.keypress_shift_hints_hide_desc
+    ShiftHintMode.NEXT_OR_HIDE -> R.string.keypress_shift_hints_next_desc
+    ShiftHintMode.KEEP -> R.string.keypress_shift_hints_keep_desc
 }
 
 @Composable
@@ -1846,6 +1569,31 @@ internal fun KeyPressShortcutsSettings(
                 info = stringResource(R.string.keypress_long_press_hints_info),
                 default = SettingsDefaults.longPressHints,
             ) { scope.launch { repository.setLongPressHints(it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            // Issue #1854: a Thai key's Shift letter, drawn in its corner.
+            ChoiceSetting(
+                R.string.keypress_hint_source_title,
+                subtitle = stringResource(R.string.keypress_hint_source_subtitle),
+                info = stringResource(R.string.keypress_hint_source_info),
+                options = CornerHintSource.entries.map { it to stringResource(hintSourceTitle(it)) },
+                selected = settings.watch { it.layoutBehavior.cornerHintSource },
+                default = SettingsDefaults.layoutBehavior.cornerHintSource,
+                detail = { source -> ChoiceDetail(stringResource(hintSourceDesc(source))) },
+            ) { scope.launch { repository.setCornerHintSource(it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            // Issue #1591: a key whose hold starts with its Shift character
+            // showed it twice while Shift was on.
+            ChoiceSetting(
+                R.string.keypress_shift_hints_title,
+                subtitle = stringResource(R.string.keypress_shift_hints_subtitle),
+                info = stringResource(R.string.keypress_shift_hints_info),
+                options = ShiftHintMode.entries.map { it to stringResource(shiftHintModeTitle(it)) },
+                selected = settings.watch { it.layoutBehavior.shiftHints },
+                default = SettingsDefaults.layoutBehavior.shiftHints,
+                detail = { mode -> ChoiceDetail(stringResource(shiftHintModeDesc(mode))) },
+            ) { scope.launch { repository.setShiftHints(it) } }
         }
         item(level = SettingLevel.STANDARD) {
             ToggleSetting(
@@ -1911,7 +1659,10 @@ internal fun KeyPressShortcutsSettings(
                 onClick = { editing = true },
             )
             if (editing) {
-                HoldSymbolsDialog(symbols, numberRowSymbols, onDismiss = { editing = false }) { chosen, numberRow ->
+                val rows = settings.watch {
+                    holdSymbolLetterRows(it.customLayouts, it.activeLayoutId, it.enabledLayoutIds)
+                }
+                HoldSymbolsDialog(symbols, numberRowSymbols, rows, onDismiss = { editing = false }) { chosen, numberRow ->
                     editing = false
                     scope.launch { repository.setHoldSymbols(chosen, numberRow) }
                 }
@@ -1926,6 +1677,16 @@ internal fun KeyPressShortcutsSettings(
                 info = stringResource(R.string.keypress_native_letters_info),
                 default = SettingsDefaults.layoutBehavior.nativeLettersFirst,
             ) { scope.launch { repository.setNativeLettersFirst(it) } }
+        }
+        item(level = SettingLevel.ADVANCED) {
+            // ç on an English QWERTY's c once French is enabled, as Gboard does.
+            ToggleSetting(
+                R.string.keypress_other_languages_letters_title,
+                stringResource(R.string.keypress_other_languages_letters_subtitle),
+                settings.watch { it.layoutBehavior.otherLanguagesLetters },
+                info = stringResource(R.string.keypress_other_languages_letters_info),
+                default = SettingsDefaults.layoutBehavior.otherLanguagesLetters,
+            ) { scope.launch { repository.setOtherLanguagesLetters(it) } }
         }
         item(level = SettingLevel.ADVANCED) {
             // Issue #108: the capital of every letter joins its popup, which is
@@ -2188,9 +1949,6 @@ private enum class HoldAction(
 private val DefaultHoldActions: Set<HoldAction> =
     HoldAction.entries.filterTo(mutableSetOf()) { it.isOn(SettingsDefaults.longPressLetterActions) }
 
-/** The letter rows of the hold-symbol editor, in QWERTY order. */
-private val HoldSymbolRows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
-
 /** The number row's keys in the hold-symbol editor. */
 private const val HoldSymbolDigits = "1234567890"
 
@@ -2204,24 +1962,43 @@ private const val HoldSymbolMaxLength = 40
  * SwiftKey's, Gboard's and Samsung's sets as starting points and a way back to
  * every layout's own. A box left empty keeps the layout's symbol for that
  * letter, or in the second top row the first one's.
+ *
+ * The boxes stand in the order of [rows], the keyboard's own
+ * ([holdSymbolLetterRows]), and a set is laid on them by place (#1800). A
+ * letter those rows have no key for and that has a symbol already, set on
+ * another layout, gets a box of its own after them.
  */
 @Composable
 private fun HoldSymbolsDialog(
     initial: Map<String, String>,
     initialNumberRow: Map<String, String>,
+    rows: List<List<String>>,
     onDismiss: () -> Unit,
     onSave: (Map<String, String>, Map<String, String>) -> Unit,
 ) {
     var symbols by remember { mutableStateOf(initial) }
     var numberRow by remember { mutableStateOf(initialNumberRow) }
+    val letterRows = remember(rows) { rows.map { row -> row.filter(::isOneLetter).distinct() } }
+    val others = remember(letterRows) {
+        (initial.keys.filter(::isOneLetter) - letterRows.flatten().toSet()).sorted()
+    }
+    val numberRowOthers = remember(letterRows) { (initialNumberRow.keys - letterRows.first().toSet()).sorted() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.keypress_hold_symbols_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.keypress_hold_symbols_info))
-                for (row in HoldSymbolRows) {
+                for (row in letterRows) {
                     HoldSymbolBoxes(row, symbols) { symbols = it }
+                }
+                if (others.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.keypress_hold_symbols_others),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                    HoldSymbolBoxes(others, symbols) { symbols = it }
                 }
                 Text(
                     stringResource(R.string.keypress_hold_symbols_number_row),
@@ -2232,7 +2009,7 @@ private fun HoldSymbolsDialog(
                     stringResource(R.string.keypress_hold_symbols_number_row_info),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                HoldSymbolBoxes(HoldSymbolRows.first(), numberRow) { numberRow = it }
+                HoldSymbolBoxes(letterRows.first() + numberRowOthers, numberRow) { numberRow = it }
                 Text(
                     stringResource(R.string.keypress_hold_symbols_digits),
                     style = MaterialTheme.typography.titleSmall,
@@ -2242,11 +2019,11 @@ private fun HoldSymbolsDialog(
                     stringResource(R.string.keypress_hold_symbols_digits_info),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                HoldSymbolBoxes(HoldSymbolDigits, symbols, boxWidth = 132.dp) { symbols = it }
+                HoldSymbolBoxes(HoldSymbolDigits.map(Char::toString), symbols, boxWidth = 132.dp) { symbols = it }
                 FlowRow(Modifier.padding(top = 8.dp)) {
                     TextButton(
                         onClick = {
-                            symbols = SwiftKeyHoldSymbols
+                            symbols = holdSymbolsByPosition(SwiftKeyHoldSymbols, rows)
                             numberRow = emptyMap()
                         },
                     ) {
@@ -2254,15 +2031,15 @@ private fun HoldSymbolsDialog(
                     }
                     TextButton(
                         onClick = {
-                            symbols = GboardHoldSymbols
-                            numberRow = GboardNumberRowHoldSymbols
+                            symbols = holdSymbolsByPosition(GboardHoldSymbols, rows)
+                            numberRow = holdSymbolsByPosition(GboardNumberRowHoldSymbols, rows)
                         },
                     ) {
                         Text(stringResource(R.string.keypress_hold_symbols_gboard))
                     }
                     TextButton(
                         onClick = {
-                            symbols = SamsungHoldSymbols
+                            symbols = holdSymbolsByPosition(SamsungHoldSymbols, rows)
                             numberRow = emptyMap()
                         },
                     ) {
@@ -2286,17 +2063,16 @@ private fun HoldSymbolsDialog(
     )
 }
 
-/** One box per letter of [letters], each holding that letter's symbol in [symbols]. */
+/** One box per key of [keys], each holding that letter's symbol in [symbols]. */
 @Composable
 private fun HoldSymbolBoxes(
-    letters: String,
+    keys: List<String>,
     symbols: Map<String, String>,
     boxWidth: Dp = 64.dp,
     onChange: (Map<String, String>) -> Unit,
 ) {
     FlowRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        for (letter in letters) {
-            val key = letter.toString()
+        for (key in keys) {
             OutlinedTextField(
                 value = symbols[key].orEmpty(),
                 onValueChange = { text ->

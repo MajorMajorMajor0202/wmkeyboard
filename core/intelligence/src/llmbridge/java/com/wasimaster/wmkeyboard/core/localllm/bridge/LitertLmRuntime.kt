@@ -1,6 +1,7 @@
 package com.wasimaster.wmkeyboard.core.localllm.bridge
 
 import android.content.Context
+import android.os.SystemClock
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -14,7 +15,10 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.wasimaster.wmkeyboard.core.localllm.AcceleratorVerdicts
 import com.wasimaster.wmkeyboard.core.localllm.ChatReplay
 import com.wasimaster.wmkeyboard.core.localllm.LlmRuntime
+import com.wasimaster.wmkeyboard.core.localllm.LocalLlmSampling
 import com.wasimaster.wmkeyboard.core.localllm.LocalLlmStore
+import com.wasimaster.wmkeyboard.core.localllm.ModelMemory
+import com.wasimaster.wmkeyboard.core.localllm.NeuronMismatch
 import com.wasimaster.wmkeyboard.core.localllm.NpuRouting
 import com.wasimaster.wmkeyboard.core.localllm.NpuRuntime
 import com.wasimaster.wmkeyboard.core.localllm.NpuSupport
@@ -24,6 +28,9 @@ import com.wasimaster.wmkeyboard.intelligence.R
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 
@@ -60,6 +67,35 @@ class LitertLmRuntime : LlmRuntime {
      * with nobody left waiting for it.
      */
     private val stops = AtomicInteger()
+
+    /**
+     * A [release] came while a request held the engine. It used to be
+     * dropped: the keyboard asks once (on hiding for good, on trim-memory,
+     * when its service ends, or from Resources' Unload), so a model that was
+     * answering at that moment stayed loaded with nothing left to free it
+     * (#1219). The request that holds the engine frees it as it finishes.
+     */
+    @Volatile
+    private var releaseWanted = false
+
+    /**
+     * Frees an engine nothing has used for [IDLE_RELEASE_MS] (#1419), as
+     * llama.cpp's runtime does. The keyboard frees the model two minutes
+     * after it hides, but while it stays up (the strip's AI suggestions and
+     * voice tidy load the model as you type) and in the settings app's chat,
+     * nothing else did: the weights stayed in memory until trim-memory or
+     * Resources' Unload.
+     */
+    private val idleTimer = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "litertlm-idle").apply { isDaemon = true }
+    }
+
+    /** The pending idle release; guarded by [lock]. */
+    private var idleRelease: ScheduledFuture<*>? = null
+
+    /** When the last request let go of the engine, in uptime ms. */
+    @Volatile
+    private var lastRunEnd = 0L
 
     /** The conversation answering right now, for [stop]; guarded by [runningLock]. */
     private var running: Conversation? = null
@@ -106,6 +142,14 @@ class LitertLmRuntime : LlmRuntime {
      */
     private val npuVerdicts = AcceleratorVerdicts(NPU_FAILED_FILE, NPU_ATTEMPT_FILE)
 
+    /**
+     * Models whose CPU engine the last process did not live through, up to
+     * its first answer (#1752). Android kills a keyboard that a model leaves
+     * without memory before any catch runs, so the user only saw it vanish,
+     * again on every try. The next try says why instead, once.
+     */
+    private val loadCrashes = AcceleratorVerdicts(CPU_CRASH_FILE, CPU_CRASH_ATTEMPT_FILE)
+
     /** The [verdictKey] of the loaded engine's file, for blaming its accelerator. */
     private var loadedVerdictKey: String? = null
 
@@ -148,6 +192,7 @@ class LitertLmRuntime : LlmRuntime {
         system: String,
         user: String,
         onPartial: ((String) -> Unit)?,
+        thinking: Boolean,
     ): String {
         val ticket = stops.get()
         lock.lock()
@@ -156,13 +201,46 @@ class LitertLmRuntime : LlmRuntime {
             if (stops.get() != ticket) return ""
             val activeEngine = obtainEngineOrThrow(context, modelFile, backend, contextTokens)
             try {
-                val conversation = newConversation(activeEngine, system)
+                val conversation = newConversation(activeEngine, system, thinking)
                 // Done after this call; close it on the next drain.
                 retiredConversations.add(conversation)
                 return runMessage(conversation, user, onPartial, ticket).also { confirmAccelerator() }
             } catch (e: Throwable) {
                 throw generationFailure(context, modelFile, e)
             }
+        } finally {
+            finishRun()
+        }
+    }
+
+    /**
+     * Ends a request: frees the engine if a [release] came meanwhile, else
+     * arms the idle release, then lets go of the lock.
+     */
+    private fun finishRun() {
+        try {
+            if (releaseWanted) releaseLocked() else scheduleIdleRelease()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    /** Lock held. */
+    private fun scheduleIdleRelease() {
+        if (engine == null) return
+        lastRunEnd = SystemClock.uptimeMillis()
+        idleRelease?.cancel(false)
+        idleRelease = idleTimer.schedule({ releaseIfIdle() }, IDLE_RELEASE_MS, TimeUnit.MILLISECONDS)
+    }
+
+    /**
+     * The idle release. A request holding the engine right now skips it:
+     * that request arms a new one as it ends.
+     */
+    private fun releaseIfIdle() {
+        if (!lock.tryLock()) return
+        try {
+            if (engine != null && SystemClock.uptimeMillis() - lastRunEnd >= IDLE_RELEASE_MS) releaseLocked()
         } finally {
             lock.unlock()
         }
@@ -177,9 +255,10 @@ class LitertLmRuntime : LlmRuntime {
         user: String,
         images: List<ByteArray>,
         onPartial: ((String) -> Unit)?,
+        thinking: Boolean,
     ): String {
         if (images.isEmpty()) {
-            return generate(context, modelFile, backend, contextTokens, system, user, onPartial)
+            return generate(context, modelFile, backend, contextTokens, system, user, onPartial, thinking)
         }
         val ticket = stops.get()
         lock.lock()
@@ -188,13 +267,17 @@ class LitertLmRuntime : LlmRuntime {
             if (modelFile.path in visionUnsupported) throw noVision(context)
             val activeEngine = try {
                 obtainEngine(context, modelFile, backend, contextTokens, vision = true)
+            } catch (e: ModelMemory.RefusedException) {
+                // No room, or it died loading last time: no verdict on its vision.
+                releaseLocked()
+                throw e
             } catch (e: Throwable) {
                 releaseLocked()
                 visionUnsupported += modelFile.path
                 throw noVision(context, e)
             }
             try {
-                val conversation = newConversation(activeEngine, system)
+                val conversation = newConversation(activeEngine, system, thinking)
                 retiredConversations.add(conversation)
                 // Text first, then the pictures: the order the runtime's own
                 // multimodal examples use, and the one Gemma's template expects.
@@ -215,7 +298,7 @@ class LitertLmRuntime : LlmRuntime {
                 throw generationFailure(context, modelFile, e)
             }
         } finally {
-            lock.unlock()
+            finishRun()
         }
     }
 
@@ -228,10 +311,11 @@ class LitertLmRuntime : LlmRuntime {
         backend: LocalLlmBackend,
         contextTokens: Int,
         system: String,
+        thinking: Boolean,
     ): LlmRuntime.Chat =
         // The session outlives any screen (a static controller holds it), so
         // never let it hold the caller's Activity.
-        Chat(context.applicationContext, modelFile, backend, contextTokens, system)
+        Chat(context.applicationContext, modelFile, backend, contextTokens, system, thinking)
 
     /**
      * One live chat. All methods that touch the native runtime take the same
@@ -245,6 +329,7 @@ class LitertLmRuntime : LlmRuntime {
         private val backend: LocalLlmBackend,
         private val contextTokens: Int,
         private val system: String,
+        private val thinking: Boolean,
     ) : LlmRuntime.Chat {
 
         private var conversation: Conversation? = null
@@ -278,7 +363,7 @@ class LitertLmRuntime : LlmRuntime {
                     var message = user
                     var active = conversation
                     if (active == null || conversationEpoch != engineEpoch) {
-                        active = newConversation(activeEngine, system)
+                        active = newConversation(activeEngine, system, thinking)
                         sessionConversations.add(active)
                         conversation = active
                         conversationEpoch = engineEpoch
@@ -304,7 +389,7 @@ class LitertLmRuntime : LlmRuntime {
                     throw generationFailure(context, modelFile, e)
                 }
             } finally {
-                lock.unlock()
+                finishRun()
             }
         }
 
@@ -396,6 +481,10 @@ class LitertLmRuntime : LlmRuntime {
         // Already says what to do; "the file is damaged" would be wrong.
         releaseLocked()
         throw e
+    } catch (e: ModelMemory.RefusedException) {
+        // The same: the memory check's message, or the one after a crash.
+        releaseLocked()
+        throw e
     } catch (e: Throwable) {
         releaseLocked()
         throw IOException(context.getString(R.string.core_intel_llm_engine_error_load), e)
@@ -410,11 +499,15 @@ class LitertLmRuntime : LlmRuntime {
     private class NpuBuildOnlyException(message: String) : IOException(message)
 
     /** Drains the retired conversations, then opens a new one. Lock held. */
-    private fun newConversation(activeEngine: Engine, system: String): Conversation {
+    private fun newConversation(activeEngine: Engine, system: String, thinking: Boolean): Conversation {
         drainRetired()
         val config = ConversationConfig(
             systemInstruction = Contents.of(system),
-            samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.7),
+            // The On-device AI row's own values, else 0.95 and 0.7 (Telegram 13475).
+            samplerConfig = SamplerConfig(topK = 40, topP = LocalLlmSampling.topP, temperature = LocalLlmSampling.temperature),
+            // The variable a reasoning model's template reads to skip the
+            // reasoning; left to the template's own default otherwise.
+            extraContext = if (thinking) emptyMap() else mapOf("enable_thinking" to false),
         )
         return activeEngine.createConversation(config)
     }
@@ -580,11 +673,16 @@ class LitertLmRuntime : LlmRuntime {
 
     /**
      * Frees the cached engine. Non-blocking: when a generation is running the
-     * weights are in use anyway, so the release is skipped rather than making
-     * the caller (IME main thread on trim-memory) wait.
+     * weights are in use anyway, so rather than making the caller (IME main
+     * thread on trim-memory) wait, the request holding them frees them as it
+     * ends ([releaseWanted]).
      */
     override fun release() {
-        if (!lock.tryLock()) return
+        if (!lock.tryLock()) {
+            releaseWanted = true
+            // It may have ended between the two: then nobody is left to see the flag.
+            if (!lock.tryLock()) return
+        }
         try {
             releaseLocked()
         } finally {
@@ -621,6 +719,7 @@ class LitertLmRuntime : LlmRuntime {
     private fun confirmAccelerator() {
         gpuVerdicts.confirm()
         npuVerdicts.confirm()
+        loadCrashes.confirm()
     }
 
     private fun obtainEngine(
@@ -662,6 +761,14 @@ class LitertLmRuntime : LlmRuntime {
         }
         releaseLocked()
 
+        // A file that cannot fit even once Android has closed every cached app
+        // is refused with both figures, before the native code can take the
+        // keyboard down with it. Only the file: LiteRT-LM maps it rather than
+        // reading it all in, and Gemma's per-layer embeddings stay on disk.
+        val memory = ModelMemory.read(context)
+        val weights = (standard ?: npuFile ?: modelFile).length()
+        if (weights > memory.ceiling(MEMORY_SHARE)) throw ModelMemory.tooLarge(context, weights, memory)
+
         var npuRuntimeMissing = false
         if (wantNpu) {
             val runtimeDir = NpuRuntime.directory(context, soc!!)
@@ -677,14 +784,21 @@ class LitertLmRuntime : LlmRuntime {
                         loadedKey = key
                         loadedVerdictKey = npuId
                     }
-                } catch (_: Throwable) {
+                } catch (e: Throwable) {
                     npuVerdicts.markFailed(context, npuId)
+                    // Why, in the diagnostics, and on a Dimensity whether the
+                    // Neuron versions were the reason (#1674).
+                    NeuronMismatch.recordStart(context, soc, npuFile?.name.orEmpty(), npuId, e)
                 }
             }
         }
 
         val file = standard ?: throw NpuBuildOnlyException(
-            context.getString(
+            // A runtime whose fetch failed says why, not "if it is downloading".
+            soc?.takeIf { backend == LocalLlmBackend.NPU && npuRuntimeMissing }?.let { NpuRuntime.failure(context, it) }
+                // A build the phone's Neuron runtime refused says both versions (#1674).
+                ?: npuId?.takeIf { !npuRuntimeMissing }?.let { NeuronMismatch.message(context, it) }
+                ?: context.getString(
                 when {
                     backend != LocalLlmBackend.NPU || soc == null -> R.string.core_intel_llm_engine_error_npu_build_only
                     npuRuntimeMissing -> R.string.core_intel_llm_engine_error_npu_runtime_missing
@@ -693,6 +807,14 @@ class LitertLmRuntime : LlmRuntime {
             ),
         )
         val cpuKey = EngineKey(file.path, "cpu", contextTokens, vision)
+        // The last process died while this file loaded or answered on the
+        // CPU: say why once rather than let the keyboard vanish again.
+        loadCrashes.load(context)
+        val crashKey = verdictKey(context, file)
+        if (crashKey in loadCrashes) {
+            loadCrashes.forget(context, crashKey)
+            throw ModelMemory.diedLoading(context)
+        }
         if (wantGpu) {
             if (gpuBaselineKb < 0) gpuBaselineKb = graphicsKb()
             gpuVerdicts.begin(context, gpuId!!)
@@ -709,10 +831,18 @@ class LitertLmRuntime : LlmRuntime {
                 gpuVerdicts.markFailed(context, gpuId)
             }
         }
-        return buildEngine(context, file, Backend.CPU(), contextTokens, vision).also {
-            engine = it
-            loadedKey = cpuKey
-            loadedVerdictKey = null
+        // Cleared by the first answer or an orderly release ([confirmAccelerator]),
+        // or below by a failure that had a catch to run.
+        loadCrashes.begin(context, crashKey)
+        return try {
+            buildEngine(context, file, Backend.CPU(), contextTokens, vision).also {
+                engine = it
+                loadedKey = cpuKey
+                loadedVerdictKey = null
+            }
+        } catch (e: Throwable) {
+            loadCrashes.confirm()
+            throw e
         }
     }
 
@@ -761,6 +891,9 @@ class LitertLmRuntime : LlmRuntime {
     )
 
     private companion object {
+        /** An engine unused for this long is freed; the same wait as llama.cpp's. */
+        const val IDLE_RELEASE_MS = 3 * 60 * 1000L
+
         /**
          * Pictures one turn may carry. A reply is usually one screenshot,
          * sometimes two of a long thread; every picture is hundreds of tokens
@@ -779,6 +912,17 @@ class LitertLmRuntime : LlmRuntime {
 
         /** The [verdictKey] of an NPU engine that has not answered yet. */
         const val NPU_ATTEMPT_FILE = "litertlm-npu-attempt"
+
+        /** Files whose CPU engine the last process died in (#1752), and the one loading now. */
+        const val CPU_CRASH_FILE = "litertlm-cpu-died"
+        const val CPU_CRASH_ATTEMPT_FILE = "litertlm-cpu-attempt"
+
+        /**
+         * The share of the phone's memory a model file may take even when
+         * less is free now; a little more than llama.cpp's, whose figure also
+         * counts the context.
+         */
+        const val MEMORY_SHARE = 0.7
     }
 
     /** Closes conversations that are done. Lock held. */
@@ -790,6 +934,7 @@ class LitertLmRuntime : LlmRuntime {
     }
 
     private fun releaseLocked() {
+        releaseWanted = false
         drainRetired()
         // Sessions' conversations close before their engine, in dependency
         // order; the epoch bump tells each session to rebuild from its

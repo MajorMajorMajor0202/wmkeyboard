@@ -49,12 +49,14 @@ class PythonSession private constructor(@Volatile private var handle: Long, priv
         val event: PluginLimit = PluginLimit.EVENT,
         val render: PluginLimit = PluginLimit.RENDER,
         val action: PluginLimit = PluginLimit.ACTION,
+        val preview: PluginLimit = PluginLimit.PREVIEW,
+        val thumbnail: PluginLimit = PluginLimit.THUMBNAIL,
         /** API 5: the plugin's other modules, `{"helpers.py": source}`. */
         val modules: Map<String, String> = emptyMap(),
         /** API 5: what `plugin.locale`, `plugin.theme` and `plugin.surface` say. */
         val locale: String = java.util.Locale.getDefault().toLanguageTag(),
         val dark: Boolean = false,
-        /** "panel", "float" or "action". */
+        /** "panel", "float", "action" or "preview". */
         val surface: String = mode,
         /** API 5: the plugin's translations for the user's language, as `_()` reads them. */
         val strings: JsonObject = JsonObject(emptyMap()),
@@ -67,6 +69,8 @@ class PythonSession private constructor(@Volatile private var handle: Long, priv
             put("permissions", buildJsonArray { plugin.permissions.forEach { add(JsonPrimitive(it)) } })
             put("mode", mode)
             put("apiVersion", plugin.apiVersion)
+            // Errors and tracebacks name the entry as plugin.json does.
+            put("entry", plugin.entry)
             if (plugin.isPackage) {
                 put("files", buildJsonObject { for ((name, source) in modules) put(name, source) })
                 put("settings", plugin.settingsJson())
@@ -90,6 +94,8 @@ class PythonSession private constructor(@Volatile private var handle: Long, priv
                     put("event", limit(event))
                     put("render", limit(render))
                     put("action", limit(action))
+                    put("preview", limit(preview))
+                    put("thumbnail", limit(thumbnail))
                 },
             )
         }.toString()
@@ -105,14 +111,29 @@ class PythonSession private constructor(@Volatile private var handle: Long, priv
         }
     }
 
-    /** Why a call failed. [abort] is set when the interpreter stopped the script rather than the script failing. */
-    data class Error(val kind: String, val message: String, val line: Int?, val abort: String?) {
+    /**
+     * Why a call failed. [abort] is set when the interpreter stopped the script rather than the script failing.
+     * [file] is the plugin file [line] is in (`main.py`, `helpers.py`), null when the library does not say;
+     * [traceback] is the calls in the plugin's own files that led there, outermost first.
+     */
+    data class Error(
+        val kind: String,
+        val message: String,
+        val line: Int?,
+        val abort: String?,
+        val file: String? = null,
+        val traceback: List<Frame> = emptyList(),
+    ) {
+        /** One call of a traceback, in one of the plugin's files. */
+        data class Frame(val file: String, val line: Int?, val function: String)
+
         companion object {
             const val COMPILE = "compile"
             const val RUNTIME = "runtime"
             const val ABORT = "abort"
             const val NO_RENDER = "no_render"
             const val NO_TRANSFORM = "no_transform"
+            const val NO_PREVIEW = "no_preview"
             const val INTERNAL = "internal"
         }
     }
@@ -164,6 +185,14 @@ class PythonSession private constructor(@Volatile private var handle: Long, priv
     @Synchronized
     fun transform(text: String, actionId: String): Result = call { PythonNative.nativeTransform(it, text, actionId) }
 
+    /** Draws a file with the plugin's `@plugin.preview`; see [PythonNative.nativePreview]. */
+    @Synchronized
+    fun preview(request: String, data: ByteArray): Result = call(preview = true) { PythonNative.nativePreview(it, request, data) }
+
+    /** A grid thumbnail; the result's [Result.value] is the picture in base64, or null. */
+    @Synchronized
+    fun thumbnail(request: String, data: ByteArray): Result = call { PythonNative.nativeThumbnail(it, request, data) }
+
     /** Stops the call in flight at its next step. Any thread, and never waits on the session's lock. */
     fun cancel() {
         synchronized(handleLock) {
@@ -181,10 +210,10 @@ class PythonSession private constructor(@Volatile private var handle: Long, priv
         if (current != 0L) PythonNative.nativeClose(current)
     }
 
-    private inline fun call(body: (Long) -> String): Result {
+    private inline fun call(preview: Boolean = false, body: (Long) -> String): Result {
         val current = handle
         if (current == 0L) return Result(ok = false, error = Error(Error.INTERNAL, "session closed", null, null))
-        return decode(body(current))
+        return decode(body(current), preview)
     }
 
     companion object {
@@ -337,21 +366,14 @@ class PythonSession private constructor(@Volatile private var handle: Long, priv
         }.toString()
 
         /** A result as the library wrote it. Anything unreadable is an internal error rather than a crash. */
-        fun decode(text: String): Result {
+        fun decode(text: String, preview: Boolean = false): Result {
             val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
                 ?: return Result(ok = false, error = Error(Error.INTERNAL, "unreadable result", null, null))
             return Result(
                 ok = root.bool("ok") ?: false,
-                ui = (root["ui"] as? JsonObject)?.let(PluginUiCodec::fromJson),
+                ui = (root["ui"] as? JsonObject)?.let { if (preview) PluginUiCodec.fromPreviewJson(it) else PluginUiCodec.fromJson(it) },
                 value = (root["value"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
-                error = (root["error"] as? JsonObject)?.let { error ->
-                    Error(
-                        kind = error.string("kind") ?: Error.INTERNAL,
-                        message = error.string("message").orEmpty(),
-                        line = (error["line"] as? JsonPrimitive)?.intOrNull,
-                        abort = error.string("abort"),
-                    )
-                },
+                error = (root["error"] as? JsonObject)?.let(::error),
                 log = (root["log"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
                 inputs = (root["inputs"] as? JsonArray)?.mapNotNull { pair ->
                     val items = pair as? JsonArray ?: return@mapNotNull null
@@ -364,6 +386,38 @@ class PythonSession private constructor(@Volatile private var handle: Long, priv
                 host = (root["host"] as? JsonObject)?.let(::hostState),
                 needs = (root["needs"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
                 exception = (root["error"] as? JsonObject)?.string("exception"),
+            )
+        }
+
+        /**
+         * An error as the library wrote it. A module that comes with the keyboard (a standard one, `requests`)
+         * raising has no file and its line is that module's: the error then points at the innermost call in one
+         * of the plugin's files, which is the line its author can change.
+         */
+        private fun error(o: JsonObject): Error {
+            val all = (o["traceback"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            val own = all.mapNotNull { f ->
+                val file = f.string("file") ?: return@mapNotNull null
+                Error.Frame(file, (f["line"] as? JsonPrimitive)?.intOrNull, f.string("function").orEmpty())
+            }
+            var file = o.string("file")
+            var line = (o["line"] as? JsonPrimitive)?.intOrNull
+            if (file == null && own.isNotEmpty()) {
+                file = own.last().file
+                line = own.last().line
+            } else if (file == null && all.isNotEmpty()) {
+                line = null
+            } else if (line == null && file != null && own.lastOrNull()?.file == file) {
+                // A native function (json.loads) raised: the call to it has the line.
+                line = own.last().line
+            }
+            return Error(
+                kind = o.string("kind") ?: Error.INTERNAL,
+                message = o.string("message").orEmpty(),
+                line = line,
+                abort = o.string("abort"),
+                file = file,
+                traceback = own,
             )
         }
 

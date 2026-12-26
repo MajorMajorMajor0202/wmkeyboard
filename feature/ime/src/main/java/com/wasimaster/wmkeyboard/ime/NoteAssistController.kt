@@ -50,6 +50,17 @@ data class NoteAssistUi(
     val deckCards: Int = 0,
     /** A model run failed: its message, shown once under the summary. */
     val error: String? = null,
+    /** Summarise can be asked for by hand: shorter than the automatic length, long enough to say something (#1453). */
+    val canSummarise: Boolean = false,
+    /** Organise can be asked for: see `NoteAssistRules.canOrganise` (#1453). */
+    val canOrganise: Boolean = false,
+    val organiseBusy: Boolean = false,
+    /** The model's rewrite of the note under headings and lists, waiting to be kept or waved away. */
+    val organised: String? = null,
+    /** The note was replaced by its rewrite here, and the old text can be put back. */
+    val restorable: Boolean = false,
+    /** Tags offered for the note (#1540); a tap puts one on, nothing is put on by itself. */
+    val tags: List<String> = emptyList(),
 )
 
 /**
@@ -80,6 +91,9 @@ internal class NoteAssistController(
         /** The live notes the assistant may read: no locked or trashed ones. */
         fun readableNotes(): List<Note>
 
+        /** Every tag the user has, by name, for the tags offered (#1540). */
+        fun tagNames(): List<String> = readableNotes().flatMap { it.tags }.distinct()
+
         /** Pinned text clips that are not masked as secrets. */
         fun pinnedClips(): List<ClipItem>
 
@@ -100,6 +114,11 @@ internal class NoteAssistController(
 
     /** The note whose model run is under way, so a second ask for it does not queue another. */
     private var modelNoteId: Long? = null
+
+    private var organiseJob: Job? = null
+
+    /** A note's text from before Organise replaced it, by note: what Put back restores (#1453). */
+    private var replaced: Pair<Long, String>? = null
 
     /**
      * Brings the assist state up to date with [openId], the note open to
@@ -133,6 +152,8 @@ internal class NoteAssistController(
     fun disable() {
         rulesJob?.cancel()
         modelJob?.cancel()
+        organiseJob?.cancel()
+        replaced = null
         modelNoteId = null
         current = null
         syncedKey = null
@@ -155,12 +176,20 @@ internal class NoteAssistController(
             reminders = current?.takeIf { it.noteId == note.id }?.reminders.orEmpty(),
             related = current?.takeIf { it.noteId == note.id }?.related.orEmpty(),
             deckCards = current?.takeIf { it.noteId == note.id }?.deckCards ?: 0,
+            tags = current?.takeIf { it.noteId == note.id }?.tags.orEmpty(),
+            canSummarise = settings.summaries && NoteAssistRules.readable(note) &&
+                NoteAssistRules.hasWords(note.body, NoteAssistPrompts.MIN_ON_DEMAND_SUMMARY_WORDS),
+            canOrganise = settings.organise && NoteAssistRules.canOrganise(note),
+            organiseBusy = organiseJob?.isActive == true && current?.noteId == note.id && current?.organiseBusy == true,
+            restorable = replaced?.first == note.id,
         )
         emit(base)
         rulesJob?.cancel()
         rulesJob = scope.launch {
             val worked = withContext(Dispatchers.Default) { rules(note, settings) }
-            update(note.id) { it.copy(highlights = worked.highlights, reminders = worked.reminders, related = worked.related, deckCards = worked.deckCards) }
+            update(note.id) {
+                it.copy(highlights = worked.highlights, reminders = worked.reminders, related = worked.related, deckCards = worked.deckCards, tags = worked.tags)
+            }
             if (settings.related) mergeMeaning(note)
         }
         if (modelReady) runModel(note, settings, force = false)
@@ -171,6 +200,7 @@ internal class NoteAssistController(
         val reminders: List<NoteReminder>,
         val related: List<RelatedHit>,
         val deckCards: Int,
+        val tags: List<String>,
     )
 
     private fun rules(note: Note, settings: NotesAssistSettings): Worked {
@@ -193,6 +223,11 @@ internal class NoteAssistController(
             reminders = if (settings.reminders) NoteReminders.upcoming(found, now, zone) else emptyList(),
             related = related,
             deckCards = if (settings.decks) com.wasimaster.wmkeyboard.core.notes.assist.NoteStudyCards.fromText(note.body).size else 0,
+            tags = if (settings.tags) {
+                com.wasimaster.wmkeyboard.core.notes.assist.NoteTagSuggestions.suggest(note, host.readableNotes(), host.tagNames())
+            } else {
+                emptyList()
+            },
         )
     }
 
@@ -229,7 +264,9 @@ internal class NoteAssistController(
         if (modelNoteId == note.id && modelJob?.isActive == true) return
         val wantHeading = settings.headings && NoteAssistRules.wantsHeading(note) &&
             cache.heading(note) == null && !cache.headingDismissed(note)
-        val wantSummary = settings.summaries && NoteAssistRules.wantsSummary(note, settings.summaryWords) &&
+        // By hand, a shorter note may be summarised too (#1453); by itself, only a long one.
+        val floor = if (force) minOf(settings.summaryWords, NoteAssistPrompts.MIN_ON_DEMAND_SUMMARY_WORDS) else settings.summaryWords
+        val wantSummary = settings.summaries && NoteAssistRules.wantsSummary(note, floor) &&
             (force || cache.summary(note) == null)
         if (!wantHeading && !wantSummary) return
         val model = host.modelFile() ?: return
@@ -241,14 +278,14 @@ internal class NoteAssistController(
                 val input = NoteAssistPrompts.noteInput(note.title, note.body)
                 if (wantHeading) {
                     val heading = withContext(Dispatchers.IO) {
-                        LocalLlmEngine.generate(context, model, ai.localBackend, ai.localContextTokens, NoteAssistPrompts.headingSystem(), input)
+                        LocalLlmEngine.generate(context, model, ai.localBackend, ai.localContextTokens, NoteAssistPrompts.headingSystem(), input, thinking = false)
                     }.let(NoteAssistPrompts::cleanHeading)
                     if (heading != null) cache.putHeading(note, heading)
                     update(note.id) { it.copy(heading = heading, headingBusy = false) }
                 }
                 if (wantSummary) {
                     val summary = withContext(Dispatchers.IO) {
-                        LocalLlmEngine.generate(context, model, ai.localBackend, ai.localContextTokens, NoteAssistPrompts.summarySystem(), input)
+                        LocalLlmEngine.generate(context, model, ai.localBackend, ai.localContextTokens, NoteAssistPrompts.summarySystem(), input, thinking = false)
                     }.let(NoteAssistPrompts::cleanSummary)
                     if (summary != null) cache.putSummary(note, summary)
                     update(note.id) { it.copy(summary = summary ?: it.summary, summaryBusy = false) }
@@ -264,6 +301,59 @@ internal class NoteAssistController(
             }
         }
     }
+
+    /**
+     * Organise (#1453): the model rewrites [note] under headings and lists,
+     * and the rewrite waits on [NoteAssistUi.organised] for the user to keep
+     * it or wave it away. Nothing is written to the note here.
+     */
+    fun organise(note: Note) {
+        val settings = host.settings().notes.assist
+        if (!settings.enabled || !settings.organise || !NoteAssistRules.canOrganise(note)) return
+        if (organiseJob?.isActive == true) return
+        val model = host.modelFile() ?: return
+        val ai = host.settings().ai
+        update(note.id) { it.copy(organiseBusy = true, organised = null, error = null) }
+        organiseJob = scope.launch {
+            try {
+                val answer = withContext(Dispatchers.IO) {
+                    LocalLlmEngine.generate(
+                        context, model, ai.localBackend, ai.localContextTokens,
+                        NoteAssistPrompts.organiseSystem(), NoteAssistPrompts.noteInput(note.title, note.body),
+                        thinking = false,
+                    )
+                }
+                val organised = NoteAssistPrompts.cleanOrganised(answer, note.body)
+                update(note.id) {
+                    it.copy(
+                        organised = organised,
+                        organiseBusy = false,
+                        error = if (organised == null) context.getString(R.string.ime_notes_assist_organise_failed) else null,
+                    )
+                }
+            } catch (e: java.io.IOException) {
+                update(note.id) { it.copy(organiseBusy = false, error = e.message) }
+            } catch (e: OutOfMemoryError) {
+                update(note.id) { it.copy(organiseBusy = false, error = e.message) }
+            } finally {
+                update(note.id) { it.copy(organiseBusy = false) }
+            }
+        }
+    }
+
+    /** The rewrite waved away, or kept: either way it leaves the panel. */
+    fun dropOrganised(noteId: Long) {
+        update(noteId) { it.copy(organised = null) }
+    }
+
+    /** [body] was the note's text before its rewrite replaced it; Put back restores it. */
+    fun rememberReplaced(noteId: Long, body: String) {
+        replaced = noteId to body
+    }
+
+    /** The text from before the rewrite, once: Put back has used it. */
+    fun takeReplaced(noteId: Long): String? =
+        replaced?.takeIf { it.first == noteId }?.second.also { if (it != null) replaced = null }
 
     /** The suggested heading waved away; not offered again for this text. */
     fun dismissHeading(note: Note) {
@@ -285,6 +375,7 @@ internal class NoteAssistController(
         val answer = LocalLlmEngine.generate(
             context, model, ai.localBackend, ai.localContextTokens,
             NoteAssistPrompts.deckSystem(), NoteAssistPrompts.noteInput(note.title, note.body),
+            thinking = false,
         )
         val byModel = com.wasimaster.wmkeyboard.core.notes.assist.NoteStudyCards.fromModel(
             com.wasimaster.wmkeyboard.core.tools.AiThinking.stripped(answer),

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import com.wasimaster.wmkeyboard.core.ui.DisabledReason
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Visibility
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.VisibilityOff
 import androidx.compose.foundation.text.KeyboardOptions
@@ -58,12 +59,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import com.wasimaster.wmkeyboard.ime.wmpass.WmPassBridge
 import com.wasimaster.wmkeyboard.app.storage.DownloadsBundle
+import com.wasimaster.wmkeyboard.core.notify.BackgroundTasks
+import com.wasimaster.wmkeyboard.core.notify.TaskState
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,6 +83,7 @@ import kotlinx.coroutines.withContext
 import com.wasimaster.wmkeyboard.BuildConfig
 import com.wasimaster.wmkeyboard.core.settings.BackupCrypto
 import com.wasimaster.wmkeyboard.core.settings.ConfigBackup
+import com.wasimaster.wmkeyboard.core.settings.SelectiveRestore
 import com.wasimaster.wmkeyboard.core.settings.SettingsBackup
 import com.wasimaster.wmkeyboard.core.settings.AutoBackupIntervals
 import com.wasimaster.wmkeyboard.core.settings.AutoBackupKeepRange
@@ -129,7 +136,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.res.pluralStringResource
 import com.wasimaster.wmkeyboard.core.settings.SyncMode
 import com.wasimaster.wmkeyboard.core.settings.SyncSettings
 import com.wasimaster.wmkeyboard.core.settings.activeLocations
@@ -169,6 +175,7 @@ internal fun sectionLabelRes(section: ConfigBackup.Section): Int = when (section
     ConfigBackup.Section.KAOMOJI -> R.string.backup_section_kaomoji_label
     ConfigBackup.Section.AI_MEMORY -> R.string.backup_section_ai_memory_label
     ConfigBackup.Section.TODO -> R.string.backup_section_todo_label
+    ConfigBackup.Section.DYNAMIC_STICKERS -> R.string.backup_section_dynstickers_label
 }
 internal fun sectionLabel(context: Context, section: ConfigBackup.Section): String =
     context.getString(sectionLabelRes(section))
@@ -198,6 +205,7 @@ internal fun sectionLabelLowercase(context: Context, section: ConfigBackup.Secti
             ConfigBackup.Section.KAOMOJI -> R.string.backup_section_kaomoji_label_lowercase
             ConfigBackup.Section.AI_MEMORY -> R.string.backup_section_ai_memory_label_lowercase
             ConfigBackup.Section.TODO -> R.string.backup_section_todo_label_lowercase
+            ConfigBackup.Section.DYNAMIC_STICKERS -> R.string.backup_section_dynstickers_label_lowercase
         },
     )
 @PluralsRes
@@ -220,10 +228,11 @@ private fun sectionCountPlural(section: ConfigBackup.Section): Int = when (secti
     ConfigBackup.Section.KAOMOJI -> R.plurals.backup_section_kaomoji_count
     ConfigBackup.Section.AI_MEMORY -> R.plurals.backup_section_ai_memory_count
     ConfigBackup.Section.TODO -> R.plurals.backup_section_todo_count
+    ConfigBackup.Section.DYNAMIC_STICKERS -> R.plurals.backup_section_dynstickers_count
 }
 /** "3 themes", "1 snippet": the count line shown per section on import. */
 internal fun sectionSummary(context: Context, section: ConfigBackup.Section, count: Int): String =
-    context.resources.getQuantityString(sectionCountPlural(section), count, count)
+    context.resources.safeQuantityString(sectionCountPlural(section), count, count)
 
 /** A file picked for import, once we know which of the two formats it is. */
 private sealed interface PendingImport {
@@ -234,6 +243,8 @@ private sealed interface PendingImport {
      */
     data class Config(
         val summary: ConfigBackup.Summary,
+        /** The same file, for restoring some of it (#1796). */
+        val source: RestoreSource,
         val restore: suspend () -> SettingsRepository.ConfigImportResult,
     ) : PendingImport
     data class Legacy(val text: String) : PendingImport
@@ -253,13 +264,13 @@ internal fun intervalAt(index: Float): Int =
 /** "Every 6 hours", "Every day", "Every 3 days". */
 internal fun backupIntervalLabel(context: Context, hours: Int): String =
     if (hours % 24 == 0) {
-        context.resources.getQuantityString(
+        context.resources.safeQuantityString(
             R.plurals.backup_auto_interval_days,
             hours / 24,
             hours / 24,
         )
     } else {
-        context.resources.getQuantityString(R.plurals.backup_auto_interval_hours, hours, hours)
+        context.resources.safeQuantityString(R.plurals.backup_auto_interval_hours, hours, hours)
     }
 /**
  * One sentence for a recorded failure, or null when the last run was fine.
@@ -296,8 +307,13 @@ internal fun autoBackupErrorText(
             BackupDestination.SMB -> R.string.backup_auto_error_unsafe_smb
             BackupDestination.SYNOLOGY, BackupDestination.QNAP -> R.string.backup_auto_error_unsafe_nas
             BackupDestination.PROTON -> R.string.backup_auto_error_unsafe_proton
+            BackupDestination.WEBDAV -> R.string.backup_auto_error_unsafe_webdav
             else -> R.string.backup_auto_error_unsafe
         },
+    )
+    // The only thing a WebDAV address with everything filled in can lack.
+    SinkError.NOT_CONFIGURED.name -> context.getString(
+        if (destination == BackupDestination.WEBDAV) R.string.backup_auto_webdav_needs_https else R.string.backup_auto_error_io,
     )
     else -> context.getString(R.string.backup_auto_error_io)
 }
@@ -443,9 +459,9 @@ private fun autoBackupOutcomeText(
         is AutoBackupRunner.Outcome.Done -> buildString {
             append(
                 if (outcome.skipped.isEmpty()) {
-                    context.getString(R.string.backup_auto_done, outcome.name)
+                    context.safeString(R.string.backup_auto_done, outcome.name)
                 } else {
-                    context.getString(
+                    context.safeString(
                         R.string.backup_auto_done_skipped,
                         outcome.name,
                         outcome.skipped.joinToString { sectionLabelLowercase(context, it) },
@@ -475,8 +491,9 @@ private fun syncOutcomeText(context: Context, outcome: SyncRunner.Outcome, auto:
                 context.getString(R.string.backup_sync_error_passphrase)
             SyncRunner.ERROR_NEWER in outcome.failed.values ->
                 context.getString(R.string.backup_sync_error_newer)
+            outcome.tooBig.isNotEmpty() -> syncErrorText(context, outcome.tooBig, auto)
             outcome.applied == 0 -> context.getString(R.string.backup_sync_done_nothing)
-            else -> context.resources.getQuantityString(
+            else -> context.resources.safeQuantityString(
                 R.plurals.backup_sync_done_changes,
                 outcome.applied,
                 outcome.applied,
@@ -493,6 +510,13 @@ private fun syncErrorText(context: Context, reason: String, auto: AutoBackupSett
         context.getString(R.string.backup_sync_error_passphrase)
     } else if (reason == SyncRunner.ERROR_NEWER) {
         context.getString(R.string.backup_sync_error_newer)
+    } else if (reason == SyncRunner.ERROR_TOO_BIG_REMOTE) {
+        context.getString(R.string.backup_sync_error_too_big_remote)
+    } else if (reason == SyncRunner.ERROR_MEMORY) {
+        context.getString(R.string.backup_sync_error_memory)
+    } else if (SyncRunner.tooBigSections(reason) != null) {
+        val names = SyncRunner.tooBigSections(reason).orEmpty().joinToString { sectionLabel(context, it) }
+        context.safeString(R.string.backup_sync_error_too_big, names)
     } else {
         val type = auto.sync.targets(auto.locations).firstOrNull()?.type ?: BackupDestination.FOLDER
         autoBackupErrorText(context, reason, type) ?: context.getString(R.string.backup_auto_error_io)
@@ -747,6 +771,7 @@ private val SECTION_ROWS = listOf(
         R.string.backup_include_ai_memory_info,
     ),
     SectionRow(ConfigBackup.Section.TODO, R.string.backup_include_todo_subtitle),
+    SectionRow(ConfigBackup.Section.DYNAMIC_STICKERS, R.string.backup_include_dynstickers_subtitle),
 )
 
 /**
@@ -767,8 +792,31 @@ internal fun SettingsGroupScope.sectionRows(
     @StringRes secretsSubtitle: Int = R.string.backup_include_secrets_subtitle,
     /** Only the sections sync may carry: for the sync list. */
     syncOnly: Boolean = false,
+    /**
+     * Ticks every section, or none (#1529), from one button above the list.
+     * The API-key switch is not one of them: keys go in only when asked for.
+     */
+    onSetAll: ((Set<ConfigBackup.Section>) -> Unit)? = null,
     onToggle: (ConfigBackup.Section, Boolean) -> Unit,
 ) {
+    if (onSetAll != null) {
+        val offered = SECTION_ROWS.filter { !syncOnly || it.section.syncable }.mapTo(LinkedHashSet()) { it.section }
+        item {
+            val allTicked = settings.watch { s -> sections(s).containsAll(offered) }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = { onSetAll(if (allTicked) emptySet() else offered) }) {
+                    Text(
+                        stringResource(
+                            if (allTicked) R.string.backup_android_select_none_action else R.string.backup_android_select_all_action,
+                        ),
+                    )
+                }
+            }
+        }
+    }
     for (row in SECTION_ROWS) {
         if (syncOnly && !row.section.syncable) continue
         item {
@@ -1054,6 +1102,14 @@ private fun SyncGroupDialog(
 }
 
 /**
+ * Whether Export to file seals the bundle (#970): Protect with a passphrase
+ * is on and a passphrase, with its salt, is set. The same test the clipboard
+ * board's sync makes before it encrypts.
+ */
+internal fun exportSealed(auto: AutoBackupSettings): Boolean =
+    auto.encrypt && auto.passphrase.isNotEmpty() && auto.kdfSalt.isNotEmpty()
+
+/**
  * The "include API keys" switch, which asks before it goes on without a
  * passphrase. It does not refuse: the keys and the storage are the user's.
  * It says plainly what the file will then hold.
@@ -1101,81 +1157,144 @@ internal fun BackupSettings(
     var confirmImport by remember { mutableStateOf<PendingImport?>(null) }
 
     // Everything downloaded, as a zip of its own (#1045): see [DownloadsBundle].
+    // Both directions run as background tasks (#1522): leaving this screen no
+    // longer cancels them, and the row and the shade both show how far along.
+    val startTask = rememberTaskStarter()
+    val exportTask = rememberTaskState(DOWNLOADS_EXPORT_TASK)
+    val importTask = rememberTaskState(DOWNLOADS_IMPORT_TASK)
+    val settingsExportTask = rememberTaskState(SETTINGS_EXPORT_TASK)
     val downloadsExport = rememberLauncherForActivityResult(
         CreateDocumentAt("application/zip", PickerPlaces.DOWNLOADS_EXPORT),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         PickerPlaces.remember(context, PickerPlaces.DOWNLOADS_EXPORT, uri)
-        scope.launch {
-            val done = runCatching {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.requireOutputStream(uri).use { DownloadsBundle.export(context, it) }
+        val app = context.applicationContext
+        startTask(
+            DOWNLOADS_EXPORT_TASK,
+            context.getString(R.string.backup_downloads_export_running),
+            context.getString(R.string.backup_downloads_failed),
+        ) { report ->
+            val done = app.contentResolver.requireOutputStream(uri).use { out ->
+                DownloadsBundle.export(app, out) { bytes, total, files ->
+                    report.update(bytes, total, downloadsProgressText(app, bytes, total, files))
                 }
-            }.getOrNull()
-            message = if (done == null) {
-                context.getString(R.string.backup_downloads_failed)
-            } else {
-                context.resources.getQuantityString(R.plurals.backup_downloads_exported, done.files, done.files)
             }
+            BackgroundTasks.Outcome(
+                app.resources.safeQuantityString(R.plurals.backup_downloads_exported, done.files, done.files),
+            )
         }
     }
     val downloadsImport = rememberLauncherForActivityResult(OpenDocumentAt(PickerPlaces.DOWNLOADS_IMPORT)) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         PickerPlaces.remember(context, PickerPlaces.DOWNLOADS_IMPORT, uri)
-        scope.launch {
-            val done = runCatching {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.requireInputStream(uri).use { DownloadsBundle.import(context, it) }
+        val app = context.applicationContext
+        startTask(
+            DOWNLOADS_IMPORT_TASK,
+            context.getString(R.string.backup_downloads_import_running),
+            context.getString(R.string.backup_downloads_failed),
+        ) { report ->
+            val size = documentSize(app, uri)
+            val done = app.contentResolver.requireInputStream(uri).use { input ->
+                DownloadsBundle.import(app, input, size) { bytes, total, files ->
+                    report.update(bytes, total, downloadsProgressText(app, bytes, total, files))
                 }
-            }.getOrNull()
-            message = if (done == null) {
-                context.getString(R.string.backup_downloads_failed)
-            } else {
-                context.resources.getQuantityString(R.plurals.backup_downloads_imported, done.files, done.files, done.refused)
+            }
+            BackgroundTasks.Outcome(
+                app.resources.safeQuantityString(R.plurals.backup_downloads_imported, done.files, done.files, done.refused),
+            )
+        }
+    }
+    // An ended task's sentence is shown once, here, then let go of.
+    for (
+        (key, task) in listOf(
+            DOWNLOADS_EXPORT_TASK to exportTask,
+            DOWNLOADS_IMPORT_TASK to importTask,
+            SETTINGS_EXPORT_TASK to settingsExportTask,
+        )
+    ) {
+        if (task is TaskState.Ended) {
+            LaunchedEffect(key, task) {
+                message = task.message
+                BackgroundTasks.dismiss(key)
             }
         }
     }
 
-    val exportLauncher = rememberLauncherForActivityResult(
-        CreateDocumentAt(ConfigBackup.MIME_TYPE, PickerPlaces.BACKUP_EXPORT),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    // Export to file, sealed under the backup passphrase while Protect with a
+    // passphrase is on and one is set (#970): the same container the automatic
+    // backups write, which the import below already opens by asking for it.
+    // Plain JSON otherwise, as before.
+    val writeExport: (Uri) -> Unit = { uri ->
         PickerPlaces.remember(context, PickerPlaces.BACKUP_EXPORT, uri)
-        val requested = settings.value.autoBackup.exportSectionSet
-        val includeSecrets = settings.value.autoBackup.includeSecrets
-        scope.launch {
+        val auto = settings.value.autoBackup
+        val requested = auto.exportSectionSet
+        val includeSecrets = auto.includeSecrets
+        val sealed = exportSealed(auto)
+        val app = context.applicationContext
+        // A background task (#1522): leaving the screen no longer stops it.
+        startTask(
+            SETTINGS_EXPORT_TASK,
+            context.getString(R.string.backup_export_running),
+            context.getString(R.string.backup_export_write_error),
+        ) { _ ->
             var skipped = emptySet<ConfigBackup.Section>()
             val written = runCancellable {
                 withContext(Dispatchers.IO) {
                     skipped = AutoBackupRunner.exportSectionsToDrop(repository, requested)
-                    context.contentResolver.requireOutputStream(uri).use { raw ->
-                        BufferedOutputStream(raw).use { out ->
-                            repository.exportConfigTo(
+                    app.contentResolver.requireOutputStream(uri).use { raw ->
+                        BufferedOutputStream(raw).use { file ->
+                            suspend fun bundleTo(out: java.io.OutputStream) = repository.exportConfigTo(
                                 out = out,
                                 sections = requested - skipped,
                                 includeSecrets = includeSecrets,
                                 appVersion = BuildConfig.VERSION_CODE,
                                 appVersionName = BuildConfig.VERSION_NAME,
+                                // Locked notes ride only in an encrypted file (#560).
+                                encrypted = sealed,
                             )
+                            if (sealed) {
+                                // The cipher finishes at the close, after the bundle is written.
+                                BackupCrypto.encrypting(
+                                    out = file,
+                                    passphrase = auto.passphrase.toCharArray(),
+                                    salt = android.util.Base64.decode(auto.kdfSalt, android.util.Base64.NO_WRAP),
+                                ).buffered().use { bundleTo(it) }
+                            } else {
+                                bundleTo(file)
+                            }
                         }
                     }
                 }
             }
             // The dialog has one sentence for every failure; the log says which.
             written.exceptionOrNull()?.let { BackupLog.w("export to file failed", it) }
-            message = when {
-                written.isFailure -> context.getString(R.string.backup_export_write_error)
-                skipped.isNotEmpty() -> context.getString(
+            val text = when {
+                written.isFailure -> app.getString(R.string.backup_export_write_error)
+                skipped.isNotEmpty() -> app.safeString(
                     R.string.backup_auto_done_skipped,
-                    WMFileTypes.displayName(context, uri),
-                    skipped.joinToString { sectionLabelLowercase(context, it) },
+                    WMFileTypes.displayName(app, uri),
+                    skipped.joinToString { sectionLabelLowercase(app, it) },
                 )
+                // Locations hold passwords, so they ride only with the keys;
+                // say so, or a new phone comes up without them.
+                ConfigBackup.Section.SETTINGS in requested && !includeSecrets && auto.locations.isNotEmpty() ->
+                    app.getString(R.string.backup_export_done_without_locations)
+                sealed -> app.getString(R.string.backup_export_done_encrypted)
                 ConfigBackup.Section.SETTINGS in requested && includeSecrets ->
-                    context.getString(R.string.backup_export_done_with_keys)
-                else -> context.getString(R.string.backup_export_done)
+                    app.getString(R.string.backup_export_done_with_keys)
+                else -> app.getString(R.string.backup_export_done)
             }
+            BackgroundTasks.Outcome(text, ok = written.isSuccess)
         }
     }
+    val exportLauncher = rememberLauncherForActivityResult(
+        CreateDocumentAt(ConfigBackup.MIME_TYPE, PickerPlaces.BACKUP_EXPORT),
+    ) { uri -> if (uri != null) writeExport(uri) }
+    // The encrypted automatic backups' type and name, so a file manager and
+    // the import treat a sealed export the same way.
+    val sealedExportLauncher = rememberLauncherForActivityResult(
+        CreateDocumentAt(ConfigBackup.ENCRYPTED_MIME_TYPE, PickerPlaces.BACKUP_EXPORT),
+    ) { uri -> if (uri != null) writeExport(uri) }
 
     // Another keyboard's backup goes through the same dialog an opened file
     // does, which reads it and lists what is inside before anything is written.
@@ -1216,7 +1335,13 @@ internal fun BackupSettings(
             val open = { context.contentResolver.requireInputStream(uri) }
             val summary = withContext(Dispatchers.IO) { repository.summarizeConfig(open) }
             if (summary != null) {
-                confirmImport = PendingImport.Config(summary) { repository.importConfig(open) }
+                confirmImport = PendingImport.Config(
+                    summary,
+                    source = RestoreSource { read ->
+                        read(open)
+                        null
+                    },
+                ) { repository.importConfig(open) }
                 return@launch
             }
             val text = withContext(Dispatchers.IO) {
@@ -1237,6 +1362,10 @@ internal fun BackupSettings(
                         repository.describeConfig(parsed),
                         repository.configContainsSecrets(parsed),
                     ),
+                    source = RestoreSource { read ->
+                        read { text.byteInputStream() }
+                        null
+                    },
                 ) { repository.importConfig(text) }
                 SettingsBackup.decode(text) != null -> PendingImport.Legacy(text)
                 else -> {
@@ -1254,7 +1383,11 @@ internal fun BackupSettings(
     val exportGuarded = rememberLockGuard(AppLockTargets["action_export_settings"]) {
         // Datestamped, Locale.US: see the automatic backup's names.
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        exportLauncher.launch("wmkeyboard-backup-$stamp.${ConfigBackup.FILE_EXTENSION}")
+        if (exportSealed(settings.value.autoBackup)) {
+            sealedExportLauncher.launch("wmkeyboard-backup-$stamp.${ConfigBackup.ENCRYPTED_FILE_EXTENSION}")
+        } else {
+            exportLauncher.launch("wmkeyboard-backup-$stamp.${ConfigBackup.FILE_EXTENSION}")
+        }
     }
 
     BackupStatusCard(repository, settings) { message = it }
@@ -1277,7 +1410,7 @@ internal fun BackupSettings(
                     stringResource(
                         R.string.backup_hub_auto_summary,
                         backupIntervalLabel(context, intervalHours),
-                        context.resources.getQuantityString(R.plurals.backup_auto_keep_value, keep, keep),
+                        context.resources.safeQuantityString(R.plurals.backup_auto_keep_value, keep, keep),
                     )
                 } else {
                     stringResource(R.string.backup_hub_backup_off)
@@ -1323,19 +1456,31 @@ internal fun BackupSettings(
         info = stringResource(R.string.backup_downloads_info),
         level = SettingLevel.STANDARD,
     ) {
+        // One at a time: both read and write the same folders.
+        val busy = exportTask is TaskState.Running || importTask is TaskState.Running
         item {
-            ActionRow(
-                title = R.string.backup_downloads_export_title,
-                subtitle = stringResource(R.string.backup_downloads_export_subtitle),
-                action = stringResource(R.string.backup_downloads_export_action),
-            ) { downloadsExport.launch("wmkeyboard-downloads.zip") }
+            if (exportTask is TaskState.Running) {
+                TaskProgressRow(stringResource(R.string.backup_downloads_export_running), exportTask)
+            } else {
+                ActionRow(
+                    title = R.string.backup_downloads_export_title,
+                    subtitle = stringResource(R.string.backup_downloads_export_subtitle),
+                    action = stringResource(R.string.backup_downloads_export_action),
+                    enabled = !busy,
+                ) { downloadsExport.launch("wmkeyboard-downloads.zip") }
+            }
         }
         item {
-            ActionRow(
-                title = R.string.backup_downloads_import_title,
-                subtitle = stringResource(R.string.backup_downloads_import_subtitle),
-                action = stringResource(R.string.backup_downloads_import_action),
-            ) { downloadsImport.launch(arrayOf("application/zip", "application/octet-stream")) }
+            if (importTask is TaskState.Running) {
+                TaskProgressRow(stringResource(R.string.backup_downloads_import_running), importTask)
+            } else {
+                ActionRow(
+                    title = R.string.backup_downloads_import_title,
+                    subtitle = stringResource(R.string.backup_downloads_import_subtitle),
+                    action = stringResource(R.string.backup_downloads_import_action),
+                    enabled = !busy,
+                ) { downloadsImport.launch(arrayOf("application/zip", "application/octet-stream")) }
+            }
         }
     }
 
@@ -1344,13 +1489,43 @@ internal fun BackupSettings(
         info = stringResource(R.string.backup_info),
     ) {
         item {
-            WmRow(
-                title = stringResource(R.string.backup_files_export_title),
-                subtitle = stringResource(R.string.backup_files_export_subtitle),
-                icon = Icons.Outlined.FileUpload,
-                enabled = settings.watch { it.autoBackup.exportSectionSet.isNotEmpty() },
-                onClick = exportGuarded,
-            )
+            if (settingsExportTask is TaskState.Running) {
+                TaskProgressRow(
+                    stringResource(R.string.backup_export_running),
+                    settingsExportTask,
+                    icon = Icons.Outlined.FileUpload,
+                )
+            } else {
+                WmRow(
+                    title = stringResource(R.string.backup_files_export_title),
+                    subtitle = stringResource(R.string.backup_files_export_subtitle),
+                    icon = Icons.Outlined.FileUpload,
+                    enabled = settings.watch { it.autoBackup.exportSectionSet.isNotEmpty() },
+                    disabledReason = DisabledReason(
+                        stringResource(R.string.backup_files_export_disabled),
+                        route = "backup/contents",
+                    ),
+                    onClick = exportGuarded,
+                )
+            }
+        }
+        // Nothing asked for a passphrase on the way to an export, and the
+        // switch is on another page (#970): whether the file is protected is
+        // said here, before it is saved, and this opens that page.
+        item {
+            val encryptOn = settings.watch { it.autoBackup.encrypt }
+            val sealed = settings.watch { exportSealed(it.autoBackup) }
+            NavRow(
+                R.string.backup_auto_encrypt_title,
+                subtitle = stringResource(
+                    when {
+                        sealed -> R.string.backup_files_protect_on
+                        encryptOn -> R.string.backup_files_protect_no_passphrase
+                        else -> R.string.backup_files_protect_off
+                    },
+                ),
+                route = "backup/auto",
+            ) { onNavigate("backup/auto") }
         }
         item(level = SettingLevel.STANDARD) {
             NavRow(
@@ -1380,9 +1555,70 @@ internal fun BackupSettings(
             )
         }
     }
+    // Android's own backup (#134), apart from the keyboard's files above.
+    AndroidBackupGroup(repository, settings)
     Spacer(Modifier.height(16.dp))
 
     foreignUri?.let { uri -> ImportFileDialog(repository, uri) { foreignUri = null } }
+
+    val showImported: (SettingsRepository.ConfigImportResult?, SelectiveRestore.Choice?) -> Unit = { result, choice ->
+        message = when (result) {
+            // The file went away or stopped reading
+            // between the summary and the restore.
+            null -> context.getString(R.string.backup_import_read_error)
+            is SettingsRepository.ConfigImportResult.Applied -> buildString {
+                if (result.restored.isEmpty()) {
+                    append(context.getString(R.string.backup_restore_nothing))
+                } else {
+                    append(
+                        context.safeString(
+                            R.string.backup_restore_done,
+                            restoredNames(context, result.restored, choice),
+                        ),
+                    )
+                    append("\n\n")
+                    append(context.getString(R.string.backup_restore_permissions_note))
+                    offerPermissions = true
+                    val missing = FeatureLibraryList.missingCount()
+                    if (missing > 0) {
+                        append("\n\n")
+                        append(
+                            context.resources.safeQuantityString(
+                                R.plurals.feature_libraries_after_restore,
+                                missing,
+                                missing,
+                            ),
+                        )
+                        offerLibraries = true
+                    }
+                }
+                if (result.settingsFailed) {
+                    append("\n\n")
+                    append(context.getString(R.string.backup_restore_settings_failed))
+                }
+            }
+            SettingsRepository.ConfigImportResult.NotABackup ->
+                context.getString(R.string.backup_not_a_backup)
+        }
+    }
+
+    // Only some of the file: the same file, as a list to tick (#1796).
+    var choosing by remember { mutableStateOf<RestoreSource?>(null) }
+    choosing?.let { source ->
+        RestoreChooserDialog(
+            source = source,
+            repository = repository,
+            onDone = { done ->
+                choosing = null
+                showImported(done.result, done.choice)
+            },
+            onFailed = { problem ->
+                choosing = null
+                message = problem
+            },
+            onDismiss = { choosing = null },
+        )
+    }
 
     when (val pending = confirmImport) {
         is PendingImport.Config -> {
@@ -1399,7 +1635,7 @@ internal fun BackupSettings(
                             for ((section, count) in counts) {
                                 append("\n")
                                 append(
-                                    context.getString(
+                                    context.safeString(
                                         R.string.backup_import_section_line,
                                         sectionLabel(context, section),
                                         sectionSummary(context, section, count),
@@ -1413,7 +1649,7 @@ internal fun BackupSettings(
                             if (missing.isNotEmpty()) {
                                 append("\n\n")
                                 append(
-                                    context.getString(
+                                    context.safeString(
                                         R.string.backup_import_missing,
                                         missing.joinToString { sectionLabelLowercase(context, it) },
                                     ),
@@ -1432,52 +1668,15 @@ internal fun BackupSettings(
                     TextButton(onClick = {
                         confirmImport = null
                         scope.launch {
-                            message = when (val result = runCancellable { pending.restore() }.getOrNull()) {
-                                // The file went away or stopped reading
-                                // between the summary and the restore.
-                                null -> context.getString(R.string.backup_import_read_error)
-                                is SettingsRepository.ConfigImportResult.Applied -> buildString {
-                                    if (result.restored.isEmpty()) {
-                                        append(context.getString(R.string.backup_restore_nothing))
-                                    } else {
-                                        append(
-                                            context.getString(
-                                                R.string.backup_restore_done,
-                                                result.restored.joinToString {
-                                                    sectionLabelLowercase(context, it)
-                                                },
-                                            ),
-                                        )
-                                        append("\n\n")
-                                        append(context.getString(R.string.backup_restore_permissions_note))
-                                        offerPermissions = true
-                                        val missing = FeatureLibraryList.missingCount()
-                                        if (missing > 0) {
-                                            append("\n\n")
-                                            append(
-                                                context.resources.getQuantityString(
-                                                    R.plurals.feature_libraries_after_restore,
-                                                    missing,
-                                                    missing,
-                                                ),
-                                            )
-                                            offerLibraries = true
-                                        }
-                                    }
-                                    if (result.settingsFailed) {
-                                        append("\n\n")
-                                        append(
-                                            context.getString(R.string.backup_restore_settings_failed),
-                                        )
-                                    }
-                                }
-                                SettingsRepository.ConfigImportResult.NotABackup ->
-                                    context.getString(R.string.backup_not_a_backup)
-                            }
+                            showImported(runCancellable { pending.restore() }.getOrNull(), null)
                         }
                     }) { Text(stringResource(CommonR.string.common_import)) }
                 },
                 dismissButton = {
+                    TextButton(onClick = {
+                        confirmImport = null
+                        choosing = pending.source
+                    }) { Text(stringResource(R.string.restore_choose_button)) }
                     TextButton(onClick = { confirmImport = null }) {
                         Text(stringResource(CommonR.string.common_cancel))
                     }
@@ -1494,7 +1693,7 @@ internal fun BackupSettings(
                         buildString {
                             val entries = parsed?.entries?.size ?: 0
                             append(
-                                context.resources.getQuantityString(
+                                context.resources.safeQuantityString(
                                     R.plurals.backup_import_settings_overwrite,
                                     entries,
                                     entries,
@@ -1508,7 +1707,7 @@ internal fun BackupSettings(
                             if (skipped > 0) {
                                 append("\n\n")
                                 append(
-                                    context.resources.getQuantityString(
+                                    context.resources.safeQuantityString(
                                         R.plurals.backup_import_settings_skipped,
                                         skipped,
                                         skipped,
@@ -1524,7 +1723,7 @@ internal fun BackupSettings(
                         scope.launch {
                             message = when (val result = repository.importSettings(pending.text)) {
                                 is SettingsRepository.ImportResult.Applied ->
-                                    context.resources.getQuantityString(
+                                    context.resources.safeQuantityString(
                                         R.plurals.backup_restore_settings_count,
                                         result.settings,
                                         result.settings,
@@ -1538,6 +1737,10 @@ internal fun BackupSettings(
                     }) { Text(stringResource(CommonR.string.common_import)) }
                 },
                 dismissButton = {
+                    TextButton(onClick = {
+                        confirmImport = null
+                        choosing = settingsFileSource(context, pending.text)
+                    }) { Text(stringResource(R.string.restore_choose_button)) }
                     TextButton(onClick = { confirmImport = null }) {
                         Text(stringResource(CommonR.string.common_cancel))
                     }
@@ -1616,6 +1819,16 @@ private fun SharedBoardGroup(repository: SettingsRepository, settings: LiveSetti
                 default = SettingsDefaults.clipboard.boardLocation,
             ) { scope.launch { repository.setClipboardBoardLocation(it) } }
         }
+        // Every copy onto the board as well (#1201), not only those sent by hand.
+        item(visible = boardPicked.isNotEmpty() && boardPlaces.any { it.id == boardPicked }, waitsOnSetting = false) {
+            ToggleSetting(
+                R.string.clipboard_board_auto_title,
+                stringResource(R.string.clipboard_board_auto_subtitle),
+                settings.watch { it.clipboard.boardAutoSend },
+                info = stringResource(R.string.clipboard_board_auto_info),
+                default = SettingsDefaults.clipboard.boardAutoSend,
+            ) { scope.launch { repository.setClipboardBoardAutoSend(it) } }
+        }
     }
 }
 
@@ -1666,7 +1879,15 @@ internal fun BackupAutoSettings(repository: SettingsRepository, settings: LiveSe
                 ),
                 autoOn && configured,
                 enabled = configured,
+                // No location at all is fixed on the Backup page; an unticked
+                // one under Back up to, further down this page.
+                disabledReason = if (locations.isEmpty()) {
+                    DisabledReason(stringResource(R.string.backup_auto_needs_location), route = "backup")
+                } else {
+                    DisabledReason(stringResource(R.string.backup_auto_needs_target))
+                },
                 default = SettingsDefaults.autoBackup.enabled && configured,
+                info = stringResource(R.string.backup_auto_enabled_info),
             ) { on ->
                 scope.launch {
                     repository.setAutoBackupEnabled(on)
@@ -1696,6 +1917,7 @@ internal fun BackupAutoSettings(repository: SettingsRepository, settings: LiveSe
                 // Hours, then days: a bare number cannot say which.
                 typed = false,
                 default = intervalSliderIndex(SettingsDefaults.autoBackup.intervalHours).toFloat(),
+                info = stringResource(R.string.backup_auto_interval_info),
             ) { index ->
                 scope.launch {
                     repository.setAutoBackupIntervalHours(intervalAt(index))
@@ -1710,13 +1932,14 @@ internal fun BackupAutoSettings(repository: SettingsRepository, settings: LiveSe
                 value = settings.watch { it.autoBackup.keep }.toFloat(),
                 range = AutoBackupKeepRange.first.toFloat()..AutoBackupKeepRange.last.toFloat(),
                 display = { kept ->
-                    context.resources.getQuantityString(
+                    context.resources.safeQuantityString(
                         R.plurals.backup_auto_keep_value,
                         kept.roundToInt(),
                         kept.roundToInt(),
                     )
                 },
                 default = SettingsDefaults.autoBackup.keep.toFloat(),
+                info = stringResource(R.string.backup_auto_keep_info),
             ) { kept -> scope.launch { repository.setAutoBackupKeep(kept.roundToInt()) } }
         }
         // #970: older generations spread out in time, past the newest ones.
@@ -1776,6 +1999,7 @@ internal fun BackupAutoSettings(repository: SettingsRepository, settings: LiveSe
                     stringResource(R.string.backup_frequent_enabled_subtitle),
                     frequentOn,
                     default = SettingsDefaults.autoBackup.frequent.enabled,
+                    info = stringResource(R.string.backup_frequent_enabled_info),
                 ) { on ->
                     scope.launch {
                         repository.setFrequentBackupEnabled(on)
@@ -1791,6 +2015,7 @@ internal fun BackupAutoSettings(repository: SettingsRepository, settings: LiveSe
                     display = { backupIntervalLabel(context, intervalAt(it)) },
                     typed = false,
                     default = intervalSliderIndex(SettingsDefaults.autoBackup.frequent.intervalHours).toFloat(),
+                    info = stringResource(R.string.backup_frequent_interval_info),
                 ) { index ->
                     scope.launch {
                         repository.setFrequentBackupIntervalHours(intervalAt(index))
@@ -1805,9 +2030,10 @@ internal fun BackupAutoSettings(repository: SettingsRepository, settings: LiveSe
                     value = settings.watch { it.autoBackup.frequent.keep }.toFloat(),
                     range = AutoBackupKeepRange.first.toFloat()..AutoBackupKeepRange.last.toFloat(),
                     display = { kept ->
-                        context.resources.getQuantityString(R.plurals.backup_auto_keep_value, kept.roundToInt(), kept.roundToInt())
+                        context.resources.safeQuantityString(R.plurals.backup_auto_keep_value, kept.roundToInt(), kept.roundToInt())
                     },
                     default = SettingsDefaults.autoBackup.frequent.keep.toFloat(),
+                    info = stringResource(R.string.backup_frequent_keep_info),
                 ) { kept -> scope.launch { repository.setFrequentBackupKeep(kept.roundToInt()) } }
             }
             item(visible = frequentOn) {
@@ -1818,7 +2044,9 @@ internal fun BackupAutoSettings(repository: SettingsRepository, settings: LiveSe
                     ),
                     settings.watch { it.autoBackup.frequent.encrypt } && hasPassphrase,
                     enabled = hasPassphrase,
+                    disabledReason = DisabledReason(stringResource(R.string.backup_frequent_encrypt_needs_passphrase)),
                     default = SettingsDefaults.autoBackup.frequent.encrypt,
+                    info = stringResource(R.string.backup_frequent_encrypt_info),
                 ) { on -> scope.launch { repository.setFrequentBackupEncrypt(on) } }
             }
         }
@@ -1915,6 +2143,7 @@ internal fun BackupAutoSettings(repository: SettingsRepository, settings: LiveSe
             } else {
                 R.string.backup_secrets_unprotected_subtitle
             },
+            onSetAll = { all -> scope.launch { repository.setAutoBackupSections(all) } },
         ) { section, on ->
             scope.launch {
                 val current = repository.settings.first().autoBackup.sectionSet
@@ -1981,6 +2210,7 @@ internal fun BackupSyncSettings(repository: SettingsRepository, settings: LiveSe
                 syncOn && hasActive,
                 info = stringResource(R.string.backup_sync_first_note),
                 enabled = hasActive,
+                disabledReason = DisabledReason(stringResource(R.string.backup_auto_needs_location), route = "backup"),
                 default = SettingsDefaults.autoBackup.sync.enabled,
             ) { on ->
                 val auto = settings.value.autoBackup
@@ -2035,6 +2265,7 @@ internal fun BackupSyncSettings(repository: SettingsRepository, settings: LiveSe
                         ),
                     )
                 },
+                info = stringResource(R.string.backup_sync_mode_info),
             ) { mode -> scope.launch { repository.setSyncMode(mode) } }
         }
         item(visible = syncOn && syncMode == SyncMode.SCHEDULE, level = SettingLevel.ADVANCED) {
@@ -2046,6 +2277,7 @@ internal fun BackupSyncSettings(repository: SettingsRepository, settings: LiveSe
                 // Hours, then days: a bare number cannot say which.
                 typed = false,
                 default = intervalSliderIndex(SettingsDefaults.autoBackup.sync.intervalHours).toFloat(),
+                info = stringResource(R.string.backup_sync_interval_info),
             ) { index -> scope.launch { repository.setSyncIntervalHours(intervalAt(index)) } }
         }
         item(visible = syncOn, level = SettingLevel.ADVANCED) {
@@ -2057,6 +2289,7 @@ internal fun BackupSyncSettings(repository: SettingsRepository, settings: LiveSe
                 ),
                 settings.watch { it.autoBackup.sync.includeSecrets },
                 default = SettingsDefaults.autoBackup.sync.includeSecrets,
+                info = stringResource(R.string.backup_sync_secrets_info),
             ) { on -> setKeys(on) }
         }
     }
@@ -2122,9 +2355,13 @@ internal fun BackupSyncSettings(repository: SettingsRepository, settings: LiveSe
                 stringResource(R.string.backup_sync_wifi_only_subtitle),
                 settings.watch { it.autoBackup.sync.wifiOnly },
                 default = SettingsDefaults.autoBackup.sync.wifiOnly,
+                info = stringResource(R.string.backup_sync_wifi_only_info),
             ) { on -> scope.launch { repository.setSyncWifiOnly(on) } }
         }
     }
+
+    // Straight to another phone over KDE Connect, with what waits for it (#308).
+    PhonesOverKdeConnectGroup(repository, settings)
 
     SettingsGroup(
         stringResource(R.string.backup_sync_contents_title),
@@ -2137,6 +2374,7 @@ internal fun BackupSyncSettings(repository: SettingsRepository, settings: LiveSe
             defaults = SyncSettings.DEFAULT_SECTIONS,
             secrets = null,
             syncOnly = true,
+            onSetAll = { all -> scope.launch { repository.setSyncSections(all) } },
         ) { section, on ->
             scope.launch {
                 val current = repository.settings.first().autoBackup.sync.sectionSet
@@ -2169,6 +2407,7 @@ internal fun BackupSyncSettings(repository: SettingsRepository, settings: LiveSe
                     ),
                     settings.watch { group in it.autoBackup.sync.keepLocalGroups },
                     default = false,
+                    info = stringResource(R.string.backup_sync_keep_toolbar_info),
                 ) { on ->
                     scope.launch {
                         repository.setSyncKeepLocal(group, on)
@@ -2267,6 +2506,9 @@ internal fun BackupContentsSettings(repository: SettingsRepository, settings: Li
             secrets = { s: KeyboardSettings -> s.autoBackup.includeSecrets } to
                 { on -> scope.launch { repository.setAutoBackupIncludeSecrets(on) } },
             settingsIncluded = settingsIncluded,
+            // Only an export carries the backup locations, so only its row says so.
+            secretsSubtitle = R.string.backup_export_secrets_subtitle,
+            onSetAll = { all -> scope.launch { repository.setExportSections(all) } },
         ) { section, on ->
             scope.launch {
                 val current = repository.settings.first().autoBackup.exportSectionSet
@@ -2299,3 +2541,28 @@ private const val CHECK_BEAT_MS = CHECK_DRAW_MS + 120L
 private const val CARD_TINT_MS = 300
 private const val HOP_SCALE = 1.18f
 private const val HOP_UP_MS = 140
+
+/** [BackgroundTasks] keys for the downloaded-files zip (#1522). */
+private const val DOWNLOADS_EXPORT_TASK = "downloads-export"
+private const val DOWNLOADS_IMPORT_TASK = "downloads-import"
+
+/** The same for Export to a file. */
+private const val SETTINGS_EXPORT_TASK = "settings-export"
+
+/** "120 MB of 480 MB, 312 files", or without the total while it is not known. */
+private fun downloadsProgressText(context: Context, bytes: Long, total: Long, files: Int): String {
+    val done = android.text.format.Formatter.formatShortFileSize(context, bytes)
+    return if (total > 0L) {
+        val all = android.text.format.Formatter.formatShortFileSize(context, total)
+        context.resources.safeQuantityString(R.plurals.backup_downloads_progress, files, done, all, files)
+    } else {
+        context.resources.safeQuantityString(R.plurals.backup_downloads_progress_unsized, files, done, files)
+    }
+}
+
+/** The picked file's length, or 0 when its provider does not say. */
+private fun documentSize(context: Context, uri: Uri): Long = runCatching {
+    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+        if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+    } ?: 0L
+}.getOrDefault(0L)

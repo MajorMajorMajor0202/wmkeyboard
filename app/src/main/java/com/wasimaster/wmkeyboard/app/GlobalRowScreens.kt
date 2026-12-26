@@ -9,7 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.focus.FocusRequester
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Add
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.DataObject
@@ -23,6 +23,7 @@ import com.wasimaster.wmkeyboard.core.layout.json.LayoutJsonRoot
 import com.wasimaster.wmkeyboard.core.layout.secondaryLayouts
 import com.wasimaster.wmkeyboard.core.settings.KeyboardSettings
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.ui.arrowRowKey
 import kotlinx.coroutines.launch
 
@@ -172,9 +173,8 @@ internal fun GlobalRowEditorScreen(
             onDismiss = { selected = null },
             secondaryLayouts = secondaryLayouts(settings.watch { it.customLayouts }),
             keyboardModes = settings.watch { it.keyboardModes },
-            popupColumns = settings.watch { it.popup.alternatesColumns },
-            popupNearestFirst = settings.watch { it.popup.alternatesNearestFirst },
-            popupBalanced = settings.watch { it.popup.alternatesBalanced },
+            settings = settings,
+            addAlternateFocus = remember { FocusRequester() },
         )
     } else {
         CaptionText(stringResource(R.string.layout_editor_drag_caption))
@@ -199,7 +199,7 @@ internal fun GlobalRowEditorScreen(
                 onClick = { onNavigate(globalRowJsonRoute(row)) },
             )
         }
-        item(visible = stored != null) {
+        item(visible = stored != null, waitsOnSetting = false) {
             WmRow(
                 title = stringResource(R.string.layout_custom_row_reset),
                 subtitle = stringResource(R.string.layout_custom_row_reset_subtitle),

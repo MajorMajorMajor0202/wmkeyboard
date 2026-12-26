@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">Ваше виявлення</string>
+    <string name="core_content_clip_entity_custom_tag">ЗБІГ</string>
     <string name="core_content_clip_entity_email_label">Адреса електронної пошти</string>
     <string name="core_content_clip_entity_email_tag">ЕЛ. ПОШТА</string>
     <string name="core_content_clip_entity_otp_label">Одноразовий код</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Моноширинний</string>
     <string name="core_content_selection_macro_chat_strike">Закреслений</string>
     <string name="core_content_selection_macro_colour">Колір</string>
+    <string name="core_content_selection_macro_convert_script">Конвертувати скрипт</string>
     <string name="core_content_selection_macro_copy">Копіювати</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">Цифри</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Поділитися</string>
     <string name="core_content_selection_macro_sms">Повідомлення</string>
     <string name="core_content_selection_macro_snippet">Фрагмент</string>
+    <string name="core_content_selection_macro_stats">Кількість</string>
     <string name="core_content_selection_macro_strip_trackers">Видалити трекери</string>
     <string name="core_content_selection_macro_switch_script">Змінити алфавіт</string>
     <string name="core_content_selection_macro_time_zones">Зони</string>
@@ -207,7 +213,7 @@
         <item quantity="one">Додаток видалив %1$d тригер, який клавіатура не може відстежувати. Його фрагмент залишається у списку.</item>
         <item quantity="other">Додаток видалив %1$d тригерів, які клавіатура не може відстежувати. Їхні фрагменти залишаються у списку.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">Починається з ===, але не є повним рядком тригера ===. Щоб почати рядок тексту з ===, натомість напишіть \===</string>
+    <string name="core_content_snippet_text_bad_header">Починається з ===, але не є повним рядком тригера ===. Щоб почати рядок тексту з ===, натомість напишіть \\===</string>
     <string name="core_content_snippet_text_bad_pattern">Шаблон неможливо використати: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s не може бути %2$s</string>
     <string name="core_content_snippet_text_before_header">Текст перед першим рядком тригера === === ===. Почніть блок з одного або почніть рядок з #</string>
@@ -220,7 +226,7 @@
     <string name="core_content_snippet_text_skipped_line">Пропущено фрагмент у рядку %1$d, який містить помилку</string>
     <string name="core_content_snippet_text_unknown_link">\@link має назву %1$s, і тут немає жодного фрагмента з таким тригером</string>
     <string name="core_content_snippet_text_unknown_picture">Зображення @picture має назву %1$s, яку не використовує жоден фрагмент. Додайте зображення у власному редакторі фрагмента</string>
-    <string name="core_content_snippet_text_unknown_setting">Клавіатура не знає налаштування %1$s. Щоб розпочати текст фрагмента з @, натомість напишіть \@</string>
+    <string name="core_content_snippet_text_unknown_setting">Клавіатура не знає налаштування %1$s. Щоб розпочати текст фрагмента з @, натомість напишіть \\@</string>
     <string name="core_content_snippet_var_app_info">Назва програми, у якій ви вводите текст</string>
     <string name="core_content_snippet_var_battery_info">Заряд батареї, наприклад 85%</string>
     <string name="core_content_snippet_var_clip_info">Останній запис буфера обміну</string>
@@ -256,6 +262,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">Додаток видалив стікер. Назва стікера не вказує на файл зображення.</string>
     <string name="core_content_sticker_repair_none_listed">Файл набору не містить стікерів.</string>
+    <string name="core_content_sticker_repair_not_downloaded">Додаток видалив \"%1$s\". Не вдалося завантажити.</string>
     <string name="core_content_sticker_repair_not_saved">Додаток відхилив \"%1$s\". Додаток не може його зберегти.</string>
     <string name="core_content_todo_reminder_done">Готово</string>
     <string name="core_content_todo_reminder_title">Завдання</string>

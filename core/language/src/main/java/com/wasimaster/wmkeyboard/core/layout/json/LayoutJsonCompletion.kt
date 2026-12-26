@@ -134,6 +134,9 @@ private class Context(
                 }
             }
             is MapShape -> mapKeyItems(shape, resolved.property, present, ranked)
+            is LabelledTextShape -> shape.entry.properties.forEachIndexed { index, property ->
+                if (property.name !in present) ranked += propertyItem(property, index)
+            }
             else -> return null
         }
         return finish(ranked, leadComma = true)
@@ -173,7 +176,7 @@ private class Context(
                 } else {
                     Blank("{}", 1, reopen = true)
                 }
-                TextShape -> Blank("\"\"", 1, reopen = false)
+                TextShape, is LabelledTextShape -> Blank("\"\"", 1, reopen = false)
                 else -> blankFor(value, null)
             }
             val (insert, caretAt) = keyInsert(name, blank)
@@ -232,6 +235,14 @@ private class Context(
             }
             TextShape -> textItems(property, ranked)
             is NumberShape -> exampleItems(property, ranked)
+            ScalarShape -> false
+            is LabelledTextShape -> {
+                if (explicit) {
+                    blankItem(TextShape, ranked)
+                    snippets(LABELLED_TEXT_SNIPPETS, ranked)
+                }
+                false
+            }
             is ListShape, is MapShape, is ObjectShape -> {
                 if (explicit) blankItem(resolved.shape, ranked)
                 false
@@ -386,6 +397,10 @@ private class Context(
             is NumberShape -> exampleItems(resolved.property, ranked)
             is EnumShape -> enumItems(shape, ranked)
             TextShape -> if (explicit) blankItem(shape, ranked)
+            is LabelledTextShape -> if (explicit) {
+                blankItem(TextShape, ranked)
+                snippets(LABELLED_TEXT_SNIPPETS, ranked)
+            }
             else -> Unit
         }
         return finish(ranked, leadComma = true, itemCommas = true)
@@ -479,13 +494,13 @@ private class Context(
     }
 
     private fun blankFor(shape: JsonShape, property: PropertyShape?): Blank = when (shape) {
-        TextShape -> Blank("\"\"", 1, reopen = false)
+        TextShape, is LabelledTextShape, ScalarShape -> Blank("\"\"", 1, reopen = false)
         is EnumShape, is TagShape -> Blank("\"\"", 1, reopen = true)
         is NumberShape -> Blank("", 0, reopen = false)
         BooleanShape -> Blank("true", 4, reopen = false)
         is ListShape -> when (shape.item) {
             is ObjectShape, is ListShape, is VariantShape -> Blank("[]", 1, reopen = true)
-            TextShape -> Blank("[\"\"]", 2, reopen = false)
+            TextShape, is LabelledTextShape -> Blank("[\"\"]", 2, reopen = false)
             is NumberShape -> Blank("[]", 1, reopen = property?.hint?.examples?.isNotEmpty() == true)
             else -> Blank("[]", 1, reopen = false)
         }
@@ -567,7 +582,7 @@ private class Context(
 
         val TAG_ORDER = listOf(
             "shift", "delete", "enter", "space", "symbols", "letters", "language_switch", "emoji", "tool", "toolbox", "send_key", "mod",
-            "edit", "edit_sequence", "newline", "caps_lock", "forward_delete", "layout", "fn", "none", "input_method_picker", "broadcast",
+            "edit", "edit_sequence", "newline", "caps_lock", "shift_off", "forward_delete", "layout", "fn", "none", "input_method_picker", "broadcast",
             "text", "kana_variant", "add_stroke", "double_consonant", "reading_column", "han_script", "braille_dot", "morse_dot", "morse_dash", "keyman_key", "field",
         )
         val PANEL_TAG_ORDER = listOf("field", "edit", "tool", "letters", "delete", "space", "enter", "send_key", "mod", "none", "text")
@@ -594,6 +609,9 @@ private class Context(
                     "\"up_left\": \"\", \"up_right\": \"\", \"down_left\": \"\", \"down_right\": \"\"}}",
             ),
             Snippet("{none}", "none gap", "{\"label\": \"\", \"action\": {\"type\": \"none\"}}|"),
+        )
+        val LABELLED_TEXT_SNIPPETS = listOf(
+            Snippet("{label, text}", "label text", "{\"label\": \"|\", \"text\": \"\"}"),
         )
         val PANEL_KEY_SNIPPETS = listOf(
             Snippet(

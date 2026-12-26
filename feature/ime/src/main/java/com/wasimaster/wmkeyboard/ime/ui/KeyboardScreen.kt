@@ -57,6 +57,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.absolutePadding
@@ -101,6 +102,10 @@ import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.safeQuantityString
+import com.wasimaster.wmkeyboard.core.util.safeString
 import androidx.compose.foundation.lazy.items as lazyRowItems
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -119,7 +124,6 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.Articl
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PictureInPictureAlt
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.ArrowLeft
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.ArrowRight
-import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Refresh
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.RestartAlt
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.ArrowBack
 import com.wasimaster.wmkeyboard.core.icons.symbols.automirrored.outlined.ArrowForward
@@ -149,7 +153,6 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Call
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Check
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Schedule
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Notifications
-import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Close
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ChevronRight
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ContentCut
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.KeyboardArrowDown
@@ -158,9 +161,11 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.KeyboardHide
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.ContentPaste
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.DragHandle
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.DriveFileRenameOutline
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.EmojiEmotions
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Fullscreen
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.LibraryAdd
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.StopCircle
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Lock
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Password
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.PlayArrow
@@ -196,6 +201,7 @@ import androidx.compose.material3.VerticalDivider
 import com.wasimaster.wmkeyboard.core.plugins.displayName
 import com.wasimaster.wmkeyboard.core.tools.PhotoBackgroundManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonSkippableComposable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -222,13 +228,17 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalConfiguration
 import com.wasimaster.wmkeyboard.core.prediction.GlideSandboxPolicy
 import com.wasimaster.wmkeyboard.core.settings.ScreenVariant
+import com.wasimaster.wmkeyboard.core.settings.AiSuggestDisplay
+import com.wasimaster.wmkeyboard.core.settings.PlainSuggestionTextScale
 import com.wasimaster.wmkeyboard.core.settings.ToolbarHeightRange
 import com.wasimaster.wmkeyboard.core.settings.holdSymbolList
+import com.wasimaster.wmkeyboard.core.settings.floats
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
 import com.wasimaster.wmkeyboard.core.settings.sizingValuesFor
 import com.wasimaster.wmkeyboard.core.settings.activeThemeSpec
 import com.wasimaster.wmkeyboard.core.settings.applyLayoutTheme
 import com.wasimaster.wmkeyboard.core.settings.applyThemeOverrides
+import com.wasimaster.wmkeyboard.core.settings.withNumberRowFollowingKeys
 import com.wasimaster.wmkeyboard.core.settings.applyScreenDefaults
 import com.wasimaster.wmkeyboard.core.settings.resolvedFor
 import com.wasimaster.wmkeyboard.core.input.MorseCode
@@ -237,12 +247,14 @@ import com.wasimaster.wmkeyboard.core.input.composer.CjkDictCatalog
 import com.wasimaster.wmkeyboard.core.input.composer.HanVariant
 import com.wasimaster.wmkeyboard.core.input.composer.KanaGlide
 import com.wasimaster.wmkeyboard.core.input.composer.MoakeyComposer
+import com.wasimaster.wmkeyboard.core.input.composer.NoComposer
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.withFrameMillis
@@ -261,7 +273,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -269,16 +283,21 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -308,9 +327,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.semantics.text
@@ -362,25 +381,33 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import coil3.compose.AsyncImage
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.ime.R
+import com.wasimaster.wmkeyboard.ime.KeyboardControls
 import com.wasimaster.wmkeyboard.ime.TodoChipAction
 import com.wasimaster.wmkeyboard.ime.TodoChipActions
 import com.wasimaster.wmkeyboard.ime.TodoDueChip
 import com.wasimaster.wmkeyboard.ime.OctopusBoard
 import com.wasimaster.wmkeyboard.ime.DUET_PING_ALL_UP
 import com.wasimaster.wmkeyboard.ime.DUET_PING_DOWN
+import com.wasimaster.wmkeyboard.ime.GLIDE_PING_DROP_SEGMENT
+import com.wasimaster.wmkeyboard.ime.GLIDE_PING_DROP_WORD
 import com.wasimaster.wmkeyboard.ime.CaretDragSource
 import com.wasimaster.wmkeyboard.ime.top
 import com.wasimaster.wmkeyboard.ime.carriedGlideSpellings
 import com.wasimaster.wmkeyboard.ime.glideAnchor
-import com.wasimaster.wmkeyboard.ime.HINT_FLICK_MIN_TRAVEL_HEIGHTS
+import com.wasimaster.wmkeyboard.ime.FlickLimits
+import com.wasimaster.wmkeyboard.ime.flickMinTravelPx
+import com.wasimaster.wmkeyboard.ime.HALF_KEY_FLICK_DISTANCE_DP
 import com.wasimaster.wmkeyboard.ime.hintFlick
 import com.wasimaster.wmkeyboard.ime.inAnotherLetterCore
 import com.wasimaster.wmkeyboard.ime.NoLetter
 import com.wasimaster.wmkeyboard.core.clipboard.clipPreviewText
+import com.wasimaster.wmkeyboard.core.clipboard.shownName
 import com.wasimaster.wmkeyboard.ime.KeyFlickDirection
 import com.wasimaster.wmkeyboard.ime.keyFlick
 import com.wasimaster.wmkeyboard.ime.globeDragAction
@@ -393,12 +420,12 @@ import com.wasimaster.wmkeyboard.ime.OCTOPUS_SLOP_CLEARANCE
 import com.wasimaster.wmkeyboard.ime.OCTOPUS_START_REACH_WIDTHS
 import com.wasimaster.wmkeyboard.ime.OctopusSource
 import com.wasimaster.wmkeyboard.ime.octopusFlick
+import com.wasimaster.wmkeyboard.ime.octopusHere
 import com.wasimaster.wmkeyboard.ime.octopusFlickShape
 import com.wasimaster.wmkeyboard.ime.Modifiers
 import com.wasimaster.wmkeyboard.core.accessibility.KeyboardPassthrough
 import com.wasimaster.wmkeyboard.core.settings.ScreenReaderMode
 import com.wasimaster.wmkeyboard.core.settings.ShiftGlideMode
-import kotlinx.coroutines.delay
 import com.wasimaster.wmkeyboard.core.icons.IconSlots
 import com.wasimaster.wmkeyboard.core.clipboard.ClipEntities
 import com.wasimaster.wmkeyboard.core.clipboard.ClipEntity
@@ -415,6 +442,7 @@ import com.wasimaster.wmkeyboard.core.emoji.EmojiNames
 import com.wasimaster.wmkeyboard.core.emoji.EmojiVariantIndex
 import com.wasimaster.wmkeyboard.core.emoji.KaomojiLibrary
 import com.wasimaster.wmkeyboard.core.text.EmojiGraphemes
+import com.wasimaster.wmkeyboard.core.text.Graphemes
 import com.wasimaster.wmkeyboard.core.gesture.GesturePoint
 import com.wasimaster.wmkeyboard.core.gesture.GlideCase
 import com.wasimaster.wmkeyboard.core.gesture.GlideShiftDetour
@@ -425,6 +453,8 @@ import com.wasimaster.wmkeyboard.core.theme.KEY_OVERRIDE_LABEL_SCALE_RANGE
 import com.wasimaster.wmkeyboard.core.theme.DEFAULT_KEY_GLOW_DP
 import com.wasimaster.wmkeyboard.core.theme.GradientSpec
 import com.wasimaster.wmkeyboard.core.theme.KEY_GLOW_RANGE
+import com.wasimaster.wmkeyboard.core.theme.KEY_GLOW_SPILL_RANGE
+import com.wasimaster.wmkeyboard.core.theme.KEY_PRESSED_GLOW_STRENGTH_RANGE
 import com.wasimaster.wmkeyboard.core.theme.KEY_OVERRIDE_RADIUS_RANGE
 import com.wasimaster.wmkeyboard.core.theme.KeyOverride
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
@@ -434,6 +464,7 @@ import com.wasimaster.wmkeyboard.ime.AppColors
 import com.wasimaster.wmkeyboard.core.theme.keyShapeFor
 import com.wasimaster.wmkeyboard.core.theme.brush
 import com.wasimaster.wmkeyboard.core.theme.keyShapeKindOrNull
+import com.wasimaster.wmkeyboard.core.ui.DisabledReason
 import com.wasimaster.wmkeyboard.core.ui.FitWordsText
 import com.wasimaster.wmkeyboard.core.ui.LocalTextFitting
 import com.wasimaster.wmkeyboard.core.ui.TextFitting
@@ -453,6 +484,7 @@ import com.wasimaster.wmkeyboard.core.script.TextDirection
 import com.wasimaster.wmkeyboard.core.script.ASCII_DIGITS
 import com.wasimaster.wmkeyboard.core.script.NumeralCommitScope
 import com.wasimaster.wmkeyboard.core.script.VERBATIM_DIGITS
+import com.wasimaster.wmkeyboard.core.script.digitGlyph
 import com.wasimaster.wmkeyboard.core.script.mapDigits
 import com.wasimaster.wmkeyboard.core.script.resolveNumeralDigits
 import com.wasimaster.wmkeyboard.core.settings.BackspaceSwipeUnit
@@ -501,51 +533,71 @@ import com.wasimaster.wmkeyboard.core.settings.withProfile
 import com.wasimaster.wmkeyboard.core.settings.OneHandedMode
 import com.wasimaster.wmkeyboard.core.settings.AlternateGroup
 import com.wasimaster.wmkeyboard.core.settings.DefaultAlternatesOrder
+import com.wasimaster.wmkeyboard.core.settings.byPickCount
 import com.wasimaster.wmkeyboard.core.settings.oneHandedModeFor
 import com.wasimaster.wmkeyboard.core.settings.pinnedBoardId
 import com.wasimaster.wmkeyboard.core.settings.floatingFor
+import com.wasimaster.wmkeyboard.core.settings.FloatingDockPress
+import com.wasimaster.wmkeyboard.core.settings.SplitHalfWidthRange
+import com.wasimaster.wmkeyboard.core.settings.SplitHalvesSettings
+import com.wasimaster.wmkeyboard.core.settings.FloatingHalvesPlace
 import com.wasimaster.wmkeyboard.core.settings.FloatingHandlePosition
 import com.wasimaster.wmkeyboard.core.settings.BoardCorner
 import com.wasimaster.wmkeyboard.core.settings.BoardCornerRadiusRange
 import com.wasimaster.wmkeyboard.core.settings.LayoutBehaviorSettings
 import com.wasimaster.wmkeyboard.core.settings.TopRowHolds
+import com.wasimaster.wmkeyboard.core.settings.DigitShuffle
 import com.wasimaster.wmkeyboard.core.settings.OneHandedSide
 import com.wasimaster.wmkeyboard.core.settings.LetterSwipeAction
 import com.wasimaster.wmkeyboard.core.settings.KeyLabelCase
 import com.wasimaster.wmkeyboard.core.settings.KeyPreviewRadiusRange
 import com.wasimaster.wmkeyboard.core.settings.KeyPreviewWidthScaleRange
-import com.wasimaster.wmkeyboard.core.settings.PopTextMode
 import com.wasimaster.wmkeyboard.core.settings.SpaceSwipeAction
 import com.wasimaster.wmkeyboard.core.settings.SpaceSwipeUp
 import com.wasimaster.wmkeyboard.core.settings.pressedAction
 import com.wasimaster.wmkeyboard.core.settings.spaceSwipeBinding
 import com.wasimaster.wmkeyboard.core.layout.SpaceSwipeSlot
 import com.wasimaster.wmkeyboard.core.settings.switchLayoutIds
+import com.wasimaster.wmkeyboard.core.settings.languageStopIds
 import com.wasimaster.wmkeyboard.core.settings.SpacebarDisplay
 import com.wasimaster.wmkeyboard.core.settings.SwitcherExtraStop
 import com.wasimaster.wmkeyboard.core.settings.TransliterationHintMode
+import com.wasimaster.wmkeyboard.core.settings.StripButtons
 import com.wasimaster.wmkeyboard.core.settings.SuggestionHotkeyMode
 import com.wasimaster.wmkeyboard.core.settings.FunctionKeyToolbarMode
 import com.wasimaster.wmkeyboard.core.settings.SuggestionOverflow
+import com.wasimaster.wmkeyboard.core.settings.ToolbarBehavior
 import com.wasimaster.wmkeyboard.core.settings.ToolbarPlacement
 import com.wasimaster.wmkeyboard.core.settings.ToolbarColumn
 import com.wasimaster.wmkeyboard.core.settings.ToolHoldAction
 import com.wasimaster.wmkeyboard.core.settings.holdActionOf
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
+import com.wasimaster.wmkeyboard.core.settings.AiProvider
+import com.wasimaster.wmkeyboard.core.tools.AiActionSpec
+import com.wasimaster.wmkeyboard.core.tools.AiClient
+import com.wasimaster.wmkeyboard.core.tools.BuiltInAiActions
+import com.wasimaster.wmkeyboard.core.tools.visibleAiActions
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Quickreply
 import com.wasimaster.wmkeyboard.core.settings.ToolKey
 import com.wasimaster.wmkeyboard.core.settings.builtinTools
 import com.wasimaster.wmkeyboard.core.settings.contains
 import com.wasimaster.wmkeyboard.core.settings.isSupported
 import com.wasimaster.wmkeyboard.core.settings.key
 import com.wasimaster.wmkeyboard.core.settings.shownWith
+import com.wasimaster.wmkeyboard.core.settings.customButtonById
+import com.wasimaster.wmkeyboard.core.settings.customButtonId
 import com.wasimaster.wmkeyboard.core.settings.ClipRecentChipsMax
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.History
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.VerticalAlignTop
+import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Inventory2
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Sell
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Reorder
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Checklist
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.FilterList
 import com.wasimaster.wmkeyboard.core.settings.isOwnRow
+import com.wasimaster.wmkeyboard.core.settings.backToKeysHoldMs
 import com.wasimaster.wmkeyboard.core.settings.stripToolboxSwipes
+import com.wasimaster.wmkeyboard.core.settings.toolbarShowsToolbox
 import com.wasimaster.wmkeyboard.core.settings.stripHidden
 import com.wasimaster.wmkeyboard.core.settings.autoBottomPaddingDp
 import com.wasimaster.wmkeyboard.core.settings.VoiceBarSettings
@@ -554,7 +606,10 @@ import com.wasimaster.wmkeyboard.core.settings.ToolboxPageSizeRange
 import com.wasimaster.wmkeyboard.core.settings.ToolboxSettings
 import com.wasimaster.wmkeyboard.core.settings.ToolboxSort
 import com.wasimaster.wmkeyboard.core.settings.ToolboxFolder
+import com.wasimaster.wmkeyboard.core.settings.TwoThumbWordEnd
 import com.wasimaster.wmkeyboard.core.settings.folderById
+import com.wasimaster.wmkeyboard.core.settings.folderToolKey
+import com.wasimaster.wmkeyboard.core.settings.isFolderToolId
 import com.wasimaster.wmkeyboard.core.settings.folderOf
 import com.wasimaster.wmkeyboard.core.settings.isSupportedTool
 import com.wasimaster.wmkeyboard.core.settings.isUsableTool
@@ -573,6 +628,7 @@ import com.wasimaster.wmkeyboard.core.tools.buildHintPlan
 import com.wasimaster.wmkeyboard.core.tools.resolveSymbolSets
 import com.wasimaster.wmkeyboard.core.tools.resolvedToolLetters
 import com.wasimaster.wmkeyboard.core.tools.suggestionSlotOrder
+import com.wasimaster.wmkeyboard.core.tools.centredSuggestionSlot
 import com.wasimaster.wmkeyboard.core.tools.GifItem
 import com.wasimaster.wmkeyboard.core.tools.GifSource
 import com.wasimaster.wmkeyboard.core.tools.symbolChipLabel
@@ -598,6 +654,7 @@ import com.wasimaster.wmkeyboard.ime.MoakeyDrag
 import com.wasimaster.wmkeyboard.ime.flickReturned
 import com.wasimaster.wmkeyboard.ime.readingInKeyboard
 import com.wasimaster.wmkeyboard.ime.resolveFlickDirection
+import com.wasimaster.wmkeyboard.ime.DeleteLines
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -613,6 +670,7 @@ import com.wasimaster.wmkeyboard.ime.StripOfferAction
 import com.wasimaster.wmkeyboard.ime.ZawgyiOffer
 import com.wasimaster.wmkeyboard.ime.WordMenuAction
 import com.wasimaster.wmkeyboard.ime.WordMenuFacts
+import com.wasimaster.wmkeyboard.ime.WikiActions
 import com.wasimaster.wmkeyboard.core.settings.WordMenuItem
 import com.wasimaster.wmkeyboard.ime.PluginPanelUi
 import com.wasimaster.wmkeyboard.ime.ModifierState
@@ -631,6 +689,7 @@ import com.wasimaster.wmkeyboard.ime.PwSettingAction
 import com.wasimaster.wmkeyboard.ime.TextRepeatAction
 import com.wasimaster.wmkeyboard.ime.TypingTestAction
 import com.wasimaster.wmkeyboard.ime.speedtest.SpeedTestAction
+import com.wasimaster.wmkeyboard.ime.UndoChips
 import com.wasimaster.wmkeyboard.ime.VoiceBarAction
 import com.wasimaster.wmkeyboard.ime.VoiceStatus
 import com.wasimaster.wmkeyboard.ime.fieldVoiceSpeaks
@@ -641,7 +700,14 @@ import com.wasimaster.wmkeyboard.ime.SizingAction
 import com.wasimaster.wmkeyboard.ime.SoundHapticAction
 import com.wasimaster.wmkeyboard.core.settings.TextEditAction
 import com.wasimaster.wmkeyboard.ime.ShiftState
+import com.wasimaster.wmkeyboard.ime.StickerOffer
 import com.wasimaster.wmkeyboard.ime.cycleCaseForShift
+import com.wasimaster.wmkeyboard.ime.boxStripForce
+import com.wasimaster.wmkeyboard.ime.clipWriteInOwnRow
+import com.wasimaster.wmkeyboard.ime.fieldStripForce
+import com.wasimaster.wmkeyboard.ime.partShown
+import com.wasimaster.wmkeyboard.ime.stripForceHere
+import com.wasimaster.wmkeyboard.ime.withParts
 import com.wasimaster.wmkeyboard.ime.displayCaseForShift
 import com.wasimaster.wmkeyboard.ime.shiftCyclesCase
 import com.wasimaster.wmkeyboard.ime.shiftForGlide
@@ -661,12 +727,18 @@ import com.wasimaster.wmkeyboard.core.layout.hasHoldAction
 import com.wasimaster.wmkeyboard.core.layout.holdActionKey
 import com.wasimaster.wmkeyboard.core.layout.hasFlicks
 import com.wasimaster.wmkeyboard.core.layout.SymbolChord
+import com.wasimaster.wmkeyboard.core.layout.rowPageCount
 import com.wasimaster.wmkeyboard.core.layout.withSwipeArms
 import com.wasimaster.wmkeyboard.core.layout.withHoldActions
 import com.wasimaster.wmkeyboard.core.layout.owns
 import com.wasimaster.wmkeyboard.core.layout.isSwipeOnly
+import com.wasimaster.wmkeyboard.core.layout.pressedKey
 import com.wasimaster.wmkeyboard.core.layout.takesFlickActions
 import com.wasimaster.wmkeyboard.core.layout.arrangedBy
+import com.wasimaster.wmkeyboard.core.layout.withBottomRowOf
+import com.wasimaster.wmkeyboard.core.layout.AddressField
+import com.wasimaster.wmkeyboard.core.layout.defaultAddressHold
+import com.wasimaster.wmkeyboard.core.layout.withAddressHold
 import com.wasimaster.wmkeyboard.core.layout.asEmojiKey
 import com.wasimaster.wmkeyboard.core.layout.asGlobeReplacement
 import com.wasimaster.wmkeyboard.core.layout.holdingCurrency
@@ -683,6 +755,7 @@ import com.wasimaster.wmkeyboard.core.layout.ClipboardKeyAction
 import com.wasimaster.wmkeyboard.core.layout.AlternateEntry
 import com.wasimaster.wmkeyboard.core.layout.alternateEntries
 import com.wasimaster.wmkeyboard.core.layout.flickKey
+import com.wasimaster.wmkeyboard.core.layout.flickReturnKey
 import com.wasimaster.wmkeyboard.core.layout.withDeleteLineArms
 import com.wasimaster.wmkeyboard.core.layout.asKanaVariantKey
 import com.wasimaster.wmkeyboard.core.layout.withModeNames
@@ -710,6 +783,20 @@ import com.wasimaster.wmkeyboard.core.layout.drawnFlickScale
 import com.wasimaster.wmkeyboard.core.layout.drawnLabelScale
 import com.wasimaster.wmkeyboard.core.layout.fallbackLabel
 import com.wasimaster.wmkeyboard.core.layout.shiftLabelReplacesIcon
+import com.wasimaster.wmkeyboard.core.layout.CornerHintSource
+import com.wasimaster.wmkeyboard.core.layout.ShiftHintMode
+import com.wasimaster.wmkeyboard.core.layout.drawsCorner
+import com.wasimaster.wmkeyboard.core.layout.holdTexts
+import com.wasimaster.wmkeyboard.core.layout.underShift
+import com.wasimaster.wmkeyboard.core.layout.shiftCorner
+import com.wasimaster.wmkeyboard.core.layout.withHoldOf
+import com.wasimaster.wmkeyboard.core.layout.cornerText
+import com.wasimaster.wmkeyboard.core.layout.shiftDrawn
+import com.wasimaster.wmkeyboard.core.layout.shiftTyped
+import com.wasimaster.wmkeyboard.core.layout.labelOf
+import com.wasimaster.wmkeyboard.core.layout.blankCharacterName
+import com.wasimaster.wmkeyboard.core.layout.invisibleCharacterName
+import com.wasimaster.wmkeyboard.core.layout.withTextLabel
 import com.wasimaster.wmkeyboard.core.layout.holdRepeats
 import com.wasimaster.wmkeyboard.core.layout.opensAlternatesPopup
 import com.wasimaster.wmkeyboard.core.layout.expandNumberRowForTablet
@@ -720,11 +807,12 @@ import com.wasimaster.wmkeyboard.core.layout.hexBoard
 import com.wasimaster.wmkeyboard.core.layout.KeySlot
 import com.wasimaster.wmkeyboard.core.layout.roleIn
 import com.wasimaster.wmkeyboard.core.layout.rowScaledKeyHeight
+import com.wasimaster.wmkeyboard.core.layout.rowWeightFor
 import com.wasimaster.wmkeyboard.core.layout.sidePadFor
 import com.wasimaster.wmkeyboard.core.layout.spanBands
 import com.wasimaster.wmkeyboard.core.layout.spanSlots
+import com.wasimaster.wmkeyboard.core.layout.stretchSpanRows
 import com.wasimaster.wmkeyboard.core.layout.LayoutLayer
-import com.wasimaster.wmkeyboard.core.layout.leadsWithDigitRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -745,6 +833,14 @@ import kotlin.random.Random
 import java.io.File
 import com.wasimaster.wmkeyboard.core.ui.ScrollRail
 import com.wasimaster.wmkeyboard.core.ui.rememberScrollRailState
+import com.wasimaster.wmkeyboard.ime.ui.kit.KitIconButton
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelField
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelFieldButton
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderGap
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderRow
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelMetrics
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelFieldHeight
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelHeaderField
 
 /**
  * Fired at pointer-down on any key so feedback (haptics) lands on press,
@@ -836,6 +932,35 @@ internal val LocalSendAction = staticCompositionLocalOf<(com.wasimaster.wmkeyboa
 internal val LocalAiSuggest = staticCompositionLocalOf { AiSuggestCallbacks() }
 
 /**
+ * What holding an emoji on the emoji row reaches (#1420): the panel's own
+ * long-press popup, its animated version included. A local, not parameters,
+ * because the row is drawn in two places ([KeyboardBody]'s bar and the
+ * strip's button mode in [TopBar]) on a call chain that is against the
+ * method ceiling.
+ */
+internal class EmojiBarHold(
+    val onLongPress: (String) -> Unit = {},
+    val onLongPressEnd: () -> Unit = {},
+    val onAnimatedSend: (String) -> Unit = {},
+    val onStickerSend: (String) -> Unit = {},
+    val onFavourite: (String) -> Unit = {},
+)
+
+internal val LocalEmojiBarHold = staticCompositionLocalOf { EmojiBarHold() }
+
+/** [EmojiBarHold] built once for the service's bound callbacks, which compare equal pass to pass. */
+@Composable
+private fun rememberEmojiBarHold(
+    onLongPress: (String) -> Unit,
+    onLongPressEnd: () -> Unit,
+    onAnimatedSend: (String) -> Unit,
+    onStickerSend: (String) -> Unit,
+    onFavourite: (String) -> Unit,
+): EmojiBarHold = remember(onLongPress, onLongPressEnd, onAnimatedSend, onStickerSend, onFavourite) {
+    EmojiBarHold(onLongPress, onLongPressEnd, onAnimatedSend, onStickerSend, onFavourite)
+}
+
+/**
  * Whether an alternates popup has a finger steering it right now.
  *
  * One flag for the whole board, because it answers a question only the grid-wide
@@ -862,6 +987,34 @@ internal class AlternatesGate {
 internal val LocalAlternatesGate = staticCompositionLocalOf { AlternatesGate() }
 
 /**
+ * Where each word chip of the strip is on screen, in root coordinates, so a
+ * glide lifted on one takes that word (#1386). Past the gap of a split strip
+ * ([boundsPastGap]): the glide started on the keys, so its touches are where
+ * the finger is. Written by the chips as they
+ * are placed, read once per stroke at the lift; nothing draws from it, so a
+ * plain map rather than state. One per process, from the local's default.
+ */
+internal class GlideStripTargets {
+    private val chips = HashMap<String, Rect>()
+
+    fun put(word: String, bounds: Rect) {
+        chips[word] = bounds
+    }
+
+    fun remove(word: String) {
+        chips.remove(word)
+    }
+
+    /** The word whose chip [at] is on, or null. */
+    fun wordAt(at: Offset): String? = chips.entries.firstOrNull { it.value.contains(at) }?.key
+}
+
+internal val LocalGlideStripTargets = staticCompositionLocalOf { GlideStripTargets() }
+
+/** How far into the delete key, as a share of its width, a glide has to get before it drops a word (#1386). */
+private const val GLIDE_DELETE_INSET = 0.3f
+
+/**
  * Which fingers are resting rather than long-pressing, under two-thumb typing
  * (#737). In two-thumb typing a thumb often waits on a key while the other one
  * types, and each key's own long-press timer cannot see the other thumb: the
@@ -879,8 +1032,15 @@ internal val LocalAlternatesGate = staticCompositionLocalOf { AlternatesGate() }
  * Empty whenever two-thumb typing is off, so no key's long press changes then.
  * Plain sets rather than state: written and read from pointer handlers and
  * their jobs, all on the main thread, and nothing draws from them.
+ *
+ * Also holds [firstLetter], the one-finger loop's own claim on a press and
+ * hold, which is off unless its setting is on.
  */
 internal class RestGate {
+
+    /** A hold on the key a stroke starts on, when it offers that key's letters (#1519). */
+    val firstLetter = FirstLetterHold()
+
     private val down = HashSet<PointerId>()
     private val restable = HashSet<PointerId>()
     private val quiet = HashSet<PointerId>()
@@ -889,9 +1049,11 @@ internal class RestGate {
     /**
      * Whether the long press due for [id] is a resting thumb's, which does
      * nothing. Never on a key the loop leaves its whole stroke to (shift,
-     * space, delete, the chords): their holds are spoken for.
+     * space, delete, the chords): their holds are spoken for. Nor does one
+     * that [firstLetter] has taken.
      */
-    fun quiets(id: PointerId): Boolean = id in restable && (id in quiet || down.size > 1)
+    fun quiets(id: PointerId): Boolean =
+        firstLetter.takes(id.value) || id in restable && (id in quiet || down.size > 1)
 
     /** The key's long press fired for [id]: a real one, which later input leaves alone. */
     fun longPressed(id: PointerId) {
@@ -934,6 +1096,23 @@ internal val LocalRestGate = staticCompositionLocalOf { RestGate() }
  * due inside it was already held back by [RestGate].
  */
 internal const val RESTING_HOLD_MS = 400L
+
+/**
+ * A held delete-line arm takes its next line once per this many word steps
+ * ([com.wasimaster.wmkeyboard.core.settings.KeyRepeatSettings.wordDeleteMs]),
+ * so a user who sped up the word hold speeds the lines too (#1399).
+ */
+private const val DELETE_LINE_PACE_WORDS = 4
+
+/** The fastest a held delete-line arm takes lines, whatever the word pace (#1399). */
+private const val DELETE_LINE_PACE_MIN_MS = 400
+
+/**
+ * How much further out along a delete-line arm the finger goes for each line
+ * past the first while the lines are shown (#1684); never less than the flick
+ * distance. About half a key row, so a swipe down still has room for a few.
+ */
+private const val DELETE_LINE_STEP_DP = 32
 
 /**
  * Whether a finger lifting under two-thumb typing was resting (#737): it never
@@ -1180,13 +1359,15 @@ internal fun enterActionIcon(action: EnterAction): ImageVector = IconDefaults.fo
  * instead of one replacing the other: the face draws what Enter does now, the
  * corner keeps the other one in view.
  *
+ * Drawn only while Press and hold hints are on (#1430), like every corner.
+ *
  * Null wherever there is no second thing to draw — the setting is off, the
  * field declared no action of its own, or the action is [EnterAction.CUSTOM]
  * and the shift has the key (an app's own wording is text, and the corner lane
  * is a glyph lane; unshifted the pair still works, since the face is the
  * wording and the corner the break).
  */
-private fun enterHintSlot(state: KeyboardUiState): String? {
+internal fun enterHintSlot(state: KeyboardUiState): String? {
     if (!state.settings.layoutBehavior.shiftEnterNewline && !state.settings.layoutBehavior.enterAlwaysNewline) return null
     val field = state.enterAction
     if (field == EnterAction.DEFAULT) return null
@@ -1219,7 +1400,9 @@ private fun Key.withEnterHoldFor(state: KeyboardUiState): Key {
     val field = state.enterAction
     if (field == EnterAction.DEFAULT || state.effectiveEnterAction != EnterAction.DEFAULT) return this
     val index = actionAlternates.indexOfFirst { it.action == KeyAction.Newline }
-    if (index < 0) return this
+    // With the hold's line break turned off (#1430) there is nothing to swap,
+    // but the corner still promises the field's action, so the hold gains it.
+    if (index < 0 && state.settings.layoutBehavior.enterHoldNewline) return this
     val fieldAction = KeyAlternate(
         action = KeyAction.EditorAction,
         // An app's own wording is text, and it is the whole of what the key
@@ -1229,8 +1412,36 @@ private fun Key.withEnterHoldFor(state: KeyboardUiState): Key {
         // has no field to read one from (see [AlternateAction]).
         icon = IconDefaults.enterActionSlot(field),
     )
+    if (index < 0) return copy(actionAlternates = actionAlternates + fieldAction)
     return copy(actionAlternates = actionAlternates.toMutableList().apply { this[index] = fieldAction })
 }
+
+/**
+ * This comma key as an address field of kind [field] has it, before what the
+ * field adds to its popup (see [com.wasimaster.wmkeyboard.core.layout.withAddressHold]).
+ *
+ * Everything the slot decides about itself (width, span, label scale)
+ * survives; everything about the character it used to type is replaced, icons
+ * and flicks included. A fresh Key here reset the width, and the bottom row
+ * jumped on the way into a URL field (issue #25). The actions the user put on
+ * its hold (Clipboard, Emoji, Switch layout) are not about the character and
+ * stay; a web address field, whose key still types a comma, keeps the user's
+ * own hold characters after the address ones too.
+ */
+private fun Key.asAddressComma(field: AddressField): Key = copy(
+    label = if (field == AddressField.EMAIL) "@" else ",",
+    output = null,
+    shiftLabel = null,
+    shiftText = null,
+    longPress = if (field == AddressField.EMAIL) emptyList() else longPress.filterNot { it == "," },
+    icon = null,
+    iconHint = null,
+    hint = null,
+    flick = emptyMap(),
+    flickShift = emptyMap(),
+    flickActions = emptyMap(),
+    flickReturn = emptyMap(),
+)
 
 /**
  * What a screen reader says for one key, before it is worded.
@@ -1250,7 +1461,7 @@ internal data class SpokenLabel(
 ) {
     fun resolve(resources: Resources): String = when {
         textRes == 0 -> text
-        argRes != 0 -> resources.getString(textRes, resources.getString(argRes))
+        argRes != 0 -> resources.safeString(textRes, resources.getString(argRes))
         else -> resources.getString(textRes)
     }
 }
@@ -1303,6 +1514,7 @@ private fun spokenLabel(key: Key, state: KeyboardUiState): SpokenLabel = when (k
             R.string.ime_key_caps_lock
         },
     )
+    KeyAction.ShiftOff -> SpokenLabel(R.string.ime_key_shift_off)
     KeyAction.LanguageSwitch -> SpokenLabel(R.string.ime_key_language_switch)
     KeyAction.InputMethodPicker, is KeyAction.SwitchInputMethod -> SpokenLabel(R.string.ime_key_input_method_picker)
     KeyAction.Emoji -> SpokenLabel(R.string.ime_key_emoji)
@@ -1338,7 +1550,15 @@ private fun spokenLabel(key: Key, state: KeyboardUiState): SpokenLabel = when (k
     // A tool key draws the tool's icon and usually carries no label at all, so
     // its name is the tool's own — the same words the toolbar speaks.
     is KeyAction.Tool -> if (key.label.isBlank()) {
-        SpokenLabel(toolLabelRes((key.action as KeyAction.Tool).tool))
+        val tool = key.action as KeyAction.Tool
+        // The user's own button by the name they gave it, else as what it is (#1840).
+        if (tool.custom == null) {
+            SpokenLabel(toolLabelRes(tool.tool))
+        } else {
+            tool.custom?.let(CustomButtonFaces::byId)?.label?.takeIf { it.isNotBlank() }
+                ?.let { SpokenLabel(text = it) }
+                ?: SpokenLabel(R.string.ime_custom_button_label)
+        }
     } else {
         SpokenLabel(text = key.label)
     }
@@ -1580,10 +1800,7 @@ fun KeyboardScreen(
     onImageResultLink: (ImageResult) -> Unit = {},
     translateCallbacks: TranslateCallbacks = TranslateCallbacks(),
     grammarCallbacks: GrammarCallbacks = GrammarCallbacks(),
-    onWikiOpen: (String) -> Unit = {},
-    onWikiBack: () -> Unit = {},
-    onWikiLoadLinks: () -> Unit = {},
-    onWikiLoadFull: () -> Unit = {},
+    wikiActions: WikiActions = WikiActions(),
     onSymbolInsert: (String) -> Unit = {},
     /** The symbol row's set picker and its held-entry menu (#323), bundled. */
     symbolRow: SymbolRowCallbacks = SymbolRowCallbacks(),
@@ -1676,18 +1893,7 @@ fun KeyboardScreen(
             LocalPhoneticIndic provides phoneticIsIndic(bodyState.composer.phoneticLanguage),
             // Where the caret sits in the keyboard's own focused field, for the
             // nine panels that draw one (#161).
-            LocalCaptureCaret provides CaptureCaretHandle(
-                bodyState.captureCaretIndex(),
-                capture.onCaretTap,
-                anchor = bodyState.captureAnchorIndex(),
-                onSelect = capture.onSelect,
-                onSelectionAction = capture.onSelectionAction,
-                // The focus switch (#665), on every field that can let go of the keys.
-                toApp = bodyState.captureHandedToApp,
-                onFocusSwitch = capture.onFocusSwitch.takeIf {
-                    bodyState.panelFieldTarget()?.handsKeysToApp == true
-                },
-            ),
+            LocalCaptureCaret provides captureCaretHandle(bodyState, capture),
             LocalSelectionTools provides selectionTools(bodyState, capture.onAiChat),
             LocalOctopusWords provides rememberLiveOctopus(bodyState),
             LocalLanguageAnchor provides rememberUpdatedState(bodyState.languageAnchorId),
@@ -1696,7 +1902,6 @@ fun KeyboardScreen(
             // cleared yet never outlives the reading it was for.
             LocalConversionReadings provides rememberConversionReadings(bodyState),
             LocalTransliterationPreview provides rememberTransliterationPreview(bodyState),
-            LocalMirrorBrackets provides (bodyState.script.direction == TextDirection.RTL),
             // Whether a D-pad ring can land on the toolbar and the strip. The
             // keys read the same setting through the grid itself; these two
             // surfaces are too far from it to be handed a parameter.
@@ -1813,10 +2018,7 @@ fun KeyboardScreen(
                 onImageResultLink = onImageResultLink,
                 translateCallbacks = translateCallbacks,
                 grammarCallbacks = grammarCallbacks,
-                onWikiOpen = onWikiOpen,
-                onWikiBack = onWikiBack,
-                onWikiLoadLinks = onWikiLoadLinks,
-                onWikiLoadFull = onWikiLoadFull,
+                wikiActions = wikiActions,
                 onSymbolInsert = onSymbolInsert,
                 symbolRow = symbolRow,
                 onFancyStyleSelect = onFancyStyleSelect,
@@ -1906,6 +2108,9 @@ fun KeyboardScreen(
         LocalSelectionHold provides toolHold.onSelectionHold,
         LocalSendAction provides toolHold.send.onAction,
         LocalAiSuggest provides toolHold.aiSuggest,
+        LocalEmojiBarHold provides rememberEmojiBarHold(
+            onEmojiLongPress, onEmojiLongPressEnd, onAnimatedEmojiSend, onEmojiStickerSend, onEmojiFavourite,
+        ),
         LocalCanDelete provides canDelete,
         LocalCanDeleteField provides canDeleteField,
         LocalCanForwardDelete provides canForwardDelete,
@@ -1970,19 +2175,27 @@ internal val LocalLiveUiState = staticCompositionLocalOf<State<KeyboardUiState>?
  * This state with the fields that change on almost every keystroke cleared:
  * the strip's words and emoji, the composing preview, the next-letter bias and
  * the word a space would commit, the typed word the strip leads with, the
- * strip's between-words lists (openers, punctuation, Avro's candidate bar)
- * and the octopus words over the keys. Each of these differs between frames
- * while typing, and every one of those frames recomposed the whole keyboard:
- * the typed word, missing from the first set, alone recomposed it on every
- * letter. Readers of them go through [withLiveTyping] (or, for the octopus
- * words, [rememberLiveOctopus]). The same instance when there is nothing to
- * clear.
+ * strip's between-words lists (openers, punctuation, Avro's candidate bar),
+ * the octopus words over the keys, the stickers the text asked for and the
+ * parts a hyphenated word is shown by (#413). So are the ones that turn over
+ * as a word starts or ends: whether one is being typed at all, the caret at
+ * the start of the field, the smart chip, and the chips about the last word
+ * (join, revision, near miss, undo). Each of these differs between
+ * frames while typing, and every one of those frames recomposed the whole
+ * keyboard: the typed word, missing from the first set, alone recomposed it
+ * on every letter, the stickers did it each time their row came and went
+ * (#1626), and the flag for a word being typed did it on every space and on
+ * every first letter after one. Readers of them go through
+ * [withLiveTyping] (or, for the octopus words, [rememberLiveOctopus], and for
+ * the sticker row, [rememberLiveStickerOffer]). The same instance when there
+ * is nothing to clear.
  */
 internal fun KeyboardUiState.withoutTypingFields(): KeyboardUiState =
     if (pinyinGlidePreview==null && stripReadingCaret < 0 && suggestions.isEmpty() && emojiSuggestions.isEmpty() && composingPreview.isEmpty() &&
         nextLetterBias.isEmpty() && autocorrectWord == null && newWords.isEmpty() &&
         stripTyped == null && sentenceOpeners.isEmpty() && punctuationSuggestions.isEmpty() &&
-        phoneticCandidates.isEmpty() && octopus.isEmpty() && octopusGlide.isEmpty()
+        phoneticCandidates.isEmpty() && octopus.isEmpty() && octopusGlide.isEmpty() &&
+        stickerOffer == null && stripOffers.parts == null && !hasWordEdgeFields()
     ) {
         this
     } else {
@@ -2001,8 +2214,38 @@ internal fun KeyboardUiState.withoutTypingFields(): KeyboardUiState =
             phoneticCandidates = emptyList(),
             octopus = emptyMap(),
             octopusGlide = emptyMap(),
+            stickerOffer = null,
+            stripOffers = stripOffers.withParts(null),
+            wordComposing = wordComposing && voice.strip,
+            caretAtFieldStart = false,
+            smart = null,
+            joinSuggestion = null,
+            revisionSuggestion = null,
+            correctionOffer = null,
+            undoChips = undoChips.withCorrection(null),
         )
     }
+
+/**
+ * Whether any field that turns over at the edge of a word is set. Only the
+ * strip reads them, but for [KeyboardUiState.wordComposing] while the compact
+ * dictation bar is up: the body then picks between the bar and the strip by it
+ * ([voiceStripShown]), so there it stays.
+ */
+private fun KeyboardUiState.hasWordEdgeFields(): Boolean =
+    (wordComposing && !voice.strip) || caretAtFieldStart || smart != null || joinSuggestion != null ||
+        revisionSuggestion != null || correctionOffer != null || correctionUndo != null
+
+/** Whether [other] has the same word-edge fields ([hasWordEdgeFields]). */
+private fun KeyboardUiState.sameWordEdge(other: KeyboardUiState): Boolean =
+    wordComposing == other.wordComposing && caretAtFieldStart == other.caretAtFieldStart &&
+        smart == other.smart && joinSuggestion == other.joinSuggestion &&
+        revisionSuggestion == other.revisionSuggestion && correctionOffer == other.correctionOffer &&
+        correctionUndo == other.correctionUndo
+
+/** These chips with the correction's undo as [word]; the same instance when it already is. */
+private fun UndoChips.withCorrection(word: String?): UndoChips =
+    if (correctionUndo == word) this else copy(correctionUndo = word)
 
 /** [this] with [live]'s per-keystroke fields put back; see [withoutTypingFields]. */
 private fun KeyboardUiState.withTypingFrom(live: KeyboardUiState): KeyboardUiState =
@@ -2020,6 +2263,15 @@ private fun KeyboardUiState.withTypingFrom(live: KeyboardUiState): KeyboardUiSta
         phoneticCandidates = live.phoneticCandidates,
         octopus = live.octopus,
         octopusGlide = live.octopusGlide,
+        stickerOffer = live.stickerOffer,
+        stripOffers = stripOffers.withParts(live.stripOffers.parts),
+        wordComposing = live.wordComposing,
+        caretAtFieldStart = live.caretAtFieldStart,
+        smart = live.smart,
+        joinSuggestion = live.joinSuggestion,
+        revisionSuggestion = live.revisionSuggestion,
+        correctionOffer = live.correctionOffer,
+        undoChips = undoChips.withCorrection(live.correctionUndo),
     )
 
 /**
@@ -2038,7 +2290,9 @@ internal fun withLiveTyping(state: KeyboardUiState): KeyboardUiState {
         state, now.suggestions, now.emojiSuggestions, now.composingPreview, now.stripReadingCaret,
         now.nextLetterBias, now.autocorrectWord, now.newWords,
         now.stripTyped, now.sentenceOpeners, now.punctuationSuggestions, now.phoneticCandidates,
-        now.octopus, now.octopusGlide,
+        now.octopus, now.octopusGlide, now.stickerOffer, now.stripOffers.parts,
+        now.wordComposing, now.caretAtFieldStart, now.smart, now.joinSuggestion,
+        now.revisionSuggestion, now.correctionOffer, now.correctionUndo,
     ) {
         val same = state.suggestions === now.suggestions &&
             state.emojiSuggestions === now.emojiSuggestions &&
@@ -2052,7 +2306,10 @@ internal fun withLiveTyping(state: KeyboardUiState): KeyboardUiState {
             state.punctuationSuggestions === now.punctuationSuggestions &&
             state.phoneticCandidates === now.phoneticCandidates &&
             state.octopus === now.octopus &&
-            state.octopusGlide === now.octopusGlide
+            state.octopusGlide === now.octopusGlide &&
+            state.stickerOffer == now.stickerOffer &&
+            state.stripOffers.parts === now.stripOffers.parts &&
+            state.sameWordEdge(now)
         if (same) state else state.withTypingFrom(now)
     }
 }
@@ -2066,8 +2323,19 @@ internal fun withLiveTyping(state: KeyboardUiState): KeyboardUiState {
 @Composable
 private fun rememberLiveOctopus(state: KeyboardUiState): State<OctopusBoard> {
     val live = LocalLiveUiState.current
-    if (live == null || LocalKeyboardPreviewHost.current) return rememberUpdatedState(state.octopus)
-    return remember(live) { derivedStateOf { live.value.octopus } }
+    if (live == null || LocalKeyboardPreviewHost.current) return rememberUpdatedState(state.octopusHere)
+    return remember(live) { derivedStateOf { live.value.octopusHere } }
+}
+
+/**
+ * The stickers the text asked for, the same way: their row comes and goes as
+ * the text does, and only the row reads them.
+ */
+@Composable
+internal fun rememberLiveStickerOffer(state: KeyboardUiState): State<StickerOffer?> {
+    val live = LocalLiveUiState.current
+    if (live == null || LocalKeyboardPreviewHost.current) return rememberUpdatedState(state.stickerOffer)
+    return remember(live) { derivedStateOf { live.value.stickerOffer } }
 }
 
 /** [LocalConversionReadings]'s value, read from the live state; see [withLiveTyping]. */
@@ -2197,6 +2465,8 @@ private fun KeyboardScreenFrame(
     val settings = remember(baseSettings, variant, activeSpec, layoutSizing) {
         baseSettings.applyScreenDefaults(variant).applyThemeOverrides(activeSpec)
             .applyLayoutSizing(layoutSizing).resolvedFor(variant)
+            // Last, at the key height all of the above settled on (#1376).
+            .withNumberRowFollowingKeys()
     }
     // The layout's own font, which is deliberately NOT part of that chain. The
     // chain produces one KeyboardSettings for the whole board, and a layout's
@@ -2226,12 +2496,17 @@ private fun KeyboardScreenFrame(
     val state = remember(rawState, shown) { rawState.withSettings(shown) }
     val autoBottomPadding = autoBottomPaddingDp(gestureBarAtBottom())
     val resizeSession = if (!rawState.resize) null else {
-        remember(rawState.settings, variant, resizePreview, autoBottomPadding) {
+        remember(rawState.settings, variant, resizePreview, autoBottomPadding, activeSpec, rawState.layoutId) {
             val values = rawState.settings.sizingValuesFor(variant)
             val scale = values.keyboardScale ?: 1f
             val oneHandedMode = settings.oneHandedModeFor(variant.isLandscape)
             val oneHandedProfile = settings.oneHanded.forLandscape(variant.isLandscape)
             val oneHanded = oneHandedMode != OneHandedMode.OFF
+            // A custom theme's own layout holding sizes upright (#1690): the
+            // tool starts from them and Done writes them back into the theme.
+            val sizeTheme = activeSpec.resizeSizeTheme(variant, rawState.settings.customThemes)
+            // And a layout with sizes of its own, which beat the theme's.
+            val sizeLayout = rawState.settings.customLayouts.resizeSizeLayout(variant, rawState.layoutId)
             val entry = ResizeValues(
                 keyHeightDp = values.keyHeightDp ?: rawState.settings.keyHeightDp,
                 numberRowHeightDp = values.numberRowHeightDp
@@ -2247,7 +2522,7 @@ private fun KeyboardScreenFrame(
                 // The height the bar is drawn at, theme and screen shape folded
                 // in, so the first drag starts from what is on screen (#1261).
                 toolbarHeightDp = settings.toolbarHeightDp,
-            ).let { value ->
+            ).heldBy(sizeTheme).heldBy(sizeLayout?.appearance).let { value ->
                 if (!oneHanded) value else {
                     val bounds = oneHandedProfile.bounds(oneHandedMode)
                     value.copy(
@@ -2305,11 +2580,13 @@ private fun KeyboardScreenFrame(
                 preview = resizePreview,
                 onCommit = { result ->
                     onSizingAction(if (oneHanded) oneHandedResizeCommit(variant, entry, result, oneHandedProfile)
-                        else resizeCommitAction(variant, entry, result))
+                        else resizeCommitAction(variant, entry, result, sizeTheme?.id, sizeLayout?.id))
                 },
+                onDefaults = { onSizingAction(SizingAction.ResizeDefaults(variant, sizeTheme?.id, sizeLayout?.id)) },
                 // A theme's own toolbar height wins over the portrait value,
-                // so a drag there would be stored and never seen.
-                toolbarResizable = activeSpec?.toolbarHeightDp == null || variant.isOverride,
+                // so a drag there would be stored and never seen, unless Done
+                // can write it into the theme itself.
+                toolbarResizable = activeSpec?.toolbarHeightDp == null || variant.isOverride || sizeTheme != null,
                 barRows = barRows,
                 oneHanded = oneHanded,
                 onMatchNormalHeight = if (oneHanded) ({
@@ -2419,6 +2696,7 @@ private fun KeyboardScreenFrame(
                                 onResized = { widthDp, heightScale ->
                                     onSizingAction(SizingAction.Floating(widthDp, heightScale))
                                 },
+                                onHalvesMoved = { onSizingAction(SizingAction.FloatingHalves(it)) },
                                 onBounds = onFloatingBounds,
                                 keyPreview = keyPreview,
                                 keyGridFocus = panelFocus.keyGrid,
@@ -2551,10 +2829,15 @@ private fun DockedKeyboardFrame(
     }
     val earBand = remember { KeyPreviewBand() }
     val earColor = boardTopEdgeColor(LocalKbTheme.current)
-    val earsModifier = remember(earPx, earLeft, earRight, earColor) {
-        if (earPx <= 0) Modifier else Modifier.inverseCornerEars(earPx.toFloat(), earLeft, earRight, earColor)
+    // The board's background as it is drawn, for the ears to carry on from
+    // (#1782); see [BoardGround].
+    val groundLayer = rememberGraphicsLayer()
+    val earGround = remember(groundLayer) { GroundMirror(groundLayer) }
+    val earsModifier = remember(earPx, earLeft, earRight, earColor, earGround) {
+        if (earPx <= 0) Modifier else Modifier.inverseCornerEars(earPx.toFloat(), earLeft, earRight, earColor, earGround)
     }
     var frameOrigin by remember { mutableStateOf(Offset.Zero) }
+    var frameWindow by remember { mutableStateOf(Offset.Zero) }
     var frameSize by remember { mutableStateOf(IntSize.Zero) }
     val configuration = LocalConfiguration.current
     val headroomPx = resize?.let { with(density) { it.headroomDp.dp.roundToPx() } } ?: 0
@@ -2576,24 +2859,32 @@ private fun DockedKeyboardFrame(
     // typed a space on the way to the home screen.
     val boardBottomRoom = bottomPaddingDp(state.settings).dp
     // A split board's centre gap as a hole the app shows through and is
-    // tapped through (#1256). This docked frame only, and not while resizing,
-    // on a television or in a settings preview, where there is no app behind.
+    // tapped through (#1256). Not while resizing, on a television or in a
+    // settings preview, where there is no app behind.
     val gapSeeThrough = state.settings.layoutBehavior.splitGapSeeThrough && resize == null &&
         !state.television && !LocalKeyboardPreviewHost.current
     // The bar rows' holes reach down (or up) to the keys' over the board's
     // padding between them, so the column runs through unbroken.
     val gapBridgePx = with(density) { SplitGapBridge.toPx() }
-    val gapCutout = remember(gapSeeThrough, gapBridgePx) {
-        if (gapSeeThrough) SplitGapCutout(gapBridgePx) else null
+    val view = LocalView.current
+    val gapCutout = remember(gapSeeThrough, gapBridgePx, view) {
+        if (gapSeeThrough) SplitGapCutout(gapBridgePx, host = view) else null
     }
     val gapHoles = remember(gapCutout) { Modifier.splitGapHoles(gapCutout) }
     SplitGapReporter(gapCutout)
+    // Rows left out while the app above is short of room (#1551). Not while
+    // resizing, on a television or in a settings preview.
+    val appRoom = rememberAppRoomTrim(
+        state,
+        allowed = resize == null && !state.television && !LocalKeyboardPreviewHost.current,
+    )
     val revealingBody: @Composable ColumnScope.(KeyboardUiState) -> Unit = { bodyState ->
         CompositionLocalProvider(
             LocalRowRevealHeadroom provides revealHeadroom,
             LocalBoardBottomRoom provides boardBottomRoom,
             LocalSplitGapCutout provides gapCutout,
-        ) { body(bodyState) }
+            LocalDrawnShift provides gapCutout,
+        ) { body(appRoom.trimmed(bodyState, LocalDensity.current)) }
     }
     // The empty bands, reported to the service, which keeps them out of the
     // app's insets. Watched rather than read here: the reserved band changes as
@@ -2602,11 +2893,14 @@ private fun DockedKeyboardFrame(
     // sees the write from the layout pass that made it and delivers after the
     // frame, which is also where the service's requestLayout belongs. Resize
     // mode's frame holds its own band in place of the rows' (issue #643).
-    LaunchedEffect(revealHeadroom, previewBand, earBand, onWindowHeadroom, resize) {
-        snapshotFlow {
-            previewBand.heldPx + earBand.heldPx + (resize?.windowBandPx() ?: revealHeadroom.windowPx)
-        }.collect { onWindowHeadroom(it) }
+    val heldBandPx: () -> Int = remember(revealHeadroom, previewBand, earBand, resize) {
+        { previewBand.heldPx + earBand.heldPx + (resize?.windowBandPx() ?: revealHeadroom.windowPx) }
     }
+    LaunchedEffect(heldBandPx, onWindowHeadroom) {
+        snapshotFlow(heldBandPx).collect { onWindowHeadroom(it) }
+    }
+    val currentHeldBandPx by rememberUpdatedState(heldBandPx)
+    val currentOnWindowHeadroom by rememberUpdatedState(onWindowHeadroom)
     // Two boxes: the frame proper under its band, and the bubbles over the
     // lot. The band is on the inner one so the outer one's size, which the
     // overlay matches, takes it in; the position is read on the outer one,
@@ -2627,7 +2921,15 @@ private fun DockedKeyboardFrame(
             .fillMaxWidth()
             .onGloballyPositioned {
                 frameOrigin = it.positionInRoot()
+                frameWindow = it.positionInWindow()
                 frameSize = it.size
+                // Told from inside the layout pass too, not only by the flow
+                // above, which delivers a frame later: the window's insets are
+                // worked out at the end of this very pass, and the first ones
+                // of a showing used to count the band as keyboard, so the app
+                // was handed a height that changed while the keyboard was
+                // still sliding in (#1801).
+                currentOnWindowHeadroom(currentHeldBandPx())
             }
     }
     val innerFrameModifier = remember(previewHeadroomPx, previewBand, resize, revealHeadroom, earPx, earBand) {
@@ -2679,6 +2981,7 @@ private fun DockedKeyboardFrame(
                     // The box the background image is cropped to; the theme
                     // editor's cropper frames the picture in this shape.
                     .onSizeChanged { KeyboardBoardShape.record(boardContext, it, landscape) }
+                    .then(appRoom.probe)
                     .then(
                         if (resize == null) Modifier else Modifier.onSizeChanged {
                             resize.latchReserved(it.height, headroomPx, maxReservedPx)
@@ -2690,7 +2993,7 @@ private fun DockedKeyboardFrame(
                 // sides beside it stay clear.
                 val card = state.television && state.settings.oneHandedModeFor(landscape) == OneHandedMode.OFF
                 if (!card) {
-                    BoardBackground(LocalKbTheme.current)
+                    BoardGround(state, mirror = earGround.takeIf { earPx > 0 })
                     IncognitoWatermark(state)
                     // Under the keys and over the board, so a theme that gives the
                     // gesture bar a colour of its own paints only that band (#109).
@@ -2864,6 +3167,14 @@ private fun DockedKeyboardFrame(
             // the band were there and draw it above the frame, which is where
             // the service's own band puts it.
             virtualHeadroom = bandMode == KeyPreviewBandMode.OUTSIDE,
+            // A toolbar button's hint goes over the button where a split bar
+            // draws it. The keys are all drawn where they are laid out.
+            carry = remember(gapCutout) {
+                { preview: KeyPreview ->
+                    val at = preview.center + frameWindow - frameOrigin
+                    gapCutout?.shiftAt(at.x, at.y)?.toOffset() ?: Offset.Zero
+                }
+            },
         )
         // Where the remote is pointing (a television, normally). Drawn at the
         // frame rather than inside the key grid because the ring also lands on
@@ -2874,15 +3185,17 @@ private fun DockedKeyboardFrame(
         // own ring is what moves), and the keys this one was standing on are
         // behind it.
         if (state.settings.hardwareKeyboard.dpadKeyNavigation && state.panel == PanelMode.NONE) {
-            KeyFocusRing(keyGridFocus, state.settings) { frameOrigin }
-            RingAlternatesPopup(
-                focus = keyGridFocus,
-                popup = state.settings.popup,
-                onKey = onRingKey,
-                onText = onRingText,
-                shifted = state.shiftState != ShiftState.OFF,
-                origin = { frameOrigin },
-            )
+            CompositionLocalProvider(LocalDrawnShift provides gapCutout) {
+                KeyFocusRing(keyGridFocus, state.settings, window = { frameWindow }) { frameOrigin }
+                RingAlternatesPopup(
+                    focus = keyGridFocus,
+                    popup = state.settings.popup,
+                    onKey = onRingKey,
+                    onText = onRingText,
+                    shifted = state.shiftState != ShiftState.OFF,
+                    origin = { frameOrigin },
+                )
+            }
         }
     }
 }
@@ -3100,23 +3413,95 @@ internal fun dockedWidthArrangement(
  * and under any panel. The toolbar's badge goes away with the toolbar, so a
  * tool or the clipboard filling the keyboard took the one sign that incognito
  * was on with it. On the board, the way SwiftKey and FlorisBoard draw theirs,
- * it shows wherever the board does. Tools / Incognito can switch it off.
+ * it shows wherever the board does. Off by default; Tools / Incognito can
+ * switch it on.
  */
 @Composable
-private fun BoxScope.IncognitoWatermark(state: KeyboardUiState) {
+private fun BoxScope.IncognitoWatermark(state: KeyboardUiState, docked: Boolean = true) {
     if (!state.incognitoOn || !state.settings.incognitoWatermark) return
     // Centred on the key rows, measured up from the bottom, rather than on the
     // whole board (#1239): the toolbar and the strip above the keys pulled it
-    // off centre, and a tool changing the board's height moved it.
+    // off centre, and a tool changing the board's height moved it. The floor
+    // under the rows is the navigation bar's band and, docked, the bottom
+    // padding over it, which the rows stand on and left the mark low.
     val density = LocalDensity.current
     val navBottom = with(density) { navigationBarInsets().getBottom(density).toDp() }
-    val lift = navBottom + ((keyRowsHeight(state) - IncognitoWatermarkSize) / 2).coerceAtLeast(0.dp)
-    SlotIcon(
-        IconSlots.CHROME_INCOGNITO,
-        contentDescription = null,
-        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = lift).size(IncognitoWatermarkSize),
-        tint = LocalKbTheme.current.secondaryText.copy(alpha = IncognitoWatermarkAlpha),
-    )
+    val floor = navBottom + if (docked) bottomPaddingDp(state.settings).dp else 0.dp
+    val tint = LocalKbTheme.current.secondaryText.copy(alpha = IncognitoWatermarkAlpha)
+    val keysShown = state.panel == PanelMode.NONE || keyRowsUnderPanel(state)
+    if (keysShown || !docked) {
+        val lift = floor + ((keyRowsHeight(state) - IncognitoWatermarkSize) / 2).coerceAtLeast(0.dp)
+        SlotIcon(
+            IconSlots.CHROME_INCOGNITO,
+            contentDescription = null,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = lift).size(IncognitoWatermarkSize),
+            tint = tint,
+        )
+        return
+    }
+    // A tool with no keys under it (the clipboard with no search) fills the
+    // board between the bar and the floor: the mark is centred on that (#1239).
+    BoxWithConstraints(Modifier.matchParentSize()) {
+        val room = maxHeight - floor - topBarHeight(state.settings)
+        val lift = floor + ((room - IncognitoWatermarkSize) / 2).coerceAtLeast(0.dp)
+        SlotIcon(
+            IconSlots.CHROME_INCOGNITO,
+            contentDescription = null,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = lift).size(IncognitoWatermarkSize),
+            tint = tint,
+        )
+    }
+}
+
+/**
+ * Incognito's colour on the board (#1570): the board behind the keys washed
+ * with a colour the user picked under Tools / Incognito, over the theme's own
+ * background and under the keys, so the whole keyboard reads as a different
+ * one at a glance. Off (no colour) by default, as the mark is; the badge is
+ * the sign then.
+ */
+@Composable
+private fun BoxScope.IncognitoTint(state: KeyboardUiState) {
+    if (!state.incognitoOn) return
+    val tint = state.settings.incognitoTint ?: return
+    Box(Modifier.matchParentSize().background(Color(tint.toInt())))
+}
+
+/**
+ * The board's background as it was last drawn, for [inverseCornerEars].
+ * [recorded] is read where the ears draw, which is before the board's own
+ * background in the same frame, so the first recording asks them to draw again.
+ */
+@Stable
+private class GroundMirror(val layer: GraphicsLayer) {
+    var recorded by mutableStateOf(false)
+}
+
+/**
+ * The docked board's background, the theme's and incognito's colour over it.
+ * [mirror], while the inverse corners' ears are drawn, records it as it goes
+ * down, so the ears show the same picture, gradient or moving background the
+ * board has under them rather than one flat colour (#1782).
+ */
+@Composable
+private fun BoxScope.BoardGround(state: KeyboardUiState, mirror: GroundMirror?) {
+    if (mirror == null) {
+        BoardBackground(LocalKbTheme.current)
+        IncognitoTint(state)
+        return
+    }
+    Box(
+        Modifier
+            .matchParentSize()
+            .drawWithContent {
+                mirror.layer.record { this@drawWithContent.drawContent() }
+                mirror.recorded = true
+                drawLayer(mirror.layer)
+            },
+    ) {
+        BoardBackground(LocalKbTheme.current)
+        IncognitoTint(state)
+    }
 }
 
 /** How big [IncognitoWatermark] is drawn, and how faint. */
@@ -3172,8 +3557,8 @@ internal fun boardCornerShape(behavior: LayoutBehaviorSettings, squareTop: Boole
 }
 
 /**
- * The flat colour the inverse corners' ears are painted in (#1325): the
- * board's top edge, which for a gradient is its first stop (the default sweep
+ * The flat colour under the inverse corners' ears (#1325): the board's top
+ * edge, which for a gradient is its first stop (the default sweep
  * runs from the top left). Opaque, since an ear over the app is the board's
  * silhouette, not a tint of the app.
  */
@@ -3190,8 +3575,20 @@ internal fun boardTopEdgeColor(kb: KbTheme): Color {
  * Drawn behind the node and outside it, so it must sit before any clip.
  * The bottom edge reaches a pixel into the board, under the board's own
  * paint, so no hairline of app shows at the seam.
+ *
+ * Over [color], the board's background from [ground], turned over on the top
+ * edge: whatever the board shows along that edge, the ear shows on the other
+ * side of it, so a gradient, a picture or a moving background runs on into the
+ * ears instead of meeting one flat colour there (#1782). The layer is the
+ * board's own recording, so it moves as the board does.
  */
-private fun Modifier.inverseCornerEars(radiusPx: Float, left: Boolean, right: Boolean, color: Color): Modifier =
+private fun Modifier.inverseCornerEars(
+    radiusPx: Float,
+    left: Boolean,
+    right: Boolean,
+    color: Color,
+    ground: GroundMirror,
+): Modifier =
     drawWithCache {
         val r = radiusPx.coerceAtMost(size.width / 2f)
         val seam = 1f
@@ -3212,7 +3609,12 @@ private fun Modifier.inverseCornerEars(radiusPx: Float, left: Boolean, right: Bo
             path.arcTo(Rect(w - 2f * r, -2f * r, w, 0f), 90f, -90f, false)
             path.close()
         }
-        onDrawBehind { drawPath(path, color) }
+        onDrawBehind {
+            drawPath(path, color)
+            if (ground.recorded) {
+                clipPath(path) { scale(1f, -1f, pivot = Offset.Zero) { drawLayer(ground.layer) } }
+            }
+        }
     }
 
 /** Corner radius of [TelevisionCard]'s two top corners. */
@@ -3269,6 +3671,10 @@ private fun voiceBarTakesWindow(state: KeyboardUiState): Boolean =
  *
  * The handle bar sits under the keys by default, where the thumb already is
  * (#584), or above them with [KeyboardSettings.floatingHandle] set to top.
+ *
+ * A split keyboard's gap can be see-through here as it is docked, and its
+ * halves can be moved apart, each by its own part of the handle bar, which
+ * [FloatingHalves] explains (#1596).
  */
 @Composable
 private fun FloatingKeyboardFrame(
@@ -3276,6 +3682,8 @@ private fun FloatingKeyboardFrame(
     onDock: () -> Unit,
     onMoved: (Float, Float) -> Unit,
     onResized: (Int, Float) -> Unit,
+    /** A half was moved on its own, with both halves' new places; see [FloatingHalves]. */
+    onHalvesMoved: (FloatingHalvesPlace) -> Unit,
     onBounds: (IntRect) -> Unit,
     keyPreview: KeyPreviewState,
     /** Where a television remote is pointing, drawn over the floating panel. */
@@ -3288,7 +3696,29 @@ private fun FloatingKeyboardFrame(
     // Where the bubbles' overlay sits in the root, read here since the
     // overlay itself is only in the tree while a key is down.
     var frameOrigin by remember { mutableStateOf(Offset.Zero) }
+    var frameWindow by remember { mutableStateOf(Offset.Zero) }
     var frameSize by remember { mutableStateOf(IntSize.Zero) }
+    // A split keyboard's gap as a hole the app shows through, as in the docked
+    // frame, and the halves apart from each other, which always has one. There
+    // is no app behind a television's board or a settings preview.
+    val behavior = state.settings.layoutBehavior
+    val overApp = !state.television && !LocalKeyboardPreviewHost.current
+    val halvesApart = overApp && state.settings.splitKeyboard && behavior.splitHalves.floatApart
+    val gapSeeThrough = halvesApart || (overApp && behavior.splitGapSeeThrough)
+    val gapBridgePx = with(LocalDensity.current) { SplitGapBridge.toPx() }
+    val view = LocalView.current
+    val gapCutout = remember(gapSeeThrough, gapBridgePx, view) {
+        if (gapSeeThrough) SplitGapCutout(gapBridgePx, host = view) else null
+    }
+    // Only while the panel is here: the docked frame's bubbles stay put.
+    DisposableEffect(keyPreview) {
+        onDispose { keyPreview.carrier = null }
+    }
+    val halves = remember(gapCutout, halvesApart, view) {
+        if (halvesApart && gapCutout != null) FloatingHalves(gapCutout, host = view) else null
+    }
+    // One or the other: the halves' own moves have the gap in them.
+    val drawnShift: DrawnShift? = halves ?: gapCutout
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -3296,11 +3726,14 @@ private fun FloatingKeyboardFrame(
             // the panel's bottom edge (#584) a panel parked at the bottom put
             // the drag pill on the gesture strip, where a drag goes home
             // instead; held clear of it, the bar and the bottom keys both stay
-            // the panel's.
-            .windowInsetsPadding(navigationBarInsets())
+            // the panel's. Clear of the home gesture zone too, which outlives
+            // the bar's inset on a phone with the gesture line hidden.
+            .windowInsetsPadding(floatingPanelInsets())
             .onGloballyPositioned {
                 frameOrigin = it.positionInRoot()
+                frameWindow = it.positionInWindow()
                 frameSize = it.size
+                halves?.roomOrigin = it.positionInWindow()
             },
     ) {
         val density = LocalDensity.current
@@ -3365,9 +3798,20 @@ private fun FloatingKeyboardFrame(
                     .coerceIn(FLOATING_MIN_HEIGHT_SCALE, 1f)
             }
         }
-        // Everything a gesture needs but nothing else reads: kept off the
+        // Everything a gesture needs; see the class for what is kept off the
         // snapshot so touching it invalidates nothing.
         val gesture = remember { FloatingGesture() }
+        // What the halves are placed from, handed over before this frame's
+        // layout reads it. Their stored places go in the same way, so a
+        // keyboard coming up is already apart the first time it is laid out.
+        SideEffect {
+            halves?.room = IntSize(boxWidthPx, boxHeightPx)
+            halves?.panel = panelSize.value
+            halves?.whole = Offset(state.settings.floatingXFraction, state.settings.floatingYFraction)
+            halves?.onStored(behavior.splitHalves.place, moving = gesture.active)
+        }
+        SplitGapReporter(gapCutout) { gesture.active }
+        FloatingHalvesReporter(halves) { gesture.active }
 
         fun slackX() = (boxWidthPx - panelSize.value.width).coerceAtLeast(0).toFloat()
         fun slackY() = (boxHeightPx - panelSize.value.height).coerceAtLeast(0).toFloat()
@@ -3376,12 +3820,17 @@ private fun FloatingKeyboardFrame(
             dragOffset.value = FloatingPin(offset, boxWidthPx)
         }
         fun currentOffset(): Offset {
+            if (halves != null) return halves.panelAt()
             val raw = pinned() ?: Offset(
                 state.settings.floatingXFraction * slackX(),
                 state.settings.floatingYFraction * slackY(),
             )
             return Offset(raw.x.coerceIn(0f, slackX()), raw.y.coerceIn(0f, slackY()))
         }
+        // The top-left a gesture on the whole panel starts from, held for as
+        // long as it lasts.
+        fun hold() = if (halves != null) halves.hold() else pin(currentOffset())
+        fun held(): Offset? = if (halves != null) halves.panelAt() else pinned()
         fun publishBounds() = gesture.bounds?.let(onBounds)
         // Persists [end] as fractions of the free space. The pin keeps the
         // panel where it is until the write comes back; see the effect below.
@@ -3420,6 +3869,9 @@ private fun FloatingKeyboardFrame(
             appear.animateTo(1f, tween(FloatingAppearMs, easing = LinearOutSlowInEasing))
         }
 
+        val gapModifier = remember(gapCutout, halves) {
+            if (halves != null) Modifier.floatingHalves(halves) else Modifier.splitGapHoles(gapCutout)
+        }
         Surface(
             modifier = Modifier
                 // Placement-scope read: moving the panel re-places one node.
@@ -3457,6 +3909,8 @@ private fun FloatingKeyboardFrame(
                 }
                 .onGloballyPositioned { coords ->
                     panelSize.value = coords.size
+                    halves?.panel = coords.size
+                    keyPreview.carrier = coords.positionInRoot()
                     val position = coords.positionInWindow()
                     gesture.bounds = IntRect(
                         offset = IntOffset(position.x.roundToInt(), position.y.roundToInt()),
@@ -3467,7 +3921,10 @@ private fun FloatingKeyboardFrame(
                     // region cannot matter while a finger is already captured.
                     // The end of the gesture publishes the settled bounds.
                     if (!gesture.active) publishBounds()
-                },
+                }
+                // Outside the Surface, so the holes and the halves are cut
+                // from its shadow too.
+                .then(gapModifier),
             shape = RoundedCornerShape(18.dp),
             // The theme paints the panel (color + optional image); Surface
             // just supplies the shape, clip and shadow.
@@ -3476,11 +3933,20 @@ private fun FloatingKeyboardFrame(
         ) {
             Box {
                 BoardBackground(LocalKbTheme.current)
-                IncognitoWatermark(state)
+                IncognitoTint(state)
+                IncognitoWatermark(state, docked = false)
                 val handleAtBottom = state.settings.floatingHandle == FloatingHandlePosition.BOTTOM
+                // Where the bar is cut in two, each piece on its own half. Read
+                // in composition, derived, so it recomposes when the cut moves
+                // and not when the panel does.
+                val handleCut by remember(halves, handleAtBottom) {
+                    derivedStateOf { halves?.handleCut(handleAtBottom) }
+                }
                 // One bar, placed above or below the keys; see the frame's KDoc.
                 val handleBar: @Composable () -> Unit = {
                     FloatingHandleBar(
+                        dockPress = behavior.floatingDockPress,
+                        cut = handleCut,
                         onDock = onDock,
                         onDragStart = {
                             gesture.active = true
@@ -3489,11 +3955,15 @@ private fun FloatingKeyboardFrame(
                             // measured from it, and the fractions it would
                             // otherwise fall back to are a DataStore round trip
                             // behind the finger.
-                            pin(currentOffset())
+                            hold()
                             dragShift.value = Offset.Zero
                         },
-                        onDragBy = { delta ->
-                            val base = pinned() ?: return@FloatingHandleBar
+                        onDragBy = { part, delta ->
+                            if (part != FloatingPart.WHOLE) {
+                                halves?.drag(part, delta)
+                                return@FloatingHandleBar
+                            }
+                            val base = held() ?: return@FloatingHandleBar
                             val shift = dragShift.value
                             // Clamped as a whole position, then stored back as a
                             // shift, so the panel stops at the window edge
@@ -3503,9 +3973,16 @@ private fun FloatingKeyboardFrame(
                                 (base.y + shift.y + delta.y).coerceIn(0f, slackY()) - base.y,
                             )
                         },
-                        onDragEnd = {
+                        onDragEnd = { part ->
                             gesture.active = false
-                            val base = pinned() ?: return@FloatingHandleBar
+                            if (part != FloatingPart.WHOLE) {
+                                // The reporter hands the service the halves'
+                                // new places, now that the gesture is over.
+                                halves?.hold()
+                                halves?.let { onHalvesMoved(it.toStore()) }
+                                return@FloatingHandleBar
+                            }
+                            val base = held() ?: return@FloatingHandleBar
                             val shift = dragShift.value
                             val end = Offset(
                                 (base.x + shift.x).coerceIn(0f, slackX()),
@@ -3515,7 +3992,7 @@ private fun FloatingKeyboardFrame(
                             // offset takes the panel's new home and the shift
                             // returns to zero together, so both phases land in
                             // the same frame and the panel never blinks back.
-                            pin(end)
+                            if (halves != null) halves.moveWholeTo(end) else pin(end)
                             dragShift.value = Offset.Zero
                             // The panel was never re-placed during the drag, so
                             // the measured rectangle is a whole gesture behind:
@@ -3526,7 +4003,7 @@ private fun FloatingKeyboardFrame(
                                 (end.y - base.y).roundToInt(),
                             )
                             publishBounds()
-                            persistPosition(end)
+                            if (halves != null) onHalvesMoved(halves.toStore()) else persistPosition(end)
                         },
                         onResizeStart = {
                             gesture.active = true
@@ -3535,8 +4012,12 @@ private fun FloatingKeyboardFrame(
                             // the slack shrank under it — the panel wandering
                             // away from the finger, which read as the resize
                             // being broken rather than as re-anchoring.
-                            pin(currentOffset())
+                            hold()
                             gesture.widthDp = liveWidthDp.floatValue
+                            // Apart, only the right half's share of the width
+                            // moves the grip, so the panel grows by as much
+                            // more as it takes to keep up with the finger.
+                            gesture.widthGain = 1f / (halves?.rightShare() ?: 1f)
                             gesture.heightScale = liveHeightScale
                             // The unscaled height is measured once, here. Read
                             // per frame from the live panel it was a feedback
@@ -3547,7 +4028,7 @@ private fun FloatingKeyboardFrame(
                                 if (liveHeightScale > 0f) panelSize.value.height / liveHeightScale else 0f
                         },
                         onResizeBy = { delta ->
-                            gesture.widthDp = (gesture.widthDp + with(density) { delta.x.toDp().value })
+                            gesture.widthDp = (gesture.widthDp + with(density) { delta.x.toDp().value } * gesture.widthGain)
                                 .coerceIn(FLOATING_MIN_WIDTH_DP, maxWidthDp)
                             // On the bottom bar the grip is the panel's bottom
                             // edge, which the pinned top-left lets follow the
@@ -3577,6 +4058,10 @@ private fun FloatingKeyboardFrame(
                             // The pin above is in px, so persist it too or the
                             // panel jumps back to the old fractions the next
                             // time they are applied.
+                            if (halves != null) {
+                                onHalvesMoved(halves.toStore())
+                                return@FloatingHandleBar
+                            }
                             val end = pinned() ?: return@FloatingHandleBar
                             persistPosition(end)
                         },
@@ -3591,41 +4076,101 @@ private fun FloatingKeyboardFrame(
                     val scaledDensity = remember(density, shrink) {
                         Density(density.density * shrink, density.fontScale)
                     }
-                    CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                    CompositionLocalProvider(
+                        LocalDensity provides scaledDensity,
+                        LocalSplitGapCutout provides gapCutout,
+                        LocalDrawnShift provides drawnShift,
+                    ) {
                         content(liveHeightScale / shrink)
                     }
                     if (handleAtBottom) handleBar()
                 }
             }
         }
+        // The bubbles, over the panel and over the app around it: the frame
+        // is the whole screen but its bars, so a top-row bubble needs no band
+        // of its own, and stays on the screen wherever the panel is. Nothing
+        // here takes a touch, and the touchable region is the panel's alone,
+        // so a tap on a bubble goes to the key or the app under it.
+        val drawnAt: () -> Offset = {
+            val at = currentOffset()
+            frameOrigin + Offset(at.x.roundToInt().toFloat(), at.y.roundToInt().toFloat()) + dragShift.value
+        }
+        val panelDrawnAt by rememberUpdatedState(drawnAt)
+        FloatingKeyPreviews(
+            keyPreview,
+            state.settings,
+            origin = { frameOrigin },
+            size = { frameSize },
+            contentScale = { contentScale },
+            modifier = Modifier.matchParentSize(),
+            carry = remember(drawnShift) {
+                { preview: KeyPreview ->
+                    previewCarry(preview.carriedFrom, panelDrawnAt(), preview.center, drawnShift)
+                }
+            },
+        )
         // The ring, over the panel wherever the panel has been dragged to. A
         // Canvas takes no pointers, so the touchable region the service carves
         // out for the floating board is unchanged — everything outside the
         // panel still falls through to the app.
         if (state.settings.hardwareKeyboard.dpadKeyNavigation && state.panel == PanelMode.NONE) {
-            KeyFocusRing(keyGridFocus, state.settings) { frameOrigin }
-            RingAlternatesPopup(
-                focus = keyGridFocus,
-                popup = state.settings.popup,
-                onKey = onRingKey,
-                onText = onRingText,
-                shifted = state.shiftState != ShiftState.OFF,
-                origin = { frameOrigin },
-            )
+            CompositionLocalProvider(LocalDrawnShift provides drawnShift) {
+                KeyFocusRing(keyGridFocus, state.settings, window = { frameWindow }) { frameOrigin }
+                RingAlternatesPopup(
+                    focus = keyGridFocus,
+                    popup = state.settings.popup,
+                    onKey = onRingKey,
+                    onText = onRingText,
+                    shifted = state.shiftState != ShiftState.OFF,
+                    origin = { frameOrigin },
+                )
+            }
         }
     }
 }
 
-/** Scratch state for one move/resize gesture. Deliberately not snapshot state. */
+/**
+ * The floating panel's bubbles, at the size its keys are drawn at: a panel
+ * squeezed below its full size shrinks what is in it (see `contentScale`), and
+ * a bubble at the board's own density would be too big for the key under it.
+ * [origin], [size] and [contentScale] are read here, so that a resize
+ * recomposes this and not the frame.
+ */
+@Composable
+private fun FloatingKeyPreviews(
+    keyPreview: KeyPreviewState,
+    settings: KeyboardSettings,
+    origin: () -> Offset,
+    size: () -> IntSize,
+    contentScale: () -> Float,
+    modifier: Modifier,
+    carry: (KeyPreview) -> Offset,
+) {
+    val density = LocalDensity.current
+    val shrink = contentScale()
+    val scaledDensity = remember(density, shrink) { Density(density.density * shrink, density.fontScale) }
+    CompositionLocalProvider(LocalDensity provides scaledDensity) {
+        KeyPreviewOverlay(keyPreview, settings, origin(), size(), modifier = modifier, carry = carry)
+    }
+}
+
+/** Scratch state for one move/resize gesture. Deliberately not snapshot state, but for [active]. */
 private class FloatingGesture {
-    /** A finger is on the drag pill or the grip right now. */
-    var active = false
+    /**
+     * A finger is on the drag pill or the grip right now. Snapshot state for
+     * the reporters of the gap and the halves, which wait for it to lift; it
+     * is never read in composition.
+     */
+    var active by mutableStateOf(false)
     /** Latest measured panel bounds, published when the gesture ends. */
     var bounds: IntRect? = null
     /** Panel height at scale 1, measured once at the start of a resize. */
     var baseHeightPx = 0f
     /** Unsnapped width the finger has travelled to. */
     var widthDp = 0f
+    /** How much the panel widens for each pixel the finger moves the grip. */
+    var widthGain = 1f
     /** Unsnapped height scale the finger has travelled to. */
     var heightScale = 1f
     /** Fractions last handed to the store and not yet read back from it. */
@@ -3658,7 +4203,8 @@ private const val FLOATING_HEIGHT_STEP = 0.02f
 
 /**
  * Handle row of the floating panel, under the keys or above them: dock button,
- * drag pill, resize grip.
+ * drag pill, resize grip. While a split keyboard's halves are apart it is in
+ * two pieces, one on each half, with a pill each.
  *
  * The two corner buttons are drawn as tool circles — same shape from the theme's
  * tool radius, same [KbTheme.toolCircle] fill, same [KbTheme.toolbarIcon] glyph
@@ -3669,10 +4215,13 @@ private const val FLOATING_HEIGHT_STEP = 0.02f
  */
 @Composable
 private fun FloatingHandleBar(
+    dockPress: FloatingDockPress,
+    /** Where the bar is cut in two while the halves are apart, in pixels; see [FloatingHalves.handleCut]. */
+    cut: Pair<Float, Float>?,
     onDock: () -> Unit,
     onDragStart: () -> Unit,
-    onDragBy: (Offset) -> Unit,
-    onDragEnd: () -> Unit,
+    onDragBy: (FloatingPart, Offset) -> Unit,
+    onDragEnd: (FloatingPart) -> Unit,
     onResizeStart: () -> Unit,
     onResizeBy: (Offset) -> Unit,
     onResizeEnd: () -> Unit,
@@ -3686,6 +4235,35 @@ private fun FloatingHandleBar(
     val resizeStart by rememberUpdatedState(onResizeStart)
     val resizeBy by rememberUpdatedState(onResizeBy)
     val resizeEnd by rememberUpdatedState(onResizeEnd)
+    // What ends each gesture under way. The bar whole and the bar in two
+    // pieces are different nodes, and a panel another finger opens puts one
+    // in place of the other: the gesture ends there, whatever its detector
+    // gets to say, or the frame would go on waiting for the lift.
+    val endings = remember { HashMap<Any, () -> Unit>() }
+    fun begin(gesture: Any, end: () -> Unit) {
+        endings[gesture] = end
+    }
+    fun finish(gesture: Any) {
+        endings.remove(gesture)?.invoke()
+    }
+    LaunchedEffect(cut == null) {
+        endings.keys.toList().forEach { finish(it) }
+    }
+    // The dock button's first tap, when it takes more than one: counted, so
+    // each tap starts the moment it stays asked over again.
+    var dockAsks by remember(dockPress) { mutableIntStateOf(0) }
+    var dockAsked by remember(dockPress) { mutableStateOf(false) }
+    LaunchedEffect(dockPress, dockAsks) {
+        if (dockAsks == 0) return@LaunchedEffect
+        dockAsked = true
+        delay(FLOATING_DOCK_ASK_MS)
+        dockAsked = false
+    }
+    val dockHoldLabel = if (dockPress == FloatingDockPress.HOLD) {
+        stringResource(R.string.ime_floating_dock_desc)
+    } else {
+        null
+    }
     val kb = LocalKbTheme.current
     val shape = kb.toolShape()
     val buttonFill = if (kb.toolRadiusDp > 0) kb.toolCircle else Color.Transparent
@@ -3696,69 +4274,104 @@ private fun FloatingHandleBar(
     } else {
         Modifier
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(FloatingHandleBarHeight)
-            .padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val dockButton: @Composable (Dp) -> Unit = { size ->
         // Docking returns the full-width keyboard, so a fullscreen glyph reads
         // right; the old down-arrow looked like a download button.
+        //
+        // Set to need more than a tap (#1617), the first tap lights the button
+        // and puts what it needs where the pill is, for a moment.
         Box(
             modifier = Modifier
-                .size(FloatingHandleButton)
-                .background(buttonFill, shape)
+                .size(size)
+                .background(if (dockAsked) kb.toolCircleActive else buttonFill, shape)
                 .then(buttonOutline)
                 .clip(shape)
-                .clickable(onClick = onDock),
+                .combinedClickable(
+                    onLongClickLabel = dockHoldLabel,
+                    onLongClick = if (dockPress == FloatingDockPress.HOLD) onDock else null,
+                    onClick = {
+                        when {
+                            dockPress == FloatingDockPress.TAP -> onDock()
+                            dockPress == FloatingDockPress.TAP_TWICE && dockAsked -> onDock()
+                            else -> dockAsks++
+                        }
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 Icons.Outlined.Fullscreen,
                 contentDescription = stringResource(R.string.ime_floating_dock_desc),
-                modifier = Modifier.size(FloatingHandleGlyph),
-                tint = kb.toolbarIcon,
+                modifier = Modifier.size(minOf(FloatingHandleGlyph, size)),
+                tint = if (dockAsked) kb.toolCircleActiveIcon else kb.toolbarIcon,
             )
         }
+    }
+    val dragPill: @Composable RowScope.(FloatingPart) -> Unit = { part ->
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .pointerInput(Unit) {
+                .pointerInput(part) {
                     detectDragGestures(
-                        onDragStart = { dragStart() },
+                        onDragStart = {
+                            begin(part) { dragEnd(part) }
+                            dragStart()
+                        },
                         onDrag = { change, amount ->
                             change.consume()
-                            dragBy(amount)
+                            dragBy(part, amount)
                         },
-                        onDragEnd = { dragEnd() },
-                        onDragCancel = { dragEnd() },
+                        onDragEnd = { finish(part) },
+                        onDragCancel = { finish(part) },
                     )
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .width(48.dp)
-                    .height(5.dp)
-                    .background(kb.toolbarIcon.copy(alpha = 0.35f), RoundedCornerShape(2.5.dp)),
-            )
+            // The dock button's own pill, and the only one while there is one.
+            if (dockAsked && part != FloatingPart.RIGHT) {
+                Text(
+                    stringResource(
+                        if (dockPress == FloatingDockPress.HOLD) {
+                            R.string.ime_floating_dock_hold
+                        } else {
+                            R.string.ime_floating_dock_again
+                        },
+                    ),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = kb.toolbarIcon,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .width(48.dp)
+                        .height(5.dp)
+                        .background(kb.toolbarIcon.copy(alpha = 0.35f), RoundedCornerShape(2.5.dp)),
+                )
+            }
         }
+    }
+    val resizeGrip: @Composable (Dp) -> Unit = { size ->
         Box(
             modifier = Modifier
-                .size(FloatingHandleButton)
+                .size(size)
                 .background(buttonFill, shape)
                 .then(buttonOutline)
                 .pointerInput(Unit) {
                     detectDragGestures(
-                        onDragStart = { resizeStart() },
+                        onDragStart = {
+                            begin(Unit) { resizeEnd() }
+                            resizeStart()
+                        },
                         onDrag = { change, amount ->
                             change.consume()
                             resizeBy(amount)
                         },
-                        onDragEnd = { resizeEnd() },
-                        onDragCancel = { resizeEnd() },
+                        onDragEnd = { finish(Unit) },
+                        onDragCancel = { finish(Unit) },
                     )
                 },
             contentAlignment = Alignment.Center,
@@ -3770,28 +4383,83 @@ private fun FloatingHandleBar(
             val resizeDesc = stringResource(R.string.ime_floating_resize_desc)
             Canvas(
                 modifier = Modifier
-                    .size(FloatingHandleGlyph)
+                    .size(minOf(FloatingHandleGlyph, size))
                     .semantics { contentDescription = resizeDesc },
             ) {
                 val stroke = 1.75.dp.toPx()
                 drawLine(
                     gripColor,
-                    Offset(size.width * 0.15f, size.height),
-                    Offset(size.width, size.height * 0.15f),
+                    Offset(this.size.width * 0.15f, this.size.height),
+                    Offset(this.size.width, this.size.height * 0.15f),
                     stroke, cap = StrokeCap.Round,
                 )
                 drawLine(
                     gripColor,
-                    Offset(size.width * 0.6f, size.height),
-                    Offset(size.width, size.height * 0.6f),
+                    Offset(this.size.width * 0.6f, this.size.height),
+                    Offset(this.size.width, this.size.height * 0.6f),
                     stroke, cap = StrokeCap.Round,
                 )
             }
         }
     }
+    if (cut == null) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(FloatingHandleBarHeight)
+                .padding(horizontal = FloatingHandlePadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            dockButton(FloatingHandleButton)
+            dragPill(FloatingPart.WHOLE)
+            resizeGrip(FloatingHandleButton)
+        }
+        return
+    }
+    // The halves are apart (#1596): the dock button and a pill on the left
+    // one, a pill and the grip on the right one, each pill moving its own.
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(FloatingHandleBarHeight),
+    ) {
+        val (leftWidth, rightWidth) = with(LocalDensity.current) {
+            cut.first.toDp() to (constraints.maxWidth - cut.second).coerceAtLeast(0f).toDp()
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .width(leftWidth)
+                .fillMaxHeight()
+                .padding(start = FloatingHandlePadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            dockButton(handleButtonIn(leftWidth))
+            dragPill(FloatingPart.LEFT)
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(rightWidth)
+                .fillMaxHeight()
+                .padding(end = FloatingHandlePadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            dragPill(FloatingPart.RIGHT)
+            resizeGrip(handleButtonIn(rightWidth))
+        }
+    }
 }
 
+/** The size of a half's handle bar button: no more than leaves its pill as much room again. */
+private fun handleButtonIn(half: Dp): Dp =
+    minOf(FloatingHandleButton, ((half - FloatingHandlePadding) / 2).coerceAtLeast(0.dp))
+
+/** How long the dock button waits for its second tap, and says so. */
+private const val FLOATING_DOCK_ASK_MS = 3_000L
+
 private val FloatingHandleBarHeight = 38.dp
+private val FloatingHandlePadding = 6.dp
 private val FloatingHandleButton = 32.dp
 private val FloatingHandleGlyph = 19.dp
 
@@ -3867,10 +4535,13 @@ private const val ToolbarMotionMs = 140
  * Shorter than [ToolbarMotionMs] because it is spent before the flip rather
  * than during it: the whole exchange costs this plus the arrival, and a longer
  * exit would make a bar flip feel like it was waiting on something. Long enough
- * to read as a fade at 120Hz, which is all it has to be — the eye is following
- * the emoji, which does not fade and carries straight through the swap.
+ * to read as a fade, which is all it has to be — the eye is following the
+ * emoji, which does not fade and carries straight through the swap.
+ *
+ * Not spent at all when words are what is arriving, nor when what leaves has
+ * already faded away; see `barExit` in [TopBar].
  */
-private const val ToolbarExitMs = 90
+private const val ToolbarExitMs = 60
 
 /**
  * The matching spring for anything that slides within the toolbar. Tuned to
@@ -3918,13 +4589,16 @@ private const val ToolbarRowShiftPx = 4
 
 /**
  * The strip's candidates fade in when they arrive and out when they leave,
- * rather than snapping. The fade-in is held a beat behind the emoji's slide
- * (the icon leads the eye into the strip) and runs long enough to read as a
- * fade rather than a flash; the fade-out is quicker, since it has to finish
- * inside the settle beat before the toolbar takes the row (see emptySettled).
+ * rather than snapping.
+ *
+ * The fade-in starts with the flip and is short, because it is time spent
+ * waiting for words: it was 200 ms, a beat behind the emoji's slide and behind
+ * the tools' own dissolve, and the first letter of a word took half a second
+ * to put readable words up, where Borno takes under 200 ms. The fade-out has
+ * to finish inside the settle beat before the toolbar takes the row (see
+ * emptySettled).
  */
-private const val StripContentStaggerMs = 45
-private const val StripContentFadeInMs = 200
+private const val StripContentFadeInMs = 90
 private const val StripContentFadeOutMs = 110
 
 /**
@@ -3966,16 +4640,37 @@ private const val FullBleedReturnFadeMs = 260
  * it is both correct and one composition cheaper.
  */
 /**
- * These settings with the flick arms a layer asks for ([LayerSpec.flickHints],
- * #588) standing in for the keyboard-wide switch; the same object when the
- * layer has no say or agrees, so a grid that never sets it costs nothing.
+ * What one grid says about the small marks on its keys, each null where it has
+ * no say: its flick arms ([LayerSpec.flickHints], #588), what a corner does
+ * under Shift ([LayerSpec.shiftCornerHintMode], #1591), whether the corners
+ * are drawn at all and where they come from ([LayerSpec.cornerHints] and
+ * [LayerSpec.cornerHintSource], #1854).
  */
-internal fun KeyboardSettings.withLayerFlickHints(layer: Boolean?): KeyboardSettings =
-    if (layer == null || layer == layoutBehavior.flickHints) {
+internal data class LayerHints(
+    val flicks: Boolean?,
+    val shift: ShiftHintMode?,
+    val corners: Boolean? = null,
+    val source: CornerHintSource? = null,
+)
+
+/**
+ * These settings with a grid's own [hints] standing in for the keyboard-wide
+ * ones; the same object when the grid has no say or agrees, so one that never
+ * sets them costs nothing.
+ */
+internal fun KeyboardSettings.withLayerHints(hints: LayerHints): KeyboardSettings {
+    val behavior = layoutBehavior.copy(
+        flickHints = hints.flicks ?: layoutBehavior.flickHints,
+        shiftHints = hints.shift ?: layoutBehavior.shiftHints,
+        cornerHintSource = hints.source ?: layoutBehavior.cornerHintSource,
+    )
+    val corners = hints.corners ?: longPressHints
+    return if (behavior == layoutBehavior && corners == longPressHints) {
         this
     } else {
-        copy(layoutBehavior = layoutBehavior.copy(flickHints = layer))
+        copy(layoutBehavior = behavior, longPressHints = corners)
     }
+}
 
 private class HeldCandidates(state: KeyboardUiState) {
     var suggestions: List<String> = state.suggestions
@@ -4089,8 +4784,10 @@ private fun TopBar(
     // idle gaps and instead resets when fresh candidates arrive.
     // Tools on a swipe (#970) rest on the strip the same way: the toolbar only
     // comes up when the toolbox button is swiped, never because the strip ran dry.
+    // So does a bar its tool put up (#413): the words are what it is up for.
+    val stripForced = state.fieldStripForce == true
     val suggestionsFirst = (state.settings.suggestionStrip.suggestionsFirst && state.settings.suggestions) ||
-        state.settings.toolbarBehavior.placement == ToolbarPlacement.ON_SWIPE
+        state.settings.toolbarBehavior.placement == ToolbarPlacement.ON_SWIPE || stripForced
     // An empty field predicts its first word (#119), so the strip always had
     // words at rest and turning "Suggestion strip always visible" off did
     // nothing. With it off those openers do not exist (#629): the toolbar
@@ -4104,9 +4801,12 @@ private fun TopBar(
     // remembered ones are offered at the start of the field on purpose (#475).
     val atSentenceStart = state.caretAtFieldStart ||
         (state.suggestions.isNotEmpty() && state.suggestions == state.sentenceOpeners)
+    // A glide in flight is not at rest (#1444): its words on the strip are the
+    // stroke's, though nothing has reached the field to move the caret yet,
+    // and read as openers they left the first word's preview with no strip.
     val openersAtRest = !suggestionsFirst && atSentenceStart &&
         state.fieldKind != FieldKind.EMAIL &&
-        state.composingPreview.isEmpty() &&
+        state.composingPreview.isEmpty() && state.glideWord == null &&
         (state.suggestions.isNotEmpty() || state.emojiSuggestions.isNotEmpty())
     val hasSuggestions = pinyinPreview != null ||
         (!openersAtRest && (state.suggestions.isNotEmpty() || state.emojiSuggestions.isNotEmpty())) ||
@@ -4114,6 +4814,8 @@ private fun TopBar(
         // The backspace undo chip: a field just emptied is exactly where it
         // is wanted, and where the toolbar would otherwise take the row.
         state.deletionUndo != null ||
+        // And the AI's (#1813), up for a few seconds after its panel closes.
+        state.aiRewriteUndo ||
         // Stickers a typed word asked for, in the styles that draw them here.
         stickerStripShows(state) ||
         // The one-time-code chip counts as strip content for the same reason
@@ -4121,6 +4823,8 @@ private fun TopBar(
         state.otpSuggestion != null ||
         // A task that has fallen due waits for just that moment too.
         state.todoDueChip != null ||
+        // So do an alarm about to ring and a special day (#1453).
+        state.status.chip != null ||
         // A field of WM Pass's own offering its buttons (#1077): they are
         // wanted while the field is still empty, with nothing typed yet.
         state.wmPassChips != null ||
@@ -4162,6 +4866,9 @@ private fun TopBar(
         // The password manager chip (#1003), for the same reason: it is up
         // exactly when a login field has nothing else on the strip.
         state.showsPasswordManagerChip() ||
+        // The words written so far, stacked in the strip: they are there to
+        // be fixed after the word's suggestions have gone.
+        recentStackShown(state) ||
         // A Chinese reading kept out of the field (#973) is drawn here and
         // nowhere else, so it holds the row even before a candidate is found.
         (state.composingPreview.isNotEmpty() && state.readingInKeyboard())
@@ -4191,6 +4898,11 @@ private fun TopBar(
     // (held behind alpha 1), not an empty bar, so this no longer reads as the
     // keyboard stalling on a blank strip.
     var emptySettled by remember { mutableStateOf(true) }
+    // Fill password (#1627) tapped on a toolbar opened by hand: the button it
+    // brings up is on the strip that toolbar covers.
+    LaunchedEffect(state.passwordManager.asked) {
+        if (state.passwordManager.asked) toolbarOverride = false
+    }
     // One effect owns both the settle beat and the override reset, so the
     // override's live value can be read before it is cleared — two effects
     // racing on the same key left showToolbar reading a half-updated pair.
@@ -4242,9 +4954,13 @@ private fun TopBar(
     // The number pad types into the field, and a snippet it triggers (#815)
     // is offered on the strip: the toolbar must not cover the chip (#876).
     val numpadOffer = state.panel == PanelMode.NUMPAD && state.snippetOffers != null
-    val wantToolbar = !toolsOwnRow &&
+    // With the toolbar off, a bar its tool put up (#413) has no tools to show
+    // either, an open panel included.
+    // Nor the strip put up under the stacked clipboard (#413), which is
+    // there for the words typed on the keys under it.
+    val wantToolbar = !toolsOwnRow && (state.settings.toolbarBehavior.enabled || !stripForced) &&
         (
-            (state.panel != PanelMode.NONE && !numpadOffer) || toolbarOverride ||
+            (state.panel != PanelMode.NONE && !numpadOffer && !clipboardStacked(state)) || toolbarOverride ||
                 (!hasSuggestions && emptySettled && !suggestionsFirst)
             )
 
@@ -4264,20 +4980,33 @@ private fun TopBar(
     // and hands its position from one node to the other (see [SharedPlacement]),
     // which needs the old node gone before the new one is placed.
     var showToolbar by remember { mutableStateOf(wantToolbar) }
-    val barExit = remember { Animatable(1f) }
+    // Whether there are live words for the strip to draw.
+    val suggestionsShowing = pinyinPreview != null || state.suggestions.isNotEmpty() ||
+        state.emojiSuggestions.isNotEmpty() || state.hasPinyinCandidatePanel()
+    // The candidates' own fade; what runs it is below. Initialised to the
+    // current state so a strip that opens already showing doesn't fade in
+    // from nothing.
+    val stripContentAlpha = remember { StripFade(if (!showToolbar && suggestionsShowing) 1f else 0f) }
+    val barExit = remember { StripFade(1f) }
     LaunchedEffect(wantToolbar, state.settings.reduceMotion) {
         if (wantToolbar == showToolbar) {
             // Flipped back inside the fade — the surface that was leaving is
             // staying after all, so bring it back rather than leaving it dim.
-            if (barExit.value != 1f) barExit.animateTo(1f, tween(ToolbarExitMs))
+            barExit.fadeTo(1f, ToolbarExitMs)
             return@LaunchedEffect
         }
-        if (state.settings.reduceMotion) {
+        // Words that are ready take the row at once and fade in where the
+        // tools were: the row is not empty behind the emoji, which is what the
+        // dissolve is there to avoid, and a word typed is a word waited for.
+        // The other way round, candidates that faded out before the settle
+        // beat ended leave nothing to dissolve but a blank bar.
+        val nothingToDissolve = if (showToolbar) suggestionsShowing else stripContentAlpha.value == 0f
+        if (state.settings.reduceMotion || nothingToDissolve || stripFadesCut()) {
             barExit.snapTo(1f)
             showToolbar = wantToolbar
             return@LaunchedEffect
         }
-        barExit.animateTo(0f, tween(ToolbarExitMs, easing = LinearEasing))
+        barExit.fadeTo(0f, ToolbarExitMs)
         showToolbar = wantToolbar
         // The arriving surface runs its own fade-in, so this goes back to
         // transparent-to-it on the same frame the swap happens.
@@ -4294,8 +5023,6 @@ private fun TopBar(
     // fades the old candidates out over [StripContentFadeOutMs] instead of
     // blanking them the instant state empties. They refresh whenever real
     // candidates arrive and are held (behind alpha 0) once they leave.
-    val suggestionsShowing = pinyinPreview != null || state.suggestions.isNotEmpty() ||
-        state.emojiSuggestions.isNotEmpty() || state.hasPinyinCandidatePanel()
     // Candidates are on screen only while the strip itself holds the row — not
     // when the toolbar or a panel does. The fade keys on this, not on the
     // candidates alone: candidates can already exist, hidden behind the
@@ -4343,10 +5070,8 @@ private fun TopBar(
     // candidates land while the strip is up and when the strip retakes the row
     // from the toolbar with candidates already present — the latter used to
     // snap them on over the sliding emoji. It never re-fires mid-word, since
-    // the engine updates candidates in place without emptying first. Initialised
-    // to the current state so a strip that opens already showing doesn't fade in
-    // from nothing.
-    val stripContentAlpha = remember { Animatable(if (stripContentVisible) 1f else 0f) }
+    // the engine updates candidates in place without emptying first; the words
+    // that change then cross-fade by themselves (see [StripWordFade]).
     LaunchedEffect(stripContentVisible, state.settings.reduceMotion) {
         if (state.settings.reduceMotion) {
             // No fade, but the hide still debounces so a typing-burst gap
@@ -4359,17 +5084,13 @@ private fun TopBar(
                 stripContentAlpha.snapTo(0f)
             }
         } else if (stripContentVisible) {
-            // Let the emoji lead into the strip before the words follow. Linear
-            // rather than the default eased curve, which front-loads the ramp
-            // and made even a long fade read as an instant pop.
-            delay(StripContentStaggerMs.toLong())
-            stripContentAlpha.animateTo(1f, tween(StripContentFadeInMs, easing = LinearEasing))
+            if (stripFadesCut()) stripContentAlpha.snapTo(1f) else stripContentAlpha.fadeTo(1f, StripContentFadeInMs)
         } else {
             // Defer the hide: the effect is keyed on visibility, so candidates
             // landing (or the strip retaking the row) inside the debounce cancel
             // this and restart the fade-in branch — the pulse fast typing caused.
             delay(StripHideDebounceMs.toLong())
-            stripContentAlpha.animateTo(0f, tween(StripContentFadeOutMs, easing = LinearEasing))
+            stripContentAlpha.fadeTo(0f, StripContentFadeOutMs)
         }
     }
 
@@ -4494,21 +5215,30 @@ private fun TopBar(
     // before handing its row to the tools, so a space between two words does
     // not fold and unfold it. Compact dictation keeps it: that bar is the
     // session's only status.
+    // Nor while tucked paste chips wait at its end: folded, they had no row.
+    val tuckedWaiting = tuckedClipsShown(state)
     val stripFolded = state.settings.toolbarBehavior.stripOnlyWithWords &&
         state.settings.toolbarBehavior.showStrip && placement == ToolbarPlacement.ALWAYS_ROW &&
         state.settings.toolbarBehavior.enabled && !hasSuggestions && emptySettled &&
-        !state.voiceStripShown()
+        !state.voiceStripShown() && !stripForced && !tuckedWaiting
     // With the arrow off (#970), a swipe up anywhere on the strip brings the
     // pinned tools and a swipe down anywhere on them puts them away, so the
     // arrow can go without a toolbox button taking its place at one end and
     // the words keep the whole strip, centred.
     val swipeTools = (placement == ToolbarPlacement.ON_SWIPE || !state.settings.toolbarBehavior.toolsArrow) &&
         !toolsColumn && placement != ToolbarPlacement.ALWAYS_ROW && state.settings.toolbarBehavior.enabled
+    // With a toolbox button among the strip's own (#970), the swipe up that
+    // brings the tools is that button's alone (#1410): caught anywhere on the
+    // strip it took the swipe up meant for more suggestions whenever the strip
+    // had no words, and a second one closed a tools row over words that were
+    // still showing. Without that button the whole strip keeps it, since it is
+    // then the only way to the tools.
+    val stripButtonSwipes = state.settings.stripToolboxSwipes()
     val toolsSwiped = rememberUpdatedState(onPinnedTools)
     Box(
         Modifier
             .fillMaxWidth()
-            .height(if (stripFolded) 0.dp else topBarHeight(state.settings))
+            .height(if (stripFolded) 0.dp else stripHeight(state))
             .then(if (stripFolded) Modifier.clipToBounds() else Modifier)
             .graphicsLayer()
             .barRowFill(if (showToolbar) toolbarFill else null),
@@ -4538,17 +5268,26 @@ private fun TopBar(
                     val pagesOpen = rememberUpdatedState(state.panel == PanelMode.CANDIDATES)
                     val hide = rememberUpdatedState(state.settings.toolbarBehavior.swipeDownHide)
                     val toolsUp = rememberUpdatedState(
-                        swipeTools && state.panel == PanelMode.NONE &&
+                        swipeTools && !stripButtonSwipes && state.panel == PanelMode.NONE &&
                             !(if (toolsOwnRow) toolsRowOpen else wantToolbar),
                     )
                     // Swipe down to hide keeps its flick; the toolbar's own
-                    // toolbox button still puts the tools away then.
+                    // toolbox button still puts the tools away then. A tools
+                    // row over the words is the toolbox buttons' to close too,
+                    // the same as the swipe up (#1410): caught anywhere on the
+                    // strip, the swipe down meant for the pages of more words
+                    // closed the row instead.
                     val toolsDown = rememberUpdatedState(
                         swipeTools && !state.settings.toolbarBehavior.swipeDownHide &&
-                            (if (toolsOwnRow) toolsRowOpen else toolbarOverride),
+                            (if (toolsOwnRow) toolsRowOpen && !stripButtonSwipes else toolbarOverride),
+                    )
+                    // Over the tools in the strip's place there are no words to
+                    // swipe for, so a swipe up anywhere still puts them away.
+                    val toolsUpClose = rememberUpdatedState(
+                        swipeTools && (if (toolsOwnRow) toolsRowOpen && !stripButtonSwipes else toolbarOverride),
                     )
                     Modifier.stripSwipes(
-                        pages, more, pagesOpen, hide, toolsUp, toolsDown, toolsSwiped,
+                        pages, more, pagesOpen, hide, toolsUp, toolsDown, toolsUpClose, toolsSwiped,
                         moreHold, suggestionHold, onSwipeDownHide,
                     )
                 } else {
@@ -4568,11 +5307,7 @@ private fun TopBar(
         // so the candidates have to stay reachable. See [VoiceMicChip].
         if (state.voiceStripShown()) {
             if (state.voiceChipOnly()) {
-                VoiceMicChip(
-                    state = state,
-                    onToggle = onVoiceToggle,
-                    onHold = { onVoiceAction(VoiceBarAction.ShowControls(true)) },
-                )
+                StripMicChip(state, atEnd = false, onVoiceToggle, onVoiceAction)
             } else {
                 VoiceStripBar(
                     state = state,
@@ -4597,6 +5332,8 @@ private fun TopBar(
                     modifier = Modifier.weight(1f),
                     onCycleMic = { onVoiceAction(VoiceBarAction.CycleMic) },
                     onPickLanguages = { onVoiceAction(VoiceBarAction.PickLanguages(it)) },
+                    onHoldMic = { down -> onVoiceAction(VoiceBarAction.HoldMic(down)) },
+                    onAction = onVoiceAction,
                 )
                 return@Row
             }
@@ -4623,6 +5360,7 @@ private fun TopBar(
                     )
                 }
             }
+            StripMicChip(state, atEnd = true, onVoiceToggle, onVoiceAction)
             return@Row
         }
         val motionMs = if (state.settings.reduceMotion) 0 else ToolbarMotionMs
@@ -4689,78 +5427,105 @@ private fun TopBar(
         // job, and a swipe down on the tools or the toolbar's toolbox button
         // undoes it ([swipeTools]).
         val swipeInstead = swipeTools
-        AnimatedVisibility(
-            visible = !toolsColumn && !swipeInstead && when (placement) {
-                // The row is always there; there is nothing for a chevron to do.
-                ToolbarPlacement.ALWAYS_ROW -> false
-                // The chevron *is* the way to that row, so it is always offered.
-                ToolbarPlacement.ON_DEMAND_ROW -> true
-                ToolbarPlacement.STRIP, ToolbarPlacement.ON_SWIPE -> !showToolbar ||
-                    (
-                        wantToolbar && state.panel == PanelMode.NONE &&
-                            (hasSuggestions || suggestionsFirst)
-                        )
-            },
-            enter = fadeIn(tween(motionMs)),
-            exit = ExitTransition.None,
-        ) {
-            IconHint(
-                stringResource(
+        // Beside the pinned tools the arrow is one of them as far as spacing
+        // goes (#1528): a cell of the spread bar's grid, or the packed bar's
+        // gap either side. It kept the strip's spacing instead, so the gap
+        // from it to the toolbox button was half the gap between the tools.
+        val behavior = state.settings.toolbarBehavior
+        val arrowInGrid = showToolbar && !toolsOwnRow && behavior.greedy && !behavior.scrollable
+        // In a right-to-left strip the arrow is drawn at the row's end, the
+        // left edge, when the toolbar it flips to stays left-to-right: the
+        // toolbar draws it at the left, so at the strip's start it jumped from
+        // one side of the screen to the other on every tap (#1737). A toolbar
+        // that mirrors for the script has it on the right, as the strip does.
+        val chevronAtEnd = !showToolbar && !toolsOwnRow && stripDirection == LayoutDirection.Rtl &&
+            !toolbarReadsRtl(state)
+        val chevron: @Composable RowScope.() -> Unit = {
+            AnimatedVisibility(
+                modifier = if (arrowInGrid) Modifier.weight(1f).fillMaxHeight() else Modifier,
+                // No tools to bring either where the toolbar is off and only the
+                // strip was put up (#413).
+                visible = !toolsColumn && !swipeInstead && (behavior.enabled || !stripForced) && when (placement) {
+                    // The row is always there; there is nothing for a chevron to do.
+                    ToolbarPlacement.ALWAYS_ROW -> false
+                    // The chevron *is* the way to that row, so it is always offered.
+                    ToolbarPlacement.ON_DEMAND_ROW -> true
+                    ToolbarPlacement.STRIP, ToolbarPlacement.ON_SWIPE -> !showToolbar ||
+                        (
+                            wantToolbar && state.panel == PanelMode.NONE &&
+                                (hasSuggestions || suggestionsFirst)
+                            )
+                },
+                enter = fadeIn(tween(motionMs)),
+                exit = ExitTransition.None,
+            ) {
+                val chevronDesc = stringResource(
                     when {
                         toolsOwnRow && toolsRowOpen -> R.string.ime_toolbar_hide_desc
                         toolsOwnRow -> R.string.ime_toolbar_show_desc
                         showToolbar -> R.string.ime_suggestions_show_desc
                         else -> R.string.ime_toolbar_show_desc
                     },
-                ),
-            ) {
-                IconButton(
-                    onClick = {
-                        feedback()
+                )
+                if (!toolsOwnRow) {
+                    // The shared strip's arrow is the Show tools icon slot, so a
+                    // pick in Icons reaches it (Telegram 8802). Only the shipped
+                    // chevron turns: an icon the user chose stays the way up they
+                    // chose it.
+                    //
+                    // Drawn as a tool button, not a bare IconButton: the tools on
+                    // either side of it wear the theme's button shape, fill, edge
+                    // and icon colour, and the arrow alone was left without them
+                    // (Telegram 10184, "remains naked"). Same size as the strip's
+                    // own buttons.
+                    val ownIcon = LocalIconSet.current.resolve(IconSlots.CHROME_SUGGESTIONS_EXPAND) != null
+                    Box(
                         when {
-                            toolsOwnRow -> onToolsRowToggle()
-                            else -> toolbarOverride = !toolbarOverride
-                        }
-                    },
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    // A sideways chevron says "flip this row", which is what it does
-                    // on the shared strip. With a row of their own the tools open
-                    // above or below this one, so the chevron points that way and
-                    // turns to face back once the row is out.
-                    val chevronDesc = stringResource(
-                        when {
-                            toolsOwnRow && toolsRowOpen -> R.string.ime_toolbar_hide_desc
-                            toolsOwnRow -> R.string.ime_toolbar_show_desc
-                            showToolbar -> R.string.ime_suggestions_show_desc
-                            else -> R.string.ime_toolbar_show_desc
+                            arrowInGrid -> Modifier.fillMaxSize()
+                            showToolbar -> Modifier.padding(horizontal = 3.dp)
+                            else -> Modifier.stripToolGap(behavior)
                         },
-                    )
-                    if (!toolsOwnRow) {
-                        // The shared strip's arrow is the Show tools icon slot,
-                        // so a pick in Icons reaches it (Telegram 8802). Only
-                        // the shipped chevron turns: an icon the user chose
-                        // stays the way up they chose it.
-                        val ownIcon = LocalIconSet.current.resolve(IconSlots.CHROME_SUGGESTIONS_EXPAND) != null
-                        SlotIcon(
-                            IconSlots.CHROME_SUGGESTIONS_EXPAND,
-                            contentDescription = chevronDesc,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .graphicsLayer { if (!ownIcon) rotationZ = chevronTurn },
-                        )
-                    } else {
-                        Icon(
-                            if (toolsRowAbove) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                            contentDescription = chevronDesc,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.graphicsLayer { rotationZ = chevronTurn },
-                        )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ToolCircle(
+                            slot = IconSlots.CHROME_SUGGESTIONS_EXPAND,
+                            description = chevronDesc,
+                            active = false,
+                            longPressLabel = chevronDesc,
+                            wide = true,
+                            widthDp = behavior.stripToolWidthDp.takeIf { behavior.stripOwnSize },
+                            iconSizeDp = behavior.stripIconSizeDp.takeIf { behavior.stripOwnSize },
+                            glyphTurn = if (ownIcon) null else ({ chevronTurn }),
+                        ) {
+                            feedback()
+                            toolbarOverride = !toolbarOverride
+                        }
+                    }
+                } else {
+                    // A sideways chevron says "flip this row", which is what it
+                    // does on the shared strip. With a row of their own the tools
+                    // open above or below this one, so the chevron points that way
+                    // and turns to face back once the row is out.
+                    IconHint(chevronDesc) {
+                        IconButton(
+                            onClick = {
+                                feedback()
+                                onToolsRowToggle()
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                if (toolsRowAbove) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = chevronDesc,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.graphicsLayer { rotationZ = chevronTurn },
+                            )
+                        }
                     }
                 }
             }
         }
+        if (!chevronAtEnd) chevron()
         if (showToolbar) {
             // A tool the strip also keeps (the emoji, by default) never joins
             // the dissolve on the way out: it is the icon that survives the swap,
@@ -4777,7 +5542,18 @@ private fun TopBar(
                 state, onPanelChange, onToolTap, drag, toolContentAlpha,
                 sharedTools = stripToolSet(state),
                 fadeShared = emojiFadesWithTools && wantToolbar,
-                onToolboxSwipeDown = { onPinnedTools(false) },
+                // With nothing opened by hand to put away, the toolbox
+                // button's swipe down is Swipe down to hide's, as it is on
+                // the rest of the bar: its own swipe detector took the
+                // gesture and dropped it, so a swipe that set off from the
+                // button never hid the keyboard.
+                onToolboxSwipeDown = {
+                    if (!toolbarOverride && state.settings.toolbarBehavior.swipeDownHide) {
+                        onSwipeDownHide()
+                    } else {
+                        onPinnedTools(false)
+                    }
+                },
             )
             if (state.settings.emojiBarMode == EmojiBarMode.BUTTON) {
                 IconHint(stringResource(R.string.ime_emoji_row_show_desc)) {
@@ -4800,6 +5576,9 @@ private fun TopBar(
                     }
                 }
             }
+            // The tucked paste chips (Telegram): at rest the tools hold the
+            // strip's row, and drawn on the strip alone they were never seen.
+            if (state.panel == PanelMode.NONE) TuckedClipsStack(state)
         } else {
             // The candidate surface, as a lambda of its own. It is most of the
             // bar, and written straight into the row it made the row's lambda
@@ -4826,7 +5605,13 @@ private fun TopBar(
                     // chip ("wiki" → open Wikipedia) only claims the space it needs,
                     // because the word being typed may simply be that word.
                     val smart = state.smart
-                    val keywordChip = smart != null && smart.kind in SmartSuggest.narrowKinds
+                    // A date read off a word still being spelled on a phonetic
+                    // layout (Avro) stands beside the words too (#1766): they
+                    // hold the word's spellings, and the user may want the
+                    // word without the date.
+                    val dateBeside = smart?.kind == SmartSuggest.Kind.DATE &&
+                        state.composer.isTransliterating && state.suggestions.isNotEmpty()
+                    val keywordChip = smart != null && (smart.kind in SmartSuggest.narrowKinds || dateBeside)
                     // #513: every word in a place of its own. Chips that are not
                     // words take a slot each instead of shoving the words aside.
                     val fixedStrip = state.settings.suggestionStrip.fixedSlots &&
@@ -4846,7 +5631,12 @@ private fun TopBar(
                     }
                     // The AI continuation sits in front of the words, never in
                     // place of them: it cost a request and may be wrong.
-                    val aiSuggest = state.aiSuggest
+                    // Drawn faded in the field instead, where the display setting says
+                    // inline and it fit there whole.
+                    val aiSuggest = state.aiSuggest?.trimStart()?.takeUnless {
+                        it.isEmpty() || state.aiSuggestInline &&
+                            state.settings.ai.stripSuggestDisplay == AiSuggestDisplay.INLINE
+                    }
                     // Or after them, kept in view at the end of the row with the
                     // words scrolling in what is left (#1087). With the chips at
                     // the far end it is one of them, so this stays out of the way.
@@ -4860,6 +5650,7 @@ private fun TopBar(
                                 reduceMotion = state.settings.reduceMotion,
                                 onAccept = actions.onTap,
                                 onSuppress = actions.onHold,
+                                onWord = actions.onWord,
                                 modifier = Modifier.padding(start = 4.dp),
                             )
                         }
@@ -4884,7 +5675,6 @@ private fun TopBar(
                             onJoinSuggestion = onJoinSuggestion,
                             onRevisionSuggestion = onRevisionSuggestion,
                             onCandidate = onCandidate,
-                            onCandidatesExpand = onCandidatesExpand,
                             onEmojiSuggestion = onEmojiSuggestion,
                             onPunctuation = onPunctuation,
                         )
@@ -4899,14 +5689,36 @@ private fun TopBar(
                     if (aiAfterWords) aiChip()
                 }
             }
+            StripPinnedEnd(state, held, suggestionsShowing, emptySettled, glideStripOnly, onCandidatesExpand)
             // The buttons the user put at the strip's far end, after the words.
             StripTools(state, toolsRowVisible, drag, onToolTap, onPinnedTools, atEnd = true) {
                 onPanelChange(PanelMode.TOOLBOX)
             }
         }
+        StripMicChip(state, atEnd = true, onVoiceToggle, onVoiceAction)
+        if (chevronAtEnd) chevron()
     }
     }
     }
+}
+
+/**
+ * Type while you speak's microphone button ([VoiceMicChip]), at the end of the
+ * strip the user picked (#1623): called at both, and draws at one of them.
+ */
+@Composable
+private fun StripMicChip(
+    state: KeyboardUiState,
+    atEnd: Boolean,
+    onToggle: () -> Unit,
+    onVoiceAction: (VoiceBarAction) -> Unit,
+) {
+    if (!state.voiceStripShown() || !state.voiceChipOnly() || voiceMicAtEnd(state) != atEnd) return
+    VoiceMicChip(
+        state = state,
+        onToggle = onToggle,
+        onHold = { onVoiceAction(VoiceBarAction.ShowControls(true)) },
+    )
 }
 
 /**
@@ -4966,7 +5778,7 @@ private const val BubbleLabelCacheSize = 128
  * exposed to accessibility the way a `Text` would expose it.
  */
 @Composable
-private fun CachedTextLine(
+internal fun CachedTextLine(
     text: AnnotatedString,
     style: TextStyle,
     color: Color,
@@ -4978,6 +5790,12 @@ private fun CachedTextLine(
     // Lowest horizontal scale allowed when tightening a narrowed line that still
     // overflows by a pixel or two after linear scaling.
     minScaleX: Float = 1f,
+    // The strip's cross-fade, for a line whose text gives way to other text;
+    // null swaps it at once.
+    fade: StripWordFade? = null,
+    // The caller measured this very text and style with [naturalLine]: where
+    // that fits, it is the layout to draw, and nothing is laid out again.
+    natural: Boolean = false,
 ) {
     val measurer = cache ?: LocalStripTextMeasurer.current ?: rememberTextMeasurer()
     // The composition's density, not the layout scope's: the cache compares
@@ -4988,11 +5806,13 @@ private fun CachedTextLine(
     // invalidates no draw on its own, and emoji are all one width: 🏆 stayed on
     // the chip for "win" after typing on to "wink", whose chip already typed 😉.
     val laidOut = remember { mutableStateOf<TextLayoutResult?>(null) }
+    // Written by the layout and read by the draw after it, never observed.
+    val swap = remember { LineSwap() }
     Spacer(
         modifier
             .semantics { this.text = text }
             .layout { measurable, constraints ->
-                val result = measureTextLineWithScaleX(
+                fun measured(style: TextStyle) = measureTextLineWithScaleX(
                     measurer = measurer,
                     text = text,
                     style = style,
@@ -5002,16 +5822,49 @@ private fun CachedTextLine(
                     layoutDirection = layoutDirection,
                     density = density,
                 )
+                // Before Android 15, Compose cuts letter-spaced text a second
+                // time by hand when its middle or start is left out, and for
+                // some words slices outside the text and throws, which closed
+                // the keyboard on each showing of the word. Without the
+                // spacing it takes no second cut.
+                val whole = if (natural) {
+                    measurer.naturalLine(text, style, density, layoutDirection)
+                        .takeIf { it.size.width <= constraints.maxWidth }
+                } else {
+                    null
+                }
+                val result = whole ?: try {
+                    measured(style)
+                } catch (_: IndexOutOfBoundsException) {
+                    measured(style.copy(letterSpacing = 0.sp))
+                }
                 // Read here so a font still loading invalidates this layout
                 // when it lands; the cache never hands back a stale one.
                 result.multiParagraph.intrinsics.hasStaleResolvedFonts
+                swap.note(Snapshot.withoutReadObservation { laidOut.value }, result, fade)
                 laidOut.value = result
                 val width = constraints.constrainWidth(result.size.width)
                 val height = constraints.constrainHeight(result.size.height)
                 val placeable = measurable.measure(Constraints.fixed(width, height))
-                layout(width, height) { placeable.place(0, 0) }
+                // The baseline a `Text` would give, for [onLargeLine].
+                layout(width, height, mapOf(FirstBaseline to result.firstBaseline.roundToInt())) {
+                    placeable.place(0, 0)
+                }
             }
-            .drawBehind { laidOut.value?.let { drawText(it, color = color) } },
+            .drawBehind {
+                val line = laidOut.value ?: return@drawBehind
+                val shown = fade?.progress(swap.run) ?: 1f
+                if (shown >= 1f) {
+                    drawText(line, color = color)
+                    return@drawBehind
+                }
+                // The old word leaves about the middle it was centred on.
+                swap.leaving?.let { old ->
+                    val at = Offset((size.width - old.size.width) / 2f, (size.height - old.size.height) / 2f)
+                    drawText(old, color = color, topLeft = at, alpha = 1f - shown)
+                }
+                drawText(line, color = color, alpha = shown)
+            },
     )
 }
 
@@ -5083,6 +5936,26 @@ internal fun measureTextLineWithScaleX(
     return result
 }
 
+/** What a [CachedTextLine] last changed from, and in which run of the strip's [StripWordFade]. */
+private class LineSwap {
+    var leaving: TextLayoutResult? = null
+        private set
+    var run = 0
+        private set
+
+    fun note(before: TextLayoutResult?, now: TextLayoutResult, fade: StripWordFade?) {
+        if (fade == null || before?.layoutInput?.text == now.layoutInput.text) return
+        leaving = before
+        run = fade.run
+    }
+}
+
+/** Names of the two Chinese scripts that, as a candidate, bring up the 繁 button (#962). */
+private val HAN_SCRIPT_NAMES = setOf("简体", "繁体", "簡體", "繁體", "简体字", "繁体字", "簡體字", "繁體字")
+
+/** The Japanese names of the new and old character forms, which bring up the 舊 button (#962). */
+private val KANJI_FORM_NAMES = setOf("旧字体", "新字体", "舊字體", "新字體", "旧字", "舊字")
+
 // The candidate surface's body, in three functions rather than written
 // straight into [StripSlot]'s lambda. That lambda had grown back to 10,172
 // dex instructions, past the 10,000 at which ART stops compiling a method
@@ -5142,12 +6015,28 @@ private fun RowScope.StripOfferChips(
             }
         }
     // Chinese and Cantonese's 繁 button, the same switch over Traditional
-    // characters (#962). Lit while candidates come out Traditional.
-    if ((state.language.id == "zh" || state.language.id == "yue") && state.settings.cjk.traditionalButton) {
+    // characters (#962). Lit while candidates come out Traditional. Also up,
+    // with the button off, while the candidates hold the name of a script
+    // (简体, 繁體), so typing `fanti` offers the switch as other keyboards do.
+    val han = state.language.id == "zh" || state.language.id == "yue"
+    if (han && (state.settings.cjk.traditionalButton || state.suggestions.any { it in HAN_SCRIPT_NAMES })) {
         EncodingToggle(
             active = state.settings.cjk.traditionalOutput,
             label = stringResource(R.string.ime_traditional_button),
             description = stringResource(R.string.ime_traditional_output),
+        ) {
+            onStripOfferAction(StripOfferAction.ToggleTraditional)
+        }
+    }
+    // Japanese's 舊 button over the old character forms (kyujitai), the same
+    // button setting and the same offer for 旧字体 and 新字体.
+    if (state.language.id == "ja" &&
+        (state.settings.cjk.traditionalButton || state.suggestions.any { it in KANJI_FORM_NAMES })
+    ) {
+        EncodingToggle(
+            active = state.settings.cjk.kyujitaiOutput,
+            label = stringResource(R.string.ime_kyujitai_button),
+            description = stringResource(R.string.ime_kyujitai_output),
         ) {
             onStripOfferAction(StripOfferAction.ToggleTraditional)
         }
@@ -5188,13 +6077,13 @@ private fun RowScope.StripOfferChips(
         com.wasimaster.wmkeyboard.ime.ui.wmpass.WmPassStripChips(wmPassChips, Modifier.weight(1f).padding(horizontal = 4.dp))
         return true
     }
-    // No saved login came up by itself in a password field (#1003): the
-    // keyboard cannot ask the autofill service for one, only the app can, so
-    // the chip opens the manager to copy one from instead.
-    val passwordManager = state.passwordManagerApp
+    // No saved login came up by itself in a password field (#1003), or the
+    // Fill password tool was tapped (#1627), whose request for one the app
+    // may not act on: the chip opens the manager to copy one from instead.
+    val passwordManager = state.passwordManager.app
     if (passwordManager != null && state.showsPasswordManagerChip()) {
         OfferChip(
-            label = if (state.passwordManagerTool) {
+            label = if (state.passwordManager.tool) {
                 stringResource(R.string.ime_password_manager_chip_wm_pass)
             } else {
                 stringResource(R.string.ime_password_manager_chip, passwordManager)
@@ -5310,6 +6199,11 @@ private fun RowScope.StripOfferChips(
         )
         if (!otpShares) return true
     }
+    // With the chips at the far end (#1066), a chip alone on the strip stays
+    // its own width there, as the code chip above does: stretched across the
+    // row it had no far end to sit at, and its text started at the left
+    // whenever no words were up (#413).
+    val chipsAtEnd = state.settings.suggestionStrip.chipsAtEnd
     // What backspace just took, offered back (Telegram, Priyanshu Mishra), and
     // once it is back, offered for deleting again. Beside the words while
     // there are any, since the word being typed may be what comes next;
@@ -5329,8 +6223,28 @@ private fun RowScope.StripOfferChips(
             declineDescription = stringResource(R.string.ime_delete_undo_dismiss_desc),
             onAccept = { onStripOfferAction(StripOfferAction.UndoDelete) },
             onDecline = { onStripOfferAction(StripOfferAction.DismissDeleteUndo) },
-            stretch = !shares,
-            modifier = if (shares) {
+            stretch = !shares && !chipsAtEnd,
+            modifier = if (shares || chipsAtEnd) {
+                Modifier.besideWords(suggestionsShowing).widthIn(max = 200.dp).padding(horizontal = 4.dp)
+            } else {
+                Modifier.weight(1f).padding(horizontal = 4.dp)
+            },
+        )
+        if (!shares) return true
+    }
+    // The text an AI result replaced, offered back for a few seconds (#1813).
+    // Here rather than only on the AI panel, which is closed by then, and the
+    // keyboard's own way back for an app that has no undo of its own.
+    if (state.aiRewriteUndo) {
+        val shares = suggestionsShowing || state.smart != null
+        OfferChip(
+            label = stringResource(R.string.ime_ai_undo_rewrite),
+            icon = Icons.AutoMirrored.Outlined.Undo,
+            declineDescription = stringResource(R.string.ime_delete_undo_dismiss_desc),
+            onAccept = { onStripOfferAction(StripOfferAction.UndoAiRewrite) },
+            onDecline = { onStripOfferAction(StripOfferAction.DismissAiRewriteUndo) },
+            stretch = !shares && !chipsAtEnd,
+            modifier = if (shares || chipsAtEnd) {
                 Modifier.besideWords(suggestionsShowing).widthIn(max = 200.dp).padding(horizontal = 4.dp)
             } else {
                 Modifier.weight(1f).padding(horizontal = 4.dp)
@@ -5345,6 +6259,14 @@ private fun RowScope.StripOfferChips(
         TodoDueSuggestionChip(todoChip, Modifier.weight(1f).padding(horizontal = 4.dp))
         return true
     }
+    // An alarm about to ring, or a birthday today (#1453). Only while no
+    // words are on offer: it can stay up for half an hour, and the words of
+    // what is being typed come first.
+    val statusChip = state.status.chip
+    if (statusChip != null && !suggestionsShowing) {
+        StatusSuggestionChip(statusChip, Modifier.weight(1f).padding(horizontal = 4.dp))
+        return true
+    }
     // A snippet whose trigger matched but which was told to ask first.
     // It shares the row rather than taking it: what the user typed is
     // still perfectly good text, and the word candidates are how they
@@ -5356,8 +6278,8 @@ private fun RowScope.StripOfferChips(
         SnippetOfferRow(
             offers = snippetOffer,
             onAction = onStripOfferAction,
-            stretch = !offerShares && single,
-            modifier = if (offerShares) {
+            stretch = !offerShares && single && !chipsAtEnd,
+            modifier = if (offerShares || chipsAtEnd) {
                 Modifier
                     .besideWords(suggestionsShowing)
                     .widthIn(max = if (single) 200.dp else 280.dp)
@@ -5379,8 +6301,8 @@ private fun RowScope.StripOfferChips(
             word = learnOffer,
             onAccept = { onStripOfferAction(StripOfferAction.Accept()) },
             onDecline = { onStripOfferAction(StripOfferAction.Decline) },
-            stretch = !learnShares,
-            modifier = if (learnShares) {
+            stretch = !learnShares && !chipsAtEnd,
+            modifier = if (learnShares || chipsAtEnd) {
                 Modifier.besideWords(suggestionsShowing).widthIn(max = 210.dp).padding(horizontal = 4.dp)
             } else {
                 Modifier.weight(1f).padding(horizontal = 4.dp)
@@ -5406,8 +6328,8 @@ private fun RowScope.StripOfferChips(
             onAccept = { onStripOfferAction(StripOfferAction.Accept()) },
             onDecline = { onStripOfferAction(StripOfferAction.Decline) },
             onExplain = { onStripOfferAction(StripOfferAction.Explain) },
-            stretch = !sandboxShares,
-            modifier = if (sandboxShares) {
+            stretch = !sandboxShares && !chipsAtEnd,
+            modifier = if (sandboxShares || chipsAtEnd) {
                 Modifier.besideWords(suggestionsShowing).widthIn(max = 210.dp).padding(horizontal = 4.dp)
             } else {
                 Modifier.weight(1f).padding(horizontal = 4.dp)
@@ -5436,8 +6358,8 @@ private fun RowScope.StripOfferChips(
             declineDescription = stringResource(R.string.ime_glide_word_list_offer_dismiss_desc),
             onAccept = { onStripOfferAction(StripOfferAction.Accept()) },
             onDecline = { onStripOfferAction(StripOfferAction.Decline) },
-            stretch = !wordListShares,
-            modifier = if (wordListShares) {
+            stretch = !wordListShares && !chipsAtEnd,
+            modifier = if (wordListShares || chipsAtEnd) {
                 Modifier.besideWords(suggestionsShowing).widthIn(max = 260.dp).padding(horizontal = 4.dp)
             } else {
                 Modifier.weight(1f).padding(horizontal = 4.dp)
@@ -5470,8 +6392,8 @@ private fun RowScope.StripOfferChips(
             declineDescription = stringResource(R.string.ime_conversion_pack_offer_dismiss_desc),
             onAccept = { onStripOfferAction(StripOfferAction.Accept()) },
             onDecline = { onStripOfferAction(StripOfferAction.Decline) },
-            stretch = !packShares,
-            modifier = if (packShares) {
+            stretch = !packShares && !chipsAtEnd,
+            modifier = if (packShares || chipsAtEnd) {
                 Modifier.besideWords(suggestionsShowing).widthIn(max = 260.dp).padding(horizontal = 4.dp)
             } else {
                 Modifier.weight(1f).padding(horizontal = 4.dp)
@@ -5515,8 +6437,8 @@ private fun RowScope.StripOfferChips(
             declineDescription = stringResource(R.string.ime_zawgyi_offer_dismiss_desc),
             onAccept = { onStripOfferAction(StripOfferAction.Accept()) },
             onDecline = { onStripOfferAction(StripOfferAction.Decline) },
-            stretch = !zawgyiShares,
-            modifier = if (zawgyiShares) {
+            stretch = !zawgyiShares && !chipsAtEnd,
+            modifier = if (zawgyiShares || chipsAtEnd) {
                 Modifier.besideWords(suggestionsShowing).widthIn(max = 260.dp).padding(horizontal = 4.dp)
             } else {
                 Modifier.weight(1f).padding(horizontal = 4.dp)
@@ -5566,8 +6488,10 @@ private fun RowScope.StripAnswerChips(
     callbacks: StripAnswerCallbacks,
 ): Boolean {
     // A copy the keyboard just made privately holds the row over a smart
-    // chip too, until the next key (#679).
-    val shownSmart = smart.takeUnless { state.clipChipHeld && recentClipChip }
+    // chip too, until the next key (#679). So does the row of recent copies,
+    // asked for by hand (#612): a sum's answer chip used to keep it off the
+    // strip altogether.
+    val shownSmart = smart.takeUnless { (state.clipChipHeld && recentClipChip) || recentClipsBar }
     val onToolTap = callbacks.onToolTap
     val onSmartOpen = callbacks.onSmartOpen
     val onSmartAccept = callbacks.onSmartAccept
@@ -5642,22 +6566,36 @@ private fun RowScope.StripAnswerChips(
                     // Rates it may fetch only on a tap: this is that tap.
                     shownSmart.awaitingTap -> onSmartAccept()
                     translatesInPlace -> onSmartAccept()
-                    keywordChip || shownSmart.insert == null -> open()
+                    shownSmart.kind in SmartSuggest.narrowKinds || shownSmart.insert == null -> open()
                     else -> onSmartAccept()
                 }
             },
             onOpen = open,
             onLongPress = if (vocabSwap) {
                 { if (vocabTapSwaps) open() else onSmartAccept() }
-            } else if (shownSmart.moreFormats) {
-                // The next of the user's date formats (#1089).
-                LocalAiSuggest.current.onSmartHold
             } else {
-                null
+                // The next of the user's date formats (#1089); any other
+                // chip goes, for the text it answered (#1715), so the words
+                // behind a sum can be reached. The service tells them apart.
+                LocalAiSuggest.current.onSmartHold
             },
+            onNext = LocalAiSuggest.current.onSmartNext,
         )
     }
-    if (shownSmart != null && !keywordChip) return true
+    if (shownSmart != null && !keywordChip) {
+        // The last copy shares the row with the answer (#612) rather than
+        // waiting for it to go: both are things the user may want next.
+        val copy = state.clipboardSuggestion
+        if (recentClipChip && copy != null) {
+            ClipboardSuggestionChip(
+                clip = copy,
+                onPaste = { callbacks.onClipboardSuggestion(copy) },
+                onDismiss = callbacks.onClipboardSuggestionDismiss,
+                modifier = Modifier.widthIn(max = 120.dp).padding(end = 4.dp),
+            )
+        }
+        return true
+    }
     // The once-a-day word chip sits where a smart chip would, when none is up.
     val daily = state.vocabDaily
     if (shownSmart == null && daily != null) {
@@ -5685,15 +6623,7 @@ private fun RowScope.StripAnswerChips(
     // instead — dashed, to say it is a piece of the clip and not the
     // clip. Only codes get this: a copied link or number is already
     // exactly what the ordinary chip would paste.
-    val chipOtp = if (recentClip != null && state.settings.clipboard.detectEntities) {
-        remember(recentClip.id, recentClip.text) {
-            ClipEntities.extract(recentClip.text, recentClip.id)
-                .firstOrNull { it.kind == ClipEntityKind.OTP }
-                ?.takeIf { it.value != recentClip.text.trim() }
-        }
-    } else {
-        null
-    }
+    val chipOtp = rememberClipChipCode(recentClip?.takeIf { state.settings.clipboard.detectEntities })
     // Replies crowd the row the same way word candidates do, so the
     // paste chip gives way to its narrow form when both are present
     // rather than stretching across a strip it now shares.
@@ -5720,7 +6650,15 @@ private fun RowScope.StripAnswerChips(
     // Text and pictures, never a secret: the kinds the single chip
     // shows. Pictures were left out, so a row of two or more lost the
     // screenshot the one chip had just been showing (#1284).
-    val clipBarChips = if (recentClipsBar && shownSmart == null) {
+    // A copy held and deleted from its chip (#612), with the clipboard shut:
+    // its Undo, on the strip where the delete was made.
+    val stripUndo = state.clipboardUndo?.takeIf { state.panel != PanelMode.CLIPBOARD }
+    val clipActions = LocalClipStripActions.current
+    if (stripUndo != null && clipActions != null) {
+        ClipStripUndoChip(stripUndo.items.size, clipActions.onUndo, Modifier.padding(horizontal = 4.dp))
+        if (!suggestionsShowing) return true
+    }
+    val clipBarChips = if (recentClipsBar) {
         state.clipboardItems
             .filter {
                 !it.sensitive && (it.kind == ClipKind.IMAGE || it.kind.isTextual && it.text.isNotBlank())
@@ -5735,6 +6673,12 @@ private fun RowScope.StripAnswerChips(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                // Gathered at the far end when the chips go there (#413): the
+                // row took the whole strip, and from its start the copies sat
+                // at the left. Pushed to the end, it still scrolls when full.
+                .wrapContentWidth(
+                    if (state.settings.suggestionStrip.chipsAtEnd) Alignment.End else Alignment.Start,
+                )
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -5833,6 +6777,11 @@ private fun RowScope.StripAnswerChips(
     // [recentClipChip] already says the clip is there; the null check is for
     // the compiler, which cannot see through a parameter.
     if (recentClip != null && recentClipChip && shownSmart == null) {
+        // A message just copied in a chat: one tap from drafting a reply to
+        // it, which picks the copy up as it opens.
+        if (replyChipWanted(state)) {
+            ReplyEntryChip { onToolTap(ToolbarTool.AI_REPLY) }
+        }
         val clipChip = @Composable { chipModifier: Modifier ->
             ClipboardSuggestionChip(
                 clip = recentClip,
@@ -5843,10 +6792,12 @@ private fun RowScope.StripAnswerChips(
                 },
                 onDismiss = onClipboardSuggestionDismiss,
                 // More than the last copy, from a button on the
-                // chip (#612), when the row is set to hold more.
+                // chip (#612), when the row is set to hold more; or
+                // what the user put there instead.
                 onMore = if (state.settings.clipboard.recentChips > 1) {
                     onRecentClipsToggle
                 } else null,
+                quick = state.settings.clipboard.chipButton,
                 modifier = chipModifier,
             )
         }
@@ -5894,6 +6845,57 @@ private fun RowScope.StripAnswerChips(
     return false
 }
 
+/**
+ * What holds its place at the strip's end, past the words and every chip:
+ * paste chips whose time ran out (#1565), then the arrow to the rest of the
+ * words.
+ *
+ * The arrow is the conversion strip's, and that of a strip that scrolls when
+ * it is asked for (#890). It used to sit right after the words, so a chip
+ * behind them that came, went or changed its length slid it along under the
+ * finger, and the chip that took its place could be a whole AI sentence
+ * (#1788). Here only the strip's own width moves it. For the same reason it
+ * stays, greyed out, while the strip already has every word on it.
+ */
+@Composable
+private fun RowScope.StripPinnedEnd(
+    state: KeyboardUiState,
+    held: HeldCandidates,
+    suggestionsShowing: Boolean,
+    emptySettled: Boolean,
+    glideStripOnly: Boolean,
+    onExpand: () -> Unit,
+) {
+    TuckedClipsStack(state)
+    if (!suggestionsShowing && emptySettled) return
+    val strip = state.settings.suggestionStrip
+    val conversion = held.conversion || (state.readingInKeyboard() && state.composingPreview.isNotEmpty())
+    val arrow = !held.inlineEmoji && (
+        conversion || (
+            strip.scrollable && strip.moreArrow && !glideStripOnly &&
+                held.suggestions.isNotEmpty() && !recentStackDrawn(state)
+            )
+        )
+    if (!arrow) return
+    // The emoji in a slot of its own takes it from the words (#413).
+    val wordSlots = strip.slotCount - if (strip.emojiTakesSlot && held.emojiSuggestions.isNotEmpty()) 1 else 0
+    val more = conversion || held.suggestions.size > wordSlots.coerceAtLeast(1)
+    val label = stringResource(R.string.ime_candidates_more_desc)
+    IconHint(
+        label,
+        disabledReason = if (more) null else DisabledReason(stringResource(R.string.ime_disabled_no_more_words)),
+    ) {
+        IconButton(onClick = onExpand, enabled = suggestionsShowing && more) {
+            val tint = MaterialTheme.colorScheme.onSurfaceVariant
+            Icon(
+                Icons.Outlined.ArrowDropDown,
+                contentDescription = label,
+                tint = if (more) tint else tint.copy(alpha = 0.38f),
+            )
+        }
+    }
+}
+
 /** The words themselves (or a conversion's candidates), then the emoji, replies and marks after them. */
 @Composable
 private fun RowScope.StripWords(
@@ -5914,7 +6916,6 @@ private fun RowScope.StripWords(
     onJoinSuggestion: () -> Unit,
     onRevisionSuggestion: () -> Unit,
     onCandidate: (String, Int) -> Unit,
-    onCandidatesExpand: () -> Unit,
     onEmojiSuggestion: (String, Boolean) -> Unit,
     onPunctuation: (String) -> Unit,
 ) {
@@ -5981,7 +6982,7 @@ private fun RowScope.StripWords(
                 adjustable = state.composer.adjustsChoices,
                 reading = readingOnStrip,
                 onCandidate = onCandidate,
-                onExpand = onCandidatesExpand,
+                room = stripRoom(state),
                 onAdjust = suggestionHold.onCandidateAdjust,
             )
             if (emojis.isNotEmpty()) {
@@ -6071,83 +7072,91 @@ private fun RowScope.StripWords(
             }
         }
         if (!rewriteAtEnd) rewrite()
-        LatinSuggestionChips(
-            // One slot, so the word sits centred across the whole strip
-            // rather than in the first of three (see [glideStripOnly]).
-            candidates = if (glideStripOnly) {
-                listOfNotNull(state.glideWord)
-            } else {
-                shownSuggestions
-            },
-            enabled = suggestionsShowing,
-            alpha = stripContentFade,
-            slotCount = wordSlots,
-            weight = wordSlots.toFloat(),
-            textScale = state.settings.suggestionStrip.textScale,
-            scrollable = state.settings.suggestionStrip.scrollable,
-            textPadding = state.settings.suggestionStrip.chipPadding.dp,
-            centerPrimaryEnabled = state.settings.suggestionStrip.suggestionPrimaryCenter &&
-                !state.fixedPhoneticStrip(),
-            primaryColor = state.settings.suggestionStrip.primaryColor?.let { Color(it.toInt()) },
-            newWordColor = state.settings.suggestionStrip.newWordColor?.let { Color(it.toInt()) },
-            newWords = state.newWords,
-            rankMarks = if (state.settings.suggestionStrip.rankMarks) state.wordRanks else emptyMap(),
-            leadWord = state.stripTyped.takeIf { state.settings.suggestionStrip.typedWordFirst && !glideStripOnly },
-            fitMore = state.settings.suggestionStrip.fitMoreWords && !glideStripOnly,
-            autocorrectWord = state.autocorrectWord,
-            // A fixed phonetic strip leads with the word as typed, not
-            // with what a space writes; the bold follows the latter.
-            primaryWord = if (state.fixedPhoneticStrip()) state.autocorrectWord.orEmpty() else null,
-            // Mid-stroke, the shift the lift will commit under (#162):
-            // a glide through the shift key previews its capital on
-            // the strip as well as in the pill. Zero crossings between
-            // strokes, so this is the board's own shift then.
-            shiftState = shiftForGlide(state.shiftState, state.glideCase),
-            // Per-letter capitals a stroke drew (#163), which no one
-            // shift state can say; empty under the whole-word reading.
-            // A shift pressed mid-word cycles the words' case, lower case
-            // included (#1195).
-            casedWords = if (state.shiftCyclesCase()) {
-                remember(state.suggestions, state.shiftState, state.glideCased) {
-                    state.suggestions.associateWith { cycleCaseForShift(it, state.shiftState) } + state.glideCased
-                }
-            } else {
-                state.glideCased
-            },
-            // A glided trigger shows what the lift types for it (#205).
-            expansions = state.glideExpansions,
-            // Only while the live candidates are the ones on screen: the
-            // strip holds the last set behind alpha 0, and a key promised
-            // against a faded word would commit something else.
-            hints = if (suggestionsShowing) suggestionHintPlan(state) else null,
-            onSuggestion = onSuggestion,
-            suggestionHold = suggestionHold,
-            menuItems = state.settings.suggestionStrip.wordMenuItems,
-            overflow = state.settings.suggestionStrip.overflow,
-            fixedSlots = fixedStrip,
-            // With the chips at the far end the words start the strip, so its
-            // second slot is the words' own second.
-            primarySlot = if (rewriteAtEnd) minOf(1, wordSlots - 1) else (1 - leadSlots).coerceAtLeast(0),
-            tinted = state.settings.suggestionStrip.tintedSlots,
-        )
-        if (rewriteAtEnd) rewrite()
-        // A strip that scrolls gets the arrow the conversion strip has (#890):
-        // past the words it scrolls through, the rest of the ranked list opens
-        // in the same grid a swipe down does. Outside the scroll, as there, so
-        // it cannot scroll away itself.
-        if (state.settings.suggestionStrip.scrollable && state.settings.suggestionStrip.moreArrow &&
-            !glideStripOnly && shownSuggestions.size > wordSlots
-        ) {
-            IconHint(stringResource(R.string.ime_candidates_more_desc)) {
-                IconButton(onClick = onCandidatesExpand, enabled = suggestionsShowing) {
-                    Icon(
-                        Icons.Outlined.ArrowDropDown,
-                        contentDescription = stringResource(R.string.ime_candidates_more_desc),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+        // The words written so far stacked in the strip, Nintype style, the
+        // word being typed their last column. In place of the slots, not
+        // beside them: the live column is the slots' words, stacked. Until
+        // something is written it can be the plain slots (#1858).
+        if (recentStackDrawn(state)) {
+            RecentStackStrip(
+                state = state,
+                live = if (glideStripOnly) listOfNotNull(state.glideWord) else shownSuggestions,
+                enabled = suggestionsShowing,
+                alpha = stripContentFade,
+                weight = wordSlots.toFloat(),
+                textScale = state.settings.suggestionStrip.textScaleFor(state.language.id),
+                onSuggestion = onSuggestion,
+                hold = suggestionHold,
+            )
+        } else {
+            LatinSuggestionChips(
+                // One slot, so the word sits centred across the whole strip
+                // rather than in the first of three (see [glideStripOnly]).
+                candidates = if (glideStripOnly) {
+                    listOfNotNull(state.glideWord)
+                } else {
+                    shownSuggestions
+                },
+                enabled = suggestionsShowing,
+                alpha = stripContentFade,
+                slotCount = wordSlots,
+                weight = wordSlots.toFloat(),
+                textScale = state.settings.suggestionStrip.textScaleFor(state.language.id),
+                scrollable = state.settings.suggestionStrip.scrollable,
+                textPadding = state.settings.suggestionStrip.chipPadding.dp,
+                centerPrimaryEnabled = state.settings.suggestionStrip.suggestionPrimaryCenter &&
+                    !state.fixedPhoneticStrip(),
+                primaryColor = state.settings.suggestionStrip.primaryColor?.let { Color(it.toInt()) },
+                newWordColor = state.settings.suggestionStrip.newWordColor?.let { Color(it.toInt()) },
+                newWords = state.newWords,
+                rankMarks = if (state.settings.suggestionStrip.rankMarks) state.wordRanks else emptyMap(),
+                leadWord = state.stripTyped.takeIf { state.settings.suggestionStrip.typedWordFirst && !glideStripOnly },
+                fitMore = state.settings.suggestionStrip.fitMoreWords && !glideStripOnly,
+                autocorrectWord = state.autocorrectWord,
+                // A fixed phonetic strip leads with the word as typed, not
+                // with what a space writes; the bold follows the latter.
+                primaryWord = if (state.fixedPhoneticStrip()) state.autocorrectWord.orEmpty() else null,
+                // Mid-stroke, the shift the lift will commit under (#162):
+                // a glide through the shift key previews its capital on
+                // the strip as well as in the pill. Zero crossings between
+                // strokes, so this is the board's own shift then.
+                shiftState = shiftForGlide(state.shiftState, state.glideCase),
+                // Per-letter capitals a stroke drew (#163), which no one
+                // shift state can say; empty under the whole-word reading.
+                // A shift pressed mid-word cycles the words' case, lower case
+                // included (#1195).
+                casedWords = if (state.shiftCyclesCase()) {
+                    remember(state.suggestions, state.shiftState, state.glideCased, state.stripOffers.parts) {
+                        state.suggestions.associateWith {
+                            cycleCaseForShift(state.partShown(it) ?: it, state.shiftState)
+                        } + state.glideCased
+                    }
+                } else {
+                    state.glideCased
+                },
+                // The part being typed alone, in a hyphenated word (#413).
+                parts = partLabels(state, shownSuggestions),
+                // A glided trigger shows what the lift types for it (#205).
+                expansions = state.glideExpansions,
+                // Only while the live candidates are the ones on screen: the
+                // strip holds the last set behind alpha 0, and a key promised
+                // against a faded word would commit something else.
+                hints = if (suggestionsShowing) suggestionHintPlan(state) else null,
+                onSuggestion = onSuggestion,
+                suggestionHold = suggestionHold,
+                menuItems = state.settings.suggestionStrip.wordMenuItems,
+                overflow = state.settings.suggestionStrip.overflow,
+                fixedSlots = fixedStrip,
+                // The strip's middle slot (#1755), counted on the whole strip,
+                // so a chip in the first slot leaves the best word where it
+                // was. With the chips at the far end the words start the strip.
+                primarySlot = centredSuggestionSlot(state.settings.suggestionStrip.slotCount)
+                    .let { middle -> if (rewriteAtEnd) middle else middle - leadSlots }
+                    .coerceIn(0, wordSlots - 1),
+                tinted = state.settings.suggestionStrip.tintedSlots,
+                fadeWords = !state.settings.reduceMotion && state.glideWord == null,
+            )
         }
+        if (rewriteAtEnd) rewrite()
         // The word card (#99) is a window over the whole keyboard, so
         // where it is composed does not matter; it lives beside the
         // strip that opens it. It steps aside while its own spelling
@@ -6631,6 +7640,12 @@ internal fun RowScope.LatinSuggestionChips(
      */
     casedWords: Map<String, String> = emptyMap(),
     /**
+     * Words shown by one part alone, keyed by the raw word: a hyphenated word
+     * while its last part is typed (#413). The raw word is still what a tap
+     * hands back.
+     */
+    parts: Map<String, String> = emptyMap(),
+    /**
      * Words that are text-expansion triggers a glide will expand, keyed by the
      * raw word (#205): drawn as "fk = FUTO Keyboard" with the trigger dimmed.
      */
@@ -6656,8 +7671,11 @@ internal fun RowScope.LatinSuggestionChips(
      * (#510), so the slots read apart at a glance. Dividers step aside.
      */
     tinted: Boolean = false,
+    /** Cross-fade the words that change (see [StripWordFade]); off under reduce motion and during a glide. */
+    fadeWords: Boolean = false,
 ) {
     val kb = LocalKbTheme.current
+    val wordFade = rememberStripWordFade(candidates, fadeWords, alpha)
     // Appearance › Toolbar › Long words: how a word too long for its slot fits.
     val fitting = LocalTextFitting.current
     // The theme's pill fills (#510): its own colours, or the accent washed thin.
@@ -6697,26 +7715,46 @@ internal fun RowScope.LatinSuggestionChips(
     ) {
         val measurer = LocalStripTextMeasurer.current ?: rememberTextMeasurer()
         val density = LocalDensity.current
-        val baseStyle = LocalTextStyle.current
+        // In the strip's own face when its font axes were tuned apart.
+        val baseStyle = LocalTextStyle.current.inRoleFont(LocalBoardFonts.current.strip)
         // The user's own text scale rides on whichever base is in force, so a
         // theme that sets its own suggestion size is scaled rather than replaced.
-        val baseSize = (
-            if (baseStyle.fontSize.isSpecified) baseStyle.fontSize else SuggestionFontSize
-            ) * textScale
+        val unscaledSize = if (baseStyle.fontSize.isSpecified) baseStyle.fontSize else SuggestionFontSize
+        // Past 160% the words are only as large as the row is tall enough for
+        // (#1480), clear of a word's pill and of the key badges under them.
+        val wordRoom = if (tinted) maxHeight - SuggestionPillInset * 2 else maxHeight
+        val badgeRoom = if (hints != null) HintBadgeHeight else 0.dp
+        val largeLines = rememberLargeStripLines(
+            textScale, unscaledSize, kb.secondarySuggestionScale, baseStyle, wordRoom, badgeRoom,
+        ) {
+            // An emoji is drawn in a font of its own, so it has a line of its own.
+            candidates.filterNot { EmojiGraphemes.isEmojiOnly(it) }.map { word ->
+                val shown = casedWords[word] ?: displayCaseForShift(parts[word] ?: word, shiftState)
+                expansions[word]?.let { shown + it.previewFor(shown) } ?: shown
+            }
+        }
+        val baseSize = largeLines?.best?.size ?: (unscaledSize * textScale)
+        val otherSize = largeLines?.others?.size ?: (baseSize * kb.secondarySuggestionScale)
+        // Every width below is asked for in the style the word is drawn in, so
+        // that each word is laid out once (see StripText.kt).
+        val direction = LocalLayoutDirection.current
+        val ruler = StripWordRuler(measurer, density, direction, baseStyle.onLargeLine(largeLines?.best), baseSize, otherSize)
+        val boldWord = primaryWord ?: candidates.firstOrNull()
         // Short words make room for more of them (#970). Kept in place too
         // when the best word holds the first slot (#1154): the added slots go
         // on after it, so nothing already shown moves. Not with it centred,
         // where one more slot would move the middle.
         val fitsInPlace = !fixedSlots || !centerPrimaryEnabled
         val wanted = if (fitMore && !scrollable && fitsInPlace && candidates.size > slotCount) {
-            remember(candidates, slotCount, maxWidth, textPadding, baseSize, baseStyle, shiftState) {
+            remember(
+                candidates, parts, casedWords, slotCount, maxWidth, textPadding, baseSize, otherSize, baseStyle,
+                shiftState, boldWord,
+            ) {
                 slotsThatFit(candidates, slotCount, maxWidth, textPadding) { word ->
-                    measurer.measure(
-                        text = displayCaseForShift(word, shiftState),
-                        style = baseStyle.merge(TextStyle(fontSize = baseSize, fontWeight = FontWeight.SemiBold)),
-                        maxLines = 1,
-                        softWrap = false,
-                    ).size.width / density.density
+                    ruler.widthDp(
+                        casedWords[word] ?: displayCaseForShift(parts[word] ?: word, shiftState),
+                        primary = word == boldWord,
+                    )
                 }
             }
         } else {
@@ -6730,14 +7768,15 @@ internal fun RowScope.LatinSuggestionChips(
         // a fixed one shows what fits its slots.
         val ranked = if (scrollable) candidates else candidates.take(slots)
         // Gboard convention: the primary candidate sits in the middle slot with
-        // the runner-up on its left. The commit path still uses the engine's
-        // order — this is display-only.
+        // the runner-up on its left, the true middle of five or six too
+        // (#1755). The commit path still uses the engine's order — this is
+        // display-only.
         val centerPrimary = centerPrimaryEnabled && ranked.size >= 2
         // Slots held in place only while there is room for all of them.
         val fixed = fixedSlots && !scrollable && ranked.isNotEmpty() && slots == wanted
         val arranged: List<String?> = when {
             fixed -> fixedSlotOrder(ranked, slots, if (centerPrimaryEnabled) primarySlot else 0)
-            centerPrimary -> listOf(ranked[1], ranked[0]) + ranked.drop(2)
+            centerPrimary -> suggestionSlotOrder(ranked.size, centerPrimary = true, slots = slotCount).map { ranked[it] }
             else -> ranked
         }
         // The word as typed to the front when asked for (#970); the bold
@@ -6750,8 +7789,7 @@ internal fun RowScope.LatinSuggestionChips(
         }
         val primaryIndex = when {
             primaryWord != null -> shown.indexOf(primaryWord)
-            fixed || leadAt > 0 -> shown.indexOf(ranked.first())
-            centerPrimary -> 1
+            fixed || leadAt > 0 || centerPrimary -> shown.indexOf(ranked.first())
             else -> 0
         }
         // Scroll mode floors each word at the share it would have had among
@@ -6781,16 +7819,12 @@ internal fun RowScope.LatinSuggestionChips(
         val shareWidths: List<Dp>? = if (split != null) {
             split.first
         } else if (!scrollable && !fixed && shown.size >= 2) {
-            remember(shown, maxWidth, textPadding, baseSize, baseStyle, shiftState) {
-                val style = baseStyle.merge(TextStyle(fontSize = baseSize, fontWeight = FontWeight.SemiBold))
-                val needs = shown.map { word ->
-                    val text = word?.let { displayCaseForShift(it, shiftState) }.orEmpty()
-                    val natural = if (text.isEmpty()) {
-                        0f
-                    } else {
-                        measurer.measure(text = text, style = style, maxLines = 1, softWrap = false).size.width / density.density
-                    }
-                    natural + textPadding.value * 2
+            remember(
+                shown, parts, casedWords, maxWidth, textPadding, baseSize, otherSize, baseStyle, shiftState, primaryIndex,
+            ) {
+                val needs = shown.mapIndexed { i, word ->
+                    val text = word?.let { casedWords[it] ?: displayCaseForShift(parts[it] ?: it, shiftState) }.orEmpty()
+                    ruler.widthDp(text, primary = i == primaryIndex) + textPadding.value * 2
                 }
                 stripShares(needs, (maxWidth - SuggestionDividerWidth * (shown.size - 1)).value)?.map { it.dp }
             }
@@ -6798,6 +7832,9 @@ internal fun RowScope.LatinSuggestionChips(
             null
         }
         val shaper = LocalEmojiShaper.current
+        // Where each word is, for a glide lifted on it (#1386).
+        val glideTargets = LocalGlideStripTargets.current
+        val gapCutout = LocalSplitGapCutout.current
         // One slot: its divider, then the word. A lambda so the two row shapes
         // below draw identical slots.
         val slot: @Composable RowScope.(Int, String?) -> Unit = slot@{ index, suggestion ->
@@ -6834,14 +7871,18 @@ internal fun RowScope.LatinSuggestionChips(
             val slotTextWidth = shareWidths?.getOrNull(index)
                 ?.let { (it - textPadding * 2).coerceAtLeast(0.dp) }
                 ?: textWidth
+            DisposableEffect(glideTargets, suggestion) {
+                onDispose { glideTargets.remove(suggestion) }
+            }
             Box(
                 modifier = slotModifier
                     .fillMaxHeight()
+                    .onGloballyPositioned { glideTargets.put(suggestion, it.boundsPastGap(gapCutout)) }
                     .then(
                         if (tinted) {
                             val (pill, primaryPill) = pills
                             Modifier
-                                .padding(horizontal = 2.dp, vertical = 5.dp)
+                                .padding(horizontal = 2.dp, vertical = SuggestionPillInset)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (index == primaryIndex) primaryPill else pill)
                         } else {
@@ -6970,7 +8011,7 @@ internal fun RowScope.LatinSuggestionChips(
                 val display = if (isEmoji) {
                     shaper.shape(suggestion)
                 } else {
-                    casedWords[suggestion] ?: displayCaseForShift(suggestion, shiftState)
+                    casedWords[suggestion] ?: displayCaseForShift(parts[suggestion] ?: suggestion, shiftState)
                 }
                 val primary = index == primaryIndex
                 // See the colour note on the Text below. The other
@@ -6989,41 +8030,53 @@ internal fun RowScope.LatinSuggestionChips(
                     !primary -> kb.secondarySuggestionText
                     else -> MaterialTheme.colorScheme.onSurface
                 }
-                val slotSize = if (primary) baseSize else baseSize * kb.secondarySuggestionScale
+                val wordSize = if (primary) unscaledSize else unscaledSize * kb.secondarySuggestionScale
+                val family = if (isEmoji) emojiFamilyFor(suggestion) else null
+                val line = when {
+                    largeLines == null -> null
+                    isEmoji -> rememberLargeTextLine(
+                        textScale, wordSize, baseStyle.copy(fontFamily = family), wordRoom, badgeRoom,
+                    ) { listOf(display) }
+                    primary -> largeLines.best
+                    else -> largeLines.others
+                }
+                val slotSize = line?.size ?: if (primary) baseSize else otherSize
+                // Large text comes up as far as the rank mark, so it keeps to
+                // the side of it; smaller text stays under it.
+                val markRoom = if (line != null && rank != 0) {
+                    (RankMarkReach - textPadding).coerceAtLeast(0.dp)
+                } else {
+                    0.dp
+                }
+                val wordWidth = (slotTextWidth - markRoom * 2).coerceAtLeast(0.dp)
                 val label = expansions[suggestion]
                     ?.takeIf { !isEmoji }
                     ?.let { glideExpansionLabel(display, it.previewFor(display), textColor) }
                     ?: AnnotatedString(display)
-                val family = if (isEmoji) emojiFamilyFor(suggestion) else null
-                val weight = if (primary) FontWeight.SemiBold else FontWeight.Normal
+                val weight = stripWordWeight(primary)
+                val lineStyle = baseStyle.onLargeLine(line)
                 // Re-measured only when the word, its styling or the slot
                 // width actually change — not on every keystroke that leaves
                 // this chip alone.
                 val fit = if (scrollable) {
                     // Natural width: nothing to fit, the row scrolls instead.
                     SuggestionTextFit(1f, 1f)
-                } else remember(label, family, weight, slotTextWidth, slotSize, baseStyle, fitting) {
-                    val measured = measurer.measure(
-                        text = label,
-                        style = baseStyle.merge(
-                            TextStyle(
-                                fontSize = slotSize,
-                                fontFamily = family,
-                                fontWeight = weight,
-                            ),
-                        ),
-                        maxLines = 1,
-                        softWrap = false,
-                    ).size.width
+                } else remember(label, family, weight, wordWidth, slotSize, baseStyle, fitting, line?.plainShare) {
+                    val measured = measurer
+                        .naturalLine(label, stripWordStyle(lineStyle, slotSize, family, weight), density, direction)
+                        .size.width
                     fitSuggestionText(
                         measuredWidthPx = measured.toFloat(),
-                        availableWidthPx = with(density) { slotTextWidth.toPx() },
+                        availableWidthPx = with(density) { wordWidth.toPx() },
                         fitting = fitting,
+                        plainShare = line?.plainShare ?: 1f,
                     )
                 }
                 CachedTextLine(
                     text = label,
-                    modifier = Modifier.padding(horizontal = textPadding),
+                    modifier = suggestionMotion(suggestion, index)
+                        .onLargeLine(line, fit.fontScale)
+                        .padding(horizontal = textPadding + markRoom),
                     // The user's own colour on the word the commit will
                     // really put in, and on no other: the primary is only
                     // the top guess until autocorrect has decided, and "Th"
@@ -7034,26 +8087,21 @@ internal fun RowScope.LatinSuggestionChips(
                     // about to keep it. The bold stays on the primary
                     // either way.
                     color = textColor,
-                    style = (
+                    style = stripWordStyle(
                         if (fit.condensed) {
-                            baseStyle.copy(
+                            lineStyle.copy(
                                 textGeometricTransform =
                                     TextGeometricTransform(scaleX = fit.scaleX),
+                                // The default 0.5sp tracking is dead width once a
+                                // word is already being squeezed.
+                                letterSpacing = 0.sp,
                             )
                         } else {
-                            baseStyle
-                        }
-                        ).merge(
-                        TextStyle(
-                            fontSize = slotSize * fit.fontScale,
-                            // The default 0.5sp tracking is dead width once a
-                            // word is already being squeezed.
-                            letterSpacing = if (fit.condensed) 0.sp else TextUnit.Unspecified,
-                            fontFamily = family,
-                            fontWeight = weight,
-                            textAlign = TextAlign.Center,
-                        ),
+                            lineStyle
+                        },
+                        slotSize * fit.fontScale, family, weight,
                     ),
+                    natural = fit.fontScale == 1f && !fit.condensed,
                     // Cutting the middle keeps the word's ending, which is
                     // what tells "international" from "internationally".
                     overflow = when (overflow) {
@@ -7069,6 +8117,7 @@ internal fun RowScope.LatinSuggestionChips(
                     } else {
                         1f
                     },
+                    fade = wordFade,
                 )
             }
         }
@@ -7108,116 +8157,126 @@ internal fun RowScope.LatinSuggestionChips(
         val held = heldWord
         if (held != null) {
             StripMenuScrim(onDismiss = { heldWord = null })
-            DropdownMenu(
-                expanded = true,
-                onDismissRequest = { heldWord = null },
-                // Non-focusable, like every other popup the keyboard raises;
-                // see [MenuPopupProperties] for what a focusable one does to
-                // the editor underneath.
-                properties = MenuPopupProperties,
-            ) {
-                val act: (WordMenuAction) -> Unit = { action ->
-                    heldWord = null
-                    suggestionHold.onMenu(action)
-                }
-                if (WordMenuItem.NEVER_SUGGEST in menuItems) {
-                    if (heldFacts.blacklisted) {
-                        WordMenuRow(
-                            label = stringResource(R.string.ime_word_menu_allow_again, held),
-                            icon = Icons.Outlined.Visibility,
-                        ) { act(WordMenuAction.AllowAgain(held)) }
-                    } else {
-                        WordMenuRow(
-                            label = stringResource(R.string.ime_suggestion_never_suggest, held),
-                            icon = Icons.Outlined.VisibilityOff,
-                        ) { act(WordMenuAction.NeverSuggest(held)) }
+            DrawnAnchor {
+                DropdownMenu(
+                    expanded = true,
+                    onDismissRequest = { heldWord = null },
+                    // Non-focusable, like every other popup the keyboard raises;
+                    // see [MenuPopupProperties] for what a focusable one does to
+                    // the editor underneath.
+                    properties = MenuPopupProperties,
+                ) {
+                    val act: (WordMenuAction) -> Unit = { action ->
+                        heldWord = null
+                        suggestionHold.onMenu(action)
                     }
-                }
-                val typed = heldFacts.typedAddable
-                if (typed != null && WordMenuItem.ADD in menuItems) {
+                    if (WordMenuItem.NEVER_SUGGEST in menuItems) {
+                        if (heldFacts.blacklisted) {
+                            WordMenuRow(
+                                label = stringResource(R.string.ime_word_menu_allow_again, held),
+                                icon = Icons.Outlined.Visibility,
+                            ) { act(WordMenuAction.AllowAgain(held)) }
+                        } else {
+                            WordMenuRow(
+                                label = stringResource(R.string.ime_suggestion_never_suggest, held),
+                                icon = Icons.Outlined.VisibilityOff,
+                            ) { act(WordMenuAction.NeverSuggest(held)) }
+                        }
+                    }
+                    val typed = heldFacts.typedAddable
+                    if (typed != null && WordMenuItem.ADD in menuItems) {
+                        WordMenuRow(
+                            label = stringResource(R.string.ime_word_menu_add, typed),
+                            icon = Icons.Outlined.LibraryAdd,
+                        ) { act(WordMenuAction.Add(typed)) }
+                    }
+                    if (heldFacts.deletable && WordMenuItem.DELETE in menuItems) {
+                        WordMenuRow(
+                            label = stringResource(R.string.ime_word_menu_delete, held),
+                            icon = Icons.Outlined.Delete,
+                        ) { act(WordMenuAction.Delete(held)) }
+                    }
+                    // Beside Delete and under its switch: the same forgetting,
+                    // keeping the word (#679).
+                    if (heldFacts.resettable && WordMenuItem.DELETE in menuItems) {
+                        WordMenuRow(
+                            label = stringResource(R.string.ime_word_menu_forget, held),
+                            icon = Icons.Outlined.RestartAlt,
+                        ) { act(WordMenuAction.Forget(held)) }
+                    }
+                    // About the word the caret is in, not the chip being held —
+                    // like "Add" above, which is about the word being typed. The
+                    // swipe that wrote it is decoded again against every word
+                    // list, which is the only way back to a word the sandbox was
+                    // never allowed to offer (#135).
+                    val searchable = heldFacts.searchableStroke
+                    if (searchable != null) {
+                        WordMenuRow(
+                            label = stringResource(R.string.ime_word_menu_search_all, searchable),
+                            icon = Icons.Outlined.Search,
+                        ) { act(WordMenuAction.SearchAllWords(searchable)) }
+                    }
+                    // About the held word itself, unlike the two above: its
+                    // synonyms, any of which goes in place of the word the chip
+                    // stands for, as picking it off the strip would (#321).
+                    if (heldFacts.synonyms && WordMenuItem.SYNONYMS in menuItems) {
+                        WordMenuRow(
+                            label = stringResource(R.string.ime_word_menu_synonyms, held),
+                            icon = Icons.Outlined.SwapHoriz,
+                        ) { act(WordMenuAction.Synonyms(held)) }
+                    }
+                    // The slide's rank steps as two taps (#970), for whoever never
+                    // finds the slide. Not on a blacklisted word, which no rank
+                    // brings back.
+                    if (WordMenuItem.RANK in menuItems && !heldFacts.blacklisted) {
+                        WordMenuRow(
+                            label = stringResource(R.string.ime_word_menu_rank_up, held),
+                            icon = Icons.Outlined.KeyboardArrowUp,
+                        ) { act(WordMenuAction.RankStep(held, heldFacts.rankSteps + 1)) }
+                        WordMenuRow(
+                            label = stringResource(R.string.ime_word_menu_rank_down, held),
+                            icon = Icons.Outlined.KeyboardArrowDown,
+                        ) { act(WordMenuAction.RankStep(held, heldFacts.rankSteps - 1)) }
+                    }
+                    // About the held word: what autocorrect should turn it into,
+                    // typed on the spelling bar and kept as a learned correction.
+                    if (WordMenuItem.CORRECT in menuItems && held.trim().length >= CORRECTABLE_MIN_LENGTH) {
+                        WordMenuRow(
+                            label = stringResource(R.string.ime_word_menu_correct, held),
+                            icon = Icons.Outlined.Spellcheck,
+                        ) { act(WordMenuAction.CorrectTo(held)) }
+                    }
+                    // About the caret's word too, like the search above: take it
+                    // back out and type it again (#844), with no binding needed.
+                    val retypable = heldFacts.retypable
+                    if (retypable != null) {
+                        WordMenuRow(
+                            label = stringResource(R.string.ime_word_menu_retype, retypable),
+                            icon = Icons.AutoMirrored.Outlined.Undo,
+                        ) { act(WordMenuAction.Retype(retypable)) }
+                    }
+                    // Always offered: the card carries every action above but
+                    // Synonyms too, so a menu trimmed to this one item still
+                    // reaches all of those —
+                    // and since #138 it edits the word itself as well, which is
+                    // why it is "Edit" rather than "Adjust rank".
                     WordMenuRow(
-                        label = stringResource(R.string.ime_word_menu_add, typed),
-                        icon = Icons.Outlined.LibraryAdd,
-                    ) { act(WordMenuAction.Add(typed)) }
+                        label = stringResource(R.string.ime_word_menu_edit),
+                        icon = Icons.Outlined.Edit,
+                    ) { act(WordMenuAction.Open(held)) }
                 }
-                if (heldFacts.deletable && WordMenuItem.DELETE in menuItems) {
-                    WordMenuRow(
-                        label = stringResource(R.string.ime_word_menu_delete, held),
-                        icon = Icons.Outlined.Delete,
-                    ) { act(WordMenuAction.Delete(held)) }
-                }
-                // Beside Delete and under its switch: the same forgetting,
-                // keeping the word (#679).
-                if (heldFacts.resettable && WordMenuItem.DELETE in menuItems) {
-                    WordMenuRow(
-                        label = stringResource(R.string.ime_word_menu_forget, held),
-                        icon = Icons.Outlined.RestartAlt,
-                    ) { act(WordMenuAction.Forget(held)) }
-                }
-                // About the word the caret is in, not the chip being held —
-                // like "Add" above, which is about the word being typed. The
-                // swipe that wrote it is decoded again against every word
-                // list, which is the only way back to a word the sandbox was
-                // never allowed to offer (#135).
-                val searchable = heldFacts.searchableStroke
-                if (searchable != null) {
-                    WordMenuRow(
-                        label = stringResource(R.string.ime_word_menu_search_all, searchable),
-                        icon = Icons.Outlined.Search,
-                    ) { act(WordMenuAction.SearchAllWords(searchable)) }
-                }
-                // About the held word itself, unlike the two above: its
-                // synonyms, any of which goes in place of the word the chip
-                // stands for, as picking it off the strip would (#321).
-                if (heldFacts.synonyms && WordMenuItem.SYNONYMS in menuItems) {
-                    WordMenuRow(
-                        label = stringResource(R.string.ime_word_menu_synonyms, held),
-                        icon = Icons.Outlined.SwapHoriz,
-                    ) { act(WordMenuAction.Synonyms(held)) }
-                }
-                // The slide's rank steps as two taps (#970), for whoever never
-                // finds the slide. Not on a blacklisted word, which no rank
-                // brings back.
-                if (WordMenuItem.RANK in menuItems && !heldFacts.blacklisted) {
-                    WordMenuRow(
-                        label = stringResource(R.string.ime_word_menu_rank_up, held),
-                        icon = Icons.Outlined.KeyboardArrowUp,
-                    ) { act(WordMenuAction.RankStep(held, heldFacts.rankSteps + 1)) }
-                    WordMenuRow(
-                        label = stringResource(R.string.ime_word_menu_rank_down, held),
-                        icon = Icons.Outlined.KeyboardArrowDown,
-                    ) { act(WordMenuAction.RankStep(held, heldFacts.rankSteps - 1)) }
-                }
-                // About the held word: what autocorrect should turn it into,
-                // typed on the spelling bar and kept as a learned correction.
-                if (WordMenuItem.CORRECT in menuItems && held.trim().length >= CORRECTABLE_MIN_LENGTH) {
-                    WordMenuRow(
-                        label = stringResource(R.string.ime_word_menu_correct, held),
-                        icon = Icons.Outlined.Spellcheck,
-                    ) { act(WordMenuAction.CorrectTo(held)) }
-                }
-                // About the caret's word too, like the search above: take it
-                // back out and type it again (#844), with no binding needed.
-                val retypable = heldFacts.retypable
-                if (retypable != null) {
-                    WordMenuRow(
-                        label = stringResource(R.string.ime_word_menu_retype, retypable),
-                        icon = Icons.AutoMirrored.Outlined.Undo,
-                    ) { act(WordMenuAction.Retype(retypable)) }
-                }
-                // Always offered: the card carries every action above but
-                // Synonyms too, so a menu trimmed to this one item still
-                // reaches all of those —
-                // and since #138 it edits the word itself as well, which is
-                // why it is "Edit" rather than "Adjust rank".
-                WordMenuRow(
-                    label = stringResource(R.string.ime_word_menu_edit),
-                    icon = Icons.Outlined.Edit,
-                ) { act(WordMenuAction.Open(held)) }
             }
         }
     }
 }
+
+/**
+ * What each of [shown], the words the strip is drawing, is shown as when that
+ * is one part of a hyphenated word (#413). By the list itself, so the words
+ * keep their labels while they fade out, and no other list takes them.
+ */
+internal fun partLabels(state: KeyboardUiState, shown: List<String>): Map<String, String> =
+    state.stripOffers.parts?.takeIf { it.words === shown }?.labels.orEmpty()
 
 /** Autocorrect never reads a shorter word, so it has nothing to correct. */
 private const val CORRECTABLE_MIN_LENGTH = 3
@@ -7280,6 +8339,53 @@ private fun VoiceModeMenu(
     }
 }
 
+/**
+ * The AI actions, hung off the AI tool's cell on a press and hold (#1890):
+ * the ones on the panel, in its order, each with the icon its selection-bar
+ * button wears. A pick runs it on the selection or the field at once, and the
+ * answer waits on the AI panel ready to apply. Shaped like [VoiceModeMenu].
+ */
+@Composable
+private fun AiActionMenu(actions: List<AiActionSpec>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    DropdownMenu(
+        expanded = true,
+        onDismissRequest = onDismiss,
+        properties = MenuPopupProperties,
+    ) {
+        Text(
+            text = stringResource(R.string.ime_ai_hold_menu_title),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        for (spec in actions) {
+            val emoji = aiActionEmoji(spec)
+            DropdownMenuItem(
+                text = {
+                    Text(BuiltInAiActions.labelRes(spec)?.let { stringResource(it) } ?: spec.name, maxLines = 1)
+                },
+                leadingIcon = {
+                    if (emoji != null) {
+                        Text(emoji, fontSize = 16.sp, maxLines = 1)
+                    } else {
+                        Icon(aiActionIcon(spec), contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                },
+                onClick = { onPick(spec.id) },
+            )
+        }
+    }
+}
+
+/**
+ * What the AI tool's hold menu offers: the actions on the panel, less those
+ * that ask for their prompt each run, since a menu pick cannot take one.
+ */
+private fun aiHoldActions(state: KeyboardUiState): List<AiActionSpec> {
+    val ai = state.settings.ai
+    return visibleAiActions(ai.customActions, ai.actionOrder, ai.hiddenActions).filterNot { it.askEachRun }
+}
+
 /** The three [VoiceBarSettings.typingMode]s in the order the settings screen lists them. */
 private val VoiceModeMenuEntries = listOf(
     VoiceBarSettings.TYPING_BLOCK to R.string.ime_voice_mode_block,
@@ -7292,6 +8398,9 @@ private val SuggestionDividerWidth = 1.dp
 
 /** Breathing room on each side of a suggestion word inside its slot; the shipped default. */
 private val SuggestionTextPadding = 6.dp
+
+/** The strip above and below a word's tinted pill (#510). */
+private val SuggestionPillInset = 5.dp
 
 /** Fallback base size when the ambient text style doesn't name one (Material's `bodyLarge`). */
 private val SuggestionFontSize = 16.sp
@@ -7315,14 +8424,19 @@ internal data class SuggestionTextFit(val fontScale: Float, val scaleX: Float) {
  * as tall as its neighbours, and only then shrink the font. The shared
  * [fitTextWidth] does the sums, so plugin buttons fit their labels the same way. Together the two floors fit a word about twice
  * the slot width; longer than that and the caller's ellipsis takes over.
+ *
+ * A word past 160% (#1480) first gives back what it has over it, whatever the
+ * user chose for a word too long: see [easeLargeText] for [plainShare].
  */
 internal fun fitSuggestionText(
     measuredWidthPx: Float,
     availableWidthPx: Float,
     fitting: TextFitting = TextFitting.DEFAULT,
+    plainShare: Float = 1f,
 ): SuggestionTextFit {
-    val fit = fitTextWidth(measuredWidthPx, availableWidthPx, fitting)
-    return SuggestionTextFit(fit.fontScale, fit.scaleX)
+    val eased = easeLargeText(measuredWidthPx, availableWidthPx, plainShare)
+    val fit = fitTextWidth(measuredWidthPx * eased, availableWidthPx, fitting)
+    return SuggestionTextFit(fit.fontScale * eased, fit.scaleX)
 }
 
 /**
@@ -7371,8 +8485,9 @@ private fun RowScope.CandidateStrip(
      * field does not show it (#973); empty when it does.
      */
     reading: String = "",
+    /** The row's height, which text past 160% is kept to (#1480). */
+    room: Dp,
     onCandidate: (String, Int) -> Unit,
-    onExpand: () -> Unit,
     onAdjust: (String, Int, CandidateAdjustment) -> Unit = { _, _, _ -> },
 ) {
     val listState = rememberLazyListState()
@@ -7389,25 +8504,30 @@ private fun RowScope.CandidateStrip(
         menuFor = -1
         listState.requestScrollToItem(highlighted.takeIf { it in candidates.indices } ?: 0)
     }
-    // Stepping past the right edge has to bring the highlight with it, or the
-    // candidate Enter is about to type is one nobody can see.
     ScrollFocusIntoView(highlighted.takeIf { it >= 0 && it < candidates.size }) {
         listState.animateScrollToItem(it)
     }
     // Outside the scrolling row, so the reading stays put while the
     // candidates scroll; a long one gives up its start, the end being where
-    // the next key lands.
+    // the next key lands. It stops growing at 160%: past that, less of a
+    // reading would fit the same width.
+    val textStyle = LocalTextStyle.current
     if (reading.isNotEmpty()) {
+        val readingLine = rememberLargeTextLine(
+            textScale, CandidateReadingFontSize, textStyle, room, maxScale = PlainSuggestionTextScale,
+        ) { listOf(reading) }
         Text(
             text = reading,
             modifier = Modifier
                 .widthIn(max = CandidateReadingMaxWidth)
+                .onLargeLine(readingLine)
                 .padding(start = 10.dp, end = 6.dp),
             color = MaterialTheme.colorScheme.primary,
-            fontSize = CandidateReadingFontSize * textScale,
+            fontSize = readingLine?.size ?: (CandidateReadingFontSize * textScale),
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.StartEllipsis,
+            style = textStyle.onLargeLine(readingLine),
         )
         VerticalDivider(
             modifier = Modifier.height(20.dp),
@@ -7502,17 +8622,6 @@ private fun RowScope.CandidateStrip(
                     }
                 }
             }
-        }
-    }
-    // Outside the scrolling row on purpose, so the way to see the rest of the
-    // candidates cannot itself scroll off the end of the candidates.
-    IconHint(stringResource(R.string.ime_candidates_more_desc)) {
-        IconButton(onClick = onExpand, enabled = enabled) {
-            Icon(
-                Icons.Outlined.ArrowDropDown,
-                contentDescription = stringResource(R.string.ime_candidates_more_desc),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -7822,6 +8931,56 @@ private fun CandidatePopupMenu(
     }
 }
 
+/**
+ * One character of the held candidate in [CandidateMenu], drawn as itself
+ * in a tinted box: a tap types only that character.
+ */
+@Composable
+private fun CandidateCharItem(char: String, description: String, textScale: Float, room: Dp, onClick: () -> Unit) {
+    val style = LocalTextStyle.current
+    // Inside the tinted box, which is no taller than a row of the grid.
+    val line = rememberLargeTextLine(
+        textScale, CandidateFontSize, style, minOf(room, CandidateGridRowHeight) - CandidateCharInset * 2,
+        maxScale = PlainSuggestionTextScale,
+    ) { listOf(char) }
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description }
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = char,
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = CandidateCharInset)
+                .onLargeLine(line),
+            style = style.onLargeLine(line),
+            color = MaterialTheme.colorScheme.primary,
+            fontSize = line?.size ?: (CandidateFontSize * textScale),
+            maxLines = 1,
+        )
+    }
+}
+
+/** One action in [CandidateMenu]: an icon and a word, one tap target. */
+@Composable
+private fun CandidateMenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxHeight()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(4.dp))
+        Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, maxLines = 1)
+    }
+}
+
 /** Widest the paste chip grows on an otherwise empty strip; longer copies ellipsize (#519). */
 private val ClipChipMaxWidth = 280.dp
 
@@ -7896,6 +9055,14 @@ internal fun packAdaptiveGridRows(
     }
     return out
 }
+/** The grid's own padding, each side. */
+private val CandidateGridPadding = 8.dp
+
+/** Above and below a character in its tinted box in [CandidateMenu]. */
+private val CandidateCharInset = 2.dp
+
+/** How thick the ring round the picked candidate is ([focusRing]). */
+private val CandidateRingEdge = 2.dp
 
 /** Tap-target floor for a candidate chip; single Hanzi would be narrower. */
 private val CandidateChipMinWidth = 44.dp
@@ -7945,12 +9112,66 @@ private fun ClipboardSuggestionChip(
     dismissible: Boolean = true,
     /** Opens the row of recent copies, from a button before the ✕ (#612); null for none. */
     onMore: (() -> Unit)? = null,
+    /** What the button before the ✕ does (#612); [onMore] is the Recent copies one. */
+    quick: com.wasimaster.wmkeyboard.core.settings.ClipChipButton = com.wasimaster.wmkeyboard.core.settings.ClipChipButton.RECENT,
 ) {
     val kb = LocalKbTheme.current
     val feedback = LocalKeyPressFeedback.current
-    // A press and hold deletes the copy (#612); not a part of one, whose
-    // clip is more than what the chip shows.
+    // A press and hold asks what to do with the copy (#612): delete it, or
+    // collect the next copies into it (#1312). It used to delete at once,
+    // and a hold made by accident went unnoticed. Not a part of a copy,
+    // whose clip is more than what the chip shows.
     val onDelete = LocalClipChipDelete.current?.takeIf { otp == null }
+    val stripActions = LocalClipStripActions.current
+    val onCollect = stripActions?.onCollect?.takeIf { otp == null && clip.kind.isTextual && !clip.sensitive }
+    val onPin = stripActions?.onPin?.takeIf { otp == null && clip.id > 0 }
+    // The buttons the user kept on the hold (#612), Delete and Collect unless changed.
+    val holdButtons = stripActions?.holdButtons?.invoke()
+        ?: setOf(com.wasimaster.wmkeyboard.core.settings.ClipChipHoldButton.DELETE, com.wasimaster.wmkeyboard.core.settings.ClipChipHoldButton.COLLECT)
+    val holdDelete = onDelete?.takeIf { com.wasimaster.wmkeyboard.core.settings.ClipChipHoldButton.DELETE in holdButtons }
+    val holdCollect = onCollect?.takeIf { com.wasimaster.wmkeyboard.core.settings.ClipChipHoldButton.COLLECT in holdButtons }
+    val holdPin = onPin?.takeIf { com.wasimaster.wmkeyboard.core.settings.ClipChipHoldButton.PIN in holdButtons }
+    val canHold = holdDelete != null || holdCollect != null || holdPin != null
+    var asking by remember(clip.id) { mutableStateOf(false) }
+    if (asking && canHold) {
+        ClipChipHoldRow(
+            onDelete = holdDelete?.let { delete -> { asking = false; feedback(); delete(clip) } },
+            onCollect = holdCollect?.let { collect -> { asking = false; feedback(); collect(clip) } },
+            onPin = holdPin?.let { pin -> { asking = false; feedback(); pin(clip) } },
+            pinned = clip.pinned,
+            onCancel = { asking = false },
+            // Read as the row opens: Stop collecting on the clip collecting now (#612).
+            collecting = stripActions?.collecting?.invoke(clip.id) == true,
+            labels = stripActions?.holdLabels?.invoke() ?: true,
+            modifier = modifier,
+        )
+        return
+    }
+    // The button before the ✕ (#612): Recent copies, as it was, or one that
+    // acts on this copy.
+    val collectingThis = quick == com.wasimaster.wmkeyboard.core.settings.ClipChipButton.COLLECT &&
+        stripActions?.collecting?.invoke(clip.id) == true
+    val quickTap: (() -> Unit)? = when (quick) {
+        com.wasimaster.wmkeyboard.core.settings.ClipChipButton.RECENT -> onMore
+        com.wasimaster.wmkeyboard.core.settings.ClipChipButton.COLLECT -> onCollect?.let { collect -> { collect(clip) } }
+        com.wasimaster.wmkeyboard.core.settings.ClipChipButton.DELETE -> onDelete?.let { delete -> { delete(clip) } }
+        com.wasimaster.wmkeyboard.core.settings.ClipChipButton.PIN -> onPin?.let { pin -> { pin(clip) } }
+        com.wasimaster.wmkeyboard.core.settings.ClipChipButton.NONE -> null
+    }
+    val quickIcon = when (quick) {
+        com.wasimaster.wmkeyboard.core.settings.ClipChipButton.COLLECT -> if (collectingThis) Icons.Outlined.StopCircle else Icons.Outlined.LibraryAdd
+        com.wasimaster.wmkeyboard.core.settings.ClipChipButton.DELETE -> Icons.Outlined.Delete
+        com.wasimaster.wmkeyboard.core.settings.ClipChipButton.PIN -> if (clip.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin
+        else -> Icons.Outlined.History
+    }
+    val quickLabel = stringResource(
+        when (quick) {
+            com.wasimaster.wmkeyboard.core.settings.ClipChipButton.COLLECT -> if (collectingThis) R.string.ime_clip_collect_stop else R.string.ime_clip_collect
+            com.wasimaster.wmkeyboard.core.settings.ClipChipButton.DELETE -> CommonR.string.common_delete
+            com.wasimaster.wmkeyboard.core.settings.ClipChipButton.PIN -> if (clip.pinned) R.string.ime_clip_unpin else R.string.ime_clip_pin
+            else -> R.string.ime_clip_chip_more_desc
+        },
+    )
     // The theme's own chip colours where it names them (gap list item 28),
     // else the accent tint the chip always wore.
     val tint = kb.clipChipInk()
@@ -7980,150 +9201,279 @@ private fun ClipboardSuggestionChip(
         }
     }
 
+    StripChipFrame(modifier) { m ->
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(vertical = m.padding)
+                .clip(RoundedCornerShape(50))
+                .background(fill)
+                .then(
+                    if (otp != null) {
+                        Modifier.dashedOutline(tint.copy(alpha = 0.6f), 50.dp)
+                    } else {
+                        Modifier.border(1.dp, tint.copy(alpha = 0.32f), RoundedCornerShape(50))
+                    },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxHeight()
+                    .combinedClickable(
+                        onLongClickLabel = if (canHold) stringResource(R.string.ime_clip_chip_delete_desc) else null,
+                        onLongClick = if (canHold) {
+                            { feedback(); asking = true }
+                        } else null,
+                    ) {
+                        feedback()
+                        onPaste()
+                    }
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val clipBitmap = bitmap
+                if (clip.kind == ClipKind.IMAGE && clipBitmap != null) {
+                    Image(
+                        bitmap = clipBitmap,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(m.badge)
+                            .clip(CircleShape)
+                            .background(tint.copy(alpha = 0.22f)),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(m.badge)
+                            .clip(CircleShape)
+                            .background(tint.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            when {
+                                otp != null -> clipEntityIcon(otp.kind)
+                                clip.kind == ClipKind.IMAGE -> Icons.Outlined.Image
+                                else -> Icons.Outlined.ContentPaste
+                            },
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(m.glyph),
+                        )
+                    }
+                }
+                if (otp != null) {
+                    // "CODE" earns its space here: without it the chip is a bare
+                    // number, and the user has no way to tell it was lifted out of
+                    // the message rather than being the whole copy.
+                    Text(
+                        text = stringResource(
+                            if (otp.kind == ClipEntityKind.OTP) R.string.ime_clip_chip_code_badge else otp.kind.tagRes,
+                        ),
+                        color = tint.copy(alpha = 0.85f),
+                        fontSize = 9.sp,
+                        letterSpacing = 0.8.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+                val textToDisplay = when {
+                    otp != null -> otp.value
+                    clip.kind == ClipKind.IMAGE -> stringResource(
+                        // "System UI" is the package label Android gives a
+                        // screenshot, not wording anyone reads.
+                        if (clip.sourceApp == "System UI") {
+                            R.string.ime_clip_chip_screenshot
+                        } else {
+                            R.string.ime_clip_chip_image
+                        },
+                    )
+                    // A password offered in a password field (#1109) is dots: the
+                    // field hides what is typed, and the chip must not undo that.
+                    clip.sensitive && !ClipSensitivity.isBareCode(clip.text.trim()) -> SecretChipDots
+                    // One line is all the chip shows; the rest is not laid out.
+                    clip.text.isNotBlank() -> clipPreviewText(clip.text, lines = 1)
+                    else -> stringResource(R.string.ime_clip_chip_item)
+                }
+                Text(
+                    text = textToDisplay,
+                    // suggestionText, not keyText: this chip sits on the strip,
+                    // over the board. A theme whose keys invert the board — dark
+                    // letters on cream caps over a near-black board — draws the
+                    // key colour invisible here.
+                    color = kb.clipChipText ?: kb.suggestionText,
+                    fontSize = (13f * m.textScale).sp,
+                    fontWeight = if (otp != null) FontWeight.Medium else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+            if (quickTap != null) Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .clickable {
+                        feedback()
+                        quickTap()
+                    }
+                    .padding(start = 6.dp, end = if (dismissible) 0.dp else 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    quickIcon,
+                    contentDescription = quickLabel,
+                    tint = if (quick == com.wasimaster.wmkeyboard.core.settings.ClipChipButton.DELETE) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        tint.copy(alpha = 0.85f)
+                    },
+                    modifier = Modifier.size(m.close + 1.dp),
+                )
+            }
+            if (dismissible) Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .clickable {
+                        feedback()
+                        onDismiss()
+                    }
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.ime_clip_chip_dismiss_desc),
+                    tint = tint.copy(alpha = 0.7f),
+                    modifier = Modifier.size(m.close),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * What a held copy chip offers (#612), in the chip's place: Delete, Collect
+ * copies here for a text copy (#1312) and Pin, as the user kept them, and a
+ * ✕ that puts the chip back. [labels] off draws the icons alone, so none
+ * of them is cut short.
+ */
+@Composable
+private fun ClipChipHoldRow(
+    onDelete: (() -> Unit)?,
+    onCollect: (() -> Unit)?,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+    collecting: Boolean = false,
+    onPin: (() -> Unit)? = null,
+    pinned: Boolean = false,
+    labels: Boolean = true,
+) {
+    val kb = LocalKbTheme.current
+    val tint = kb.clipChipInk()
     Row(
         modifier = modifier
             .fillMaxHeight()
             .padding(vertical = 5.dp)
             .clip(RoundedCornerShape(50))
-            .background(fill)
-            .then(
-                if (otp != null) {
-                    Modifier.dashedOutline(tint.copy(alpha = 0.6f), 50.dp)
-                } else {
-                    Modifier.border(1.dp, tint.copy(alpha = 0.32f), RoundedCornerShape(50))
-                },
-            ),
+            .background(kb.clipChipFill())
+            .border(1.dp, tint.copy(alpha = 0.32f), RoundedCornerShape(50))
+            .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .fillMaxHeight()
-                .combinedClickable(
-                    onLongClickLabel = onDelete?.let { stringResource(R.string.ime_clip_chip_delete_desc) },
-                    onLongClick = onDelete?.let { delete -> { feedback(); delete(clip) } },
-                ) {
-                    feedback()
-                    onPaste()
-                }
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            val clipBitmap = bitmap
-            if (clip.kind == ClipKind.IMAGE && clipBitmap != null) {
-                Image(
-                    bitmap = clipBitmap,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(tint.copy(alpha = 0.22f)),
-                    contentScale = ContentScale.Crop,
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(tint.copy(alpha = 0.22f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        when {
-                            otp != null -> clipEntityIcon(otp.kind)
-                            clip.kind == ClipKind.IMAGE -> Icons.Outlined.Image
-                            else -> Icons.Outlined.ContentPaste
-                        },
-                        contentDescription = null,
-                        tint = tint,
-                        modifier = Modifier.size(13.dp),
-                    )
-                }
-            }
-            if (otp != null) {
-                // "CODE" earns its space here: without it the chip is a bare
-                // number, and the user has no way to tell it was lifted out of
-                // the message rather than being the whole copy.
-                Text(
-                    text = stringResource(
-                        if (otp.kind == ClipEntityKind.OTP) R.string.ime_clip_chip_code_badge else otp.kind.tagRes,
-                    ),
-                    color = tint.copy(alpha = 0.85f),
-                    fontSize = 9.sp,
-                    letterSpacing = 0.8.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                )
-            }
-            val textToDisplay = when {
-                otp != null -> otp.value
-                clip.kind == ClipKind.IMAGE -> stringResource(
-                    // "System UI" is the package label Android gives a
-                    // screenshot, not wording anyone reads.
-                    if (clip.sourceApp == "System UI") {
-                        R.string.ime_clip_chip_screenshot
-                    } else {
-                        R.string.ime_clip_chip_image
-                    },
-                )
-                // A password offered in a password field (#1109) is dots: the
-                // field hides what is typed, and the chip must not undo that.
-                clip.sensitive && !ClipSensitivity.isBareCode(clip.text.trim()) -> SecretChipDots
-                // One line is all the chip shows; the rest is not laid out.
-                clip.text.isNotBlank() -> clipPreviewText(clip.text, lines = 1)
-                else -> stringResource(R.string.ime_clip_chip_item)
-            }
-            Text(
-                text = textToDisplay,
-                // suggestionText, not keyText: this chip sits on the strip,
-                // over the board. A theme whose keys invert the board — dark
-                // letters on cream caps over a near-black board — draws the
-                // key colour invisible here.
-                color = kb.clipChipText ?: kb.suggestionText,
-                fontSize = 13.sp,
-                fontWeight = if (otp != null) FontWeight.Medium else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+        if (onDelete != null) {
+            ClipChipHoldAction(Icons.Outlined.Delete, stringResource(CommonR.string.common_delete), MaterialTheme.colorScheme.error, labels, onDelete)
+        }
+        if (onCollect != null) {
+            ClipChipHoldAction(
+                if (collecting) Icons.Outlined.StopCircle else Icons.Outlined.LibraryAdd,
+                stringResource(if (collecting) R.string.ime_clip_collect_stop else R.string.ime_clip_collect),
+                tint,
+                labels,
+                onCollect,
             )
         }
-        if (onMore != null) Box(
+        if (onPin != null) {
+            ClipChipHoldAction(
+                if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                stringResource(if (pinned) R.string.ime_clip_unpin else R.string.ime_clip_pin),
+                tint,
+                labels,
+                onPin,
+            )
+        }
+        Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .clip(CircleShape)
-                .clickable {
-                    feedback()
-                    onMore()
-                }
-                .padding(start = 6.dp, end = if (dismissible) 0.dp else 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Outlined.History,
-                contentDescription = stringResource(R.string.ime_clip_chip_more_desc),
-                tint = tint.copy(alpha = 0.85f),
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        if (dismissible) Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .clip(CircleShape)
-                .clickable {
-                    feedback()
-                    onDismiss()
-                }
+                .clickable(onClick = onCancel)
                 .padding(horizontal = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.ime_clip_chip_dismiss_desc),
+                contentDescription = stringResource(CommonR.string.common_cancel),
                 tint = tint.copy(alpha = 0.7f),
                 modifier = Modifier.size(15.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun ClipChipHoldAction(icon: ImageVector, label: String, tint: Color, showLabel: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .then(if (showLabel) Modifier else Modifier.semantics { contentDescription = label })
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+        if (showLabel) {
+            Spacer(Modifier.width(5.dp))
+            Text(label, color = tint, fontSize = 13.sp, maxLines = 1)
+        }
+    }
+}
+
+/**
+ * "Clip deleted · Undo" on the strip (#612), after a copy's chip was held
+ * and deleted with the clipboard closed: the Undo bar lives in the panel,
+ * so a delete from the strip used to go unseen until the panel was opened.
+ */
+@Composable
+private fun ClipStripUndoChip(count: Int, onUndo: () -> Unit, modifier: Modifier = Modifier) {
+    val kb = LocalKbTheme.current
+    val tint = kb.clipChipInk()
+    Row(
+        modifier = modifier
+            .fillMaxHeight()
+            .padding(vertical = 5.dp)
+            .clip(RoundedCornerShape(50))
+            .background(kb.clipChipFill())
+            .border(1.dp, tint.copy(alpha = 0.32f), RoundedCornerShape(50))
+            .clickable(onClick = onUndo)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Delete, contentDescription = null, tint = tint.copy(alpha = 0.8f), modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            pluralStringResource(R.plurals.ime_clip_deleted, count, count),
+            color = kb.clipChipText ?: kb.suggestionText,
+            fontSize = 13.sp,
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(stringResource(R.string.ime_clip_undo_delete), color = tint, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -8781,7 +10131,7 @@ private fun EmojiBarStrip(
                 ) {
                     itemsIndexed(emojis) { index, emoji ->
                         EmojiBarCell(
-                            emoji, slot, fontSize, onEmoji,
+                            emoji, slot, fontSize, onEmoji, state,
                             hint = hints?.label(HintSurface.EMOJI_ROW, index),
                         )
                     }
@@ -8796,7 +10146,7 @@ private fun EmojiBarStrip(
                 ) {
                     emojis.take(count).forEachIndexed { index, emoji ->
                         EmojiBarCell(
-                            emoji, slot, fontSize, onEmoji,
+                            emoji, slot, fontSize, onEmoji, state,
                             hint = hints?.label(HintSurface.EMOJI_ROW, index),
                         )
                     }
@@ -8806,15 +10156,25 @@ private fun EmojiBarStrip(
     }
 }
 
-/** One tappable emoji slot of [EmojiBarStrip], sized by the row's packing. */
+/**
+ * One tappable emoji slot of [EmojiBarStrip], sized by the row's packing.
+ * A hold opens the panel's long-press popup (#1420), the way a recent
+ * emoji in the panel does: the animated version when Animated emoji is on
+ * and one is published, the sticker, favourite and skin tones. The row's
+ * entries are exact sequences, so a pick in it commits as it is.
+ */
 @Composable
 private fun EmojiBarCell(
     emoji: String,
     width: Dp,
     fontSize: TextUnit,
     onEmoji: (String) -> Unit,
+    state: KeyboardUiState,
     hint: String? = null,
 ) {
+    val hold = LocalEmojiBarHold.current
+    val onHaptic = LocalHapticFeedback.current
+    var held by remember { mutableStateOf(false) }
     Box(contentAlignment = Alignment.Center) {
         Text(
             // Drawn as this font spells it; onEmoji still commits the standard form.
@@ -8824,7 +10184,16 @@ private fun EmojiBarCell(
                 // Lifted so the badge sits under the emoji rather than over it;
                 // the cell's own size is unchanged.
                 .offset(y = if (hint != null) -(HintBadgeHeight / 2) else 0.dp)
-                .clickable { onEmoji(emoji) }
+                .combinedClickable(
+                    // The haptic is the keyboard's own, under its long-press setting, as in the panel.
+                    hapticFeedbackEnabled = false,
+                    onLongClick = {
+                        if (state.settings.haptics.onLongPress) onHaptic()
+                        held = true
+                        hold.onLongPress(emoji)
+                    },
+                    onClick = { onEmoji(emoji) },
+                )
                 .padding(vertical = 4.dp),
             fontSize = fontSize,
             fontFamily = emojiFamilyFor(emoji),
@@ -8838,9 +10207,47 @@ private fun EmojiBarCell(
             // style's, so the style itself is copied.)
             style = LocalTextStyle.current.copy(lineHeight = TextUnit.Unspecified),
             overflow = TextOverflow.Visible,
+            // The strip's colour for a plain glyph in the row (a character
+            // found by its name, then used): the default content colour is
+            // black, unreadable on a dark row (#1492). Colour emoji ignore it.
+            color = LocalKbTheme.current.suggestionText.copy(alpha = 1f),
         )
         if (hint != null) {
             HintBadge(hint, modifier = Modifier.align(Alignment.BottomCenter))
+        }
+        if (held) {
+            val close = {
+                held = false
+                hold.onLongPressEnd()
+            }
+            EmojiVariantPopup(
+                base = emoji,
+                display = emoji,
+                name = if (state.settings.emojiLongPressName) {
+                    EmojiNames.of(
+                        catalog = state.emojiCatalog,
+                        emoji = emoji,
+                        base = emoji,
+                        localised = state.emojiNamesByLang[state.language.id].orEmpty(),
+                    )
+                } else {
+                    null
+                },
+                index = state.emojiVariants,
+                genderVariants = emptyList(),
+                favourite = emoji in state.emojiFavourites,
+                animated = state.animatedEmojiOffer(emoji),
+                onAnimatedSend = { hold.onAnimatedSend(emoji) },
+                sticker = state.canSendEmojiSticker(),
+                stickerSending = state.mediaDownloadingId == emojiStickerJobId(emoji),
+                onStickerSend = { hold.onStickerSend(emoji) },
+                onDismiss = close,
+                onPick = {
+                    close()
+                    onEmoji(it)
+                },
+                onFavourite = hold.onFavourite,
+            )
         }
     }
 }
@@ -9016,30 +10423,32 @@ private fun SymbolRowStrip(
                 }
             }
             if (pickerOpen) StripMenuScrim(onDismiss = { pickerOpen = false })
-            DropdownMenu(
-                expanded = pickerOpen,
-                onDismissRequest = { pickerOpen = false },
-                properties = MenuPopupProperties,
-            ) {
-                for (set in enabledSets) {
-                    DropdownMenuItem(
-                        text = { Text(symbolSetName(set)) },
-                        trailingIcon = if (set.id == active.id) {
-                            {
-                                Icon(
-                                    Icons.Outlined.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        onClick = {
-                            pickerOpen = false
-                            callbacks.onSetSelect(set.id)
-                        },
-                    )
+            DrawnAnchor {
+                DropdownMenu(
+                    expanded = pickerOpen,
+                    onDismissRequest = { pickerOpen = false },
+                    properties = MenuPopupProperties,
+                ) {
+                    for (set in enabledSets) {
+                        DropdownMenuItem(
+                            text = { Text(symbolSetName(set)) },
+                            trailingIcon = if (set.id == active.id) {
+                                {
+                                    Icon(
+                                        Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                pickerOpen = false
+                                callbacks.onSetSelect(set.id)
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -9249,15 +10658,17 @@ private fun SymbolCell(
                 )
             }
             if (showMenu && menu != null) {
-                SymbolEntryMenu(
-                    entry = SymbolRowAction.RemoveEntry(set.id, index, symbol),
-                    spec = menu,
-                    onDismiss = { showMenu = false },
-                    onAction = { action ->
-                        showMenu = false
-                        onMenuAction(action)
-                    },
-                )
+                DrawnAnchor {
+                    SymbolEntryMenu(
+                        entry = SymbolRowAction.RemoveEntry(set.id, index, symbol),
+                        spec = menu,
+                        onDismiss = { showMenu = false },
+                        onAction = { action ->
+                            showMenu = false
+                            onMenuAction(action)
+                        },
+                    )
+                }
             }
         }
         if (hint != null) {
@@ -9548,42 +10959,44 @@ private fun FancyStyleStrip(
                     )
                 }
                 if (pickerOpen) StripMenuScrim(onDismiss = { pickerOpen = false })
-                DropdownMenu(
-                    expanded = pickerOpen,
-                    onDismissRequest = { pickerOpen = false },
-                    properties = MenuPopupProperties,
-                ) {
-                    for (style in styles) {
-                        DropdownMenuItem(
-                            // WYSIWYG like the chips: the name written in its
-                            // own style, with the plain name left for TalkBack.
-                            text = {
-                                Text(
-                                    style.sample,
-                                    modifier = Modifier.semantics {
-                                        contentDescription = style.name
-                                    },
-                                    // The long ones ("𝙎𝙖𝙣𝙨 𝘽𝙤𝙡𝙙 𝙄𝙩𝙖𝙡𝙞𝙘") would
-                                    // otherwise wrap and clip the fixed-height item.
-                                    maxLines = 1,
-                                )
-                            },
-                            trailingIcon = if (style.id == active.id) {
-                                {
-                                    Icon(
-                                        Icons.Outlined.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
+                DrawnAnchor {
+                    DropdownMenu(
+                        expanded = pickerOpen,
+                        onDismissRequest = { pickerOpen = false },
+                        properties = MenuPopupProperties,
+                    ) {
+                        for (style in styles) {
+                            DropdownMenuItem(
+                                // WYSIWYG like the chips: the name written in its
+                                // own style, with the plain name left for TalkBack.
+                                text = {
+                                    Text(
+                                        style.sample,
+                                        modifier = Modifier.semantics {
+                                            contentDescription = style.name
+                                        },
+                                        // The long ones ("𝙎𝙖𝙣𝙨 𝘽𝙤𝙡𝙙 𝙄𝙩𝙖𝙡𝙞𝙘") would
+                                        // otherwise wrap and clip the fixed-height item.
+                                        maxLines = 1,
                                     )
-                                }
-                            } else {
-                                null
-                            },
-                            onClick = {
-                                pickerOpen = false
-                                onStyleSelect(style.id)
-                            },
-                        )
+                                },
+                                trailingIcon = if (style.id == active.id) {
+                                    {
+                                        Icon(
+                                            Icons.Outlined.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    pickerOpen = false
+                                    onStyleSelect(style.id)
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -9712,33 +11125,35 @@ private fun DictionaryBarStrip(
             // DropdownMenu scrolls on its own once the list outgrows the
             // screen, which is the "many active languages" case the request
             // named.
-            DropdownMenu(
-                expanded = pickerOpen,
-                onDismissRequest = { pickerOpen = false },
-                properties = MenuPopupProperties,
-            ) {
-                val options = listOf<Pair<String?, String>>(null to allLabel) +
-                    languages.map { it.id to it.displayName }
-                for ((id, name) in options) {
-                    val selected = id == filterLang?.id
-                    DropdownMenuItem(
-                        text = { Text(name, maxLines = 1) },
-                        trailingIcon = if (selected) {
-                            {
-                                Icon(
-                                    Icons.Outlined.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        onClick = {
-                            pickerOpen = false
-                            callbacks.onFilter(id)
-                        },
-                    )
+            DrawnAnchor {
+                DropdownMenu(
+                    expanded = pickerOpen,
+                    onDismissRequest = { pickerOpen = false },
+                    properties = MenuPopupProperties,
+                ) {
+                    val options = listOf<Pair<String?, String>>(null to allLabel) +
+                        languages.map { it.id to it.displayName }
+                    for ((id, name) in options) {
+                        val selected = id == filterLang?.id
+                        DropdownMenuItem(
+                            text = { Text(name, maxLines = 1) },
+                            trailingIcon = if (selected) {
+                                {
+                                    Icon(
+                                        Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                pickerOpen = false
+                                callbacks.onFilter(id)
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -9922,7 +11337,7 @@ private fun modeSummary(resources: Resources, mode: KeyboardMode): String {
         } else {
             R.plurals.ime_mode_summary_pinned_tools
         }
-        parts += resources.getQuantityString(plural, it.size, it.size)
+        parts += resources.safeQuantityString(plural, it.size, it.size)
     }
     mode.symbolRowEnabled?.let {
         parts += resources.getString(
@@ -9930,13 +11345,13 @@ private fun modeSummary(resources: Resources, mode: KeyboardMode): String {
         )
     }
     if (mode.apps.isNotEmpty()) {
-        parts += resources.getQuantityString(
+        parts += resources.safeQuantityString(
             R.plurals.ime_mode_summary_apps, mode.apps.size, mode.apps.size,
         )
     }
     if (mode.fieldKinds.isNotEmpty()) {
         // FieldKind has no name of its own yet, so the enum names stand in.
-        parts += resources.getString(
+        parts += resources.safeString(
             R.string.ime_mode_summary_fields,
             mode.fieldKinds.joinToString(", ") { it.name.lowercase() },
         )
@@ -10023,6 +11438,12 @@ internal fun toolLabelRes(tool: ToolbarTool): Int = when (tool) {
     ToolbarTool.QUICK_NOTE -> R.string.ime_tool_quick_note
     ToolbarTool.DEBUG_INFO -> R.string.ime_tool_debug_info
     ToolbarTool.HOMOPHONES -> R.string.ime_tool_homophones
+    ToolbarTool.TYPE_CLIPBOARD -> R.string.ime_tool_type_clipboard
+    ToolbarTool.FOCUS_SWITCH -> R.string.ime_tool_focus_switch
+    ToolbarTool.WRITE_CLIP -> R.string.ime_tool_write_clip
+    ToolbarTool.DELETE_WORD -> R.string.ime_tool_delete_word
+    ToolbarTool.CLIP_COLLECT -> R.string.ime_tool_clip_collect
+    ToolbarTool.DECODE_SELECTION -> R.string.ime_tool_decode_selection
     ToolbarTool.READ_BACK -> R.string.ime_tool_read_back
     ToolbarTool.SNIPPETS -> R.string.ime_tool_snippets
     ToolbarTool.TEXT_EDIT -> R.string.ime_tool_text_edit
@@ -10078,10 +11499,16 @@ internal fun toolLabelRes(tool: ToolbarTool): Int = when (tool) {
     ToolbarTool.MEDIA_CONTROL -> R.string.ime_tool_media_control
     ToolbarTool.KDE_CONNECT -> R.string.ime_tool_kde_connect
     ToolbarTool.STATISTICS -> R.string.ime_tool_statistics
+    ToolbarTool.RESOURCES -> R.string.ime_tool_resources
     ToolbarTool.FIND_REPLACE -> R.string.ime_tool_find_replace
     ToolbarTool.NOTES -> R.string.ime_tool_notes
     ToolbarTool.TODO -> R.string.ime_tool_todo
     ToolbarTool.WM_PASS -> R.string.ime_tool_wm_pass
+    ToolbarTool.WM_CHROMA -> R.string.ime_tool_wm_chroma
+    ToolbarTool.REMOTE -> R.string.ime_tool_remote
+    ToolbarTool.BROWSER -> R.string.ime_tool_browser
+    ToolbarTool.PASSWORD_MANAGER -> R.string.ime_tool_password_manager
+    ToolbarTool.SUGGESTION_BAR -> R.string.ime_tool_suggestion_bar
     ToolbarTool.LOCATION -> R.string.ime_tool_location
     ToolbarTool.CLOCK -> R.string.ime_tool_clock
     ToolbarTool.MUSIC_ID -> R.string.ime_tool_music_id
@@ -10107,7 +11534,14 @@ internal fun toolLabelRes(tool: ToolbarTool): Int = when (tool) {
     ToolbarTool.CURSOR_END -> R.string.ime_tool_cursor_end
     ToolbarTool.HIDE_KEYBOARD -> R.string.ime_tool_hide_keyboard
     ToolbarTool.LANGUAGE -> R.string.ime_tool_language
+    ToolbarTool.LANGUAGE_LAYOUT -> R.string.ime_tool_language_layout
+    ToolbarTool.KAOMOJI -> R.string.ime_tool_kaomoji
     ToolbarTool.SCREENSHOT -> R.string.ime_tool_screenshot
+    ToolbarTool.SYSTEM_BACK -> R.string.ime_tool_system_back
+    ToolbarTool.SYSTEM_HOME -> R.string.ime_tool_system_home
+    ToolbarTool.SYSTEM_RECENTS -> R.string.ime_tool_system_recents
+    ToolbarTool.SYSTEM_NOTIFICATIONS -> R.string.ime_tool_system_notifications
+    ToolbarTool.SYSTEM_QUICK_SETTINGS -> R.string.ime_tool_system_quick_settings
     ToolbarTool.PRIVACY_SHADE -> R.string.ime_tool_privacy_shade
     ToolbarTool.PAGE_UP -> R.string.ime_tool_page_up
     ToolbarTool.PAGE_DOWN -> R.string.ime_tool_page_down
@@ -10135,6 +11569,8 @@ private fun toolActive(tool: ToolbarTool, state: KeyboardUiState): Boolean = whe
         state.panel == PanelMode.EMOJI
     }
     ToolbarTool.CLIPBOARD -> state.panel == PanelMode.CLIPBOARD
+    // Lit while the emoji panel it opened is up.
+    ToolbarTool.KAOMOJI -> state.panel == PanelMode.EMOJI && state.emojiTabRequest != null
     ToolbarTool.CLIPBOARD_SEARCH -> state.panel == PanelMode.CLIPBOARD && state.clipboardSearchActive
     ToolbarTool.RECENT_COPIES -> state.recentClipsOpen
     ToolbarTool.SNIPPETS -> state.panel == PanelMode.SNIPPETS
@@ -10186,10 +11622,19 @@ private fun toolActive(tool: ToolbarTool, state: KeyboardUiState): Boolean = whe
     ToolbarTool.DOC_SCAN -> state.panel == PanelMode.DOC_SCAN
     // Opens the settings app, like Settings: nothing on the keyboard to stay lit for.
     ToolbarTool.STATISTICS -> false
+    // A shortcut to a screen of the settings app, as Statistics is (#1380).
+    ToolbarTool.RESOURCES -> false
     ToolbarTool.FIND_REPLACE -> state.panel == PanelMode.FIND_REPLACE
-    ToolbarTool.NOTES -> state.panel == PanelMode.NOTES
+    ToolbarTool.NOTES -> state.panel == PanelMode.NOTES || state.panel == PanelMode.NOTES_VAULT
     ToolbarTool.TODO -> state.panel == PanelMode.TODO
     ToolbarTool.WM_PASS -> state.panel == PanelMode.WM_PASS
+    ToolbarTool.WM_CHROMA -> state.panel == PanelMode.WM_CHROMA
+    ToolbarTool.REMOTE -> state.panel == PanelMode.REMOTE
+    ToolbarTool.BROWSER -> state.panel == PanelMode.BROWSER
+    // Lit while the field is treated as a password field because of it.
+    ToolbarTool.PASSWORD_MANAGER -> state.passwordManager.asked
+    // Lit while the bar is up or down because of it, rather than the settings.
+    ToolbarTool.SUGGESTION_BAR -> state.stripForceHere != null
     ToolbarTool.QUICK_NOTE -> state.panel == PanelMode.NOTES && state.notes.quick
     ToolbarTool.LOCATION -> state.panel == PanelMode.LOCATION
     ToolbarTool.CLOCK -> state.panel == PanelMode.CLOCK
@@ -10244,14 +11689,27 @@ private fun toolActive(tool: ToolbarTool, state: KeyboardUiState): Boolean = whe
     ToolbarTool.HIDE_KEYBOARD, ToolbarTool.LEAVE_FIELD -> false
     // Takes the picture and is done.
     ToolbarTool.SCREENSHOT -> false
+    // Press Android's button and are done.
+    ToolbarTool.SYSTEM_BACK, ToolbarTool.SYSTEM_HOME, ToolbarTool.SYSTEM_RECENTS,
+    ToolbarTool.SYSTEM_NOTIFICATIONS, ToolbarTool.SYSTEM_QUICK_SETTINGS,
+    -> false
     // Takes the report and opens it in the settings app.
     ToolbarTool.DEBUG_INFO -> false
     // Puts its list on the strip and is done.
     ToolbarTool.HOMOPHONES -> false
+    // Types the clipboard and is done.
+    ToolbarTool.TYPE_CLIPBOARD -> false
+    // Lit while the keys type into the app's field from a tool (#1907).
+    ToolbarTool.FOCUS_SWITCH -> state.captureHandedToApp
+    // Lit while the clip row is up, so the second press reads as Keep.
+    ToolbarTool.WRITE_CLIP -> state.toolText.clipWrite != null
+    ToolbarTool.DELETE_WORD, ToolbarTool.DECODE_SELECTION -> false
+    // Lit while copies go into a clip.
+    ToolbarTool.CLIP_COLLECT -> state.clipCollectId != null
     // Lit while the shade is up.
     ToolbarTool.PRIVACY_SHADE -> state.settings.privacyShade.on
     // Switches and is done, like the 🌐 key it stands in for.
-    ToolbarTool.LANGUAGE -> false
+    ToolbarTool.LANGUAGE, ToolbarTool.LANGUAGE_LAYOUT -> false
     // Lit while it reads, so the second tap reads as Stop.
     ToolbarTool.READ_BACK -> state.readingBack
 }
@@ -10259,7 +11717,9 @@ private fun toolActive(tool: ToolbarTool, state: KeyboardUiState): Boolean = whe
 /**
  * Live state of a toolbar-customization drag. Bounds and positions are all
  * in window-root coordinates; the ghost is drawn relative to the keyboard
- * body's origin. Drops on the toolbar insert at the slot under the finger,
+ * body's origin. On a bar split around a see-through gap, [position] is where
+ * the finger is, past the gap, and the bounds and centres are where the bar
+ * is laid out: [laidOut] takes one to the other for every drop target. Drops on the toolbar insert at the slot under the finger,
  * drops on the toolbox grid reorder the toolbox (unpinning first when the
  * tool came off the bar), drops anywhere else send a toolbar tool back to
  * the toolbox at its remembered rank.
@@ -10269,7 +11729,7 @@ private fun toolActive(tool: ToolbarTool, state: KeyboardUiState): Boolean = whe
  * a ghost stand-in there so the surrounding icons make room ahead of the
  * drop.
  */
-private class ToolDragController {
+private class ToolDragController : AppCarry {
     /** The tool in flight: a built-in one or a plugin's ([ToolKey]). */
     var dragging by mutableStateOf<ToolKey?>(null)
         private set
@@ -10283,6 +11743,14 @@ private class ToolDragController {
     /** Whether a tool or a folder is in flight. */
     val active: Boolean get() = dragging != null || draggingFolder != null
     /**
+     * What the bar previews a drop of: the tool in flight, or the folder off
+     * the grid as the entry it becomes on the bar (#1497).
+     */
+    val draggingKey: ToolKey?
+        get() = dragging ?: draggingFolder?.id?.takeIf(::isFolderToolId)?.let(::folderToolKey)
+    /** The toolbox folders, registered by the bar: what a pinned folder's tap and hold need (#1497). */
+    var folders: List<ToolboxFolder> = emptyList()
+    /**
      * The cell a dragged tool is held over the middle of (#709). Letting go
      * there files the tool with that cell's tool in a new folder, or into that
      * folder. While it is set there is no [boxSlot]: nothing makes room, so the
@@ -10290,11 +11758,28 @@ private class ToolDragController {
      */
     var boxMerge by mutableStateOf<ToolboxCell?>(null)
         private set
+    /**
+     * The id of the folder pinned on the toolbar (#1562) whose middle a
+     * dragged tool is held over, or null. Letting go there files the tool in
+     * that folder, the way the middle of a folder's cell in the grid does.
+     * While it is set [barSlot] holds still, so the bar does not reflow and
+     * slide the folder out from under the finger.
+     */
+    var barMerge by mutableStateOf<String?>(null)
+        private set
     /** Over the open folder's header (#709), where a drop takes the tool out of it. */
     var overFolderExit by mutableStateOf(false)
         private set
     var position by mutableStateOf(Offset.Zero)
         private set
+    /** The board's see-through gap, for a bar split around it; null with none. Set by the body. */
+    var cutout: SplitGapCutout? = null
+    /**
+     * How much further right than its layout the button the drag started from
+     * is drawn. Its touches are moved back by as much to reach it, right to
+     * the end of the gesture, and this puts them where the finger is.
+     */
+    private var lift = Offset.Zero
     /** Toolbar insertion slot under the finger, or null when off the bar. */
     var barSlot by mutableStateOf<Int?>(null)
         private set
@@ -10326,7 +11811,25 @@ private class ToolDragController {
      * when it is full, so the slot is counted from where the tools really are
      * rather than from a share of the row's width.
      */
-    val secondCentres = HashMap<ToolKey, Float>()
+    val secondCentres = CellCentres(vertical = false)
+    /**
+     * The toolbox's row of the buttons beside the suggestions
+     * ([StripButtonsRow]): where its box is while it is on screen, what it
+     * stores and draws, and whether its ends are swapped for a right-to-left
+     * toolbar. A drop on it adds the tool there and leaves the copies on the
+     * toolbar and in the grid alone, as picking it in Settings does.
+     */
+    var stripRowBounds: Rect? = null
+    var stripCurrent: StripButtons = StripButtons(emptyList(), emptyList())
+    var stripShown: StripButtons = StripButtons(emptyList(), emptyList())
+    var stripRtl: Boolean = false
+    val stripCentres = CellCentres(vertical = false)
+    /** Where on that row the dragged tool would land, or null when off it. */
+    var stripSpot by mutableStateOf<StripButtons.Spot?>(null)
+        private set
+    /** Whether the tool in flight was picked up off that row. */
+    private var fromStrip = false
+    val draggingFromStrip: Boolean get() = fromStrip
     /**
      * Width, in px, that the toolbar last gave one of its buttons.
      *
@@ -10388,44 +11891,170 @@ private class ToolDragController {
      * Tool layout and on how many there are.
      */
     var barVertical: Boolean = false
-    /** Each tool's centre down the screen in the column, in root coordinates, as last laid out. */
-    val columnCentres = HashMap<ToolKey, Float>()
+    /** Each tool's centre down the screen in the column, in root coordinates. */
+    val columnCentres = CellCentres(vertical = true)
     /**
-     * Each tool's centre across the screen on the bar, in root coordinates, as
-     * last laid out: where an app carried along the bar lands (#1258).
+     * Each tool's centre across the screen on the bar, in root coordinates:
+     * where an app carried along the bar lands (#1258), and where a tool
+     * dragged along a scrolling bar does (#1387).
      */
-    val rowCentres = HashMap<ToolKey, Float>()
+    val rowCentres = CellCentres(vertical = false)
+
+    /**
+     * Whether the bar's tools scroll (#1387), or stand packed at its far end
+     * (#1654). Its slots are then counted from where the tools really are,
+     * since a share of the visible width names a slot only while every tool
+     * is on screen and they start where the bar does.
+     */
+    var barScrolls: Boolean = false
+
+    /** What turns a root position into a window one, which is what [cutout] goes by. */
+    private fun rootToWindow(): Offset =
+        bodyCoords?.takeIf { it.isAttached }?.let { it.positionInWindow() - it.positionInRoot() } ?: Offset.Zero
+
+    /** How much further right something laid out at [at] on a split bar is drawn. */
+    private fun gapAt(at: Offset): Offset {
+        val window = at + rootToWindow()
+        return Offset((cutout?.gapAt(window.x, window.y) ?: 0).toFloat(), 0f)
+    }
+
+    /** Where something laid out at [at] on a split bar is drawn. */
+    fun pastGap(at: Offset): Offset = at + gapAt(at)
+
+    /**
+     * Where [at], a place the finger is, is on a split bar as laid out. As far
+     * from the bar as a drop still counts, so that a finger leaving it does
+     * not jump by the gap's width while its slot is still shown.
+     */
+    fun laidOut(at: Offset): Offset {
+        val gap = cutout ?: return at
+        val offset = rootToWindow()
+        // A column of tools stands right beside the bars, and is never cut.
+        return gap.laidOutAt(at + offset, if (barVertical) 0f else BarDropReach) - offset
+    }
 
     /** The slot among the drawn tools an app let go at [at] takes (#1258). */
-    fun appSlot(at: Offset): Int = appSlotAt(
-        at,
-        visibleTools,
-        if (barVertical) columnCentres else rowCentres,
-        vertical = barVertical,
-        rtl = barRtl,
-    )
+    fun appSlot(at: Offset): Int {
+        val centres = if (barVertical) columnCentres else rowCentres
+        return appSlotAt(at, visibleTools, centres.of(visibleTools), vertical = barVertical, rtl = barRtl)
+    }
+
+    // ---- an app carried along the bar (#1387) ----
+
+    override var carrying by mutableStateOf<String?>(null)
+        private set
+
+    /** What the carried app looks like, for the ghost on the bar and the one under the finger. */
+    var carriedFace: ToolbarAppFace? = null
+        private set
+
+    /** The slot the carried app would take if let go now, or null off the bar. */
+    var appBarSlot by mutableStateOf<Int?>(null)
+        private set
+
+    override fun startCarry(key: String, face: ToolbarAppFace, at: Offset, from: Offset) {
+        carriedFace = face
+        carrying = key
+        lift = gapAt(from)
+        position = at + lift
+        appBarSlot = carriedSlotAt(position)
+    }
+
+    override fun moveCarry(at: Offset) = carryTo(at + lift)
+
+    private fun carryTo(at: Offset) {
+        if (carrying == null) return
+        position = at
+        val slot = carriedSlotAt(at)
+        if (slot != appBarSlot) {
+            appBarSlot = slot
+            onSnap()
+        }
+    }
+
+    override fun endCarry(): Int? {
+        if (carrying == null) return null
+        val slot = carriedSlotAt(position)
+        carrying = null
+        carriedFace = null
+        appBarSlot = null
+        return slot
+    }
+
+    /** [appSlot] while [finger] is over the bar (its box inflated like a tool's), else null. */
+    private fun carriedSlotAt(finger: Offset): Int? {
+        val bar = toolbarBounds?.inflate(BarDropReach) ?: return null
+        val at = laidOut(finger)
+        return if (bar.contains(at)) appSlot(at) else null
+    }
+
+    /** Works the drop out again where the finger already is: the bar scrolled under it. */
+    fun retargetInPlace() {
+        if (dragging != null) moveTo(position)
+        if (carrying != null) carryTo(position)
+    }
+
+    // ---- a tool flying out to its floating box and back (#1378) ----
+
+    /** The tool on its way to or from its floating box, drawn over the keyboard; null while none is. */
+    var flight by mutableStateOf<ToolFlight?>(null)
+
+    /** How long a flight takes, in ms; 0 skips it. Set from the settings by the body. */
+    var flightMs: Int = 0
+
+    /**
+     * A swipe up on [tool]'s button, whose centre is [at]: the tool rises out
+     * of the keyboard and opens in its floating box as it gets there, or at
+     * once with the flight off.
+     */
+    fun swipeFloat(tool: ToolbarTool, at: Offset) {
+        if (flightMs <= 0) {
+            onFloat(tool)
+        } else {
+            flight = ToolFlight(tool, at, outward = true)
+        }
+    }
+
+    /** [tool], floating, comes back into its button at [at]; the tap that brings it is the caller's. */
+    fun dockFlight(tool: ToolbarTool, at: Offset) {
+        if (flightMs > 0) flight = ToolFlight(tool, at, outward = false)
+    }
     var onCommit: (List<ToolKey>) -> Unit = {}
     /** Haptic tick when the drop target changes: slot to slot, or on/off the bar. */
     var onSnap: () -> Unit = {}
     /** Hold without dragging past the slop: open the tool's settings page. */
     var onOpenSettings: (ToolbarTool) -> Unit = {}
 
-    /** [onOpenSettings] for any entry: a plugin's hold opens the plugin's own page in Settings. */
+    /**
+     * [onOpenSettings] for any entry: a plugin's hold opens the plugin's own
+     * page in Settings, a custom button's the custom buttons page.
+     */
     fun openSettings(tool: ToolKey) {
         when (tool) {
             is ToolKey.Builtin -> onOpenSettings(tool.tool)
             is ToolKey.Plugin -> toolbox.onPluginSettings(tool.pluginId)
+            is ToolKey.Custom -> custom.onSettings(tool.id)
+            // A pinned folder's hold opens it, as it always did (#970).
+            is ToolKey.Folder -> toolbox.onFolderOpen(tool.id)
         }
     }
 
     /**
      * A tap on [tool]: a built-in one through [onToolTap], the dispatcher
-     * every tool button already calls, and a plugin's by opening its panel.
+     * every tool button already calls, a plugin's by opening its panel, and a
+     * custom button's by running it (#1345).
      */
     fun tap(tool: ToolKey, onToolTap: (ToolbarTool) -> Unit) {
         when (tool) {
             is ToolKey.Builtin -> onToolTap(tool.tool)
             is ToolKey.Plugin -> toolbox.onPluginTool(tool.pluginId)
+            is ToolKey.Custom -> custom.onTap(tool.id)
+            // A pinned folder (#1497) opens the toolbox at itself, or runs its
+            // first tool when the user starred that one (#970).
+            is ToolKey.Folder -> {
+                val main = folders.folderById(tool.id)?.takeIf { it.firstIsMain }?.tools?.firstOrNull()
+                if (main != null && main !is ToolKey.Folder) tap(main, onToolTap) else toolbox.onFolderOpen(tool.id)
+            }
         }
     }
 
@@ -10461,11 +12090,20 @@ private class ToolDragController {
      */
     var onVoiceModePick: (String) -> Unit = {}
 
+    /** An AI action picked off the AI tool's hold menu (#1890), by id. */
+    var onAiActionPick: (String) -> Unit = {}
+
+    /** The Voice tool held with an engine of its own picked for that (#1812): dictate in it. */
+    var onVoiceHold: () -> Unit = {}
+
     /** The show-keys button (#642). On the controller because the bar already takes it. */
     var onHardwareKeysToggle: () -> Unit = {}
 
     /** The incognito badge tapped: says who switched incognito on (#665). */
     var onIncognitoBadge: () -> Unit = {}
+
+    /** A hold on the toolbar's back arrow (#1906): everything open closes, back to the keys. */
+    var onBackToKeys: () -> Unit = {}
 
     // Toolbox geometry and data, registered by ToolboxPanel while it is
     // open (a drag can only happen with the toolbox open). The viewport is
@@ -10531,12 +12169,22 @@ private class ToolDragController {
      */
     var onOrderPreview: (List<ToolKey>) -> Unit = {}
 
-    fun start(tool: ToolKey, fromBar: Boolean, at: Offset, fromSecondRow: Boolean = false) {
+    /** Picks up [tool] at [at], pressed at [from], both in the touch's own coordinates (see [lift]). */
+    fun start(
+        tool: ToolKey,
+        fromBar: Boolean,
+        at: Offset,
+        fromSecondRow: Boolean = false,
+        from: Offset = at,
+        fromStripRow: Boolean = false,
+    ) {
         dragging = tool
         fromToolbar = fromBar
         fromSecond = fromSecondRow
-        position = at
-        retarget(at)
+        fromStrip = fromStripRow
+        lift = gapAt(from)
+        position = at + lift
+        retarget(position)
     }
 
     /** Picks up a toolbox folder (#709); see [draggingFolder]. */
@@ -10544,33 +12192,55 @@ private class ToolDragController {
         draggingFolder = folder
         fromToolbar = false
         fromSecond = false
+        fromStrip = false
+        // Off the toolbox, whose open panel leaves no gap.
+        lift = Offset.Zero
         position = at
         retarget(at)
     }
 
-    fun move(to: Offset) {
-        position = to
-        if (retarget(to)) onSnap()
+    fun move(to: Offset) = moveTo(to + lift)
+
+    private fun moveTo(finger: Offset) {
+        position = finger
+        if (retarget(finger)) onSnap()
     }
 
     /**
-     * Works out every drop target under [at] at once, in the order they win:
+     * Works out every drop target under [finger] at once, in the order they win:
      * the open folder's header, the toolbar, the middle of a toolbox cell, a
      * slot between cells. True when any of them changed.
      */
-    private fun retarget(at: Offset): Boolean {
+    private fun retarget(finger: Offset): Boolean {
+        val at = laidOut(finger)
         val exit = folderExitAt(at)
+        // The row of the strip's buttons, inside the toolbox and right under
+        // the bar: its own box is its own, as the second row's is.
+        val strip = if (exit) null else stripSpotAt(at)
         // The bar's hit box reaches past its edges, and the second toolbar may
         // sit right against it: a finger inside the second row's own box is
         // the second row's, whatever the bar's margin says.
-        val onSecond = !exit && secondBounds?.contains(at) == true
-        val bar = if (exit || onSecond) null else slotAt(at)
-        val second = if (exit || bar != null) null else secondSlotAt(at)
-        val merge = if (exit || bar != null || second != null) null else mergeAt(at)
-        val box = if (exit || bar != null || second != null || merge != null) null else toolboxSlotAt(at)
+        val onSecond = !exit && strip == null && secondBounds?.contains(at) == true
+        // The middle of a folder on the bar (#1562): the bar keeps the slot it
+        // last previewed, so nothing moves under the finger while it is there.
+        val barFolder = if (exit || onSecond || strip != null) null else barFolderAt(at)
+        val bar = when {
+            exit || onSecond || strip != null -> null
+            barFolder != null -> barSlot
+            else -> slotAt(at)
+        }
+        val onBar = bar != null || barFolder != null
+        val second = if (exit || onBar || strip != null) null else secondSlotAt(at)
+        // One of the strip's buttons taken to the grid only comes off the
+        // strip: its tool is in the grid already, at a place of its own.
+        val onRow = exit || onBar || second != null || strip != null || fromStrip
+        val merge = if (onRow) null else mergeAt(at)
+        val box = if (onRow || merge != null) null else toolboxSlotAt(at)
         val changed = bar != barSlot || second != secondSlot || box != boxSlot ||
-            merge?.key != boxMerge?.key || exit != overFolderExit
+            merge?.key != boxMerge?.key || exit != overFolderExit || barFolder != barMerge || strip != stripSpot
         barSlot = bar
+        stripSpot = strip
+        barMerge = barFolder
         secondSlot = second
         boxSlot = box
         boxMerge = merge
@@ -10582,7 +12252,9 @@ private class ToolDragController {
         dragging = null
         draggingFolder = null
         barSlot = null
+        barMerge = null
         secondSlot = null
+        stripSpot = null
         boxSlot = null
         boxMerge = null
         overFolderExit = false
@@ -10594,16 +12266,18 @@ private class ToolDragController {
         if (folder == null && tool == null) return
         retarget(position)
         val bar = barSlot
+        val barFolder = barMerge
         val second = secondSlot
         val box = boxSlot
         val merge = boxMerge
         val exit = overFolderExit
+        val strip = stripSpot
         cancel()
         if (folder != null) {
-            // A folder goes on the toolbar as a whole, after the pinned tools,
-            // or to another place in the grid as a whole.
+            // A folder goes on the toolbar as a whole, at the slot it was let
+            // go over (#1497), or to another place in the grid as a whole.
             if (bar != null) {
-                if (!folder.pinned) toolbox.onPinToggle(folder.id)
+                if (isFolderToolId(folder.id)) onCommit(barWith(folderToolKey(folder.id), bar))
             } else if (box != null) {
                 val next = folderOrderWith(folder, box)
                 onOrderPreview(next)
@@ -10612,9 +12286,33 @@ private class ToolDragController {
             return
         }
         tool ?: return
+        if (tool is ToolKey.Folder) {
+            // A pinned folder (#1497) moves along the bar, or comes off it when
+            // let go over the open toolbox: never into the grid's order or a
+            // folder, since the grid draws a folder where its first tool is.
+            if (bar != null) {
+                onCommit(barWith(tool, bar))
+            } else if (fromToolbar && toolboxViewport != null) {
+                leaveRows(tool)
+            }
+            return
+        }
+        if (strip != null) {
+            toolbox.onStripButtonsChange(stripCurrent.with(tool, strip, stripShown))
+            return
+        }
+        // Let go anywhere else, one of the strip's buttons is off the strip,
+        // and on the toolbar or the second one if that is where it landed.
+        if (fromStrip) toolbox.onStripButtonsChange(stripCurrent.without(tool))
         val view = folderView
         if (exit) {
             toolbox.onTakeOut(tool)
+        } else if (barFolder != null) {
+            // Onto a folder on the bar (#1562): off the row it came from and
+            // into that folder, from the bar, the second toolbar, the grid or
+            // another folder alike.
+            leaveRows(tool)
+            toolbox.onAddToFolder(tool, barFolder)
         } else if (second != null) {
             // Onto the second toolbar (#1217): off the bar first when that is
             // where it came from, so a tool moves between the rows rather
@@ -10665,12 +12363,40 @@ private class ToolDragController {
      */
     private fun secondSlotAt(at: Offset): Int? {
         val row = secondBounds ?: return null
-        val tool = dragging ?: return null
-        if (!row.inflate(30f).contains(at)) return null
+        val tool = dragging?.takeIf { it !is ToolKey.Folder } ?: return null
+        if (!row.inflate(BarDropReach).contains(at)) return null
         return (secondVisible - tool).count { other ->
             val centre = secondCentres[other] ?: return@count false
             if (secondRtl) centre > at.x else centre < at.x
         }
+    }
+
+    /**
+     * Where [at] is on the toolbox's row of the strip's buttons, or null when
+     * off it. Each end has half the row. The middle of a button already there
+     * is that button's place, for a tool from somewhere else: the drop takes
+     * it over ([ToolboxMergeZone], as a drop on a toolbox cell reads it).
+     */
+    private fun stripSpotAt(at: Offset): StripButtons.Spot? {
+        val row = stripRowBounds ?: return null
+        val tool = dragging?.takeIf { StripButtons.canHold(it) } ?: return null
+        if (!row.contains(at)) return null
+        val atEnd = (at.x > row.center.x) != stripRtl
+        val others = stripShown.side(atEnd) - tool
+        val over = if (fromStrip) {
+            null
+        } else {
+            others.firstOrNull { other ->
+                val span = stripCentres.span(other) ?: return@firstOrNull false
+                val width = span.endInclusive - span.start
+                width > 0f && (at.x - span.start) / width in ToolboxMergeZone
+            }
+        }
+        val slot = others.count { other ->
+            val centre = stripCentres[other] ?: return@count false
+            if (stripRtl) centre > at.x else centre < at.x
+        }
+        return StripButtons.Spot(atEnd, if (over != null) others.indexOf(over) else slot, over)
     }
 
     /** The second toolbar's stored list with [tool] at display slot [slot]; [barWith]'s rule. */
@@ -10688,11 +12414,10 @@ private class ToolDragController {
      * box is inflated so a drop just above/below it still counts.
      */
     private fun slotAt(at: Offset): Int? {
-        val bar = toolbarBounds?.inflate(30f) ?: return null
+        val bar = toolbarBounds?.inflate(BarDropReach) ?: return null
         if (!bar.contains(at)) return null
-        // A folder lands after the pinned tools, wherever it is let go (#709).
-        if (draggingFolder != null) return visibleTools.size
-        val tool = dragging ?: return null
+        // A folder off the grid lands at the slot under the finger like a tool (#1497).
+        val tool = draggingKey ?: return null
         val without = visibleTools - tool
         if (without.isEmpty()) return 0
         // Down a column: in front of the first tool whose centre is still
@@ -10700,6 +12425,13 @@ private class ToolDragController {
         // the preview already in place, so the slot holds still while the
         // finger stays between two of them.
         if (barVertical) return without.count { (columnCentres[it] ?: Float.MAX_VALUE) < at.y }
+        // A scrolling bar: in front of the first tool, in reading order, whose
+        // centre is still past the finger, wherever the scroll has put them.
+        if (barScrolls) {
+            return without.count { other ->
+                if (barRtl) (rowCentres[other] ?: -Float.MAX_VALUE) > at.x else (rowCentres[other] ?: Float.MAX_VALUE) < at.x
+            }
+        }
         // Measured from the edge the row starts its tools at — the right one
         // when the bar draws RTL ([barRtl]), so the slot always counts in the
         // same direction the icons are laid out in.
@@ -10707,6 +12439,30 @@ private class ToolDragController {
         return ((travel / bar.width) * (without.size + 1))
             .toInt()
             .coerceIn(0, without.size)
+    }
+
+    /**
+     * The id of the pinned folder on the bar whose middle [at] is over, or
+     * null (#1562). Only a tool can go into a folder, and only one the toolbox
+     * would draw there: a tool hidden from the grid would vanish into it.
+     * The middle is [ToolboxMergeZone] of the folder's cell, as in the grid,
+     * so the rest of the cell still reorders.
+     */
+    private fun barFolderAt(at: Offset): String? {
+        val tool = dragging ?: return null
+        if (tool is ToolKey.Folder || tool in toolboxHidden) return null
+        val bar = toolbarBounds?.inflate(BarDropReach) ?: return null
+        if (!bar.contains(at)) return null
+        val centres = if (barVertical) columnCentres else rowCentres
+        val along = if (barVertical) at.y else at.x
+        for (key in visibleTools) {
+            if (key !is ToolKey.Folder) continue
+            val span = centres.span(key) ?: continue
+            val length = span.endInclusive - span.start
+            if (length <= 0f) continue
+            if ((along - span.start) / length in ToolboxMergeZone) return key.id
+        }
+        return null
     }
 
     /**
@@ -10766,7 +12522,7 @@ private class ToolDragController {
     /** Whether a tool held here can be filed with the cell under it (#709). */
     private fun mergesHere(): Boolean {
         val tool = dragging ?: return false
-        return folderView == null && tool !in toolboxHidden
+        return folderView == null && tool !in toolboxHidden && tool !is ToolKey.Folder
     }
 
     /**
@@ -10790,6 +12546,9 @@ private class ToolDragController {
         val tool = dragging
         if (tool == null && draggingFolder == null) return null
         if (tool != null && tool in toolboxHidden) return null
+        // A pinned folder off the bar has no slot of its own in the grid (#1497):
+        // let go there, it just comes off the bar.
+        if (tool is ToolKey.Folder) return null
         val (local, within) = toolboxCellAt(at) ?: return null
         val count = cellsWithout().size
         val after = if (mergesHere() && within > ToolboxMergeZone.endInclusive) 1 else 0
@@ -10840,7 +12599,7 @@ private class ToolDragController {
     private fun folderExitAt(at: Offset): Boolean {
         val view = folderView ?: return false
         val tool = dragging ?: return false
-        if (fromToolbar || fromSecond || tool !in view.tools) return false
+        if (fromToolbar || fromSecond || fromStrip || tool !in view.tools) return false
         return folderExitBounds?.contains(at) == true
     }
 }
@@ -10852,6 +12611,139 @@ private class ToolDragController {
  * side left for reordering.
  */
 private val ToolboxMergeZone = 0.38f..0.62f
+
+/** How far past a toolbar's edges a drop still lands on it, in pixels. */
+private const val BarDropReach = 30f
+
+/**
+ * The bar's cells, kept as their live coordinates rather than as numbers
+ * written on every frame (#1393): a scrolling bar moved every one of them
+ * each frame, and each write was a callback and a snapshot write per tool.
+ * A cell's centre is read when a drag asks for it, unclipped, so a tool
+ * scrolled out of sight still counts where it really is.
+ */
+private class CellCentres(private val vertical: Boolean) {
+    private val cells = HashMap<ToolKey, LayoutCoordinates>()
+
+    fun put(tool: ToolKey, coords: LayoutCoordinates) {
+        cells[tool] = coords
+    }
+
+    fun clear() = cells.clear()
+
+    /** [tool]'s centre along the row's axis, in root coordinates, or null when it is not laid out. */
+    operator fun get(tool: ToolKey): Float? {
+        val coords = cells[tool]?.takeIf { it.isAttached } ?: return null
+        val at = coords.positionInRoot()
+        return if (vertical) at.y + coords.size.height / 2f else at.x + coords.size.width / 2f
+    }
+
+    /** Where [tool]'s cell starts and ends along the row's axis, in root coordinates, or null when it is not laid out. */
+    fun span(tool: ToolKey): ClosedFloatingPointRange<Float>? {
+        val coords = cells[tool]?.takeIf { it.isAttached } ?: return null
+        val at = coords.positionInRoot()
+        return if (vertical) at.y..(at.y + coords.size.height) else at.x..(at.x + coords.size.width)
+    }
+
+    /** The centres of [tools] that are laid out. */
+    fun of(tools: List<ToolKey>): Map<ToolKey, Float> = buildMap {
+        for (tool in tools) get(tool)?.let { put(tool, it) }
+    }
+}
+
+/** A tool on its way out to its floating box ([outward]) or back into its button (#1378), from or to [at]. */
+private class ToolFlight(val tool: ToolbarTool, val at: Offset, val outward: Boolean)
+
+/** How far over the keyboard a flying tool rises, in dp. */
+private val ToolFlightRise = 96.dp
+
+/** How far up a swipe on a tool has to go before it floats (#1378). */
+private val ToolSwipeUpDistance = 28.dp
+
+/**
+ * A tool's button on its way to its floating box or back from it (#1378),
+ * drawn over the keyboard: out, it rises from the button and fades; back, it
+ * drops into the button from above. Taking [durationMs], the speed set for it.
+ * Out, the box opens as it arrives, or at once should the flight be cut
+ * short.
+ */
+@Composable
+private fun ToolFlightGlyph(flight: ToolFlight, bodyOrigin: Offset, durationMs: Int, drag: ToolDragController) {
+    val kb = LocalKbTheme.current
+    val progress = remember(flight) { Animatable(0f) }
+    LaunchedEffect(flight) {
+        try {
+            progress.animateTo(1f, tween(durationMs.coerceAtLeast(1), easing = FastOutSlowInEasing))
+        } finally {
+            if (flight.outward) drag.onFloat(flight.tool)
+            if (drag.flight === flight) drag.flight = null
+        }
+    }
+    val rise = with(LocalDensity.current) { ToolFlightRise.toPx() }
+    val side = GhostSize
+    Box(
+        modifier = Modifier
+            .offset {
+                val half = side.toPx() / 2f
+                IntOffset(
+                    (flight.at.x - bodyOrigin.x - half).roundToInt(),
+                    (flight.at.y - bodyOrigin.y - half).roundToInt(),
+                )
+            }
+            .graphicsLayer {
+                val p = progress.value
+                val lifted = if (flight.outward) p else 1f - p
+                translationY = -rise * lifted
+                alpha = if (flight.outward) 1f - 0.8f * p else 0.2f + 0.8f * p
+                val scale = 1f + 0.15f * lifted
+                scaleX = scale
+                scaleY = scale
+            }
+            .size(side)
+            .background(kb.toolCircleActive, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        SlotIcon(
+            IconSlots.forTool(flight.tool),
+            contentDescription = null,
+            modifier = Modifier.size(kb.toolIconSizeDp.dp),
+            tint = kb.toolCircleActiveIcon,
+        )
+    }
+}
+
+/**
+ * An app carried along the bar (#1387), under the finger and over the whole
+ * keyboard, so nothing the bar clips can stop it.
+ */
+@Composable
+private fun CarriedAppGhost(face: ToolbarAppFace, at: Offset, state: KeyboardUiState) {
+    val kb = LocalKbTheme.current
+    Box(
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    (at.x - GhostSize.toPx() / 2f).roundToInt(),
+                    (at.y - GhostSize.toPx() / 2f).roundToInt(),
+                )
+            }
+            .size(GhostSize)
+            .background(kb.toolCircleActive, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { ToolbarAppIcon(face, state, toolbarAppIconSize(kb.toolIconSizeDp, labels = false)) }
+}
+
+/**
+ * A cell that takes no room in its row but keeps what it holds composed and
+ * laid out, unseen: an app's own button while it is carried to another slot
+ * (#1387), which still hosts the gesture doing the carrying.
+ */
+private fun Modifier.foldedAway(): Modifier = this
+    .layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        layout(0, 0) { placeable.place(0, 0) }
+    }
+    .graphicsLayer { alpha = 0f }
 
 /**
  * Distance a held tool has to travel before the gesture counts as a move
@@ -10895,7 +12787,7 @@ private fun holdActionFor(
 ): ToolHoldAction? = if (
     !fromToolbar || holdRepeatMs(tool, state) != null ||
     holdArmsSelection(tool, fromToolbar, state) || holdOpensTrackpad(tool, fromToolbar, state) ||
-    holdPicksVoiceMode(tool, fromToolbar, state)
+    holdPicksVoiceMode(tool, fromToolbar, state) || holdPicksAiAction(tool, fromToolbar, state)
 ) {
     null
 } else {
@@ -10907,7 +12799,8 @@ private fun holdActionFor(
  * Voice tool on the toolbar, unless the user has given that hold back (#173).
  * The fifth thing a stationary hold can be, exclusive with the other four the
  * way they are with each other, and toolbar only for the reason
- * [holdArmsSelection] is.
+ * [holdArmsSelection] is. With an engine picked for the hold (#1812) it starts
+ * dictation in that one instead of opening the menu.
  */
 private fun holdPicksVoiceMode(
     tool: ToolbarTool,
@@ -10915,9 +12808,29 @@ private fun holdPicksVoiceMode(
     state: KeyboardUiState,
 ): Boolean = fromToolbar &&
     tool == ToolbarTool.VOICE &&
-    state.settings.voiceBar.holdPicksTypingMode &&
-    // A menu of one is no choice: the hold goes back to the toolbar.
-    state.supportedVoiceModes().size > 1
+    (
+        state.settings.voiceBar.holdEngine.isNotEmpty() ||
+            state.settings.voiceBar.holdPicksTypingMode &&
+            // A menu of one is no choice: the hold goes back to the toolbar.
+            state.supportedVoiceModes().size > 1
+        )
+
+/**
+ * Whether a press and hold on [tool] opens the AI actions menu (#1890): the AI
+ * tool on the toolbar, while Settings › Tools › AI writing tools › Hold for
+ * the actions is on, the user has bound that hold to nothing else, and there
+ * is an action to offer. Exclusive with the other holds the way
+ * [holdPicksVoiceMode] is.
+ */
+private fun holdPicksAiAction(
+    tool: ToolbarTool,
+    fromToolbar: Boolean,
+    state: KeyboardUiState,
+): Boolean = fromToolbar &&
+    tool == ToolbarTool.AI &&
+    state.settings.ai.holdPicksAction &&
+    tool !in state.settings.toolbarBehavior.holdActions &&
+    aiHoldActions(state).isNotEmpty()
 
 /**
  * Whether a press and hold on [tool] opens the trackpad panel for as long as the
@@ -10951,6 +12864,36 @@ private fun holdOpensTrackpad(
 private fun toolHoldDelay(settingMs: Int, systemMs: Long): Long =
     if (settingMs > 0) settingMs.toLong() else systemMs
 
+/**
+ * [content] with its touch-and-hold wait set to [settingMs], the toolbar's
+ * Press and hold delay, where that is set (#1906): for a button drawn by
+ * [ToolCircle], whose hold reads the wait off the view configuration. 0
+ * keeps the system's. One provider either way, so a button whose wait
+ * changes (the toolbox button turning into the way back) stays the same
+ * node and its morph plays.
+ */
+@Composable
+private fun WithToolHoldDelay(settingMs: Int, content: @Composable () -> Unit) {
+    val system = LocalViewConfiguration.current
+    val held = remember(system, settingMs) {
+        if (settingMs > 0) ToolHoldViewConfiguration(system, settingMs.toLong()) else system
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides held, content = content)
+}
+
+/** The system's view configuration with a touch-and-hold wait of its own; see [WithToolHoldDelay]. */
+private class ToolHoldViewConfiguration(
+    system: ViewConfiguration,
+    override val longPressTimeoutMillis: Long,
+) : ViewConfiguration by system
+
+/**
+ * How long a hold that will open a tool's settings stays still after the buzz
+ * before the page opens (#1353), while the tool can still be picked up to
+ * reorder it. Long enough to start a drag, short against the hold itself.
+ */
+private const val SettingsHoldGraceMs = 350L
+
 private fun holdArmsSelection(
     tool: ToolbarTool,
     fromToolbar: Boolean,
@@ -10969,11 +12912,44 @@ private fun holdActionFor(tool: ToolKey, fromToolbar: Boolean, state: KeyboardUi
 private fun holdPicksVoiceMode(tool: ToolKey, fromToolbar: Boolean, state: KeyboardUiState): Boolean =
     tool.tool?.let { holdPicksVoiceMode(it, fromToolbar, state) } == true
 
+private fun holdPicksAiAction(tool: ToolKey, fromToolbar: Boolean, state: KeyboardUiState): Boolean =
+    tool.tool?.let { holdPicksAiAction(it, fromToolbar, state) } == true
+
 private fun holdOpensTrackpad(tool: ToolKey, fromToolbar: Boolean, state: KeyboardUiState): Boolean =
     tool.tool?.let { holdOpensTrackpad(it, fromToolbar, state) } == true
 
 private fun holdArmsSelection(tool: ToolKey, fromToolbar: Boolean, state: KeyboardUiState): Boolean =
     tool.tool?.let { holdArmsSelection(it, fromToolbar, state) } == true
+
+/**
+ * What a tool's hint bubble shows (#1525): [label], the name of what the hold
+ * or swipe runs, or [slot], its icon, with the toolbar's Icons in hold bubbles
+ * on. A hint with no icon of its own (In a floating box) keeps its name.
+ */
+internal data class ToolHint(val label: String, val slot: String? = null)
+
+/**
+ * The hint a tool's hold or swipe shows in its bubble (#1525): the tool or
+ * button it runs, or what it opens. Null for nothing at all, and for no
+ * binding, where the hold opens the settings page under the finger.
+ */
+@Composable
+private fun toolActionHint(action: ToolHoldAction?, state: KeyboardUiState): ToolHint? {
+    val icons = state.settings.toolbarBehavior.holdHintIcons
+    return when (action) {
+        null, ToolHoldAction.None -> null
+        ToolHoldAction.OpenSettings -> ToolHint(
+            stringResource(R.string.ime_tool_hint_settings),
+            IconSlots.forTool(ToolbarTool.SETTINGS).takeIf { icons },
+        )
+        is ToolHoldAction.Run -> ToolHint(toolLabel(action.tool), IconSlots.forTool(action.tool).takeIf { icons })
+        is ToolHoldAction.RunCustom -> ToolHint(
+            toolLabel(ToolKey.Custom(action.id), state),
+            customToolSlot(action.id).takeIf { icons },
+        )
+        ToolHoldAction.Floating -> ToolHint(stringResource(R.string.ime_tool_hint_float))
+    }
+}
 
 /**
  * Wires long-press-drag onto a tool. Three outcomes from one gesture: a tap
@@ -11040,9 +13016,46 @@ private fun DraggableTool(
     holdDelayMs: Int = 0,
     /** Whether this is a second-toolbar button (#1217): a pick-up then comes off that row, not the bar. */
     fromSecondRow: Boolean = false,
+    /** Whether this is one of the strip's buttons on their row in the toolbox ([StripButtonsRow]). */
+    fromStripRow: Boolean = false,
+    /**
+     * Whether a hold that opens the settings page waits for the lift, as it
+     * does in the toolbox grid, instead of opening while the finger is still
+     * down (#1353). True while the toolbox is open (#1562): a hold there is
+     * for arranging, and a finger that paused before setting off to file the
+     * tool in a folder was taken to the settings page instead.
+     */
+    settingsOnLift: Boolean = false,
+    /**
+     * A swipe up that starts before the hold registers (#1378): the tool
+     * floats. Null where a swipe up means nothing, so travel is a scroll as
+     * it always was.
+     */
+    onSwipeUp: (() -> Unit)? = null,
+    /**
+     * A swipe down that starts before the hold registers: the action the user
+     * bound to it (#1525). Null leaves the swipe to the bar, as it always was,
+     * where Swipe down to hide answers it.
+     */
+    onSwipeDown: (() -> Unit)? = null,
+    /**
+     * What a hold that registers runs, by name (#1525): shown in a bubble
+     * over the tool the moment the hold counts, as a key's long-press shows
+     * its popup, so the finger knows it has held long enough and what the
+     * lift will do. Null shows nothing; the settings page, a menu and the
+     * holds that act while the finger is down show their own result.
+     */
+    holdHint: ToolHint? = null,
+    /** The same for a swipe up, shown with an arrow as the swipe sets off. */
+    swipeUpHint: ToolHint? = null,
+    /** And for a swipe down. */
+    swipeDownHint: ToolHint? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
-    var origin by remember { mutableStateOf(Offset.Zero) }
+    // Read when the finger moves rather than written on every frame the bar
+    // scrolls (#1393): placed coordinates follow the scroll by themselves.
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    fun origin(): Offset = placed[0]?.takeIf { it.isAttached }?.positionInRoot() ?: Offset.Zero
     val feedback = LocalKeyPressFeedback.current
     val scope = rememberCoroutineScope()
     // Read through a holder rather than keying pointerInput on the lambda:
@@ -11050,13 +13063,45 @@ private fun DraggableTool(
     // drop preview recomposes this row on every frame of a drag.
     val tapAction by rememberUpdatedState(onTap)
     val menuAction by rememberUpdatedState(onHoldMenu)
+    // The hold's action too: the handler never restarts for a new one, so it
+    // went on running the old one until something else restarted it (#31).
+    // Not a key, since every press reads it again.
+    val holdActionNow by rememberUpdatedState(holdAction)
+    val swipeUpAction by rememberUpdatedState(onSwipeUp)
+    val swipeUpArmed = onSwipeUp != null
+    val swipeDownAction by rememberUpdatedState(onSwipeDown)
+    val swipeDownArmed = onSwipeDown != null
+    // The hint bubbles ride the keys' preview overlay, under a token of
+    // this tool's own, so a key's bubble and this one never touch.
+    val keyPreview = LocalKeyPreviewState.current
+    val hintToken = remember { Any() }
+    val holdHintNow by rememberUpdatedState(holdHint)
+    val swipeUpHintNow by rememberUpdatedState(swipeUpHint)
+    val swipeDownHintNow by rememberUpdatedState(swipeDownHint)
+    val settingsHint = ToolHint(stringResource(R.string.ime_tool_hint_settings))
+    // [arrow] leads a swipe's hint; with an icon (#1525) the arrow is all the
+    // text the bubble keeps.
+    fun showHint(hint: ToolHint?, arrow: String? = null) {
+        val previews = keyPreview ?: return
+        if (hint == null || hint.label.isEmpty()) return
+        val coords = placed[0]?.takeIf { it.isAttached } ?: return
+        val label = when {
+            hint.slot != null -> arrow.orEmpty()
+            arrow != null -> "$arrow ${hint.label}"
+            else -> hint.label
+        }
+        previews.press(KeyPreview(hintToken, label, coords.positionInRoot(), coords.size, iconSlot = hint.slot))
+    }
     content(
         Modifier
-            .onGloballyPositioned { origin = it.positionInRoot() }
+            .onPlaced { placed[0] = it }
             // Keyed on the interval too: it comes from a setting, so the handler
             // has to be rebuilt when it changes. A Long changes far more rarely
             // than the lambda above, which is why that one goes through a holder.
-            .pointerInput(enabled, tool, holdRepeatMs, holdArms, holdPanel, holdMenu, dragEnabled, holdDelayMs) {
+            .pointerInput(
+                enabled, tool, holdRepeatMs, holdArms, holdPanel, holdMenu, dragEnabled, holdDelayMs,
+                swipeUpArmed, swipeDownArmed, settingsOnLift,
+            ) {
                 if (!enabled) return@pointerInput
                 // Raw press-and-hold, mirroring the key rows' handler, instead
                 // of detectDragGesturesAfterLongPress: its long-press never
@@ -11064,24 +13109,35 @@ private fun DraggableTool(
                 // be dragged at all. An external timer plus a plain event
                 // loop is the pattern already proven by the repeat keys.
                 val dragSlop = ToolDragSlop.toPx()
+                val swipeUpPx = ToolSwipeUpDistance.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     // Travel is measured in root coordinates, not from raw
                     // node-relative deltas: the row reflows around the drop
                     // preview while the finger is down, and a node that moves
                     // under a still finger reports deltas of its own.
-                    val downRoot = origin + down.position
+                    val downRoot = origin() + down.position
                     var rootPos = downRoot
                     var longPressed = false
                     var dragged = false
                     var released = false
                     var scrolled = false
+                    // Going up before the hold registered (#1378), and whether
+                    // it has gone far enough to float the tool.
+                    var swiping = false
+                    var swiped = false
+                    // Which way the swipe went: down to a bound action (#1525), else up.
+                    var swipeDown = false
                     // Whether selection mode is on because of *this* hold, so
                     // the release turns off exactly what the press turned on.
                     var armed = false
                     // Same for the trackpad panel: open by this hold, closed by
                     // its release, and never by a release that did not open it.
                     var held = false
+                    // The settings page opened while the finger was still down.
+                    var settingsOpened = false
+                    val opensSettings = !holdArms && !holdPanel && holdRepeatMs == null && !holdMenu &&
+                        (holdActionNow == null || holdActionNow == ToolHoldAction.OpenSettings)
                     val timer = scope.launch {
                         delay(toolHoldDelay(holdDelayMs, viewConfiguration.longPressTimeoutMillis))
                         // The buzz tells the user the long-press registered.
@@ -11114,6 +13170,28 @@ private fun DraggableTool(
                                 tapAction()
                                 delay(holdRepeatMs)
                             }
+                        } else if (!opensSettings && !holdMenu) {
+                            // A bound action runs on the lift: name it now,
+                            // so the hold reads as held (#1525).
+                            showHint(holdHintNow)
+                        } else if (opensSettings && !settingsOnLift) {
+                            // The settings page opens once the hold is held,
+                            // not on the lift (#1353): no guessing how long is
+                            // long enough. A moment's grace first while the
+                            // tool can still be picked up, so a hold that sets
+                            // off to reorder is not taken to the settings; the
+                            // pick-up cancels this timer.
+                            if (dragEnabled) delay(SettingsHoldGraceMs)
+                            if (!dragged) {
+                                settingsOpened = true
+                                drag.cancel()
+                                drag.openSettings(tool)
+                            }
+                        } else if (opensSettings) {
+                            // With the toolbox open the page waits for the lift
+                            // (#1562): name it now, as the toolbox grid does,
+                            // so the hold reads as held (#1760).
+                            showHint(settingsHint)
                         }
                     }
                     try {
@@ -11127,12 +13205,44 @@ private fun DraggableTool(
                                 if (longPressed) change.consume()
                                 break
                             }
-                            rootPos = origin + change.position
+                            rootPos = origin() + change.position
                             val travel = (rootPos - downRoot).getDistance()
-                            if (!longPressed) {
+                            if (swiping) {
+                                // The swipe owns the rest of the gesture.
+                                change.consume()
+                                val reach = if (swipeDown) rootPos.y - downRoot.y else downRoot.y - rootPos.y
+                                if (!swiped && reach >= swipeUpPx) {
+                                    swiped = true
+                                    feedback()
+                                    if (swipeDown) swipeDownAction?.invoke() else swipeUpAction?.invoke()
+                                }
+                            } else if (!longPressed) {
                                 // Real drift before the hold registers is a
                                 // scroll (toolbox grid) — hand the gesture back.
+                                // Unless it heads up, on a tool that floats:
+                                // that is the swipe to float it (#1378).
                                 if (travel > viewConfiguration.touchSlop) {
+                                    val lift = downRoot.y - rootPos.y
+                                    val across = kotlin.math.abs(rootPos.x - downRoot.x)
+                                    if (swipeUpAction != null && lift > across) {
+                                        swiping = true
+                                        timer.cancel()
+                                        change.consume()
+                                        showHint(swipeUpHintNow, arrow = "\u2191")
+                                        continue
+                                    }
+                                    // Down, on a tool with a swipe down bound
+                                    // (#1525). Consumed here, so the bar's own
+                                    // swipe down (hide the keyboard) stands aside
+                                    // for this tool only.
+                                    if (swipeDownAction != null && -lift > across) {
+                                        swiping = true
+                                        swipeDown = true
+                                        timer.cancel()
+                                        change.consume()
+                                        showHint(swipeDownHintNow, arrow = "\u2193")
+                                        continue
+                                    }
                                     scrolled = true
                                     break
                                 }
@@ -11140,6 +13250,8 @@ private fun DraggableTool(
                                 change.consume()
                                 if (travel > dragSlop && !dragged && dragEnabled) {
                                     dragged = true
+                                    // A pick-up, not the hold: its name goes at once.
+                                    keyPreview?.cancel(hintToken)
                                     // Travel means this was a reorder all along,
                                     // so the tool picks itself up from here. A
                                     // repeating tool stops repeating; the moves
@@ -11157,7 +13269,10 @@ private fun DraggableTool(
                                         held = false
                                         drag.onTrackpadHold(false)
                                     }
-                                    drag.start(tool, fromToolbar && !fromSecondRow, rootPos, fromSecondRow)
+                                    drag.start(
+                                        tool, fromToolbar && !fromSecondRow, rootPos, fromSecondRow,
+                                        from = downRoot, fromStripRow = fromStripRow,
+                                    )
                                 }
                                 // Nothing to move until the finger has travelled:
                                 // no drag has been started, and drag.move would
@@ -11167,6 +13282,8 @@ private fun DraggableTool(
                         }
                     } finally {
                         timer.cancel()
+                        // The hint, if one went up, stays its minimum time and goes.
+                        keyPreview?.release(hintToken)
                         // Whatever ended the gesture — a release, a drop, the
                         // handler being torn down mid-hold — the mode this press
                         // armed ends with it. Nothing else here can be trusted
@@ -11180,10 +13297,13 @@ private fun DraggableTool(
                             drag.onTrackpadHold(false)
                         }
                         when {
+                            // Floated, or a swipe let go short of it: no tap either way.
+                            swiping -> drag.cancel()
                             !longPressed -> {
                                 drag.cancel()
                                 if (released && !scrolled) tapAction()
                             }
+                            settingsOpened -> Unit
                             dragged -> drag.end()
                             // A hold that armed selection mode, or held the
                             // trackpad open, has already done its work, and
@@ -11207,10 +13327,12 @@ private fun DraggableTool(
                             // or the tool's settings page when they bound none.
                             else -> {
                                 drag.cancel()
-                                when (val bound = holdAction) {
+                                when (val bound = holdActionNow) {
                                     null, ToolHoldAction.OpenSettings -> drag.openSettings(tool)
                                     ToolHoldAction.None -> Unit
                                     is ToolHoldAction.Run -> drag.onHoldAction(bound.tool)
+                                    // One of the user's own buttons (#1300).
+                                    is ToolHoldAction.RunCustom -> drag.custom.onTap(bound.id)
                                     ToolHoldAction.Floating -> tool.tool?.let(drag.onFloat)
                                 }
                             }
@@ -11282,8 +13404,12 @@ private fun Modifier.animatePlacement(
         this
             .onPlaced { coords ->
                 val anchorCoords = anchor()?.takeIf { it.isAttached }
+                // Without the scroll (#1393): a scrolling bar places its tools
+                // as a moving frame, and counting that in read every relayout
+                // after a scroll as every icon having travelled the scroll's
+                // distance, so they all slid back across the bar.
                 val target = (
-                    anchorCoords?.localPositionOf(coords, Offset.Zero)
+                    anchorCoords?.localPositionOf(coords, Offset.Zero, includeMotionFrameOfReference = false)
                         ?: coords.positionInParent()
                     ).round()
                 val anchored = anchorCoords != null
@@ -11467,8 +13593,9 @@ private fun Modifier.animateSharedPlacement(
         this
             .onPlaced { coords ->
                 val anchorCoords = anchor()?.takeIf { it.isAttached }
+                // Without the scroll, as in [animatePlacement] (#1393).
                 val position = (
-                    anchorCoords?.localPositionOf(coords, Offset.Zero)
+                    anchorCoords?.localPositionOf(coords, Offset.Zero, includeMotionFrameOfReference = false)
                         ?: coords.positionInParent()
                     ).round()
                 val anchored = anchorCoords != null
@@ -11685,6 +13812,10 @@ internal fun ToolCircle(
     // A change of [slot] or [active] animates (see [ToolGlyphSwap]) instead of
     // snapping: for the one button whose icon changes under the finger.
     morph: Boolean = false,
+    // Turns the glyph, never the button behind it: the strip's arrow spins
+    // round as the row flips, and a turning fill showed the shape spinning.
+    // Bare-icon form only.
+    glyphTurn: (() -> Float)? = null,
     onClick: () -> Unit,
 ) {
     val kb = LocalKbTheme.current
@@ -11723,12 +13854,18 @@ internal fun ToolCircle(
     } else if (holdLabel == null && onLongPress == null) {
         Modifier.panelOrigin().clickable(onClick = onClick)
     } else {
+        // Read through State: the detector outlives the composition that
+        // started it, and a lambda captured then went stale. A panel header's
+        // back called the onClick of the face the panel first opened on, or
+        // of a placeholder bundle, and did nothing (#1350, #1333).
+        val tap by rememberUpdatedState(onClick)
+        val hold by rememberUpdatedState(onLongPress)
         Modifier.panelOrigin().pointerInput(holdLabel, onLongPress != null) {
             detectTapGestures(
-                onTap = { onClick() },
+                onTap = { tap() },
                 onLongPress = {
                     feedback()
-                    if (onLongPress != null) onLongPress() else showLabel = true
+                    hold?.invoke() ?: run { showLabel = true }
                 },
             )
         }
@@ -11836,7 +13973,8 @@ internal fun ToolCircle(
                 // The icon steps up by half the badge's height so the badge sits
                 // under it rather than across it. The button's own 38 dp box is
                 // untouched, so nothing on the bar moves.
-                .offset(y = if (hint != null) -(HintBadgeHeight / 2) else 0.dp),
+                .offset(y = if (hint != null) -(HintBadgeHeight / 2) else 0.dp)
+                .then(if (glyphTurn != null) Modifier.graphicsLayer { rotationZ = glyphTurn() } else Modifier),
         )
         if (hint != null) {
             HintBadge(hint, modifier = Modifier.align(Alignment.BottomCenter))
@@ -11872,7 +14010,17 @@ internal class MoreSuggestionsHold {
     /** The strip's width, which the popup takes. */
     var widthPx: Int = 0
 
-    /** Each cell's bounds on screen, by index. */
+    /** Where the finger went down on the strip, from its start. */
+    var downX: Float = 0f
+
+    /**
+     * How far from the strip's layout the popup is, with the half of it the
+     * finger is on ([DrawnShift]). The finger's own positions are in the
+     * layout's space, so [cells] has it taken off.
+     */
+    var shift: IntOffset = IntOffset.Zero
+
+    /** Each cell's bounds on screen, by index, as far as the finger is concerned; see [shift]. */
     val cells = HashMap<Int, Rect>()
 
     fun reset() {
@@ -11939,6 +14087,7 @@ private fun Modifier.stripSwipes(
     hide: State<Boolean>,
     toolsUp: State<Boolean>,
     toolsDown: State<Boolean>,
+    toolsUpClose: State<Boolean>,
     onTools: State<(Boolean) -> Unit>,
     hold: MoreSuggestionsHold,
     suggestionHold: SuggestionHoldCallbacks,
@@ -11991,7 +14140,16 @@ private fun Modifier.stripSwipes(
                     }
                     if (fired) continue
                     when {
-                        // Either way closes the open pages.
+                        // With Swipe down to hide on, a second swipe down,
+                        // over the open pages, hides the keyboard (#1351):
+                        // the first one opened them, so a strip with words on
+                        // it could never hide the keyboard. Up puts the pages
+                        // away. With it off, either way closes them.
+                        pagesOpen.value && hide.value && total.y > threshold -> {
+                            fired = true
+                            suggestionHold.onPagesToggle(false)
+                            onSwipeDownHide()
+                        }
                         pagesOpen.value && kotlin.math.abs(total.y) > threshold -> {
                             fired = true
                             suggestionHold.onPagesToggle(false)
@@ -12006,10 +14164,17 @@ private fun Modifier.stripSwipes(
                             else if (pages.value) suggestionHold.onPagesToggle(true)
                             else if (hide.value) onSwipeDownHide()
                         }
+                        // A second swipe up puts the tools away again (#1438),
+                        // ahead of the words behind them for the same reason.
+                        total.y < -threshold && toolsUpClose.value -> {
+                            fired = true
+                            onTools.value(false)
+                        }
                         total.y < -threshold && more.value -> {
                             fired = true
                             opened = true
                             hold.reset()
+                            hold.downX = down.position.x
                             suggestionHold.onMorePopup(true)
                         }
                         // With the arrow off, the tools (#970).
@@ -12048,40 +14213,59 @@ private fun MoreSuggestionsPopup(state: KeyboardUiState, hold: MoreSuggestionsHo
     val selected = hold.selected.intValue
     val columns = state.settings.suggestionStrip.slotCount.coerceAtLeast(1)
     val grid = state.settings.suggestionStrip.expandedGrid
-    val textScale = state.settings.suggestionStrip.textScale
-    val provider = remember {
+    val textScale = state.settings.suggestionStrip.textScaleFor(state.language.id)
+    // The popup's rows keep their height, so it still fits above the strip:
+    // past 160% the words are as large as that holds (#1480).
+    val line = rememberLargeTextLine(
+        textScale, MoreSuggestionFontSize, LocalTextStyle.current, MoreSuggestionRowHeight,
+    ) { words }
+    val drawn = currentDrawnShift()
+    val provider = remember(drawn, hold) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
                 windowSize: IntSize,
                 layoutDirection: LayoutDirection,
                 popupContentSize: IntSize,
-            ): IntOffset = IntOffset(anchorBounds.left, anchorBounds.top - popupContentSize.height)
+            ): IntOffset {
+                hold.shift = drawn?.shiftAt(anchorBounds.left + hold.downX, anchorBounds.center.y.toFloat())
+                    ?: IntOffset.Zero
+                return IntOffset(anchorBounds.left, anchorBounds.top - popupContentSize.height) + hold.shift
+            }
         }
     }
-    val cell: @Composable (Modifier, Int) -> Unit = { modifier, index ->
+    // [across] is how many words share the row.
+    val cell: @Composable (Modifier, Int, Int) -> Unit = { modifier, index, across ->
         val lit = index == selected
         Box(
             modifier = modifier
                 .padding(2.dp)
                 .height(MoreSuggestionRowHeight)
                 .onGloballyPositioned { coords ->
-                    val at = coords.positionOnScreen()
+                    val at = coords.positionOnScreen() - hold.shift.toOffset()
                     hold.cells[index] = Rect(at, coords.size.toSize())
                 }
                 .clip(kb.chipShape())
                 .background(if (lit) kb.popupText.copy(alpha = 0.16f) else Color.Transparent),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = words[index],
-                modifier = Modifier.padding(horizontal = 10.dp),
-                color = kb.popupText,
-                fontSize = MoreSuggestionFontSize * textScale,
-                fontWeight = if (lit) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            val weight = if (lit) FontWeight.SemiBold else FontWeight.Normal
+            if (line != null) {
+                val wordWidth = (width - MoreSuggestionsPadding * 2) / across - MoreSuggestionInset * 2
+                LargeLineWord(
+                    words[index], line, wordWidth, kb.popupText, weight, Modifier.padding(horizontal = 10.dp),
+                )
+            } else {
+                Text(
+                    text = words[index],
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                    color = kb.popupText,
+                    fontSize = MoreSuggestionFontSize * textScale,
+                    fontWeight = weight,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
     Popup(popupPositionProvider = provider, properties = MoreSuggestionsProperties) {
@@ -12092,7 +14276,7 @@ private fun MoreSuggestionsPopup(state: KeyboardUiState, hold: MoreSuggestionsHo
             border = kb.popupSurfaceBorder(),
             shadowElevation = elevationFor(kb.popupShapeKind, 6.dp),
         ) {
-            Column(modifier = Modifier.padding(4.dp)) {
+            Column(modifier = Modifier.padding(MoreSuggestionsPadding)) {
                 // Rows are built nearest-the-strip first, then laid out top
                 // down, so the list reads upward from the strip.
                 val rows = if (grid) {
@@ -12107,7 +14291,11 @@ private fun MoreSuggestionsPopup(state: KeyboardUiState, hold: MoreSuggestionsHo
                     ) {
                         for (index in row) {
                             key(words[index]) {
-                                cell(if (grid) Modifier.weight(1f) else Modifier.weight(1f, fill = false), index)
+                                cell(
+                                    if (grid) Modifier.weight(1f) else Modifier.weight(1f, fill = false),
+                                    index,
+                                    if (grid) columns else row.size,
+                                )
                             }
                         }
                         if (grid) repeat(columns - row.size) { Spacer(modifier = Modifier.weight(1f)) }
@@ -12132,6 +14320,12 @@ private val MoreSuggestionsProperties = PopupProperties(
 private val MoreSuggestionRowHeight = 40.dp
 private val MoreSuggestionFontSize = 15.sp
 
+/** The popup's own padding, each side. */
+private val MoreSuggestionsPadding = 4.dp
+
+/** A cell's outer padding plus its text's, each side: 2dp + 10dp. */
+private val MoreSuggestionInset = 12.dp
+
 /**
  * The language whose phonetic layout is being typed on, when the English-words
  * switch can do something there: the switch is on for the strip, and English is
@@ -12151,8 +14345,11 @@ private fun phoneticEnglishLanguage(state: KeyboardUiState): String? =
  */
 private fun stripShortcutTools(state: KeyboardUiState): List<ToolbarTool> {
     if (!state.settings.emojiToolbar) return emptyList()
+    // Not asked whether the tool is on in the toolbox: picking it for the strip
+    // is asking for it, and the actions that never go in the toolbox (Leave
+    // field) or a tool taken out of it (Settings) showed nothing (#1300).
     return state.settings.toolbarBehavior.stripShortcuts.filter {
-        it in state.settings.enabledTools && isSupportedTool(it) && isUsableTool(it, state.settings)
+        isSupportedTool(it) && isUsableTool(it, state.settings)
     }
 }
 
@@ -12226,20 +14423,59 @@ private fun StripTools(
     // Null is the toolbox button. Drawn in the order they read left to right,
     // whichever way the strip runs, unless the toolbar mirrors for this script
     // too (see [stripToolsHeldLtr]).
+    // Not while the tools have a row of their own that starts with the
+    // toolbox button already: the same button twice (#1300).
+    val toolboxOnRow = toolsRowVisible && barToolboxShown(state)
     val order = buildList {
-        if (state.settings.emojiToolbar && behavior.stripToolbox && behavior.stripToolboxAtEnd == side) add(null)
+        if (state.settings.emojiToolbar && behavior.stripToolbox && behavior.stripToolboxAtEnd == side && !toolboxOnRow) add(null)
         addAll(tools)
         if (autoPhonetic) add(phonetic)
     }
-    for (tool in if (stripToolsHeldLtr(state)) order.asReversed() else order) {
-        if (tool == null) {
-            key("§toolbox") { StripToolboxButton(state, onPinnedTools, onToolbox) }
-        } else {
-            // Only the switch added by itself is a step down in size.
-            val compact = autoPhonetic && tool == phonetic && !state.settings.toolbarBehavior.stripOwnSize
-            key(tool) { StripToolButton(state, tool, drag, compact = compact, onToolTap) }
+    // The user's custom buttons for this end (#1300), after its tools.
+    val customIds = behavior.stripCustomButtons.filter { id ->
+        (id in behavior.stripEndCustomButtons) == side &&
+            state.settings.toolbox.customButtons.customButtonById(id)?.usable == true
+    }
+    val drawn: List<Any?> = order + customIds.map { StripCustomEntry(it) }
+    for (entry in if (stripToolsHeldLtr(state)) drawn.asReversed() else drawn) {
+        when (entry) {
+            null -> key("§toolbox") {
+                StripToolboxButton(state, drag, onPinnedTools, onToolbox)
+                // The toolbox's search lives on the tools' bar, and with the
+                // tools on a row of their own that is closed (A button, most
+                // of all with the arrow off) the toolbox opened from here had
+                // no search at all (Telegram 11406). It sits by this button then.
+                if (stripToolboxSearchShown(state, toolsRowVisible)) StripToolboxSearchButton(state, drag)
+            }
+            is StripCustomEntry -> key("§custom:${entry.id}") { StripCustomButton(state, entry.id, drag) }
+            is ToolbarTool -> {
+                // Only the switch added by itself is a step down in size.
+                val compact = autoPhonetic && entry == phonetic && !state.settings.toolbarBehavior.stripOwnSize
+                key(entry) { StripToolButton(state, entry, drag, compact = compact, onToolTap) }
+            }
+            else -> Unit
         }
     }
+}
+
+/** A custom button among [StripTools]' entries, apart from a tool by its type. */
+private class StripCustomEntry(val id: String)
+
+/** One of the user's custom buttons beside the suggestions (#1300): an app shortcut, a switch, a page. */
+@Composable
+private fun StripCustomButton(state: KeyboardUiState, id: String, drag: ToolDragController) {
+    val behavior = state.settings.toolbarBehavior
+    val label = toolLabel(ToolKey.Custom(id), state)
+    ToolCircle(
+        slot = customToolSlot(id),
+        description = label,
+        active = false,
+        modifier = Modifier.stripToolGap(behavior),
+        longPressLabel = label,
+        wide = true,
+        widthDp = behavior.stripToolWidthDp.takeIf { behavior.stripOwnSize },
+        iconSizeDp = behavior.stripIconSizeDp.takeIf { behavior.stripOwnSize },
+    ) { drag.custom.onTap(id) }
 }
 
 /**
@@ -12255,15 +14491,9 @@ private fun stripToolsHeldLtr(state: KeyboardUiState): Boolean =
 
 private const val ToolboxSwipeUpDp = 16
 
-/**
- * Whether the pinned tools start with their toolbox button (#970). Always
- * while a tool is open, since that bar covers the strip and the strip's own
- * button with it, and always when the strip has no toolbox button: hiding
- * both would leave the toolbox reachable only from a key.
- */
+/** Whether the pinned tools start with their toolbox button; see [toolbarShowsToolbox]. */
 private fun barToolboxShown(state: KeyboardUiState): Boolean =
-    state.settings.toolbarBehavior.barToolbox || state.panel != PanelMode.NONE ||
-        !state.settings.stripToolboxSwipes()
+    state.settings.toolbarShowsToolbox(toolOpen = state.panel != PanelMode.NONE)
 
 /**
  * A vertical swipe on a toolbox button (#970): [onSwipe] with true for up,
@@ -12289,7 +14519,12 @@ private fun Modifier.toolboxSwipes(onSwipe: (up: Boolean) -> Unit): Modifier = p
 
 /** The toolbox launcher among the buttons beside the suggestions (#970). */
 @Composable
-private fun StripToolboxButton(state: KeyboardUiState, onPinnedTools: (Boolean) -> Unit, onToolbox: () -> Unit) {
+private fun StripToolboxButton(
+    state: KeyboardUiState,
+    drag: ToolDragController,
+    onPinnedTools: (Boolean) -> Unit,
+    onToolbox: () -> Unit,
+) {
     val behavior = state.settings.toolbarBehavior
     val label = stringResource(R.string.ime_toolbox_desc)
     val swiped by rememberUpdatedState(onPinnedTools)
@@ -12299,13 +14534,50 @@ private fun StripToolboxButton(state: KeyboardUiState, onPinnedTools: (Boolean) 
         active = false,
         // A swipe up does what the chevron does: the pinned tools (#970). A
         // swipe down puts them away again.
-        modifier = Modifier.toolboxSwipes { up -> swiped(up) },
+        modifier = Modifier.stripToolGap(behavior).toolboxSwipes { up -> swiped(up) },
         longPressLabel = label,
+        // The hold the user picked for the toolbox button, as on the toolbar (#1516).
+        onLongPress = { drag.toolboxHold(state.settings.toolbox.buttonHold) },
         wide = true,
         widthDp = behavior.stripToolWidthDp.takeIf { behavior.stripOwnSize },
         iconSizeDp = behavior.stripIconSizeDp.takeIf { behavior.stripOwnSize },
     ) { onToolbox() }
 }
+
+/**
+ * Whether the toolbox's search button goes beside the strip's toolbox button:
+ * the toolbox is open and no bar with the search on it is on screen, which is
+ * a row of its own left closed. The shared strip never needs it, since an open
+ * panel puts the toolbar in its place.
+ */
+private fun stripToolboxSearchShown(state: KeyboardUiState, toolsRowVisible: Boolean): Boolean =
+    state.panel == PanelMode.TOOLBOX && !toolsRowVisible &&
+        state.settings.toolbox.searchButton && !state.toolboxView.searchActive
+
+/** The toolbox's search beside the strip's toolbox button; see [stripToolboxSearchShown]. */
+@Composable
+private fun StripToolboxSearchButton(state: KeyboardUiState, drag: ToolDragController) {
+    val behavior = state.settings.toolbarBehavior
+    val label = stringResource(R.string.ime_toolbox_search_desc)
+    ToolCircle(
+        slot = IconSlots.CHROME_TOOLBOX_SEARCH,
+        description = label,
+        active = false,
+        modifier = Modifier.stripToolGap(behavior),
+        longPressLabel = label,
+        wide = true,
+        widthDp = behavior.stripToolWidthDp.takeIf { behavior.stripOwnSize },
+        iconSizeDp = behavior.stripIconSizeDp.takeIf { behavior.stripOwnSize },
+    ) { drag.toolbox.onSearchToggle() }
+}
+
+/**
+ * The space a button beside the suggestions keeps on either side (#1478):
+ * from its neighbours, and from the strip's edge for the outermost one.
+ * Nothing at the default 0, the strip as it always looked.
+ */
+private fun Modifier.stripToolGap(behavior: ToolbarBehavior): Modifier =
+    if (behavior.stripToolGapDp > 0) padding(horizontal = behavior.stripToolGapDp.dp) else this
 
 /** One of [StripTools]' buttons. */
 @Composable
@@ -12338,13 +14610,20 @@ private fun StripToolButton(
         active = toolActive(tool, state),
         tint = paint?.color,
         tintBrush = paint?.brush,
+        // The gap goes outside the slide, which then tracks the button itself.
         modifier = Modifier
+            .stripToolGap(behavior)
             .then(if (pinnedWidth != null) Modifier.widthIn(max = pinnedWidth) else Modifier)
             .animateSharedPlacement(
                 drag.placementOf(tool),
                 enabled = !state.settings.reduceMotion,
             ) { drag.bodyCoords },
         longPressLabel = label,
+        // The hold the toolbar's own copy has (#1514): the user's binding,
+        // else the tool's settings. Null where that hold has another job
+        // (repeat, selection, trackpad, voice mode) or is bound to nothing,
+        // which leaves the name tooltip.
+        onLongPress = stripHoldAction(tool, state, drag),
         // Matches the toolbar's pinned footprint, so the shared-placement slide
         // lands on an identical shape.
         wide = true,
@@ -12352,6 +14631,53 @@ private fun StripToolButton(
         widthDp = behavior.stripToolWidthDp.takeIf { behavior.stripOwnSize },
         iconSizeDp = behavior.stripIconSizeDp.takeIf { behavior.stripOwnSize },
     ) { onToolTap(tool) }
+}
+
+/** What a hold on [tool]'s copy beside the suggestions runs, the same as on the toolbar; see [StripToolButton]. */
+private fun stripHoldAction(tool: ToolbarTool, state: KeyboardUiState, drag: ToolDragController): (() -> Unit)? =
+    when (val bound = holdActionFor(tool, fromToolbar = true, state = state)) {
+        null, ToolHoldAction.None -> null
+        ToolHoldAction.OpenSettings -> { { drag.openSettings(ToolKey.Builtin(tool)) } }
+        is ToolHoldAction.Run -> { { drag.onHoldAction(bound.tool) } }
+        is ToolHoldAction.RunCustom -> { { drag.custom.onTap(bound.id) } }
+        ToolHoldAction.Floating -> { { drag.onFloat(tool) } }
+    }
+
+/**
+ * Whether the strip offers a Reply chip beside a fresh copy: the setting is
+ * on, the field is a chat's (a Send key, or the Chat mode's apps), nothing is
+ * typed yet, and an AI is set up to answer.
+ */
+private fun replyChipWanted(state: KeyboardUiState): Boolean {
+    if (!state.settings.ai.reply.stripChip || state.secureField || state.composingPreview.isNotEmpty()) return false
+    val chat = state.enterAction == EnterAction.SEND || state.activeModeId == "mode_chat"
+    return chat && (state.settings.ai.provider == AiProvider.ON_DEVICE || AiClient.isConfigured(state.settings.ai))
+}
+
+/** The Reply chip ([replyChipWanted]): opens AI reply with the copy in it. */
+@Composable
+private fun ReplyEntryChip(onClick: () -> Unit) {
+    val kb = LocalKbTheme.current
+    val shape = kb.toolShape()
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 2.dp)
+            .height(CompactToolSide.dp)
+            .clip(shape)
+            .background(if (kb.toolRadiusDp > 0) kb.toolCircle else Color.Transparent, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Quickreply, contentDescription = null, tint = kb.toolbarIcon, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(
+            stringResource(R.string.ime_reply_strip_chip),
+            color = kb.toolbarIcon,
+            fontSize = 12.sp,
+            maxLines = 1,
+        )
+    }
 }
 
 /**
@@ -12471,6 +14797,10 @@ private fun ToolsRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(topBarHeight(state.settings))
+                // Swipe down to hide covers this row too, not only the strip:
+                // with the strip given up for it, it was the toolbar there
+                // was, and a swipe down on it did nothing.
+                .toolbarHideSwipe(state.settings.toolbarBehavior.swipeDownHide)
                 .toolbarPadding(state.settings),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -12534,6 +14864,7 @@ private fun SecondToolbarRow(
                 // Outside the scroll, so it is the visible row: the whole of
                 // it is where a drop lands, the cells' centres say where.
                 .onGloballyPositioned { drag.secondBounds = it.boundsInRoot() }
+                .toolbarHideSwipe(behavior.swipeDownHide)
                 // The toolbar's padding, whether or not the toolbar is on: a
                 // negative one only shortened the row's height above.
                 .padding(
@@ -12568,12 +14899,137 @@ private fun SecondToolbarRow(
                         state = state,
                         drag = drag,
                         onToolTap = onToolTap,
-                        cell = cell.onGloballyPositioned { drag.secondCentres[tool] = it.boundsInRoot().center.x },
+                        cell = cell.onPlaced { drag.secondCentres.put(tool, it) },
                         hint = null,
                         labelMaxWidthDp = labelMaxWidth,
                         inRow = true,
                         secondRow = true,
                     )
+                }
+            }
+        }
+    }
+}
+
+/** The height of the toolbox's row of the buttons beside the suggestions. */
+private val StripButtonsRowHeight = 46.dp
+
+/**
+ * The buttons beside the suggestions inside the toolbox (Telegram 17061),
+ * switched on with [ToolboxSettings.stripButtonsRow]: the ones before the
+ * words at one end, the ones after them at the other, the way the strip has
+ * them. The strip itself is covered while the toolbox is open, so this is
+ * where a tool is dragged onto it: between two buttons to add it there, over
+ * the middle of one to take its place, along the row to move it, and off the
+ * row to take it off.
+ */
+@Composable
+private fun StripButtonsRow(
+    state: KeyboardUiState,
+    onToolTap: (ToolbarTool) -> Unit,
+    drag: ToolDragController,
+) {
+    val behavior = state.settings.toolbarBehavior
+    val stored = remember(behavior) { StripButtons.of(behavior) }
+    val customs = state.settings.toolbox.customButtons
+    // Only what the strip would draw (see [stripShortcutTools]).
+    val shown = stored.filter { button ->
+        val tool = button.tool
+        if (tool != null) {
+            isSupportedTool(tool) && isUsableTool(tool, state.settings)
+        } else {
+            customs.customButtonById(button.customButtonId)?.usable == true
+        }
+    }
+    val rtl = toolbarReadsRtl(state)
+    drag.stripCurrent = stored
+    drag.stripShown = shown
+    drag.stripRtl = rtl
+    // Gone from the screen, the row is no drop target.
+    DisposableEffect(drag) {
+        onDispose {
+            drag.stripRowBounds = null
+            drag.stripCentres.clear()
+        }
+    }
+    val kb = LocalKbTheme.current
+    CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .height(StripButtonsRowHeight)
+                .onGloballyPositioned { drag.stripRowBounds = it.boundsInRoot() }
+                .border(1.dp, kb.toolbarIcon.copy(alpha = 0.25f), kb.toolShape()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StripButtonsEnd(atEnd = false, shown.start, state, onToolTap, drag, Modifier.weight(1f))
+            Text(
+                stringResource(R.string.ime_toolbox_strip_row_label),
+                color = kb.toolbarIcon.copy(alpha = 0.6f),
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(72.dp),
+            )
+            StripButtonsEnd(atEnd = true, shown.end, state, onToolTap, drag, Modifier.weight(1f))
+        }
+    }
+}
+
+/** One end of [StripButtonsRow]: its buttons, packed against that end and scrolling once they outgrow it. */
+@Composable
+private fun StripButtonsEnd(
+    atEnd: Boolean,
+    buttons: List<ToolKey>,
+    state: KeyboardUiState,
+    onToolTap: (ToolbarTool) -> Unit,
+    drag: ToolDragController,
+    modifier: Modifier,
+) {
+    val motion = !state.settings.reduceMotion
+    val dragged = drag.dragging
+    val spot = drag.stripSpot
+    // The drop preview, as on the bar: the dragged tool's cell moves to the
+    // slot under the finger. Over a button it would replace nothing moves.
+    val display = when {
+        dragged == null || spot == null || spot.replaces != null -> buttons
+        // Carried over from this end, its cell stays, washed out, until the
+        // drop: the cell holds the gesture, and taking it away would end it.
+        spot.atEnd != atEnd -> if (drag.draggingFromStrip) buttons else buttons - dragged
+        else -> (buttons - dragged).toMutableList().apply { add(spot.slot.coerceIn(0, size), dragged) }
+    }
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = if (atEnd) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (button in display) {
+            key(button) {
+                DraggableTool(
+                    button,
+                    fromToolbar = false,
+                    enabled = true,
+                    drag = drag,
+                    onTap = { drag.tap(button, onToolTap) },
+                    holdDelayMs = state.settings.toolbarBehavior.holdDelayMs,
+                    fromStripRow = true,
+                    settingsOnLift = true,
+                ) { dragModifier ->
+                    ToolCircle(
+                        slot = toolKeySlot(button),
+                        description = toolLabel(button, state),
+                        // Lit while a drop would take its place.
+                        active = spot?.replaces == button,
+                        ghost = button == dragged && (drag.draggingFromStrip || spot != null),
+                        modifier = dragModifier
+                            .padding(horizontal = 2.dp)
+                            .onPlaced { drag.stripCentres.put(button, it) }
+                            .animatePlacement(enabled = motion, inRow = true) { drag.bodyCoords },
+                        interactive = false,
+                    ) {}
                 }
             }
         }
@@ -12617,13 +15073,13 @@ private fun ToolsColumn(
     val motion = !state.settings.reduceMotion
     val dpadRing = LocalDpadRing.current
     val tools = visibleToolbarTools(state)
-    val pinnedFolders = state.settings.toolbox.folders.filter { it.pinned }
     drag.visibleTools = tools
+    drag.folders = state.settings.toolbox.folders
     drag.barRtl = false
     drag.barVertical = true
     // The drop preview moves the dragged tool's own cell to the slot under
     // the finger, as on the bar (see [ToolbarRow]).
-    val dragTool = drag.dragging
+    val dragTool = drag.draggingKey
     val ghostSlot = drag.barSlot
     val displayTools: List<ToolKey> = if (dragTool != null && ghostSlot != null) {
         (tools - dragTool).toMutableList().apply {
@@ -12669,46 +15125,61 @@ private fun ToolsColumn(
             enter = fadeIn(tween(if (motion) ToolbarMotionMs else 0)),
             exit = ExitTransition.None,
         ) {
-            ToolCircle(
-                slot = IconSlots.CHROME_PANEL_BACK,
-                description = stringResource(R.string.ime_panel_back_desc),
-                active = false,
-                longPressLabel = stringResource(R.string.ime_panel_back_desc),
-                modifier = cell.then(
-                    if (dpadRing) {
-                        Modifier.dpadTarget(BarBackRingId) { onPanelChange(state.panel) }
-                    } else {
-                        Modifier
-                    },
-                ),
-                wide = true,
-            ) { onPanelChange(state.panel) }
+            // A hold goes all the way back to the keys (#1906), after the
+            // back arrow's hold delay (the toolbar's own unless set).
+            WithToolHoldDelay(state.settings.toolbarBehavior.backToKeysHoldMs()) {
+                ToolCircle(
+                    slot = IconSlots.CHROME_PANEL_BACK,
+                    description = stringResource(R.string.ime_panel_back_desc),
+                    active = false,
+                    longPressLabel = stringResource(R.string.ime_panel_back_desc),
+                    onLongPress = { drag.onBackToKeys() },
+                    modifier = cell.then(
+                        if (dpadRing) {
+                            Modifier.dpadTarget(BarBackRingId) { onPanelChange(state.panel) }
+                        } else {
+                            Modifier
+                        },
+                    ),
+                    wide = true,
+                ) { onPanelChange(state.panel) }
+            }
         }
         if (toolboxSearchShown && !searchAtEnd && !toolboxIsBack) toolboxSearch()
-        if (barToolboxShown(state)) ToolCircle(
-            slot = if (toolboxIsBack) IconSlots.CHROME_PANEL_BACK else IconSlots.CHROME_TOOLBOX,
-            description = toolboxDesc,
-            active = customizing,
-            morph = motion,
-            label = toolboxDesc.takeIf { labels },
-            labelSizeSp = labelSize,
-            labelMaxWidthDp = labelMaxWidth,
-            modifier = cell
-                .then(
-                    if (dpadRing) {
-                        Modifier.dpadTarget(BarToolboxRingId) { onPanelChange(PanelMode.TOOLBOX) }
-                    } else {
-                        Modifier
-                    },
-                )
-                .animatePlacement(enabled = motion) { drag.bodyCoords },
-            longPressLabel = toolboxDesc.takeUnless { labels },
-            wide = true,
-            hint = hints?.label(HintSurface.TOOLBAR, 0),
-        ) { onPanelChange(PanelMode.TOOLBOX) }
+        // As on the bar: while it is the way back, a hold is too (#1906).
+        if (barToolboxShown(state)) WithToolHoldDelay(if (toolboxIsBack) state.settings.toolbarBehavior.backToKeysHoldMs() else 0) {
+            ToolCircle(
+                slot = if (toolboxIsBack) IconSlots.CHROME_PANEL_BACK else IconSlots.CHROME_TOOLBOX,
+                description = toolboxDesc,
+                active = customizing,
+                morph = motion,
+                label = toolboxDesc.takeIf { labels },
+                labelSizeSp = labelSize,
+                labelMaxWidthDp = labelMaxWidth,
+                modifier = cell
+                    .then(
+                        if (dpadRing) {
+                            Modifier.dpadTarget(BarToolboxRingId) { onPanelChange(PanelMode.TOOLBOX) }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .animatePlacement(enabled = motion) { drag.bodyCoords },
+                longPressLabel = toolboxDesc.takeUnless { labels },
+                // As on the bar (#1516).
+                onLongPress = {
+                    if (toolboxIsBack) drag.onBackToKeys() else drag.toolboxHold(state.settings.toolbox.buttonHold)
+                },
+                wide = true,
+                hint = hints?.label(HintSurface.TOOLBAR, 0),
+            ) { onPanelChange(PanelMode.TOOLBOX) }
+        }
         if (toolboxSearchShown && !searchAtEnd && toolboxIsBack) toolboxSearch()
         // Apps carried in among the tools (#1258), as on the bar.
         val appsBySlot = toolbarAppsBySlot(state, displayTools.size)
+        // An app carried along the column (#1387): its own cell folds away and
+        // a ghost holds the slot it will take, as on the bar.
+        val ghostAt = drag.appBarSlot.takeIf { drag.carrying != null }
         @Composable
         fun appCell(app: String) {
             key("app:$app") {
@@ -12716,17 +15187,25 @@ private fun ToolsColumn(
                     key = app,
                     state = state,
                     callbacks = drag.apps,
-                    modifier = cell.animatePlacement(enabled = motion) { drag.bodyCoords },
-                    slotAt = drag::appSlot,
+                    modifier = (if (drag.carrying == app && ghostAt != null) Modifier.foldedAway() else cell)
+                        .animatePlacement(enabled = motion) { drag.bodyCoords },
+                    carry = drag,
                 )
             }
         }
+        @Composable
+        fun appGhost(slot: Int) {
+            if (ghostAt != slot) return
+            val face = drag.carriedFace ?: return
+            key("app-ghost") { ToolbarAppGhost(face, state, cell) }
+        }
         for ((index, tool) in displayTools.withIndex()) {
             appsBySlot[index]?.forEach { appCell(it) }
+            appGhost(index)
             key(tool) {
                 PinnedToolCell(
                     tool, state, drag, onToolTap,
-                    cell = cell.onGloballyPositioned { drag.columnCentres[tool] = it.boundsInRoot().center.y },
+                    cell = cell.onPlaced { drag.columnCentres.put(tool, it) },
                     hint = barHintSlot(tools, tool)?.let { hints?.label(HintSurface.TOOLBAR, it) },
                     labelMaxWidthDp = labelMaxWidth,
                     inRow = false,
@@ -12734,32 +15213,9 @@ private fun ToolsColumn(
             }
         }
         appsBySlot[displayTools.size]?.forEach { appCell(it) }
-        // Folders after the tools, as on the bar (#709).
-        for (folder in pinnedFolders) {
-            key("folder:${folder.id}") {
-                PinnedFolderButton(
-                    folder = folder,
-                    state = state,
-                    open = customizing && state.toolboxView.folderOpen == folder.id,
-                    onOpen = { drag.toolbox.onFolderOpen(folder.id) },
-                    onMain = { drag.tap(it, onToolTap) },
-                    modifier = cell.animatePlacement(enabled = motion) { drag.bodyCoords },
-                )
-            }
-        }
-        // Apps never carried in among the tools after the folders, as on the bar (#1159).
+        appGhost(displayTools.size)
+        // Apps never carried in among the tools after them, as on the bar (#1159).
         for (app in if (appsBySlot.isEmpty()) toolbarApps(state) else toolbarAppsTrailing(state)) appCell(app)
-        // The user's own buttons last, as on the bar (#1213, #1236).
-        for (button in toolbarCustomButtons(state)) {
-            key("custom:${button.id}") {
-                CustomButtonCell(
-                    button = button,
-                    state = state,
-                    callbacks = drag.custom,
-                    modifier = cell.animatePlacement(enabled = motion) { drag.bodyCoords },
-                )
-            }
-        }
         if (toolboxSearchShown && searchAtEnd) toolboxSearch()
         // The keys called up over the toolbar-only view go away from here too (#642).
         if (hardwareKeysToggleable(state)) {
@@ -12883,7 +15339,7 @@ private const val ToolsColumnLabelWidthDp = 48
 /**
  * The toolbar itself: fixed toolbox launcher, then the user's tools —
  * spread across the free space when the greedy setting is on, packed to
- * the left otherwise.
+ * the left otherwise, or against the far end with Tools on the right (#1654).
  */
 @Composable
 private fun RowScope.ToolbarRow(
@@ -12913,6 +15369,8 @@ private fun RowScope.ToolbarRow(
     // greedy even-spread (which would keep them all on screen and shrinking).
     val scrollable = state.settings.toolbarBehavior.scrollable
     val greedy = state.settings.toolbarBehavior.greedy && !scrollable
+    // Fixed size with Tools on the right (#1654): packed against the far end.
+    val toolsAtEnd = packedToolsAtEnd(state.settings.toolbarBehavior)
     val labels = state.settings.toolbarLabels
     val labelSize = state.settings.toolbarLabelSize
     // A name cut to the tool width, when asked for (#970); null lets it set the width.
@@ -12929,22 +15387,49 @@ private fun RowScope.ToolbarRow(
     // sake, so a mirrored list flipped it a second time and every drag landed
     // on the slot opposite the finger (issue #79).
     val tools = visibleToolbarTools(state)
-    val pinnedFolders = state.settings.toolbox.folders.filter { it.pinned }
     val pinnedApps = toolbarApps(state)
-    val pinnedCustom = toolbarCustomButtons(state)
     // The D-pad ring reaches the bar as well as the keys: without it a remote
     // could type but never open a tool, change a setting or start voice input.
     // Each button registers where it is while it is drawn (see [dpadTarget]).
     val dpadRing = LocalDpadRing.current
     drag.visibleTools = tools
+    drag.folders = state.settings.toolbox.folders
     val toolsRtl = toolbarReadsRtl(state)
     val toolsDirection = if (toolsRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     drag.barRtl = toolsRtl
     drag.barVertical = false
+    drag.barScrolls = scrollable || toolsAtEnd
+    // A long bar that scrolls follows a tool or an app carried to either end
+    // of it (#1387), so every slot along it can be reached in one drag.
+    val barScroll = rememberScrollState()
+    if (scrollable) {
+        val carrying = drag.dragging != null || drag.carrying != null
+        val edgePx = with(LocalDensity.current) { BarEdgeScrollZone.toPx() }
+        val stepPx = with(LocalDensity.current) { BarEdgeScrollStep.toPx() }
+        LaunchedEffect(carrying, toolsRtl) {
+            if (!carrying) return@LaunchedEffect
+            while (true) {
+                withFrameNanos { }
+                val bounds = drag.toolbarBounds ?: continue
+                val x = drag.laidOut(drag.position).x
+                val towardStart = if (toolsRtl) x > bounds.right - edgePx else x < bounds.left + edgePx
+                val towardEnd = if (toolsRtl) x < bounds.left + edgePx else x > bounds.right - edgePx
+                val step = when {
+                    towardEnd -> stepPx
+                    towardStart -> -stepPx
+                    else -> 0f
+                }
+                if (step != 0f && barScroll.scrollBy(step) != 0f) drag.retargetInPlace()
+            }
+        }
+    }
     // The tools hug the toolbox launcher, which sits at the enclosing bar's
-    // start. When the sub-row runs the other way that end is its own end, so
-    // the packing spacer has to lead instead of trail.
-    val toolsPackAtEnd = toolsDirection != LocalLayoutDirection.current
+    // start, or the bar's far end with Tools on the right (#1654), whichever
+    // way the sub-row itself runs. See [packedToolsHugRight].
+    val toolsHugRight = packedToolsHugRight(
+        barRtl = LocalLayoutDirection.current == LayoutDirection.Rtl,
+        atEnd = toolsAtEnd,
+    )
     // While a drag is live the bar previews the drop by MOVING the dragged
     // tool's own cell to the slot under the finger and drawing it as a ghost
     // there. Not by inserting a separate ghost entry: the dragged cell has to
@@ -12958,7 +15443,7 @@ private fun RowScope.ToolbarRow(
     // A keyed move is enough here. Row re-measures and re-places its children
     // on a pure reorder — unlike FlowRow, which is why the toolbox grid has to
     // re-key its ghost per slot instead (see [ToolboxGrid]).
-    val dragTool = drag.dragging
+    val dragTool = drag.draggingKey
     val ghostSlot = drag.barSlot
     val displayTools: List<ToolKey> = if (dragTool != null && ghostSlot != null) {
         (tools - dragTool).toMutableList().apply {
@@ -13042,18 +15527,23 @@ private fun RowScope.ToolbarRow(
                     if (greedy) Modifier.fillMaxSize() else cell,
                     contentAlignment = Alignment.Center,
                 ) {
-                    ToolCircle(
-                        slot = IconSlots.CHROME_PANEL_BACK,
-                        description = stringResource(R.string.ime_panel_back_desc),
-                        active = false,
-                        longPressLabel = stringResource(R.string.ime_panel_back_desc),
-                        modifier = if (dpadRing) {
-                            Modifier.dpadTarget(BarBackRingId) { onPanelChange(state.panel) }
-                        } else {
-                            Modifier
-                        },
-                        wide = true,
-                    ) { onPanelChange(state.panel) }
+                    // A hold goes all the way back to the keys (#1906), after
+                    // the back arrow's hold delay (the toolbar's own unless set).
+                    WithToolHoldDelay(state.settings.toolbarBehavior.backToKeysHoldMs()) {
+                        ToolCircle(
+                            slot = IconSlots.CHROME_PANEL_BACK,
+                            description = stringResource(R.string.ime_panel_back_desc),
+                            active = false,
+                            longPressLabel = stringResource(R.string.ime_panel_back_desc),
+                            onLongPress = { drag.onBackToKeys() },
+                            modifier = if (dpadRing) {
+                                Modifier.dpadTarget(BarBackRingId) { onPanelChange(state.panel) }
+                            } else {
+                                Modifier
+                            },
+                            wide = true,
+                        ) { onPanelChange(state.panel) }
+                    }
                 }
             }
         }
@@ -13063,54 +15553,63 @@ private fun RowScope.ToolbarRow(
         if (toolboxSearchShown && !searchAtEnd && !toolboxIsBack) toolboxSearchCell(cell)
         // Left out at rest when the strip's own button is the way in (#970).
         // An open tool covers the strip, so the bar keeps it then.
+        // While it is the way back, a hold goes back to the keys (#1906),
+        // after the back arrow's hold delay (the toolbar's own unless set).
         if (barToolboxShown(state)) Box(cell, contentAlignment = Alignment.Center) {
-            ToolCircle(
-                // The way back while the toolbox is open (#1251): lit, since
-                // the toolbox is what is open, wearing the back arrow every
-                // other tool shows in this place.
-                slot = if (toolboxIsBack) IconSlots.CHROME_PANEL_BACK else IconSlots.CHROME_TOOLBOX,
-                description = toolboxButtonDesc,
-                active = customizing,
-                // Turns into the arrow rather than swapping on a frame.
-                morph = motion,
-                // The launcher wears its name alongside the tools it sits with:
-                // with labels on, one bare icon at the head of a row of named
-                // buttons reads as a button that forgot its own label, and it
-                // sits a few pixels off the others' baseline as well.
-                label = toolboxButtonDesc.takeIf { labels },
-                labelSizeSp = labelSize,
-                labelMaxWidthDp = labelMaxWidth,
-                modifier = Modifier
-                    .then(
-                        if (dpadRing) {
-                            Modifier.dpadTarget(BarToolboxRingId) {
-                                onPanelChange(PanelMode.TOOLBOX)
-                            }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    // The width a pinned button actually gets, published for the
-                    // strip's emoji shortcut to match (see [pinnedToolWidthPx]).
-                    .onSizeChanged { drag.pinnedToolWidthPx = it.width }
-                    .then(
-                        if (onToolboxSwipeDown != null && !panelOpen) {
-                            Modifier.toolboxSwipes { up -> if (!up) onToolboxSwipeDown() }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .animatePlacement(enabled = motion, inRow = true) { drag.bodyCoords }
-                    // Under the slide, never over it: a fade renders offscreen
-                    // and clips to its own node, so a stationary fade around a
-                    // displaced icon cuts a slice off it. See the tool cells.
-                    .graphicsLayer { alpha = contentAlpha() },
-                // The tooltip is what the labels setting replaces; the labelled
-                // variant never draws it anyway.
-                longPressLabel = toolboxButtonDesc.takeUnless { labels },
-                wide = true,
-                hint = hints?.label(HintSurface.TOOLBAR, 0),
-            ) { onPanelChange(PanelMode.TOOLBOX) }
+            WithToolHoldDelay(if (toolboxIsBack) state.settings.toolbarBehavior.backToKeysHoldMs() else 0) {
+                ToolCircle(
+                    // The way back while the toolbox is open (#1251): lit, since
+                    // the toolbox is what is open, wearing the back arrow every
+                    // other tool shows in this place.
+                    slot = if (toolboxIsBack) IconSlots.CHROME_PANEL_BACK else IconSlots.CHROME_TOOLBOX,
+                    description = toolboxButtonDesc,
+                    active = customizing,
+                    // Turns into the arrow rather than swapping on a frame.
+                    morph = motion,
+                    // The launcher wears its name alongside the tools it sits with:
+                    // with labels on, one bare icon at the head of a row of named
+                    // buttons reads as a button that forgot its own label, and it
+                    // sits a few pixels off the others' baseline as well.
+                    label = toolboxButtonDesc.takeIf { labels },
+                    labelSizeSp = labelSize,
+                    labelMaxWidthDp = labelMaxWidth,
+                    modifier = Modifier
+                        .then(
+                            if (dpadRing) {
+                                Modifier.dpadTarget(BarToolboxRingId) {
+                                    onPanelChange(PanelMode.TOOLBOX)
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        // The width a pinned button actually gets, published for the
+                        // strip's emoji shortcut to match (see [pinnedToolWidthPx]).
+                        .onSizeChanged { drag.pinnedToolWidthPx = it.width }
+                        .then(
+                            if (onToolboxSwipeDown != null && !panelOpen) {
+                                Modifier.toolboxSwipes { up -> if (!up) onToolboxSwipeDown() }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .animatePlacement(enabled = motion, inRow = true) { drag.bodyCoords }
+                        // Under the slide, never over it: a fade renders offscreen
+                        // and clips to its own node, so a stationary fade around a
+                        // displaced icon cuts a slice off it. See the tool cells.
+                        .graphicsLayer { alpha = contentAlpha() },
+                    // The tooltip is what the labels setting replaces; the labelled
+                    // variant never draws it anyway.
+                    longPressLabel = toolboxButtonDesc.takeUnless { labels },
+                    // The hold the user picked for this button, its settings page by
+                    // default (#1516); while it is the way back, back to the keys.
+                    onLongPress = {
+                        if (toolboxIsBack) drag.onBackToKeys() else drag.toolboxHold(state.settings.toolbox.buttonHold)
+                    },
+                    wide = true,
+                    hint = hints?.label(HintSurface.TOOLBAR, 0),
+                ) { onPanelChange(PanelMode.TOOLBOX) }
+            }
         }
         if (toolboxSearchShown && !searchAtEnd && toolboxIsBack) toolboxSearchCell(cell)
     }
@@ -13118,14 +15617,24 @@ private fun RowScope.ToolbarRow(
     // they sit before; the rest keep their place after the folders.
     val appsBySlot = toolbarAppsBySlot(state, displayTools.size)
     val trailingApps = if (appsBySlot.isEmpty()) pinnedApps else toolbarAppsTrailing(state)
+    // An app carried along the bar (#1387): the slot it would take now, while
+    // the finger is over the bar. Its own cell folds away and a ghost holds
+    // that slot, so the bar shows where it will land, as it does for a tool.
+    val appGhostAt = drag.appBarSlot.takeIf { drag.carrying != null }
     val toolCells: @Composable RowScope.() -> Unit = {
         // Apps the user put on the bar (#1159): like a folder, an app has no
         // place in the bar's stored list of tools, so its place is kept apart.
         @Composable
         fun RowScope.appCell(app: String) {
             key("app:$app") {
+                // Kept composed while carried: it hosts the gesture doing the carrying.
+                val away = drag.carrying == app && appGhostAt != null
                 Box(
-                    if (greedy) Modifier.weight(1f).fillMaxHeight() else Modifier.padding(horizontal = 3.dp),
+                    when {
+                        away -> Modifier.foldedAway()
+                        greedy -> Modifier.weight(1f).fillMaxHeight()
+                        else -> Modifier.padding(horizontal = 3.dp)
+                    },
                     contentAlignment = Alignment.Center,
                 ) {
                     PinnedAppButton(
@@ -13135,13 +15644,25 @@ private fun RowScope.ToolbarRow(
                         modifier = Modifier
                             .animatePlacement(enabled = motion, inRow = true) { drag.bodyCoords }
                             .graphicsLayer { alpha = contentAlpha() },
-                        slotAt = drag::appSlot,
+                        carry = drag,
                     )
                 }
             }
         }
+        @Composable
+        fun RowScope.appGhost(slot: Int) {
+            if (appGhostAt != slot) return
+            val face = drag.carriedFace ?: return
+            key("app-ghost") {
+                Box(
+                    if (greedy) Modifier.weight(1f).fillMaxHeight() else Modifier.padding(horizontal = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) { ToolbarAppGhost(face, state) }
+            }
+        }
         for ((index, tool) in displayTools.withIndex()) {
             appsBySlot[index]?.forEach { appCell(it) }
+            appGhost(index)
             key(tool) {
                 val cell = if (greedy) {
                     Modifier
@@ -13167,7 +15688,7 @@ private fun RowScope.ToolbarRow(
                 val fadeThis = !shared || fadeShared
                 PinnedToolCell(
                     tool, state, drag, onToolTap,
-                    cell.onGloballyPositioned { drag.rowCentres[tool] = it.boundsInRoot().center.x },
+                    cell.onPlaced { drag.rowCentres.put(tool, it) },
                     hint = barHintSlot(tools, tool)?.let { hints?.label(HintSurface.TOOLBAR, it) },
                     labelMaxWidthDp = labelMaxWidth,
                     inRow = true,
@@ -13178,50 +15699,11 @@ private fun RowScope.ToolbarRow(
             }
         }
         appsBySlot[displayTools.size]?.forEach { appCell(it) }
-        // Folders the user pinned (#709), after the tools: a folder has no
-        // place in the bar's own stored list, so it cannot sit between them.
-        for (folder in pinnedFolders) {
-            key("folder:${folder.id}") {
-                Box(
-                    if (greedy) Modifier.weight(1f).fillMaxHeight() else Modifier.padding(horizontal = 3.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PinnedFolderButton(
-                        folder = folder,
-                        state = state,
-                        open = customizing && state.toolboxView.folderOpen == folder.id,
-                        onOpen = { drag.toolbox.onFolderOpen(folder.id) },
-                        onMain = { drag.tap(it, onToolTap) },
-                        // Slides when the tools before it move, and fades with the
-                        // rest of the bar, like a pinned tool.
-                        modifier = Modifier
-                            .animatePlacement(enabled = motion, inRow = true) { drag.bodyCoords }
-                            .graphicsLayer { alpha = contentAlpha() },
-                    )
-                }
-            }
-        }
-        // The apps never carried in among the tools, after the folders.
+        appGhost(displayTools.size)
+        // Folders the user pinned (#709) are among the tools above: each is an
+        // entry of the bar's own list (#1497), drawn by [PinnedToolCell].
+        // The apps never carried in among the tools, after them.
         for (app in trailingApps) appCell(app)
-        // The user's own buttons (#1213, #1236), after the apps: like an app,
-        // a custom button has no place in the bar's stored list of tools.
-        for (button in pinnedCustom) {
-            key("custom:${button.id}") {
-                Box(
-                    if (greedy) Modifier.weight(1f).fillMaxHeight() else Modifier.padding(horizontal = 3.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CustomButtonCell(
-                        button = button,
-                        state = state,
-                        callbacks = drag.custom,
-                        modifier = Modifier
-                            .animatePlacement(enabled = motion, inRow = true) { drag.bodyCoords }
-                            .graphicsLayer { alpha = contentAlpha() },
-                    )
-                }
-            }
-        }
     }
     if (greedy) {
         // Over a see-through split gap (#1256), the grid moves in from one end
@@ -13233,14 +15715,17 @@ private fun RowScope.ToolbarRow(
         val gridCells = (if (panelOpen && !toolboxIsBack) 1 else 0) +
             (if (toolboxSearchShown) 1 else 0) +
             (if (barToolboxShown(state)) 1 else 0) +
-            (displayTools.size + pinnedFolders.size + pinnedApps.size + pinnedCustom.size).coerceAtLeast(1)
+            (displayTools.size + pinnedApps.size).coerceAtLeast(1)
         val gridInset = gridCut?.let { cut ->
             cut.cutIn()?.let { insetToCut(gridCells, cut.laidOutWidth.toFloat(), it) }
         }
         val gridDensity = LocalDensity.current
         Row(
             modifier = Modifier
-                .weight(1f)
+                // One weight per cell, so a cell the bar around it lays out
+                // with a weight of one (the strip's arrow, #1528) comes out
+                // exactly as wide as the cells in here.
+                .weight(gridCells.toFloat())
                 .fillMaxHeight()
                 .then(gridCut?.tracker ?: Modifier)
                 .then(
@@ -13269,7 +15754,7 @@ private fun RowScope.ToolbarRow(
             CompositionLocalProvider(LocalLayoutDirection provides toolsDirection) {
                 Row(
                     modifier = Modifier
-                        .weight((displayTools.size + pinnedFolders.size + pinnedApps.size + pinnedCustom.size).coerceAtLeast(1).toFloat())
+                        .weight((displayTools.size + pinnedApps.size).coerceAtLeast(1).toFloat())
                         .fillMaxHeight()
                         .onGloballyPositioned { drag.toolbarBounds = it.boundsInRoot() },
                     verticalAlignment = Alignment.CenterVertically,
@@ -13302,11 +15787,9 @@ private fun RowScope.ToolbarRow(
                     // scrolling bar.
                     .then(
                         if (scrollable) {
-                            Modifier.horizontalScroll(rememberScrollState())
+                            Modifier.horizontalScroll(barScroll)
                         } else {
-                            Modifier.shrinkToFit(
-                                anchorRight = toolsPackAtEnd != (toolsDirection == LayoutDirection.Rtl),
-                            )
+                            Modifier.shrinkToFit(anchorRight = toolsHugRight)
                         },
                     )
                     .onGloballyPositioned { drag.toolbarBounds = it.boundsInRoot() },
@@ -13370,6 +15853,9 @@ private fun RowScope.ToolbarRow(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+    // The same corner for what is going on (#1453): an alarm about to ring,
+    // a birthday today, a timer or the stopwatch running, a task due.
+    if (state.status.icons.isNotEmpty()) StatusToolbarIcons(state.status.icons)
 }
 
 /**
@@ -13399,6 +15885,12 @@ private fun PinnedToolCell(
     /** A second-toolbar button (#1217): drags off that row and has a D-pad target of its own. */
     secondRow: Boolean = false,
 ) {
+    // A pinned folder (#1497) holds its place among the tools, and drags and
+    // holds as they do, but wears the folder's face.
+    if (tool is ToolKey.Folder) {
+        PinnedFolderCell(tool, state, drag, onToolTap, cell, inRow, fadeThis, contentAlpha, secondRow)
+        return
+    }
     val customizing = state.panel == PanelMode.TOOLBOX
     val labels = state.settings.toolbarLabels
     val labelSize = state.settings.toolbarLabelSize
@@ -13409,7 +15901,40 @@ private fun PinnedToolCell(
     // this one cell, opens on the hold's lift and closes on a
     // pick or a tap outside, and nothing else needs to know.
     var voiceMenuOpen by remember { mutableStateOf(false) }
-    Box(cell, contentAlignment = Alignment.Center) {
+    // The AI tool's, the same way (#1890).
+    var aiMenuOpen by remember { mutableStateOf(false) }
+    // A tool that can float (#1378): a swipe up on it opens it in its box,
+    // and while it is out there its button greys a little and a tap on it
+    // brings it back into the keyboard.
+    val floatTool = tool.tool?.takeIf { it.floats }
+    // Out in any of the boxes, the one in front or one beside it (#1708).
+    val floatingNow = floatTool != null && floatingTools(state).contains(floatTool)
+    val floatedAlpha by animateFloatAsState(
+        if (floatingNow) FloatedToolAlpha else 1f,
+        animationSpec = if (motion) tween(ToolbarMotionMs) else snap(),
+        label = "floatedTool",
+    )
+    val cellPlaced = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    fun cellCentre(): Offset {
+        val coords = cellPlaced[0]?.takeIf { it.isAttached } ?: return Offset.Zero
+        return drag.pastGap(coords.positionInRoot() + Offset(coords.size.width / 2f, coords.size.height / 2f))
+    }
+    val swipeFloats = floatTool != null && state.settings.toolbarBehavior.swipeUpFloats
+    // The swipes the user bound on this tool (#1525). Along a row only: down a
+    // column a vertical swipe is the column's own scroll.
+    val swipeUpBound = tool.tool?.takeIf { inRow }?.let { state.settings.toolbarBehavior.swipeUpActions[it] }
+    val swipeDownBound = tool.tool?.takeIf { inRow }?.let { state.settings.toolbarBehavior.swipeDownActions[it] }
+    val holdBound = holdActionFor(tool, fromToolbar = true, state = state)
+    fun runSwipe(bound: ToolHoldAction) {
+        when (bound) {
+            ToolHoldAction.OpenSettings -> drag.openSettings(tool)
+            ToolHoldAction.None -> Unit
+            is ToolHoldAction.Run -> drag.onHoldAction(bound.tool)
+            is ToolHoldAction.RunCustom -> drag.custom.onTap(bound.id)
+            ToolHoldAction.Floating -> if (floatTool != null && !floatingNow) drag.swipeFloat(floatTool, cellCentre())
+        }
+    }
+    Box(cell.onPlaced { cellPlaced[0] = it }, contentAlignment = Alignment.Center) {
         // Drag is always live: hold-and-drag reorders the bar
         // (or unpins into an open toolbox); a hold that never
         // moves opens the tool's settings page instead — or,
@@ -13422,9 +15947,31 @@ private fun PinnedToolCell(
             fromToolbar = true,
             enabled = true,
             drag = drag,
-            onTap = { drag.tap(tool, onToolTap) },
+            onTap = {
+                // Back from its box with a little drop into the button.
+                if (floatingNow && floatTool != null) drag.dockFlight(floatTool, cellCentre())
+                drag.tap(tool, onToolTap)
+            },
+            // A bound swipe up wins over floating, for this tool only (#1525).
+            onSwipeUp = if (swipeUpBound != null) {
+                { runSwipe(swipeUpBound) }
+            } else if (swipeFloats && floatTool != null && !floatingNow) {
+                { drag.swipeFloat(floatTool, cellCentre()) }
+            } else {
+                null
+            },
+            onSwipeDown = swipeDownBound?.let { bound -> { runSwipe(bound) } },
+            holdHint = toolActionHint(holdBound, state),
+            swipeUpHint = if (swipeUpBound != null) {
+                toolActionHint(swipeUpBound, state)
+            } else if (swipeFloats && floatTool != null && !floatingNow) {
+                toolActionHint(ToolHoldAction.Floating, state)
+            } else {
+                null
+            },
+            swipeDownHint = swipeDownBound?.let { toolActionHint(it, state) },
             holdRepeatMs = holdRepeatMs(tool, state),
-            holdAction = holdActionFor(tool, fromToolbar = true, state = state),
+            holdAction = holdBound,
             dragEnabled = state.settings.toolbarBehavior.dragToRearrange,
             holdArms = holdArmsSelection(tool, fromToolbar = true, state = state),
             // Not while the toolbox is open (#320): the trackpad
@@ -13434,10 +15981,18 @@ private fun PinnedToolCell(
             // hold is for arranging, the way it is in the grid.
             holdPanel = !customizing &&
                 holdOpensTrackpad(tool, fromToolbar = true, state = state),
-            holdMenu = holdPicksVoiceMode(tool, fromToolbar = true, state = state),
-            onHoldMenu = { voiceMenuOpen = true },
+            holdMenu = holdPicksVoiceMode(tool, fromToolbar = true, state = state) ||
+                holdPicksAiAction(tool, fromToolbar = true, state = state),
+            onHoldMenu = {
+                when {
+                    tool.tool == ToolbarTool.AI -> aiMenuOpen = true
+                    state.settings.voiceBar.holdEngine.isNotEmpty() -> drag.onVoiceHold()
+                    else -> voiceMenuOpen = true
+                }
+            },
             holdDelayMs = state.settings.toolbarBehavior.holdDelayMs,
             fromSecondRow = secondRow,
+            settingsOnLift = customizing,
         ) { dragModifier ->
             val paint = if (pinnedColors) toolAccentPaint(tool, state.settings) else null
             ToolCircle(
@@ -13459,7 +16014,7 @@ private fun PinnedToolCell(
                 // off or is heading for.
                 ghost = tool == drag.dragging && when {
                     secondRow -> drag.draggingFromSecond || drag.secondSlot != null
-                    else -> !drag.draggingFromSecond || drag.barSlot != null
+                    else -> !drag.draggingFromSecond && !drag.draggingFromStrip || drag.barSlot != null
                 },
                 wide = true,
                 hint = hint,
@@ -13498,10 +16053,13 @@ private fun PinnedToolCell(
                         },
                     )
                     // Inside the slide, so the fade's buffer travels
-                    // with the icon rather than clipping it.
+                    // with the icon rather than clipping it. Greyed a
+                    // little while the tool is out in its box (#1378).
                     .then(
                         if (fadeThis) {
-                            Modifier.graphicsLayer { alpha = contentAlpha() }
+                            Modifier.graphicsLayer { alpha = contentAlpha() * floatedAlpha }
+                        } else if (floatingNow || floatedAlpha < 1f) {
+                            Modifier.graphicsLayer { alpha = floatedAlpha }
                         } else {
                             Modifier
                         },
@@ -13511,18 +16069,42 @@ private fun PinnedToolCell(
         }
         if (voiceMenuOpen) {
             StripMenuScrim(onDismiss = { voiceMenuOpen = false })
-            VoiceModeMenu(
-                current = state.settings.voiceBar.typingMode,
-                modes = state.supportedVoiceModes(),
-                onDismiss = { voiceMenuOpen = false },
-                onPick = { mode ->
-                    voiceMenuOpen = false
-                    drag.onVoiceModePick(mode)
-                },
-            )
+            DrawnAnchor {
+                VoiceModeMenu(
+                    current = state.settings.voiceBar.typingMode,
+                    modes = state.supportedVoiceModes(),
+                    onDismiss = { voiceMenuOpen = false },
+                    onPick = { mode ->
+                        voiceMenuOpen = false
+                        drag.onVoiceModePick(mode)
+                    },
+                )
+            }
+        }
+        if (aiMenuOpen) {
+            StripMenuScrim(onDismiss = { aiMenuOpen = false })
+            DrawnAnchor {
+                AiActionMenu(
+                    actions = aiHoldActions(state),
+                    onDismiss = { aiMenuOpen = false },
+                    onPick = { id ->
+                        aiMenuOpen = false
+                        drag.onAiActionPick(id)
+                    },
+                )
+            }
         }
     }
 }
+
+/** How near either end of a scrolling bar a carried tool or app scrolls it (#1387). */
+private val BarEdgeScrollZone = 40.dp
+
+/** How far a scrolling bar moves per frame under a tool or app held at its end (#1387). */
+private val BarEdgeScrollStep = 6.dp
+
+/** How faint a tool's button gets while the tool is out in its floating box (#1378). */
+private const val FloatedToolAlpha = 0.45f
 
 /**
  * The packed toolbar's tools at their own width while they fit, and scaled
@@ -13535,9 +16117,9 @@ private fun PinnedToolCell(
  * carries through to hit testing, so a tap and a drag still land on the icon
  * drawn under the finger.
  *
- * [anchorRight] is which screen edge the tools hug, the toolbox launcher's: it
- * is where the free space ends while they fit, and the fixed point of the
- * scale when they don't.
+ * [anchorRight] is which screen edge the tools hug, the toolbox launcher's or,
+ * with Tools on the right (#1654), the other one: it is where the free space
+ * ends while they fit, and the fixed point of the scale when they don't.
  */
 private fun Modifier.shrinkToFit(anchorRight: Boolean): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
@@ -13667,14 +16249,25 @@ private fun ToolboxPanel(
     // The search is full-bleed: the toolbar and the rows with it hide, and
     // the panel takes their height so the window keeps its size.
     val bled = if (searching) fullBleedHiddenRows(state, macroRowAtPanelOpen(state)) else 0.dp
-    val height = if (typing) {
-        toolPanelHeight(
+    // Over the keys it wears the height bar every panel over them wears
+    // (#615), which it alone went without (#1501).
+    val overKeys = if (typing && keyRowsUnderPanelOrPutDown(state)) {
+        panelOverKeysSize(
             state,
             wanted = ClipboardSearchHeight - captureStripHeight(state) + bled,
             floor = ToolboxHeaderHeight,
         )
     } else {
-        keyRowsHeight(state) + bled
+        null
+    }
+    val height = when {
+        overKeys != null -> overKeys.height
+        typing -> toolPanelHeight(
+            state,
+            wanted = ClipboardSearchHeight - captureStripHeight(state) + bled,
+            floor = ToolboxHeaderHeight,
+        )
+        else -> keyRowsHeight(state) + bled
     }
     // First open: always show the drag hint. After it was dismissed once,
     // resurface it only rarely as a reminder. Rolled once per panel open.
@@ -13697,11 +16290,12 @@ private fun ToolboxPanel(
         }
     }
     Column(
-        modifier = Modifier
+        modifier = (overKeys?.probe ?: Modifier)
             .fillMaxWidth()
             .height(height)
             .onGloballyPositioned { drag.toolboxViewport = it.boundsInRoot() },
     ) {
+        overKeys?.bar?.invoke()
         // A slim header carrying the drag hint until it's dismissed. Resetting
         // the pinned tools now lives in Settings → Appearance ("Reset pinned
         // tools"), so the toolbox no longer shows its own reset control.
@@ -13715,7 +16309,7 @@ private fun ToolboxPanel(
                 },
         ) {
             when {
-                searching -> ToolboxHeaderRow(Modifier.height(FullBleedHeaderHeight)) {
+                searching -> PanelHeaderRow {
                     ToolCircle(
                         slot = IconSlots.CHROME_PANEL_BACK,
                         description = stringResource(R.string.ime_panel_back_desc),
@@ -13738,6 +16332,9 @@ private fun ToolboxPanel(
                     },
                 )
             }
+        }
+        if (!searching && state.settings.toolbox.stripButtonsRow && state.settings.emojiToolbar) {
+            StripButtonsRow(state, onToolTap, drag)
         }
         // Everything under the header rides the level transition above.
         Column(
@@ -13865,10 +16462,9 @@ private fun ToolboxPanel(
                 drag.active && drag.boxMerge != null -> without
                 else -> cells
             }
-            // The user's own buttons kept in the toolbox (#1213, #1236), above
-            // the grid at its top level; a search or a folder lists tools only.
-            if (openFolder == null && !searching) ToolboxCustomButtons(state, drag.custom)
-            if (display.isEmpty()) {
+            // The "+" after the last cell (#1475): while the grid leaves tools out.
+            val addCell = toolboxAddCellShown(state, busy = searching || openFolder != null || drag.active)
+            if (display.isEmpty() && !addCell) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         when {
@@ -13920,6 +16516,7 @@ private fun ToolboxPanel(
                     orderKey = orderKey,
                     focusedSlot = focusedTool,
                     registerGeometry = true,
+                    addCell = addCell,
                     onToolTap = onToolTap,
                 )
                 return@Column
@@ -13929,7 +16526,7 @@ private fun ToolboxPanel(
             // boundary pushes the last tool onto the next page — which is what the
             // drop itself would do, so the preview stays honest.
             val pageSize = toolbox.pageSize.coerceIn(ToolboxPageSizeRange)
-            val pageCount = toolboxPageCount(display.size, pageSize)
+            val pageCount = toolboxPageCount(display.size + (if (addCell) 1 else 0), pageSize)
             val pager = rememberPagerState(pageCount = { pageCount })
             // A tool held against either side edge turns the page that way, so a
             // drag can carry it to another page (issue #536). Without this the drop
@@ -13945,7 +16542,7 @@ private fun ToolboxPanel(
                     val box = drag.toolboxViewport
                     val at = drag.position
                     val side = when {
-                        box == null || at.y !in box.top..box.bottom -> 0
+                        box == null || at.y !in box.top..box.bottom || drag.stripSpot != null -> 0
                         at.x < box.left + edgePx -> -1
                         at.x > box.right - edgePx -> 1
                         else -> 0
@@ -13969,7 +16566,7 @@ private fun ToolboxPanel(
                     // the drop again against the page now in front, once it has
                     // been laid out and registered its coordinates.
                     withFrameMillis { }
-                    if (drag.dragging != null) drag.move(drag.position)
+                    if (drag.dragging != null) drag.retargetInPlace()
                     // Still on the edge, the next page is another full dwell away.
                     heldSince = withFrameMillis { it }
                 }
@@ -14007,6 +16604,7 @@ private fun ToolboxPanel(
                     orderKey = orderKey,
                     focusedSlot = focusedTool.takeIf { current },
                     registerGeometry = current,
+                    addCell = addCell && page == pageCount - 1,
                     onToolTap = onToolTap,
                 )
             }
@@ -14059,6 +16657,8 @@ private fun ToolboxGrid(
     focusedSlot: Int?,
     /** Whether this grid is the one a drop should be measured against. */
     registerGeometry: Boolean,
+    /** Ends the grid in the "+" that opens Arrange the toolbox (#1475). */
+    addCell: Boolean,
     onToolTap: (ToolbarTool) -> Unit,
 ) {
     // The placement anchor is this scrolling content column, NOT the keyboard
@@ -14097,7 +16697,18 @@ private fun ToolboxGrid(
     val repeatMsNow by rememberUpdatedState(state.settings.textEditing.repeatMs.toLong())
     // The bar's hold delay holds in the grid too: one wait for every hold on a tool.
     val holdDelayNow by rememberUpdatedState(state.settings.toolbarBehavior.holdDelayMs)
+    // A swipe up on a tool that floats opens it in its box, as on the toolbar
+    // (#1378, Telegram 15692). Only while the grid has nowhere to scroll (a
+    // page of a paged toolbox, or one that fits): in a grid that scrolls, a
+    // finger going up is the scroll.
+    val swipeFloatsNow by rememberUpdatedState(state.settings.toolbarBehavior.swipeUpFloats)
+    val floatingNow by rememberUpdatedState(floatingTools(state))
     val gridScroll = rememberScrollState()
+    // A hold on a tool names what its lift opens (#1760), in a bubble over the
+    // cell on the keys' preview overlay, as a bound hold on the toolbar does.
+    val keyPreview = LocalKeyPreviewState.current
+    val hintToken = remember { Any() }
+    val settingsHint = stringResource(R.string.ime_tool_hint_settings)
     // No lazy state to scroll by index, so scroll by row: every cell reports
     // the same size, and the drag controller already collects it.
     ScrollFocusIntoView(focusedSlot) { index ->
@@ -14117,6 +16728,7 @@ private fun ToolboxGrid(
             }
             .pointerInput(Unit) {
                 val dragSlop = ToolDragSlop.toPx()
+                val swipeUpPx = ToolSwipeUpDistance.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     // Which tool was grabbed is resolved once, from where the
@@ -14158,6 +16770,12 @@ private fun ToolboxGrid(
                     // to do it; every other tool keeps it.
                     val repeatTool = tool?.tool?.takeIf { it in toolboxRepeatNow && it in HoldRepeatCursorTools }
                     val holdRepeatMs = repeatMsNow.takeIf { repeatTool != null }
+                    // The tool a swipe up would float, and whether one is under way.
+                    val floatTool = tool?.tool?.takeIf {
+                        it.floats && swipeFloatsNow && it !in floatingNow && gridScroll.maxValue == 0
+                    }
+                    var swiping = false
+                    var swiped = false
                     val timer = scope.launch {
                         delay(toolHoldDelay(holdDelayNow, viewConfiguration.longPressTimeoutMillis))
                         feedback()
@@ -14171,6 +16789,19 @@ private fun ToolboxGrid(
                                 tapTool(repeatTool)
                                 delay(holdRepeatMs)
                             }
+                        } else if (tool != null) {
+                            // The lift opens the settings page (#1760): say so
+                            // the moment the hold counts, or a hold that shows
+                            // nothing reads as one that does nothing. A folder's
+                            // hold opens the folder, which needs no name.
+                            keyPreview?.press(
+                                KeyPreview(
+                                    hintToken,
+                                    settingsHint,
+                                    gridOrigin + Offset(across * cell.width, row * cell.height),
+                                    IntSize(cell.width.toInt(), cell.height.toInt()),
+                                ),
+                            )
                         }
                     }
                     try {
@@ -14184,10 +16815,26 @@ private fun ToolboxGrid(
                             }
                             rootPos = gridOrigin + change.position
                             val travel = (rootPos - downRoot).getDistance()
-                            if (!longPressed) {
+                            if (swiping) {
+                                // The swipe owns the rest of the gesture.
+                                change.consume()
+                                if (!swiped && floatTool != null && downRoot.y - rootPos.y >= swipeUpPx) {
+                                    swiped = true
+                                    feedback()
+                                    drag.swipeFloat(floatTool, drag.pastGap(cellCenter))
+                                }
+                            } else if (!longPressed) {
                                 // Drift before the hold registers is a scroll,
                                 // or a page swipe — hand the gesture back.
+                                // Unless it heads up on a tool that floats.
                                 if (travel > viewConfiguration.touchSlop) {
+                                    val lift = downRoot.y - rootPos.y
+                                    if (floatTool != null && lift > kotlin.math.abs(rootPos.x - downRoot.x)) {
+                                        swiping = true
+                                        timer.cancel()
+                                        change.consume()
+                                        continue
+                                    }
                                     scrolled = true
                                     break
                                 }
@@ -14198,6 +16845,8 @@ private fun ToolboxGrid(
                                     // tool picks itself up from here (and a
                                     // repeating one stops repeating).
                                     timer.cancel()
+                                    // Nor will the lift open the settings now.
+                                    keyPreview?.cancel(hintToken)
                                     if (!dragEnabledNow) {
                                         wandered = true
                                     } else {
@@ -14214,7 +16863,10 @@ private fun ToolboxGrid(
                         }
                     } finally {
                         timer.cancel()
+                        keyPreview?.release(hintToken)
                         when {
+                            // Floated, or a swipe let go short of it: no tap either way.
+                            swiping -> drag.cancel()
                             !longPressed -> {
                                 drag.cancel()
                                 if (released && !scrolled) {
@@ -14428,6 +17080,16 @@ private fun ToolboxGrid(
                 }
             }
         }
+        if (addCell) {
+            ToolboxAddCell(
+                pills = pills,
+                labelSize = toolboxLabelSize(state),
+                cellSpacing = state.settings.toolbox.cellSpacingDp.dp,
+                pillRadius = pillRadius(),
+                onClick = drag.toolbox.onArrange,
+                modifier = Modifier.toolboxCellWidth(columns),
+            )
+        }
     }
 }
 
@@ -14453,7 +17115,7 @@ private const val ToolboxAppearMaxDelayMs = 180L
 private fun Modifier.ghostMergeShrink(drag: ToolDragController): Modifier {
     val motion = LocalKbTheme.current.motion.any
     val scale by animateFloatAsState(
-        if (drag.boxMerge != null) 0.78f else 1f,
+        if (drag.boxMerge != null || drag.barMerge != null || drag.stripSpot?.replaces != null) 0.78f else 1f,
         animationSpec = if (motion) {
             spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
         } else {
@@ -14505,7 +17167,10 @@ private fun ToolboxTopHeader(
         // With a mode on, the arrangement being edited is that mode's
         // own — say so, or the same keyboard looking different in the
         // next app reads as the drag being lost.
-        val dragHint = stringResource(R.string.ime_toolbox_hint_drag)
+        // The second toolbar is a drop target too while it is on (#1217).
+        val dragHint = stringResource(
+            if (state.settings.toolbarBehavior.secondRow) R.string.ime_toolbox_hint_drag_second else R.string.ime_toolbox_hint_drag,
+        )
         Text(
             if (activeMode != null) {
                 stringResource(R.string.ime_toolbox_hint_mode, activeMode.name) + " " + dragHint
@@ -14628,15 +17293,17 @@ private fun ToolboxFolderHeader(state: KeyboardUiState, folder: ToolboxFolder, d
             Spacer(Modifier.width(6.dp))
             Icon(Icons.Outlined.Edit, contentDescription = renameDesc, modifier = Modifier.size(14.dp), tint = tint)
         }
+        // On the bar while the bar's own list holds it (#1497).
+        val pinned = folderToolKey(folder.id) in state.settings.toolbarTools
         val pinDesc = stringResource(
-            if (folder.pinned) R.string.ime_toolbox_folder_unpin_desc else R.string.ime_toolbox_folder_pin_desc,
+            if (pinned) R.string.ime_toolbox_folder_unpin_desc else R.string.ime_toolbox_folder_pin_desc,
         )
         ToolboxHeaderButton(pinDesc, { callbacks.onPinToggle(folder.id) }) {
             Icon(
-                if (folder.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                 contentDescription = pinDesc,
                 modifier = Modifier.size(18.dp),
-                tint = if (folder.pinned) kb.toolCircleActiveIcon else tint,
+                tint = if (pinned) kb.toolCircleActiveIcon else tint,
             )
         }
         val mainDesc = stringResource(R.string.ime_toolbox_folder_main_desc)
@@ -14670,43 +17337,16 @@ private fun RowScope.HeaderSearchPill(
     closeIcon: ImageVector = Icons.Outlined.Close,
 ) {
     val kb = LocalKbTheme.current
-    Row(
-        modifier = Modifier
-            .weight(1f)
-            .padding(start = 6.dp, end = 4.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .frostGlass(kb, RoundedCornerShape(18.dp), FrostSurface.CHIPS)
-            .background(kb.chip)
-            .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            leadingIcon,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = kb.toolbarIcon,
-        )
-        Spacer(Modifier.width(8.dp))
-        SearchQueryText(
-            query = query,
-            placeholder = placeholder,
-            active = true,
-            textColor = kb.modifierKeyText,
-            placeholderColor = kb.toolbarIcon,
-            fontSize = 13.sp,
-            modifier = Modifier.weight(1f),
-        )
-        IconHint(clearDescription) {
-            IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
-                Icon(
-                    closeIcon,
-                    contentDescription = clearDescription,
-                    modifier = Modifier.size(16.dp),
-                    tint = kb.toolbarIcon,
-                )
-            }
-        }
-    }
+    PanelField(
+        query = query,
+        placeholder = placeholder,
+        active = true,
+        textColor = kb.modifierKeyText,
+        placeholderColor = kb.toolbarIcon,
+        modifier = panelHeaderField(),
+        icon = leadingIcon,
+        endInset = PanelMetrics.FieldButtonInset,
+    ) { PanelFieldButton(closeIcon, clearDescription, tint = kb.toolbarIcon, onClick = onClose) }
 }
 
 /**
@@ -14893,16 +17533,81 @@ private fun FolderDragGhost(folder: ToolboxFolder, at: Offset, state: KeyboardUi
 }
 
 /**
- * A folder pinned to the toolbar (#709), after the pinned tools. A tap opens
- * the toolbox at the folder; it comes off the bar from the folder's own header.
+ * A folder pinned to the toolbar (#709), in the place it holds among the
+ * pinned tools (#1497). [PinnedToolCell] hands it here, so it takes the same
+ * gesture a tool does ([DraggableTool]): a tap opens the toolbox at the folder,
+ * or runs its first tool when that one is starred (#970); a hold opens it; a
+ * hold that travels picks it up to move it along the bar, or off the bar onto
+ * the open toolbox to unpin it. The folder's own header unpins it too.
  */
+@Composable
+private fun PinnedFolderCell(
+    tool: ToolKey.Folder,
+    state: KeyboardUiState,
+    drag: ToolDragController,
+    onToolTap: (ToolbarTool) -> Unit,
+    cell: Modifier,
+    inRow: Boolean,
+    fadeThis: Boolean,
+    contentAlpha: () -> Float,
+    secondRow: Boolean,
+) {
+    val folder = state.settings.toolbox.folders.folderById(tool.id) ?: return
+    val motion = !state.settings.reduceMotion
+    val dpadRing = LocalDpadRing.current
+    val customizing = state.panel == PanelMode.TOOLBOX
+    // A tool held over its middle (#1562) is about to be filed in it: it
+    // swells and lights to meet it, as a folder's cell in the grid does.
+    val merging = drag.barMerge == folder.id
+    val mergeScale by animateFloatAsState(
+        if (merging) ToolboxMergeScale else 1f,
+        animationSpec = if (motion) spring(dampingRatio = Spring.DampingRatioMediumBouncy) else snap(),
+        label = "barFolderMerge",
+    )
+    Box(cell, contentAlignment = Alignment.Center) {
+        DraggableTool(
+            tool,
+            fromToolbar = true,
+            enabled = true,
+            drag = drag,
+            onTap = { drag.tap(tool, onToolTap) },
+            dragEnabled = state.settings.toolbarBehavior.dragToRearrange,
+            holdDelayMs = state.settings.toolbarBehavior.holdDelayMs,
+            fromSecondRow = secondRow,
+            settingsOnLift = customizing,
+        ) { dragModifier ->
+            PinnedFolderButton(
+                folder = folder,
+                state = state,
+                open = merging || customizing && state.toolboxView.folderOpen == folder.id,
+                // Washed out where it will land while it is the one in flight,
+                // as a dragged tool's own cell is.
+                ghost = tool == drag.dragging || (tool == drag.draggingKey && drag.barSlot != null),
+                modifier = dragModifier
+                    .graphicsLayer {
+                        scaleX = mergeScale
+                        scaleY = mergeScale
+                    }
+                    .panelOrigin()
+                    .then(
+                        if (dpadRing) Modifier.dpadTarget(tool) { drag.tap(tool, onToolTap) } else Modifier,
+                    )
+                    // Slides when the tools around it move, and fades with the
+                    // rest of the bar, like a pinned tool.
+                    .animatePlacement(enabled = motion, inRow = inRow) { drag.bodyCoords }
+                    .then(if (fadeThis) Modifier.graphicsLayer { alpha = contentAlpha() } else Modifier),
+            )
+        }
+    }
+}
+
+/** The face of a pinned folder on the toolbar (#709): the gesture is [PinnedFolderCell]'s. */
 @Composable
 private fun PinnedFolderButton(
     folder: ToolboxFolder,
     state: KeyboardUiState,
     open: Boolean,
-    onOpen: () -> Unit,
-    onMain: (ToolKey) -> Unit,
+    ghost: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val labels = state.settings.toolbarLabels
@@ -14912,25 +17617,23 @@ private fun PinnedFolderButton(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .then(
-                if (main != null) {
-                    Modifier.combinedClickable(onLongClick = onOpen, onClick = { onMain(main) })
-                } else {
-                    Modifier.clickable(onClickLabel = description, onClick = onOpen)
-                },
-            )
-            .semantics { contentDescription = description },
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (main != null) {
             SlotIcon(
                 toolKeySlot(main),
                 contentDescription = null,
-                modifier = Modifier.size(LocalKbTheme.current.toolIconSizeDp.dp),
+                modifier = Modifier
+                    .size(LocalKbTheme.current.toolIconSizeDp.dp)
+                    .graphicsLayer { alpha = if (ghost) 0.45f else 1f },
                 tint = LocalKbTheme.current.toolbarIcon,
             )
         } else {
-            FolderFace(folder.tools, state, ghost = false, active = open)
+            FolderFace(folder.tools, state, ghost = ghost, active = open && !ghost)
         }
         if (labels) {
             Text(
@@ -15086,13 +17789,16 @@ private fun ToolPill(
                 else Modifier.background(background, shape),
             )
             .then(
-                if (ghost) {
-                    Modifier.border(1.dp, kb.toolbarIcon.copy(alpha = 0.35f), shape)
-                } else {
-                    Modifier
+                when {
+                    ghost -> Modifier.border(1.dp, kb.toolbarIcon.copy(alpha = 0.35f), shape)
+                    // A filled pill is its tool's colour whether the tool is
+                    // on or not, so "on" is a ring in the colour that reads
+                    // on it, inset so the pills keep their size (#1349).
+                    active && fill != null -> Modifier.border(2.dp, content, shape).padding(2.dp)
+                    else -> Modifier
                 }
             )
-            .padding(start = 10.dp, end = 6.dp),
+            .padding(start = if (active && fill != null) 8.dp else 10.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SlotIcon(
@@ -15114,11 +17820,29 @@ private fun ToolPill(
                 .padding(start = 8.dp)
                 .then(if (labelAnchor != null) Modifier.panelOriginLabel(labelAnchor) else Modifier),
         )
+        // And a dot by the name, for a ring alone is easy to miss on a
+        // bright fill (#1349).
+        if (active && fill != null && !ghost) {
+            Box(
+                Modifier
+                    .padding(end = 6.dp)
+                    .size(7.dp)
+                    .background(content, CircleShape),
+            )
+        }
         // A pill is a row, so its badge sits at the end beside the chevron
         // rather than under an icon. Same footprint either way.
         if (hint != null) HintBadge(hint, modifier = Modifier.padding(end = 4.dp))
-        // A plugin always opens its panel.
-        if (tool.tool?.let(::toolOpensScreen) != false) {
+        // A plugin always opens its panel; a custom button runs in place or
+        // leaves for another app, and has no screen of the keyboard's to show.
+        val opensScreen = when (tool) {
+            is ToolKey.Builtin -> toolOpensScreen(tool.tool)
+            is ToolKey.Plugin -> true
+            is ToolKey.Custom -> false
+            // Never in the grid; a folder opens the toolbox at itself.
+            is ToolKey.Folder -> true
+        }
+        if (opensScreen) {
             Icon(
                 Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
@@ -15186,7 +17910,8 @@ private val FullBleedPanels = setOf(
     PanelMode.AI_REPLY, PanelMode.LOCATION, PanelMode.CLOCK, PanelMode.TODO, PanelMode.WM_PASS,
     PanelMode.GALLERY, PanelMode.HOME_ASSISTANT, PanelMode.MUSIC_ID,
     PanelMode.GALLERY, PanelMode.SEND_FILES, PanelMode.SHARE, PanelMode.FILES,
-    PanelMode.SPEED_TEST,
+    PanelMode.SPEED_TEST, PanelMode.NOTES_VAULT, PanelMode.WM_CHROMA, PanelMode.REMOTE,
+    PanelMode.BROWSER,
 )
 
 /**
@@ -15231,7 +17956,7 @@ internal fun fullBleedHiddenRows(
     // The strip, unless it has given its row up to the tools' (#302), or the
     // toolbar is switched off and the strip went with it: counting a row that
     // was never on screen grew the keyboard by it the moment a panel opened.
-    (if (state.settings.toolbarBehavior.stripHidden || !barShown(state)) 0.dp else topBarHeight(state.settings)) +
+    (if (stripRowHidden(state) || !barShown(state)) 0.dp else stripHeight(state)) +
         // An always-open tools row is one more strip's worth hidden under the
         // panel. An on-demand row is not counted: whether it was open is
         // composable-local state this function cannot see, and a row the user
@@ -15257,6 +17982,9 @@ internal fun fullBleedHiddenRows(
         // Avro's candidate row rides above the strip, so it hides with it.
         (if (phoneticCandidateBarShown(state)) PhoneticCandidateRowHeight else 0.dp) +
         (if (recentRowShown(state)) RecentRowHeight else 0.dp) +
+        // The sticker row kept steady, except over the emoji panel, which
+        // leaves it on screen.
+        (if (stickerRowHeld(state) && state.panel != PanelMode.EMOJI) StickerTrayHeight else 0.dp) +
         (if (secondToolbarShown(state)) secondToolbarHeight(state.settings) else 0.dp) +
         // The macro row is state-driven, so unlike the on-demand tools row it
         // can be counted: whether it is on screen is in the ui state this
@@ -15270,13 +17998,63 @@ internal fun fullBleedHiddenRows(
             )
 
 /**
+ * The rows a clipboard search leaves on screen around the keys: the emoji,
+ * symbol, fancy-text and dictionary rows, the second toolbar and a sticker
+ * row kept steady, each by the gate the body draws it by. Stacked over the
+ * keys (#414) the clipboard hides them all, so its search page takes their
+ * height out of its own and focusing the search box leaves the keyboard's
+ * height as it was (#612). Zero while the panel is full-bleed, which hides
+ * them anyway.
+ */
+internal fun clipboardSearchKeptRows(state: KeyboardUiState): Dp {
+    if (barFullBleed(state)) return 0.dp
+    return (if (emojiRowVisible(state)) EmojiBarHeight else 0.dp) +
+        (if (symbolRowVisible(state)) symbolRowHeight(state.settings.rows) else 0.dp) +
+        (if (fancyStyleFor(state) != null) FancyRowHeight else 0.dp) +
+        (if (state.settings.rows.dictionaryBarEnabled) DictionaryRowHeight else 0.dp) +
+        (if (secondToolbarShown(state)) secondToolbarHeight(state.settings) else 0.dp) +
+        (if (stickerRowHeld(state)) StickerTrayHeight else 0.dp)
+}
+
+/**
  * Whether the bar row is drawn at all, panels aside: the toolbar switched off
  * takes the strip with it, unless the strip is all a physical keyboard's
- * candidates have (#419). The body's own gate, which a full-bleed panel's
- * height has to agree with.
+ * candidates have (#419), or its tool put it up (#413). The body's own gate,
+ * which a full-bleed panel's height has to agree with.
  */
 private fun barShown(state: KeyboardUiState): Boolean =
-    state.settings.toolbarBehavior.enabled || state.hardwareCandidateWindow
+    state.settings.toolbarBehavior.enabled || state.hardwareCandidateWindow || state.fieldStripForce == true
+
+/**
+ * Whether the strip's row is gone while the rest of the bars stay: given up
+ * for the tools' own row (#302), or taken down by Show or hide suggestions
+ * (#413), which can also put back the one given up.
+ */
+internal fun stripRowHidden(state: KeyboardUiState): Boolean =
+    state.fieldStripForce?.not() ?: state.settings.toolbarBehavior.stripHidden
+
+/**
+ * Whether the bar over the app's field has a row on screen, for [com.wasimaster.wmkeyboard.ime.stripPress].
+ * Under the stacked clipboard (#414) the panel has the bar's row, so the bar
+ * is up there only where Show or hide suggestions put it up (#413).
+ */
+internal fun stripRowUp(state: KeyboardUiState): Boolean =
+    if (clipboardStacked(state) && state.panelFieldTarget() == null) {
+        clipboardStackedStrip(state)
+    } else {
+        barShown(state) && !stripRowHidden(state)
+    }
+
+/**
+ * The app's suggestion strip between the stacked clipboard (#414) and the
+ * keys under it, put there by Show or hide suggestions (#413). The stacked
+ * panel has the strip's own row, so the strip comes back where a box's own
+ * strip goes: over the keys, which type into the app, and out of the panel's
+ * height. Not while one of the clipboard's boxes has the keys, which brings
+ * its own strip.
+ */
+internal fun clipboardStackedStrip(state: KeyboardUiState): Boolean =
+    clipboardStacked(state) && state.panelFieldTarget() == null && state.fieldStripForce == true
 
 /**
  * Whether the selection macro row was showing when the open panel opened
@@ -15322,14 +18100,27 @@ internal fun FullBleedTool(
     // Folds the header away and gives its row to [content]: the GIF and
     // sticker panels' search box while their results scroll down.
     headerHidden: Boolean = false,
+    // The least a collapsed panel keeps on a screen too short for
+    // [compactHeight]: its header, for a panel whose header is the field, and
+    // more for one whose field is under the header (#1781).
+    compactFloor: Dp = FullBleedHeaderHeight,
+    // Off while a tool that floats is busy with something only the keyboard's
+    // panel can finish, such as Files open to pick a file for another tool.
+    canFloat: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val kb = LocalKbTheme.current
+    // In the floating box the tool fills the box (#1241): the box has its
+    // own grip and its own size, and the keyboard's height bar and collapsed
+    // height drew a second, smaller box with a drag pill inside it.
+    val inBox = LocalInFloatingBox.current
     // Collapsed over the live keys, the panel wears a bar of its own that
     // drags it taller (#615), the one height every such panel shares. Not a
     // panel that only collapses to make way for the toolbar: no keys under it.
-    val overKeys = if (compact && keyRowsUnderPanel(state)) {
-        panelOverKeysSize(state, wanted = compactHeight - captureStripHeight(state), floor = FullBleedHeaderHeight)
+    // Kept with the keys put down (#961, #1501): the panel takes their rows
+    // and keeps its bar, rather than losing the bar and the height it set.
+    val overKeys = if (!inBox && compact && keyRowsUnderPanelOrPutDown(state)) {
+        panelOverKeysSize(state, wanted = compactHeight - captureStripHeight(state), floor = compactFloor)
     } else {
         null
     }
@@ -15341,12 +18132,12 @@ internal fun FullBleedTool(
     // keyboard by the rows it leaves on screen.
     val board = keyRowsHeight(state) +
         (if (barFullBleed(state)) fullBleedHiddenRows(state, macroRowAtPanelOpen(state)) else 0.dp)
-    val grown = if (overKeys == null && !compact && topHandle == null) {
+    val grown = if (!inBox && overKeys == null && !compact && topHandle == null) {
         fullBleedSize(state, wanted = board + extraHeight, floor = board)
     } else {
         null
     }
-    val handle = overKeys?.bar ?: grown?.bar ?: topHandle
+    val handle = if (inBox) null else overKeys?.bar ?: grown?.bar ?: topHandle
     val height = if (overKeys != null) {
         overKeys.height
     } else if (grown != null) {
@@ -15358,24 +18149,18 @@ internal fun FullBleedTool(
         // make the keyboard grow a row. Never below the header, which is the
         // panel's own search bar and way back — a panel already collapsed to
         // just that has nothing left to give, and the strip costs height.
-        toolPanelHeight(state, wanted = compactHeight - captureStripHeight(state), floor = FullBleedHeaderHeight)
+        toolPanelHeight(state, wanted = compactHeight - captureStripHeight(state), floor = compactFloor)
     } else {
         toolPanelHeight(state, wanted = board + extraHeight, floor = board)
     }
     Column(
         modifier = (overKeys?.probe ?: grown?.probe ?: Modifier)
             .fillMaxWidth()
-            .height(height),
+            .then(if (inBox) Modifier.fillMaxHeight() else Modifier.height(height)),
     ) {
         handle?.invoke()
         MediaHeaderReveal(collapsed = headerHidden) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(FullBleedHeaderHeight)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            PanelHeaderRow {
                 if (showBack) {
                     ToolCircle(
                         slot = IconSlots.CHROME_PANEL_BACK,
@@ -15393,7 +18178,7 @@ internal fun FullBleedTool(
                         // Opened from the tool's name, the name travels here
                         // from where it was tapped (see [rememberPanelTitleMorph]).
                         modifier = Modifier
-                            .padding(start = 8.dp)
+                            .padding(start = PanelMetrics.TitleInset)
                             .then(rememberPanelTitleMorph()),
                     )
                 }
@@ -15404,17 +18189,17 @@ internal fun FullBleedTool(
                 // Pops a tool that can float out into its box (#1240). Not in
                 // the box itself, whose tool's header this may be while the
                 // keyboard has a panel of its own.
-                floatingToolFor(state.panel)?.takeIf { !LocalInFloatingBox.current }?.let { tool ->
+                floatingToolFor(state.panel)?.takeIf { canFloat && !LocalInFloatingBox.current }?.let { tool ->
                     val float = LocalToolFloat.current
                     if (headerActions == null) Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { float(tool) }, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            Icons.Outlined.PictureInPictureAlt,
-                            contentDescription = stringResource(R.string.ime_applet_pop_out),
-                            tint = kb.secondaryText,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    KitIconButton(
+                        Icons.Outlined.PictureInPictureAlt,
+                        stringResource(R.string.ime_applet_pop_out),
+                        onClick = { float(tool) },
+                        size = PanelMetrics.HeaderControl,
+                        iconSize = 20.dp,
+                        tint = kb.secondaryText,
+                    )
                 }
             }
         }
@@ -15448,16 +18233,15 @@ internal fun floatingToolFor(panel: PanelMode): ToolbarTool? = when (panel) {
     PanelMode.DICTIONARY -> ToolbarTool.DICTIONARY
     PanelMode.WIKIPEDIA -> ToolbarTool.WIKIPEDIA
     PanelMode.WEB_SEARCH -> ToolbarTool.WEB_SEARCH
+    PanelMode.BROWSER -> ToolbarTool.BROWSER
+    PanelMode.FILES -> ToolbarTool.FILES
+    PanelMode.REMOTE -> ToolbarTool.REMOTE
+    PanelMode.KDE_CONNECT -> ToolbarTool.KDE_CONNECT
     else -> null
 }
 
-/**
- * The slim header every full-bleed tool draws, and the floor its height has.
- * Four dp clear of the 38 dp tool circles above and below: at 40 the back
- * button sat on the keyboard's top edge with one dp to spare, which read as
- * no gap at all (#414).
- */
-internal val FullBleedHeaderHeight = 46.dp
+/** The slim header every full-bleed tool draws ([PanelHeaderRow]), and the floor its height has. */
+internal val FullBleedHeaderHeight = PanelMetrics.HeaderHeight
 
 /**
  * The height a panel over the keyboard gets, fitted to the screen by
@@ -15471,21 +18255,32 @@ internal val FullBleedHeaderHeight = 46.dp
  * the panel instead.
  */
 @Composable
-internal fun toolPanelHeight(state: KeyboardUiState, wanted: Dp, floor: Dp): Dp {
+internal fun toolPanelHeight(
+    state: KeyboardUiState,
+    wanted: Dp,
+    floor: Dp,
+    share: Float = ToolPanelMaxScreenShare,
+): Dp {
     val rowsStandIn = barFullBleed(state) || barClipboardSearching(state) ||
         emojiPanelTyping(state)
     // The second toolbar (#1217) stays through the two searches, so it is
     // still around the panel there, as long as nothing full-bleed took it.
     val secondStays = rowsStandIn && !barFullBleed(state) && secondToolbarShown(state)
+    // So does the sticker row kept steady, and over the emoji panel, which
+    // [fullBleedHiddenRows] leaves it out for.
+    val stickerStays = stickerRowHeld(state) &&
+        (state.panel == PanelMode.EMOJI || (rowsStandIn && !barFullBleed(state)))
     val around = (if (rowsStandIn) 0.dp else fullBleedHiddenRows(state, macroRowAtPanelOpen(state))) +
         (if (secondStays) secondToolbarHeight(state.settings) else 0.dp) +
+        (if (stickerStays) StickerTrayHeight else 0.dp) +
         (if (keyRowsUnderPanel(state)) keyRowsHeight(state) + captureStripHeight(state) else 0.dp) +
         bottomPaddingDp(state.settings).dp
     // Keys put down (#961): the panel takes their rows, so the keyboard keeps
     // its height and what the tool holds gets the room. The field's strip
     // comes back the same way, through [captureStripHeight] going to zero.
     val lowered = if (state.captureKeysLowered) keyRowsHeight(state) else 0.dp
-    return fitToolPanelHeight(wanted + lowered, floor + lowered, LocalConfiguration.current.screenHeightDp.dp, around)
+    val screen = LocalConfiguration.current.screenHeightDp.dp
+    return fitToolPanelHeight(wanted + lowered, floor + lowered, screen, around, share)
 }
 
 /**
@@ -15507,8 +18302,13 @@ internal fun toolPanelHeight(state: KeyboardUiState, wanted: Dp, floor: Dp): Dp 
  * for a collapsed one it is the header, which holds the panel's search box and
  * its way back.
  */
-internal fun fitToolPanelHeight(wanted: Dp, floor: Dp, screenHeight: Dp, around: Dp): Dp =
-    minOf(wanted, screenHeight * ToolPanelMaxScreenShare - around).coerceAtLeast(floor)
+internal fun fitToolPanelHeight(
+    wanted: Dp,
+    floor: Dp,
+    screenHeight: Dp,
+    around: Dp,
+    share: Float = ToolPanelMaxScreenShare,
+): Dp = minOf(wanted, screenHeight * share - around).coerceAtLeast(floor)
 
 /**
  * The most of the screen a tool panel may grow the keyboard to, with the keys
@@ -15543,6 +18343,8 @@ private const val ShortLandscapeMaxHeightDp = 480
  *
  * Two fields are excluded because they already own that row: the typing test
  * draws [TypingTestStrip] in it, and the word card's spelling bar *is* it.
+ * Show or hide suggestions (#413) can answer for the rest, and its answer
+ * holds still the same way.
  */
 internal fun captureStripShown(state: KeyboardUiState): Boolean {
     // The tool's field, keys or not: the focus switch (#665) leaves the row
@@ -15550,18 +18352,29 @@ internal fun captureStripShown(state: KeyboardUiState): Boolean {
     val target = state.panelFieldTarget() ?: return false
     // Put down with the keys (#961): its row goes back to the panel.
     if (state.captureKeysLowered) return false
-    return target.takesWords &&
-        target != CaptureTarget.TYPING_TEST &&
-        target != CaptureTarget.WORD_SPELL &&
-        state.settings.suggestions
+    if (target == CaptureTarget.TYPING_TEST || target == CaptureTarget.WORD_SPELL) return false
+    return state.boxStripForce ?: (target.takesWords && state.settings.suggestions)
 }
 
 /**
- * The row [CaptureStrip] takes, which the panel above it gives up so that
- * tapping a search box does not grow the keyboard by a row.
+ * Whether the strip's place is the focused box's, its words up or not: taken
+ * down by Show or hide suggestions (#413), the app's must not stand there.
  */
-internal fun captureStripHeight(state: KeyboardUiState): Dp =
-    if (captureStripShown(state)) state.settings.toolbarHeightDp.dp else 0.dp
+private fun captureHoldsStrip(state: KeyboardUiState): Boolean =
+    captureStripShown(state) || state.boxStripForce == false
+
+/**
+ * The row [CaptureStrip] takes, which the panel above it gives up so that
+ * tapping a search box does not grow the keyboard by a row. The app's strip
+ * under the stacked clipboard ([clipboardStackedStrip]) takes the same place,
+ * at its own height, with Avro's candidate row when that is over it.
+ */
+internal fun captureStripHeight(state: KeyboardUiState): Dp = when {
+    captureStripShown(state) -> state.settings.toolbarHeightDp.dp
+    clipboardStackedStrip(state) ->
+        stripHeight(state) + if (phoneticCandidateBarShown(state)) PhoneticCandidateRowHeight else 0.dp
+    else -> 0.dp
+}
 
 /**
  * A keyboard-owned field's own suggestion strip (#161).
@@ -15584,15 +18397,80 @@ private fun CaptureStrip(state: KeyboardUiState, capture: CaptureCallbacks) {
         // strip, and while the phrase is being said the strip says so.
         // No microphone at all while voice typing is switched off (#578).
         val dictation = state.captureTarget()?.takesDictation == true && state.settings.voiceBar.enabled
+        // The copies on a tool field's strip too (#612): the row of recent
+        // copies when asked for (a flick, the tool), over the words, and the
+        // last copy beside them. A press types the copy into this field.
+        val clipActions = LocalClipStripActions.current
+        val fieldClips = if (clipActions != null && state.recentClipsOpen) {
+            state.clipboardItems
+                .filter { it.kind.isTextual && !it.sensitive && it.text.isNotBlank() }
+                .sortedByDescending { it.timestamp }
+                .take(recentClipsRowCount(state.settings.clipboard.recentChips))
+        } else {
+            emptyList()
+        }
+        val lastCopy = state.clipboardSuggestion?.takeIf {
+            clipActions != null && state.settings.clipboard.suggestRecent &&
+                it.kind.isTextual && !it.sensitive && it.text.isNotBlank()
+        }
+        // The snippets to pick from, while the Snippets button has them up
+        // (#1847). Another box, or a letter, puts them away.
+        var snippetsOpen by remember(state.captureKey(), state.captureBuffer()) { mutableStateOf(false) }
         if (dictation && state.fieldVoiceSpeaks()) {
             FieldVoiceStatus(state.voice, capture.onVoice)
+        } else if (clipActions != null && fieldClips.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (chip in fieldClips) {
+                    ClipboardSuggestionChip(
+                        clip = chip,
+                        onPaste = { clipActions.onFieldPaste(chip) },
+                        onDismiss = {},
+                        dismissible = false,
+                        modifier = Modifier.widthIn(max = 200.dp),
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .clickable { clipActions.onDismiss() }
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.ime_clip_chip_dismiss_desc),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        } else if (snippetsOpen) {
+            CaptureSnippetRow(state, onPick = { snippetsOpen = false; capture.onSnippet(it) }, onClose = { snippetsOpen = false })
         } else {
+            if (clipActions != null && lastCopy != null) {
+                ClipboardSuggestionChip(
+                    clip = lastCopy,
+                    onPaste = { clipActions.onFieldPaste(lastCopy) },
+                    onDismiss = clipActions.onDismiss,
+                    modifier = Modifier
+                        .widthIn(max = if (state.captureSuggestions.isEmpty()) ClipChipMaxWidth else 140.dp)
+                        .padding(horizontal = 4.dp),
+                )
+            }
             LatinSuggestionChips(
                 candidates = state.captureSuggestions,
                 enabled = true,
                 alpha = { 1f },
                 slotCount = state.settings.suggestionStrip.slotCount,
-                textScale = state.settings.suggestionStrip.textScale,
+                textScale = state.settings.suggestionStrip.textScaleFor(state.language.id),
                 scrollable = state.settings.suggestionStrip.scrollable,
                 textPadding = state.settings.suggestionStrip.chipPadding.dp,
                 centerPrimaryEnabled = state.settings.suggestionStrip.suggestionPrimaryCenter,
@@ -15604,33 +18482,170 @@ private fun CaptureStrip(state: KeyboardUiState, capture: CaptureCallbacks) {
         // One step back through this field's edits (#665), while it has any.
         // Matched on the text as well as the field, so a box reopened on other
         // text never offers to undo into the last one.
+        // The buttons take the size set for a field's buttons (#1153), but
+        // never more than the strip's own height holds.
+        val side = minOf(LocalKbTheme.current.fieldButtonDp, state.settings.toolbarHeightDp - 4).dp
+        for (tool in captureStripTools(state)) {
+            CaptureToolButton(tool, side, captureToolLit(tool, state, snippetsOpen)) {
+                when (tool) {
+                    ToolbarTool.SNIPPETS -> {
+                        // One row at a time: the copies make way for the snippets.
+                        if (!snippetsOpen && state.recentClipsOpen) capture.onTool(ToolbarTool.RECENT_COPIES)
+                        snippetsOpen = !snippetsOpen
+                    }
+                    else -> capture.onTool(tool)
+                }
+            }
+        }
         val undo = state.captureUndo
         if (undo != null && undo.key == state.captureKey() && undo.text == state.captureBuffer()) {
-            if (undo.canUndo) CaptureUndoButton(redo = false) { capture.onSelectionAction(CaptureSelectionAction.UNDO) }
-            if (undo.canRedo) CaptureUndoButton(redo = true) { capture.onSelectionAction(CaptureSelectionAction.REDO) }
+            if (undo.canUndo) CaptureUndoButton(redo = false, side) { capture.onSelectionAction(CaptureSelectionAction.UNDO) }
+            if (undo.canRedo) CaptureUndoButton(redo = true, side) { capture.onSelectionAction(CaptureSelectionAction.REDO) }
         }
         if (dictation) {
-            FieldVoiceMic(state.voice, mine = state.voice.field == state.captureKey()) {
+            FieldVoiceMic(state.voice, mine = state.voice.field == state.captureKey(), side = side) {
                 capture.onVoice(CaptureVoiceAction.TOGGLE)
             }
         }
         // The keys go down to show the panel under them (#961); a tap on the
         // field brings them back. Last, where a keyboard's strip keeps its own
         // hide button.
-        if (state.panelFieldTarget()?.lowersKeys == true) CaptureKeysLowerButton(capture.onKeysLower)
+        if (state.panelFieldTarget()?.lowersKeys == true) CaptureKeysLowerButton(side, capture.onKeysLower)
+    }
+}
+
+/**
+ * Whether the strip is up for the clip being written while its box has a row
+ * of its own (#1635): where the app's strip would be on screen, and where
+ * Show or hide suggestions put it up (#413).
+ */
+internal fun clipWriteStripShown(state: KeyboardUiState): Boolean =
+    state.clipWriteInOwnRow && captureStripShown(state) && !barLockHidden(state) &&
+        (state.boxStripForce == true || stripRowUp(state))
+
+/** The clip's suggestions in the strip's row (#1635), at the height the strip has there. */
+@Composable
+private fun ClipWriteStrip(state: KeyboardUiState, capture: CaptureCallbacks) {
+    if (!clipWriteStripShown(state)) return
+    val settings = state.settings
+    val height = if (settings.toolbarBehavior.enabled) topBarHeight(settings) else settings.toolbarHeightDp.dp
+    Box(
+        Modifier.fillMaxWidth().height(height),
+        contentAlignment = Alignment.Center,
+    ) { CaptureStrip(state, capture) }
+}
+
+/**
+ * The buttons kept beside the suggestions that have something to do in a box
+ * written in sentences (#1847), in the user's order: the clipboard and the
+ * snippets, and the tools that edit the text the box holds. The rest open a
+ * panel or change the app's field, which would put the box away. Clipboard
+ * and Recent copies open the same row here, so only the first is drawn.
+ */
+internal fun captureStripTools(state: KeyboardUiState): List<ToolbarTool> {
+    if (state.captureTarget()?.prose != true) return emptyList()
+    var copies = false
+    return stripShortcutTools(state).filter { tool ->
+        when (tool) {
+            ToolbarTool.CLIPBOARD, ToolbarTool.RECENT_COPIES ->
+                (!copies && state.clipboardItems.isNotEmpty()).also { if (it) copies = true }
+            ToolbarTool.SNIPPETS -> state.snippets.isNotEmpty() && ToolbarTool.SNIPPETS !in com.wasimaster.wmkeyboard.ime.lock.ToolLock.closed.value
+            else -> tool in CaptureEditTools
+        }
+    }
+}
+
+@Composable
+private fun captureToolLit(tool: ToolbarTool, state: KeyboardUiState, snippetsOpen: Boolean): Boolean = when (tool) {
+    ToolbarTool.SNIPPETS -> snippetsOpen
+    ToolbarTool.CLIPBOARD -> state.recentClipsOpen
+    else -> toolActive(tool, state)
+}
+
+/** The tools that work on the text of whichever box has the keys. */
+private val CaptureEditTools = setOf(
+    ToolbarTool.PASTE, ToolbarTool.COPY, ToolbarTool.CUT, ToolbarTool.CLEAR_FIELD,
+    ToolbarTool.SELECT_ALL, ToolbarTool.SELECT_MODE,
+    ToolbarTool.CURSOR_LEFT, ToolbarTool.CURSOR_RIGHT, ToolbarTool.CURSOR_UP, ToolbarTool.CURSOR_DOWN,
+    ToolbarTool.CURSOR_HOME, ToolbarTool.CURSOR_END, ToolbarTool.CURSOR_WORD_LEFT, ToolbarTool.CURSOR_WORD_RIGHT,
+    ToolbarTool.LANGUAGE, ToolbarTool.LANGUAGE_LAYOUT, ToolbarTool.INCOGNITO, ToolbarTool.AUTOCORRECT,
+)
+
+/** One of [captureStripTools], drawn as the strip's own undo and microphone are. */
+@Composable
+private fun CaptureToolButton(tool: ToolbarTool, side: Dp, active: Boolean, onTap: () -> Unit) {
+    val kb = LocalKbTheme.current
+    val description = stringResource(toolLabelRes(tool))
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .padding(start = 2.dp, end = 4.dp)
+            .size(side)
+            .clip(CircleShape)
+            .frostGlass(kb, CircleShape, FrostSurface.CHIPS)
+            .background(kb.chip)
+            .clickable(onClickLabel = description) { onTap() },
+    ) {
+        SlotIcon(
+            IconSlots.forTool(tool),
+            contentDescription = description,
+            tint = if (active) kb.accent else kb.chipText,
+            modifier = Modifier.size(fieldButtonIcon(side)),
+        )
+    }
+}
+
+/** The snippets over a box's words (#1847): a tap puts one in at the caret. */
+@Composable
+private fun RowScope.CaptureSnippetRow(state: KeyboardUiState, onPick: (Snippet) -> Unit, onClose: () -> Unit) {
+    val kb = LocalKbTheme.current
+    // A picture cannot go into a box of text.
+    val snippets = remember(state.snippets) { state.snippets.filter { it.image == null } }
+    LazyRow(
+        modifier = Modifier.weight(1f).fillMaxHeight(),
+        contentPadding = PaddingValues(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        lazyRowItems(snippets, key = { it.id }) { snippet ->
+            Text(
+                snippet.label.ifBlank { snippet.trigger.orEmpty() }.ifBlank { snippet.text.replace('\n', ' ') },
+                color = kb.chipText,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .widthIn(max = 200.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(kb.chip)
+                    .clickable { onPick(snippet) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+    }
+    Box(
+        modifier = Modifier.fillMaxHeight().clickable { onClose() }.padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Outlined.Close,
+            contentDescription = stringResource(R.string.ime_clip_chip_dismiss_desc),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
 /** The put-the-keys-down button at the end of a keyboard-owned field's strip (#961). */
 @Composable
-private fun CaptureKeysLowerButton(onLower: () -> Unit) {
+private fun CaptureKeysLowerButton(side: Dp, onLower: () -> Unit) {
     val kb = LocalKbTheme.current
     val description = stringResource(R.string.ime_capture_keys_lower_desc)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .padding(start = 2.dp, end = 4.dp)
-            .size(28.dp)
+            .size(side)
             .clip(CircleShape)
             .frostGlass(kb, CircleShape, FrostSurface.CHIPS)
             .background(kb.chip)
@@ -15641,21 +18656,21 @@ private fun CaptureKeysLowerButton(onLower: () -> Unit) {
             Icons.Outlined.KeyboardHide,
             contentDescription = description,
             tint = kb.chipText,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(fieldButtonIcon(side)),
         )
     }
 }
 
 /** The undo button at the end of a keyboard-owned field's strip (#665), or the redo one beside it. */
 @Composable
-private fun CaptureUndoButton(redo: Boolean, onUndo: () -> Unit) {
+private fun CaptureUndoButton(redo: Boolean, side: Dp, onUndo: () -> Unit) {
     val kb = LocalKbTheme.current
     val description = stringResource(if (redo) R.string.ime_capture_redo_desc else R.string.ime_capture_undo_desc)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .padding(start = 2.dp, end = 4.dp)
-            .size(28.dp)
+            .size(side)
             .clip(CircleShape)
             .frostGlass(kb, CircleShape, FrostSurface.CHIPS)
             .background(kb.chip)
@@ -15666,7 +18681,7 @@ private fun CaptureUndoButton(redo: Boolean, onUndo: () -> Unit) {
             if (redo) Icons.AutoMirrored.Outlined.Redo else Icons.AutoMirrored.Outlined.Undo,
             contentDescription = description,
             tint = kb.chipText,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(fieldButtonIcon(side)),
         )
     }
 }
@@ -15696,7 +18711,7 @@ private fun TypingTestStrip(state: KeyboardUiState, onTypingTestAction: (TypingT
             enabled = true,
             alpha = { 1f },
             slotCount = state.settings.suggestionStrip.slotCount,
-            textScale = state.settings.suggestionStrip.textScale,
+            textScale = state.settings.suggestionStrip.textScaleFor(state.language.id),
             scrollable = state.settings.suggestionStrip.scrollable,
             textPadding = state.settings.suggestionStrip.chipPadding.dp,
             centerPrimaryEnabled = state.settings.suggestionStrip.suggestionPrimaryCenter &&
@@ -15727,19 +18742,19 @@ private fun KeyboardBody(
     onGesture: (List<GesturePoint>, List<KeyCenter>, Float, GlideVerdict) -> Unit,
     onGesturePreview: (List<GesturePoint>, List<KeyCenter>, Float, GlideCase) -> Unit,
     onGestureWords: (List<List<GesturePoint>>, List<KeyCenter>, Float, GlideVerdict) -> Unit,
-    onKeyTouch: (Float, Float, Long) -> Unit = { _, _, _ -> },
-    onTouchKeys: (List<KeyCenter>) -> Unit = {},
+    onKeyTouch: (Float, Float, Long) -> Unit,
+    onTouchKeys: (List<KeyCenter>) -> Unit,
     onCursorMove: (Int) -> Unit,
     onLayoutSelect: (String) -> Unit,
     onSuggestion: (String) -> Unit,
     /** A word on the strip was held: see [KeyboardScreen]'s own. */
-    suggestionHold: SuggestionHoldCallbacks = SuggestionHoldCallbacks(),
-    onJoinSuggestion: () -> Unit = {},
-    onRevisionSuggestion: () -> Unit = {},
+    suggestionHold: SuggestionHoldCallbacks,
+    onJoinSuggestion: () -> Unit,
+    onRevisionSuggestion: () -> Unit,
     /** A conversion candidate tapped, with its position — see Composer.consumedForIndex. */
-    onCandidate: (String, Int) -> Unit = { text, _ -> onSuggestion(text) },
+    onCandidate: (String, Int) -> Unit,
     /** Open the expanded candidate grid. */
-    onCandidatesExpand: () -> Unit = {},
+    onCandidatesExpand: () -> Unit,
     onEmoji: (String) -> Unit,
     onEmojiVariant: (String, String) -> Unit,
     onEmojiFavourite: (String) -> Unit,
@@ -15828,10 +18843,7 @@ private fun KeyboardBody(
     onImageResultLink: (ImageResult) -> Unit,
     translateCallbacks: TranslateCallbacks,
     grammarCallbacks: GrammarCallbacks,
-    onWikiOpen: (String) -> Unit,
-    onWikiBack: () -> Unit,
-    onWikiLoadLinks: () -> Unit,
-    onWikiLoadFull: () -> Unit,
+    wikiActions: WikiActions,
     onSymbolInsert: (String) -> Unit,
     symbolRow: SymbolRowCallbacks,
     onFancyStyleSelect: (String) -> Unit,
@@ -15854,14 +18866,14 @@ private fun KeyboardBody(
     onAiSetShowDiff: (Boolean) -> Unit,
     onAiReport: () -> Unit,
     onOpenToolSettings: (ToolbarTool) -> Unit,
-    onOpenRoute: (String) -> Unit = {},
-    onPluginOpen: (String) -> Unit = {},
-    onPluginBack: () -> Unit = {},
-    onPluginEvent: (PluginEvent) -> Unit = {},
-    onPluginInputFocus: (String?) -> Unit = {},
-    onPluginPaste: (String) -> Unit = {},
-    onPluginCopy: (String) -> Unit = {},
-    launcher: LauncherPanelCallbacks = LauncherPanelCallbacks(),
+    onOpenRoute: (String) -> Unit,
+    onPluginOpen: (String) -> Unit,
+    onPluginBack: () -> Unit,
+    onPluginEvent: (PluginEvent) -> Unit,
+    onPluginInputFocus: (String?) -> Unit,
+    onPluginPaste: (String) -> Unit,
+    onPluginCopy: (String) -> Unit,
+    launcher: LauncherPanelCallbacks,
 ) {
     val drag = remember { ToolDragController() }
     // Storage order in, storage order out. An RTL bar is drawn right-to-left
@@ -15875,8 +18887,11 @@ private fun KeyboardBody(
     drag.onSelectionHold = toolHold.onSelectionHold
     drag.onTrackpadHold = toolHold.onTrackpadHold
     drag.onVoiceModePick = toolHold.onVoiceModePick
+    drag.onAiActionPick = toolHold.onAiActionPick
+    drag.onVoiceHold = toolHold.onVoiceHold
     drag.onHardwareKeysToggle = toolHold.onHardwareKeysToggle
     drag.onIncognitoBadge = toolHold.onIncognitoBadge
+    drag.onBackToKeys = toolHold.onBackToKeys
     drag.toolbox = toolHold.toolbox
     drag.apps = toolHold.apps
     drag.custom = toolHold.custom
@@ -15886,6 +18901,8 @@ private fun KeyboardBody(
     // put on the bar — that being the point of binding it (#31).
     drag.onHoldAction = toolHold.onHoldAction
     drag.onFloat = toolHold.onFloat
+    // The speed set for a tool's flight to its box and back (#1378); none under reduce motion.
+    drag.flightMs = if (state.settings.reduceMotion) 0 else state.settings.toolbarBehavior.floatMotionMs
     var bodyOrigin by remember { mutableStateOf(Offset.Zero) }
     // Kept alongside the origin so the drag-scope pill can park itself against
     // the bottom of the keyboard when the toolbar end is where the finger is.
@@ -15896,6 +18913,7 @@ private fun KeyboardBody(
     val selectionDismissable by remember(selectionOverlay) {
         androidx.compose.runtime.derivedStateOf { selectionOverlay?.session?.dismissOnOutsideTap == true }
     }
+    drag.cutout = LocalSplitGapCutout.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -15968,9 +18986,12 @@ private fun KeyboardBody(
             // open/closed flag lives out here where both can reach it. It resets
             // whenever the placement changes, or a row opened under one
             // arrangement would still be open under another that has no way to
-            // close it.
+            // close it. The same when Arrow to the tools is turned off or on:
+            // a row the arrow opened stayed open with no arrow left to close
+            // it, a second bar of tools over the strip (Telegram 11411).
             val placement = state.settings.toolbarBehavior.placement
-            var toolsRowOpen by remember(placement) { mutableStateOf(false) }
+            val toolsArrow = state.settings.toolbarBehavior.toolsArrow
+            var toolsRowOpen by remember(placement, toolsArrow) { mutableStateOf(false) }
             // Sideways, the tools may stand in a column beside the keys
             // instead (#970), drawn around this column rather than in it.
             val toolsColumn = toolsColumnSide(state) != null
@@ -15981,9 +19002,10 @@ private fun KeyboardBody(
             // behind the panel (#688). It gives its row up instead, and the
             // tools row stands open in its place: that row is now the way back
             // out of the panel, and on demand it already holds its height. The
-            // column is that way out just the same.
+            // column is that way out just the same. So it is when the field's
+            // strip was taken down (#413): the app's must not come up instead.
             val stripGivenToCapture = (placement.isOwnRow || toolsColumn) && state.panel != PanelMode.NONE &&
-                keyRowsUnderPanel(state) && captureStripShown(state)
+                keyRowsUnderPanel(state) && captureHoldsStrip(state)
             // Whether the row has a place on screen at all, as distinct from
             // whether the chevron has it open. The first is a hard cut, like
             // every other row under a full-bleed panel; only the second animates.
@@ -16013,6 +19035,9 @@ private fun KeyboardBody(
             val topBarVisible = barShown(state) &&
                 !fullBleed &&
                 !emojiSearching && !clipboardSearching && !lockHidden
+            // The strip put up under the stacked clipboard (#413): drawn under
+            // the panel, over the keys, rather than in its place in the order.
+            val stackedStrip = clipboardStackedStrip(state)
             // The other placement: the macros take the suggestion strip's own
             // row instead of asking for one.
             val stripMacros = state.settings.selectionMacros.placement == SelectionMacroPlacement.STRIP &&
@@ -16066,12 +19091,22 @@ private fun KeyboardBody(
                             // the keys, so its row is what has to be seen.
                             state.toolText.snippetAsk != null ->
                                 SnippetAskBar(state, snippetPanel.onAskNext, snippetPanel.onAskCancel)
+                            // A clip being written off the screen (#1339) holds
+                            // the keys the same way, and its row is the clip.
+                            state.toolText.clipWrite != null && !state.clipWriteInOwnRow ->
+                                ClipWriteBar(state, capture.onClipWrite)
+                            // With its box in a row of its own (#1635) the strip
+                            // is the clip's, and never the app's: a word picked
+                            // off that one would go to the app. Dictation's own
+                            // bar, which has no words, still takes it below.
+                            state.clipWriteInOwnRow && !(state.voiceStripShown() && !state.voiceChipOnly()) ->
+                                ClipWriteStrip(state, capture)
                             // Before every other case, the toolbar's own
                             // visibility included: the word card has handed
                             // the keys to this bar, so it is the only thing
                             // on screen that says what they are typing (#138).
                             state.wordSpell != null -> WordSpellBar(state, suggestionHold.onCard)
-                            !topBarVisible -> {}
+                            !topBarVisible && !stackedStrip -> {}
                             // The strip placement swaps the whole bar rather than adding
                             // a surface to TopBar's own flip: with a selection live there
                             // are no word candidates to show (nothing is being typed), and
@@ -16079,11 +19114,21 @@ private fun KeyboardBody(
                             // Only with no panel open, because there the chevron on this
                             // row is the way back out of the panel.
                             stripMacros -> SelectionMacroBar(state, toolHold.selection)
-                            // The strip given up for the tools' own row (#302).
+                            // The strip given up for the tools' own row (#302),
+                            // or taken down by its tool (#413).
                             // Compact dictation still takes it: that bar is the
                             // session's only status and its only way out.
-                            state.settings.toolbarBehavior.stripHidden && !state.voiceStripShown() -> {}
+                            stripRowHidden(state) && !state.voiceStripShown() -> {}
                             stripGivenToCapture && !state.voiceStripShown() -> {}
+                            // A note or a label typed in the floating box
+                            // (#1446): its words, at the strip's own height, or
+                            // nothing where they were taken down (#413).
+                            boxFieldTakesStrip(state) && !state.voiceStripShown() -> if (captureStripShown(state)) {
+                                Box(
+                                    Modifier.fillMaxWidth().height(topBarHeight(state.settings)),
+                                    contentAlignment = Alignment.Center,
+                                ) { CaptureStrip(state, capture) }
+                            }
                             else -> {
                                 // Avro's candidate list, when the phonetic layout's
                                 // language asks for it in a row of its own, sits
@@ -16143,7 +19188,7 @@ private fun KeyboardBody(
                                             RecentWordRow(
                                                 state.recentBar,
                                                 suggestionHold,
-                                                Modifier.widthIn(max = InlineRecentMaxWidth).height(topBarHeight(state.settings)),
+                                                Modifier.widthIn(max = InlineRecentMaxWidth).height(stripHeight(state)),
                                             )
                                             VerticalDivider(
                                                 modifier = Modifier.height(20.dp),
@@ -16153,7 +19198,7 @@ private fun KeyboardBody(
                                         }
                                         Box(Modifier.weight(1f)) { StripWithDot() }
                                         if (stripRetype) {
-                                            RetypeBarButton(suggestionHold, Modifier.height(topBarHeight(state.settings)))
+                                            RetypeBarButton(suggestionHold, Modifier.height(stripHeight(state)), ready = state.retypeReady)
                                         }
                                     }
                                 } else {
@@ -16270,8 +19315,14 @@ private fun KeyboardBody(
                         // what raises it.
                         BarRow.STICKERS -> {
                             val trayFitsPanel = !fullBleed || state.panel == PanelMode.EMOJI
-                            if (trayFitsPanel && !lockHidden && !clipboardSearching && !emojiSearching) {
-                                StickerTrayRow(state, toolHold.stickerOffer)
+                            // They go to the app, so not while a clip is being
+                            // written in its own row (#1635).
+                            val offered = !lockHidden && !clipboardSearching && !emojiSearching &&
+                                !state.clipWriteInOwnRow
+                            // Kept steady, the row stays through a search, whose
+                            // panel does not make up for its height.
+                            if (trayFitsPanel && (offered || stickerRowHeld(state))) {
+                                StickerTrayRow(state, toolHold.stickerOffer, offered)
                             }
                         }
                         // The recent words in a row of their own (#814, #894),
@@ -16291,7 +19342,7 @@ private fun KeyboardBody(
                                     Box(Modifier.weight(1f)) {
                                         if (state.recentBar.isNotEmpty()) RecentWordRow(state.recentBar, suggestionHold)
                                     }
-                                    RetypeBarButton(suggestionHold)
+                                    RetypeBarButton(suggestionHold, ready = state.retypeReady)
                                 }
                             } else if (state.recentBar.isEmpty()) {
                                 Spacer(Modifier.fillMaxWidth().height(RecentRowHeight))
@@ -16310,6 +19361,26 @@ private fun KeyboardBody(
                         BarRow.SECOND_TOOLBAR -> if (secondToolbarShown(state) && !fullBleed) {
                             SecondToolbarRow(state, onToolTap, drag)
                         }
+                        // Write a clip's box on a row of its own (#1635). It
+                        // comes and goes in the held frame the macro row does.
+                        // A panel opening is a hard cut, since the box is in
+                        // the strip's place in that same update.
+                        BarRow.CLIP_WRITE -> if (
+                            state.settings.rows.clipWriteOwnRow && state.panel == PanelMode.NONE
+                        ) {
+                            val motion = !state.settings.reduceMotion
+                            RevealingBarRow(
+                                visible = state.clipWriteInOwnRow,
+                                enter = if (motion) {
+                                    expandVertically(tween(ToolbarMotionMs)) + fadeIn(tween(ToolbarMotionMs))
+                                } else {
+                                    EnterTransition.None
+                                },
+                                exit = ExitTransition.None,
+                            ) {
+                                ClipWriteBar(state, capture.onClipWrite)
+                            }
+                        }
                         // Stands for the keys themselves: the split below draws
                         // them, so the entry itself is never a row.
                         BarRow.KEYBOARD -> {}
@@ -16321,7 +19392,7 @@ private fun KeyboardBody(
             // before it stack above the keys, the rows after it go below — after
             // every key-row branch at the bottom of this column.
             val barOrder = state.settings.barOrder
-            for (row in barRowsAboveKeys(barOrder)) BarRowSlot(row)
+            for (row in barRowsAboveKeys(barOrder)) if (row != BarRow.TOPBAR || !stackedStrip) BarRowSlot(row)
             // The panel swap below grows a panel out of its opener and folds
             // it back: see [PanelMotionSlot]. A fade over this whole subtree was
             // tried first and reverted — it covered the key rows too, so every
@@ -16387,6 +19458,7 @@ private fun KeyboardBody(
                     onKey = onKey,
                     onSelectionHold = toolHold.onSelectionHold,
                     onCaretDrag = { toolHold.caretMagnifier.onDrag(CaretDragSource.TRACKPAD, it) },
+                    mouse = toolHold.trackpadMouse,
                 ),
                 onMediaPanelHeight = toolHold.onMediaPanelHeight,
             )
@@ -16396,6 +19468,7 @@ private fun KeyboardBody(
         PanelMotionSlot(
             panel = shownPanel,
             animate = LocalKbTheme.current.motion.panels,
+            look = LocalKbTheme.current.motion.animations,
             modifier = if (shownPanel == PanelMode.NONE) Modifier else Modifier.leaveRoomBelow(roomBelow),
         ) {
         when (shownPanel) {
@@ -16516,6 +19589,21 @@ private fun KeyboardBody(
                     callbacks = toolHold.wmPass,
                     onClose = { onPanelChange(PanelMode.WM_PASS) },
                 )
+                PanelMode.WM_CHROMA -> com.wasimaster.wmkeyboard.ime.ui.wmchroma.ChromaPanel(
+                    state = state,
+                    callbacks = toolHold.chroma,
+                    onClose = { onPanelChange(PanelMode.WM_CHROMA) },
+                )
+                PanelMode.REMOTE -> com.wasimaster.wmkeyboard.ime.ui.remote.RemotePanel(
+                    state = state,
+                    callbacks = toolHold.remote,
+                    onClose = { onPanelChange(PanelMode.REMOTE) },
+                )
+                PanelMode.BROWSER -> com.wasimaster.wmkeyboard.ime.ui.browser.BrowserPanel(
+                    state = state,
+                    callbacks = toolHold.browser,
+                    onClose = { onPanelChange(PanelMode.BROWSER) },
+                )
                 PanelMode.HOME_ASSISTANT -> com.wasimaster.wmkeyboard.ime.ui.homeassistant.HaPanel(
                     state = state,
                     callbacks = toolHold.homeAssistant,
@@ -16527,6 +19615,12 @@ private fun KeyboardBody(
                     onClose = { onPanelChange(PanelMode.GALLERY) },
                 )
                 // A tool's pick, kept in the keyboard. Its back button goes to that tool, not to the keys.
+                // The Notes panel's Obsidian vault (#1211); back from its top is back to the notes.
+                PanelMode.NOTES_VAULT -> com.wasimaster.wmkeyboard.ime.ui.vault.VaultPanel(
+                    state = state,
+                    callbacks = toolHold.vault,
+                    onClose = { onPanelChange(PanelMode.NOTES) },
+                )
                 PanelMode.FILES -> com.wasimaster.wmkeyboard.ime.ui.files.FileManagerPanel(
                     state = state,
                     callbacks = toolHold.files,
@@ -16615,6 +19709,7 @@ private fun KeyboardBody(
                         onInsert = onScannedInsert,
                         onShare = onScannedShare,
                         onOpenUrl = onScannedUrlOpen,
+                        scans = toolHold.scans,
                         onRequestPermission = onCameraPermissionRequest,
                         onClose = { onPanelChange(PanelMode.QR_SCAN) },
                     )
@@ -16679,16 +19774,21 @@ private fun KeyboardBody(
                     // open folder (#919), then out.
                     onClose = {
                         when {
+                            state.launcherView.note != null -> launcher.onNoteDone(true)
                             state.launcherView.nameDraft != null -> launcher.folders.onRenameDone()
                             state.launcherDetail != null -> launcher.onDetailClose()
                             state.launcherView.folderOpen != null -> launcher.folders.onOpen(null)
                             else -> onPanelChange(PanelMode.APP_LAUNCHER)
                         }
                     },
-                    compact = state.mediaSearchActive || state.launcherView.nameDraft != null,
+                    compact = state.mediaSearchActive || state.launcherView.nameDraft != null ||
+                        state.launcherView.note != null,
                     headerActions = {
                         val nameDraft = state.launcherView.nameDraft
-                        if (nameDraft != null) {
+                        val note = state.launcherView.note
+                        if (note != null) {
+                            LauncherNoteBar(note.text) { launcher.onNoteDone(true) }
+                        } else if (nameDraft != null) {
                             LauncherFolderNameBar(nameDraft, launcher.folders.onRenameDone)
                         } else {
                             MediaHeaderSearchBar(
@@ -16805,6 +19905,7 @@ private fun KeyboardBody(
                             onOpenRoute = onOpenRoute,
                             switcher = switcher,
                             inGrid = inGrid,
+                            dynamic = toolHold.dynStickers,
                         )
                     }
                 }
@@ -16834,6 +19935,7 @@ private fun KeyboardBody(
                             onQueryTap = onMediaQueryTap,
                             onClear = onMediaQueryClear,
                             attribution = searchAttribution(state.settings),
+                            attributionOpensCredits = true,
                         )
                         SearchByPhotoButton { onPanelChange(PanelMode.CAMERA) }
                     },
@@ -16852,10 +19954,7 @@ private fun KeyboardBody(
                     onClose = { onPanelChange(PanelMode.WIKIPEDIA) },
                     onQueryTap = onMediaQueryTap,
                     onRetry = onMediaRetry,
-                    onOpen = onWikiOpen,
-                    onBack = onWikiBack,
-                    onLoadLinks = onWikiLoadLinks,
-                    onLoadFull = onWikiLoadFull,
+                    actions = wikiActions,
                     onInsert = onToolInsert,
                 )
                 PanelMode.SYMBOLS -> {
@@ -16897,13 +19996,14 @@ private fun KeyboardBody(
                         )
                     }
                 }
-                // Collapsed over the key rows while the focus switch sends the
-                // keys to the app's field (#665), like any tool whose box lets go.
-                PanelMode.CALCULATOR -> FullBleedTool(
-                    state, stringResource(R.string.ime_tool_calculator),
+                // With its math pages as tabs in the header (#1574).
+                PanelMode.CALCULATOR -> CalculatorTool(
+                    state,
                     onClose = { onPanelChange(PanelMode.CALCULATOR) },
-                    compact = state.captureHandedToApp,
-                ) { CalculatorPanel(state, onToolInsert, converter) }
+                    onInsert = onToolInsert,
+                    converter = converter,
+                    onSearchToggle = toolHold.onUnicodeSearchToggle,
+                )
                 // The converters open at the calculator's height too (#665): their
                 // keypad is the flexible part and shrinks to fit under the unit
                 // rows, the way the calculator's does under its functions.
@@ -16920,24 +20020,7 @@ private fun KeyboardBody(
                         null
                     },
                 ) { UnitConverterPanel(state, onToolInsert, converter, onToolPrefillConsumed) }
-                PanelMode.CURRENCY -> FullBleedTool(
-                    state,
-                    if (converterTabsShown(state.settings)) "" else stringResource(R.string.ime_tool_currency),
-                    onClose = { onPanelChange(PanelMode.CURRENCY) },
-                    compact = state.captureHandedToApp,
-                    headerActions = if (converterTabsShown(state.settings)) {
-                        { ConverterTabs(PanelMode.CURRENCY, onPanelChange) }
-                    } else {
-                        null
-                    },
-                ) {
-                    CurrencyPanel(
-                        state = state,
-                        callbacks = converter,
-                        onInsert = onToolInsert,
-                        onPrefillConsumed = onToolPrefillConsumed,
-                    )
-                }
+                PanelMode.CURRENCY -> CurrencyTool(state, onPanelChange, converter, onToolInsert, onToolPrefillConsumed)
                 PanelMode.QR_GEN -> QrGeneratorPanel(state, onQrSend)
                 PanelMode.TEXT_REPEAT -> FullBleedTool(
                     state, title = "",
@@ -17021,7 +20104,7 @@ private fun KeyboardBody(
                         typingHeaderBest(
                             LocalContext.current,
                             state.settings.typingTest,
-                            state.language.id,
+                            state.typingTest.languageId,
                         )?.let { best ->
                             Text(
                                 best,
@@ -17048,13 +20131,14 @@ private fun KeyboardBody(
                         ) {
                             onTypingTestAction(TypingTestAction.Restart)
                         }
+                        PanelHeaderGap()
                     },
                 ) { TypingTestPanel(state, onTypingTestAction) }
                 PanelMode.AI -> FullBleedTool(
                     state = state,
-                    // With the chat on offer the header holds the mode switch,
-                    // and that is the panel's name: there is no room for both.
-                    title = if (state.aiChat.available) "" else stringResource(R.string.ime_tool_ai),
+                    // [AiHeader] draws it: with the chat on offer the header
+                    // holds the mode switch, and that is the panel's name.
+                    title = "",
                     onClose = { onPanelChange(PanelMode.AI) },
                     // Reasoning models stream their think block into the same
                     // box as the answer, so that mode needs the taller window,
@@ -17071,7 +20155,8 @@ private fun KeyboardBody(
                     // them below. The chat keeps more: the newest messages stay
                     // in sight above the composer while the next one is typed.
                     compact = state.aiCustomInputActive || state.aiChatComposing,
-                    compactHeight = if (state.aiChatComposing) AiChatCompactHeight else 132.dp,
+                    compactHeight = if (state.aiChatComposing) AiChatCompactHeight else AiCustomCompactHeight,
+                    compactFloor = if (state.aiChatComposing) FullBleedHeaderHeight else AiCustomCompactFloor,
                     headerActions = {
                         val ai = state.ai
                         val chatMode = state.aiChatShown
@@ -17104,39 +20189,14 @@ private fun KeyboardBody(
                             }
                         }
                         val focusedAction = state.focusedIndex(FocusRegion.ACTIONS)
-                        if (state.aiChat.available) AiModeSwitch(state, focusedAction, capture.onAiChat)
-                        if (chatMode) {
-                            AiChatHeaderActions(state, focusedAction, base, capture.onAiChat)
-                        } else if (state.aiChat.available) {
-                            // No title to push them there, so the actions'
-                            // own controls are sent to the right by hand.
-                            Spacer(Modifier.weight(1f))
-                        }
-                        if (ready) {
-                            ToolPanelChip(
-                                stringResource(R.string.ime_ai_replace),
-                                selected = true,
-                                modifier = Modifier.focusRing(focusedAction == base),
-                            ) { onAiReplace() }
-                            Spacer(Modifier.width(5.dp))
-                            ToolPanelChip(
-                                stringResource(R.string.ime_ai_insert),
-                                modifier = Modifier.focusRing(focusedAction == base + 1),
-                            ) { onAiInsert() }
-                            Spacer(Modifier.width(5.dp))
-                            ToolPanelChip(
-                                stringResource(CommonR.string.common_retry),
-                                modifier = Modifier.focusRing(focusedAction == base + 2),
-                                icon = Icons.Outlined.Refresh,
-                            ) { onAiRetry() }
-                            Spacer(Modifier.width(5.dp))
-                        }
-                        ToolCircle(
-                            slot = IconSlots.forTool(ToolbarTool.SETTINGS),
-                            description = stringResource(R.string.ime_ai_settings_desc),
-                            active = false,
-                            modifier = Modifier.focusRing(focusedAction == base + own, CircleShape),
-                        ) { onOpenToolSettings(ToolbarTool.AI) }
+                        AiHeader(
+                            state, focusedAction, base, own, ready,
+                            onChat = capture.onAiChat,
+                            onReplace = onAiReplace,
+                            onInsert = onAiInsert,
+                            onRetry = onAiRetry,
+                            onSettings = { onOpenToolSettings(ToolbarTool.AI) },
+                        )
                     },
                 ) {
                     if (state.aiChatShown) {
@@ -17151,6 +20211,7 @@ private fun KeyboardBody(
                         onSetShowDiff = onAiSetShowDiff,
                         onReport = onAiReport,
                         onOpenToolSettings = onOpenToolSettings,
+                        onPanel = capture.onAiPanel,
                         onChat = capture.onAiChat,
                     )
                 }
@@ -17222,6 +20283,8 @@ private fun KeyboardBody(
                     TypingTestStrip(state, onTypingTestAction)
                 } else if (captureStripShown(state)) {
                     CaptureStrip(state, capture)
+                } else if (stackedStrip) {
+                    BarRowSlot(BarRow.TOPBAR)
                 }
                 NarrowedKeyGrid {
                     KeyRows(
@@ -17239,7 +20302,7 @@ private fun KeyboardBody(
             // (full-bleed, lock screen, its setting) applies here exactly as
             // above, so a panel that absorbs the rows' height absorbs these
             // too and the keyboard never changes height.
-            for (row in barRowsBelowKeys(barOrder)) BarRowSlot(row)
+            for (row in barRowsBelowKeys(barOrder)) if (row != BarRow.TOPBAR || !stackedStrip) BarRowSlot(row)
         }
         if (columnSide != null) {
             // Sized to the body once it has been measured, so the column is
@@ -17264,96 +20327,19 @@ private fun KeyboardBody(
             }
         }
         drag.draggingFolder?.let { FolderDragGhost(it, drag.position - bodyOrigin, state) }
-        drag.dragging?.let { tool ->
-            val kb = LocalKbTheme.current
-            val ghost = drag.position - bodyOrigin
-            // The thing under the finger is the thing that will land, in the
-            // shape it will land in. Over a pill toolbox that is a full-width
-            // pill; over the toolbar it is the bar's circle, because the bar
-            // draws circles whatever the toolbox does. Between the two it
-            // MORPHS — width, corner and name together — rather than swapping
-            // shapes on the frame the finger crosses the bar's edge, which
-            // read as the tool blinking into something else halfway through
-            // one gesture.
-            val pillToolbox = state.panel == PanelMode.TOOLBOX &&
-                state.settings.toolbox.layout == ToolboxLayout.PILLS
-            val asPill = pillToolbox && drag.barSlot == null && drag.secondSlot == null
-            // As wide as the cell it is heading for, so the preview is the real
-            // footprint; the cell size is whatever the grid last measured, and
-            // a fallback covers the frame before it has.
-            val cellWidth = drag.toolboxCellSize.width
-            val pillWidth = with(LocalDensity.current) {
-                if (cellWidth > 0f) cellWidth.toDp() else 160.dp
-            }
-            val reduced = state.settings.reduceMotion
-            val morphDp: AnimationSpec<Dp> = if (reduced) snap() else ghostMorphSpring()
-            val morphFloat: AnimationSpec<Float> = if (reduced) snap() else ghostMorphSpring()
-            // One box, two looks. The height never changes (the circle and the
-            // pill are both [GhostSize] tall), so the whole morph is the width,
-            // the corner radius and the name fading out as the room for it goes.
-            val width by animateDpAsState(
-                if (asPill) pillWidth else GhostSize,
-                animationSpec = morphDp,
-                label = "ghostWidth",
-            )
-            val corner by animateDpAsState(
-                if (asPill) pillRadius() else GhostSize / 2,
-                animationSpec = morphDp,
-                label = "ghostCorner",
-            )
-            // The name goes first and comes back last, so it is never caught
-            // half-clipped by a box that is still narrowing around it.
-            val labelAlpha by animateFloatAsState(
-                if (asPill) 1f else 0f,
-                animationSpec = morphFloat,
-                label = "ghostLabel",
-            )
-            Box(
-                modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            (ghost.x - width.toPx() / 2f).roundToInt(),
-                            (ghost.y - GhostSize.toPx() / 2f).roundToInt(),
-                        )
-                    }
-                    .size(width = width, height = GhostSize)
-                    .ghostMergeShrink(drag)
-                    .clip(RoundedCornerShape(corner))
-                    .background(kb.toolCircleActive, RoundedCornerShape(corner)),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        // The icon sits (GhostSize - icon) / 2 from the
-                        // start, which is dead centre once the box is a circle —
-                        // so the icon holds still and the pill grows out from
-                        // behind it rather than sliding under the finger.
-                        .padding(start = (GhostSize - kb.toolIconSizeDp.dp) / 2),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SlotIcon(
-                        toolKeySlot(tool),
-                        contentDescription = null,
-                        modifier = Modifier.size(kb.toolIconSizeDp.dp),
-                        tint = kb.toolCircleActiveIcon,
-                    )
-                    if (labelAlpha > 0.01f) {
-                        Text(
-                            toolLabel(tool, state),
-                            fontSize = toolboxLabelSize(state),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = kb.toolCircleActiveIcon,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(start = 8.dp, end = 10.dp)
-                                .graphicsLayer { alpha = labelAlpha },
-                        )
-                    }
-                }
+        // A pinned folder picked up off the bar (#1497) wears its own face too.
+        (drag.dragging as? ToolKey.Folder)?.let { pinned ->
+            state.settings.toolbox.folders.folderById(pinned.id)?.let {
+                FolderDragGhost(it, drag.position - bodyOrigin, state)
             }
         }
+        // An app carried along the bar (#1387), over everything the bar clips.
+        if (drag.carrying != null) {
+            drag.carriedFace?.let { CarriedAppGhost(it, drag.position - bodyOrigin, state) }
+        }
+        // A tool flying out to its floating box or back into its button (#1378).
+        drag.flight?.let { ToolFlightGlyph(it, bodyOrigin, drag.flightMs, drag) }
+        drag.dragging?.takeIf { it !is ToolKey.Folder }?.let { ToolDragGhost(it, drag, bodyOrigin, state) }
         // Names the scope a tool drag lands in — a mode's own arrangement or
         // the one shared by every app. It never clashes with the picker overlay
         // below: a picker cannot be armed mid-drag.
@@ -17545,7 +20531,13 @@ private fun DragScopeLabel(
     )
     Text(
         text = if (mode != null) {
-            stringResource(R.string.ime_toolbox_drag_scope_mode, mode.name)
+            // The second toolbar is the same in every mode, so a drop there
+            // is not the mode's alone; the pill says so rather than promise it.
+            stringResource(
+                if (state.settings.toolbarBehavior.secondRow) R.string.ime_toolbox_drag_scope_mode_second
+                else R.string.ime_toolbox_drag_scope_mode,
+                mode.name,
+            )
         } else {
             stringResource(R.string.ime_toolbox_drag_scope_global)
         },
@@ -17603,7 +20595,9 @@ private fun DragScopeLabel(
  *
  * The stroke is frozen from the moment the picker opens until the finger lifts
  * (#96), so there is no "opened earlier this stroke" to remember: [isOpen] is
- * the whole story, and [verdict] is what the lift commits.
+ * the whole story, and [verdict] is what the lift commits. With "Pick a word
+ * and keep gliding" on, the finger can also come back down to the keys with a
+ * word, and [carry] follows it from there (#1639).
  */
 @Stable
 internal class GlidePickerState {
@@ -17646,6 +20640,15 @@ internal class GlidePickerState {
     /** True while the picker is up, which is from its open until the lift. */
     val isOpen: Boolean
         get() = words.isNotEmpty()
+
+    /**
+     * The letters a pause on a key offers mid-glide (#1519), carried here
+     * because the pointer loop and the stroke overlay already share this.
+     */
+    val letters = GlideLetterPadState()
+
+    /** Picking a word and gliding on (#1639), carried here for the same reason. */
+    val carry = GlideCarry()
 
     /**
      * Puts the first [limit] of [choices] on offer, anchored at [x], [y], on a
@@ -17702,8 +20705,43 @@ internal class GlidePickerState {
         return entered
     }
 
+    /**
+     * The word this move came back down to the keys with, to be picked without
+     * a lift (#1639), or null: always, unless this picker can be carried on
+     * from. Asked before [track], so a finger that drops straight into the
+     * cancel zone with a word picks it rather than cancelling. Runs per touch
+     * report, so it reads the rectangles in place.
+     */
+    fun carriedOff(x: Float, y: Float, t: Long): String? {
+        if (!carry.choosing) return null
+        var top = Float.MAX_VALUE
+        var bottom = -Float.MAX_VALUE
+        for (i in words.indices) {
+            top = minOf(top, rects[i].top)
+            bottom = maxOf(bottom, rects[i].bottom)
+        }
+        val over = targetAt(x, y)
+        val overTop = if (over >= 0) rects[over].top else 0f
+        return words.getOrNull(carry.choose(over, overTop, top, bottom, anchorKeyPx, y, t))
+    }
+
     /** The word the finger is over, or null. */
     fun picked(): String? = words.getOrNull(hover)
+
+    /**
+     * Whether this move has left the words for the keys (#1726): more than
+     * [RESUME_KEYS] key widths to the side of where the stroke stopped, below
+     * the words and over none of them, with no word held for a pick without
+     * a lift. The stroke then goes on drawing the same word. A pause to think
+     * about the next letter used to end the word under the finger, and a
+     * picker with the wrong words could only be lifted on or cancelled.
+     * Sideways only: straight down is the cancel zone, and up is the words.
+     */
+    fun movedOn(x: Float, y: Float, keyWidthPx: Float): Boolean {
+        if (hover >= 0 || carry.holding || keyWidthPx <= 0f) return false
+        val keyPx = if (anchorKeyPx > 0f) anchorKeyPx else keyWidthPx
+        return abs(x - anchorX) > keyWidthPx * RESUME_KEYS && y - anchorY > -keyPx * RESUME_RISE
+    }
 
     /**
      * What a lift commits: nothing from the cancel zone, the hovered word from
@@ -17721,6 +20759,16 @@ internal class GlidePickerState {
 
         /** The setting's ceiling, so the rectangles never run out. */
         val MAX_TARGETS = GlidePickerChoicesRange.last
+
+        /** How far to the side, in key widths, a move goes on with the stroke ([movedOn]). */
+        const val RESUME_KEYS = 1f
+
+        /**
+         * How far above where the stroke stopped, in key heights, a sideways
+         * move may rise and still go on with it: the near words sit a whole
+         * key up, so half of one is still on the way to the next letter.
+         */
+        const val RESUME_RISE = 0.5f
     }
 }
 
@@ -17782,6 +20830,19 @@ internal class GlideTrail {
     var startY = 0f
         private set
 
+    /**
+     * Where the stroke started, in the key grid's own space. Kept to its end,
+     * where [startX] is anchored again once a comet's samples have all aged out.
+     */
+    var downX = 0f
+        private set
+
+    var downY = 0f
+        private set
+
+    /** No sample since [begin], so the next one is where the stroke started. */
+    private var fresh = true
+
     /** When a straight trail was let go, which is the clock for its fade. */
     private var releasedAtMs = 0L
 
@@ -17813,6 +20874,7 @@ internal class GlideTrail {
     /** A stroke has taken over from a tap; start a fresh trail. */
     fun begin() {
         count = 0
+        fresh = true
         released = false
         straight = false
         flick = false
@@ -17834,6 +20896,9 @@ internal class GlideTrail {
         flick = false
         startX = x
         startY = y
+        fresh = false
+        downX = x
+        downY = y
         headX = x
         headY = y
     }
@@ -17856,6 +20921,11 @@ internal class GlideTrail {
         nowMs = timeMs
         headX = x
         headY = y
+        if (fresh) {
+            fresh = false
+            downX = x
+            downY = y
+        }
         // The first sample anchors a flick's line, the way beginLine anchors a
         // chord's. A comet never reads these, so recording them costs nothing.
         if (count == 0 && !straight) {
@@ -18190,6 +21260,15 @@ internal fun Key?.startsChordDrag(): Boolean =
     (this?.action is KeyAction.Mod || this?.action == KeyAction.Shift) && this?.hasFlicks() != true
 
 /**
+ * Whether a still hold on this flick key locks Shift, as a hold on a Shift key
+ * without arms does (#679). With arms the key leaves the chord drag
+ * ([startsChordDrag]), where that hold is read, so its hold was one more
+ * Shift press: it never locked, and it could change a word's case.
+ */
+internal fun Key.flickHoldLocksShift(): Boolean =
+    action == KeyAction.Shift && hasFlicks() && !holdRepeats() && !opensAlternatesPopup()
+
+/**
  * The key press [target] stands for while [mod] is held — what a drag from the
  * Ctrl key onto C means (issue #67) — or null when the target is something no
  * hardware keyboard could send under a modifier.
@@ -18250,14 +21329,14 @@ internal fun chordKey(target: Key, meta: Int): Key? {
  * Passing it as [Key.output] rather than rewriting the label is what makes it
  * idempotent: a shift the user had already armed makes the service take the
  * shifted branch too, and uppercasing an uppercase letter (or reading the same
- * [Key.shiftLabel] twice) lands on the same character.
+ * [Key.shiftTyped] twice) lands on the same character.
  *
  * Everything else is a real chord and goes the way Ctrl does, which is what
  * Shift+Enter, Shift+Tab and Shift+arrow have to be.
  */
 internal fun shiftChordKey(target: Key): Key? = when (target.action) {
     KeyAction.Text -> target.copy(
-        output = target.shiftLabel ?: keyUppercase(target.output ?: target.label),
+        output = target.shiftTyped ?: keyUppercase(target.output ?: target.label),
     )
     else -> chordKey(target, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON)
 }
@@ -18316,6 +21395,13 @@ private const val SpaceCursorEdgeLineRepeatMs = 200L
 private const val SpaceSwipeUpTouchpadDp = 80
 
 /**
+ * How far up a finger on the spacebar can roll and still be holding it, where
+ * a swipe up is set (#1413): the swipe distance as it ships, or the user's own
+ * when that is shorter. See [SpaceSwipeUpReader].
+ */
+private const val SpaceHoldStillDp = 12
+
+/**
  * How long the finger that opened the touchpad with a swipe up must rest
  * before going on upward moves the caret a line (#682). Until then, or until
  * it turns down, the rest of that swipe is the swipe, not a line up.
@@ -18338,6 +21424,13 @@ private const val SpaceCursorHoldReach = 0.2f
  * horizontal part.
  */
 private const val SpaceCursorVerticalShare = 0.75f
+
+/**
+ * On the 2-D pad, the least vertical travel that moves the caret a line
+ * (#1573), about a key row. The character step is far shorter, and a thumb
+ * dips that much on any sideways sweep.
+ */
+private const val SpaceCursorLineStepDp = 40
 
 /** How much of the board's colour dims the keys under a whole-keyboard cursor drag (#505). */
 private const val SpaceTouchpadScrimAlpha = 0.6f
@@ -18390,7 +21483,7 @@ private fun slideSelectPreview(target: Key, cell: Rect, enabled: Boolean, shift:
     val label = if (shift == ShiftState.OFF) {
         target.label
     } else {
-        target.shiftLabel ?: keyUppercase(target.output ?: target.label)
+        target.shiftDrawn ?: keyUppercase(target.output ?: target.label)
     }
     return KeyPreview(
         token = ChordPreviewToken,
@@ -18516,7 +21609,30 @@ internal fun Key.flickShiftedText(direction: FlickDirection): String? {
  */
 internal fun Key?.startsPossessiveSwipe(possessiveChar: Char?): Boolean =
     possessiveChar != null && this?.action == KeyAction.Text &&
-        (output ?: label).singleOrNull() == possessiveChar
+        slotPunctuation() == possessiveChar
+
+/**
+ * The punctuation this key stands for when a setting names "the comma key" or
+ * "the full stop key": the mark its slot was laid out with, whatever it shows.
+ *
+ * The period slot changes its face as the user types (#1479): the smart
+ * punctuation key shows `?` or `!`, a remembered pick shows the mark picked
+ * last, and a script with its own sentence mark shows `।` or `。`. Matching on
+ * the character typed lost the key each time, so "Swipe to add 's" set to the
+ * full stop stopped working whenever the smart key guessed a question. The
+ * slot's [Key.role] does not change with the face, so it answers instead.
+ * An email box's `@` sits in the comma slot and is not a comma, and neither are
+ * the `<` and `>` Gboard's second symbols page has there (#1598).
+ */
+internal fun Key.slotPunctuation(): Char? {
+    val text = (output ?: label).singleOrNull()
+    val slot = when (role) {
+        KeyRole.Period -> '.'
+        KeyRole.Comma -> ','
+        else -> null
+    }
+    return if (slot != null && text != '@' && text != '<' && text != '>') slot else text
+}
 
 /**
  * Whether a stroke that starts on this key belongs to it as a delete key
@@ -18558,17 +21674,57 @@ internal fun Key?.ownsSpaceStroke(): Boolean = this?.action == KeyAction.Space
  * their own: the spacebar's swipes, backspace's delete swipe (its hold is
  * spoken for, so [opensAlternatesPopup] refuses it), a flick key's arms,
  * and the modifier and mode keys whose drags chord and peek.
+ *
+ * On a board whose corners come from Shift ([source], #1854) a key with a Shift
+ * character of its own takes one too, popup or no popup.
  */
-internal fun Key.takesHintFlick(): Boolean =
-    longPress.isNotEmpty() && opensAlternatesPopup() && flick.isEmpty() &&
+internal fun Key.takesHintFlick(source: CornerHintSource = CornerHintSource.LONG_PRESS): Boolean =
+    ((holdTexts().isNotEmpty() && opensAlternatesPopup()) || cornersFromShift(source)) && flick.isEmpty() &&
         action != KeyAction.Space && !ownsDrag()
+
+/** Whether this key's corner is the character Shift types, on a board whose corners come from [source]. */
+private fun Key.cornersFromShift(source: CornerHintSource): Boolean =
+    (hintSource ?: source) == CornerHintSource.SHIFT && shiftCorner() != null
+
+/**
+ * What a hint flick off this key types: the alternate in its corner, which is
+ * the first one unless Shift moved the corner on past the character it put on
+ * the key (#1591). A corner Shift emptied still types the first. A corner that
+ * shows the Shift character (#1854) types what Shift types.
+ */
+internal fun Key.hintFlickText(
+    mode: ShiftHintMode,
+    cased: Boolean,
+    source: CornerHintSource = CornerHintSource.LONG_PRESS,
+): String {
+    val corner = copy(hint = null, hideHint = false).cornerText(mode, cased, source)
+    val ofShift = shiftTyped.takeIf { corner?.fromShift == true || longPress.isEmpty() }
+    return ofShift ?: corner?.text ?: longPress.firstOrNull() ?: (output ?: label)
+}
+
+/** [hintFlickText] for the keys of [layout], under the Shift the board is in. */
+private fun hintFlickTextUnder(state: KeyboardUiState, layout: KeyboardLayout): (Key) -> String {
+    val mode = if (state.shiftState == ShiftState.OFF) {
+        ShiftHintMode.KEEP
+    } else {
+        layout.shiftCornerHintMode ?: state.settings.layoutBehavior.shiftHints
+    }
+    val cased = state.shiftCasesText()
+    val source = state.hintSourceOf(layout)
+    val shifted = state.shiftState != ShiftState.OFF
+    return { key -> key.underShift(shifted).hintFlickText(mode, cased, source) }
+}
+
+/** Where the corner hints of [layout] come from: its own answer, else the setting (#1854). */
+private fun KeyboardUiState.hintSourceOf(layout: KeyboardLayout): CornerHintSource =
+    layout.cornerHintSource ?: settings.layoutBehavior.cornerHintSource
 
 /**
  * The key a hint flick beginning at [point] would type from, with its cell, or
  * null when nothing there takes one. Root space, like [KeyRects.keyAt].
  */
-internal fun KeyRects.hintFlickTarget(point: Offset): Pair<Key, Rect>? {
-    val key = keyAt(point)?.takeIf { it.takesHintFlick() } ?: return null
+internal fun KeyRects.hintFlickTarget(point: Offset, source: CornerHintSource): Pair<Key, Rect>? {
+    val key = keyAt(point)?.takeIf { it.takesHintFlick(source) } ?: return null
     val cell = cellAt(point) ?: return null
     return key to cell
 }
@@ -18596,7 +21752,7 @@ internal fun Key.capitalFlickText(): String? {
     if (action != KeyAction.Text || flick.isNotEmpty() || ownsDrag()) return null
     val base = output ?: label
     if (base.isEmpty()) return null
-    shiftLabel?.takeIf { it.isNotEmpty() && it != base }?.let { return it }
+    shiftTyped?.takeIf { it.isNotEmpty() && it != base }?.let { return it }
     return keyUppercase(base).takeIf { it != base }
 }
 
@@ -18613,8 +21769,8 @@ internal fun KeyRects.capitalFlickTarget(point: Offset): Pair<String, Rect>? {
 
 /**
  * The least a hint flick may travel, as a multiple of the system touch slop:
- * the floor under [HINT_FLICK_MIN_TRAVEL_HEIGHTS] on a key too short for half
- * its height to mean anything.
+ * the floor under [flickMinTravelPx] on a key too short for half its height to
+ * mean anything, and under a Flick distance set very short (#1664).
  */
 private const val HINT_FLICK_SLOP_FLOOR = 1.5f
 
@@ -19131,6 +22287,17 @@ internal class ShiftHold {
     }
 
     /**
+     * Whether a backspace going down now is pressed under the held shift, which
+     * deletes forward where the setting says so (#1804). It spends the shift's
+     * own press like anything typed under it, so the lift neither arms shift
+     * nor locks the capitals.
+     */
+    fun takesDelete(): Boolean {
+        if (held) typed = true
+        return held
+    }
+
+    /**
      * What a key tapped now commits: [key] itself while no shift is held, its
      * capital while one is, and null — nothing yet — for the held shift's own
      * long press, which the lift fires later if nothing was typed under it.
@@ -19256,15 +22423,15 @@ internal fun LayerPeekPopup(
     // the popup's key and the commit paths as they are now. Read at the lift,
     // so the peek must commit before it clears the key.
     peek.hold.onCommit = { index ->
-        when (val entry = peek.popupKey?.alternateEntries()?.getOrNull(index)) {
+        when (val entry = peek.popupKey?.underShift(shifted)?.alternateEntries()?.getOrNull(index)) {
             is AlternateEntry.Character -> onText(entry.text)
             is AlternateEntry.Action -> onKey(
-                Key(label = entry.alternate.label, action = entry.alternate.action),
+                entry.alternate.pressedKey(),
             )
             null -> Unit
         }
     }
-    val key = peek.popupKey ?: return
+    val key = peek.popupKey?.underShift(shifted) ?: return
     val density = LocalDensity.current
     val cell = peek.popupRect
     Box(
@@ -19280,7 +22447,7 @@ internal fun LayerPeekPopup(
     ) {
         AlternatesPopup(
             key = key,
-            popupPosition = rememberAboveAnchorPopup(),
+            popupPosition = rememberAboveAnchorPopup(gap = popup.alternatesGapDp.dp),
             popup = popup,
             hold = peek.hold,
             shifted = shifted,
@@ -19321,7 +22488,7 @@ internal fun RingAlternatesPopup(
     origin: () -> Offset,
 ) {
     val open = focus.alternates.value ?: return
-    val key = open.key
+    val key = open.key.underShift(shifted)
     // Assigned each composition, the way a key and the layer peek both assign
     // their own: it closes over the commit paths as they are now, and the
     // centre button reads it through `hold.commit()`.
@@ -19329,7 +22496,7 @@ internal fun RingAlternatesPopup(
         when (val entry = key.alternateEntries().getOrNull(index)) {
             is AlternateEntry.Character -> onText(entry.text)
             is AlternateEntry.Action -> onKey(
-                Key(label = entry.alternate.label, action = entry.alternate.action),
+                entry.alternate.pressedKey(),
             )
             null -> Unit
         }
@@ -19346,7 +22513,7 @@ internal fun RingAlternatesPopup(
     ) {
         AlternatesPopup(
             key = key,
-            popupPosition = rememberAboveAnchorPopup(),
+            popupPosition = rememberAboveAnchorPopup(gap = popup.alternatesGapDp.dp),
             popup = popup,
             hold = focus.hold,
             shifted = shifted,
@@ -19368,25 +22535,33 @@ internal fun RingAlternatesPopup(
 /**
  * A trail drawn as one even line rather than a comet: a chord (issue #67) or a
  * layer peek (issue #108) runs from the key it started on to the fingertip, and
- * a flick (discussion #102) runs straight up from where the finger landed.
+ * a flick (discussion #102) runs straight up from where the finger landed. In
+ * [color], or through [colors] from the start to the fingertip when there are any.
  */
 internal fun DrawScope.drawTrailBand(
     trail: GlideTrail,
     color: Color,
+    colors: List<Color>,
     opacity: Float,
     widthPx: Float,
     keepMs: Long,
 ) {
     val life = trail.lineLife(trail.revision, keepMs)
     if (life <= 0f) return
+    val start = Offset(trail.startX, trail.startY)
+    val end = if (trail.straight) {
+        Offset(trail.headX, trail.headY)
+    } else {
+        Offset(trail.startX, trail.headY)
+    }
+    if (colors.size > 1) {
+        drawColorBand(colors, start, end, opacity * life, widthPx)
+        return
+    }
     drawLine(
         color = color.copy(alpha = opacity * life),
-        start = Offset(trail.startX, trail.startY),
-        end = if (trail.straight) {
-            Offset(trail.headX, trail.headY)
-        } else {
-            Offset(trail.startX, trail.headY)
-        },
+        start = start,
+        end = end,
         strokeWidth = widthPx,
         cap = StrokeCap.Round,
     )
@@ -19417,6 +22592,10 @@ internal data class KeyPalette(
     val enterKeyText: Color,
     val pressedKey: Color,
     val accent: Color,
+    /** Label colours while held, per class; null keeps the label's own. */
+    val pressedKeyText: Color? = null,
+    val pressedModifierKeyText: Color? = null,
+    val pressedEnterKeyText: Color? = null,
     /** The theme's own corner-hint colour; null fades the label colour. */
     val hintText: Color? = null,
     /**
@@ -19434,6 +22613,14 @@ internal data class KeyPalette(
      */
     val modifierRadiusDp: Int? = null,
     val actionRadiusDp: Int? = null,
+    /** Every layout drawn as a honeycomb by the theme; see [KbTheme.honeycomb]. */
+    val honeycomb: Boolean = false,
+    /** The theme's honeycomb leaves the bottom row plain; see [KbTheme.honeycombPlainBottomRow]. */
+    val honeycombPlainBottomRow: Boolean = false,
+    /** How round a honeycomb's corners are, in dp (#1392); 0 keeps them pointed. */
+    val hexCornerRadiusDp: Float = 0f,
+    /** The keys the theme keeps off the picture on its keys, and their fills (#1675); see [KbFrost.uncut]. */
+    val uncut: KbUncut? = null,
 )
 
 internal fun KbTheme.keyPalette(): KeyPalette = KeyPalette(
@@ -19445,11 +22632,18 @@ internal fun KbTheme.keyPalette(): KeyPalette = KeyPalette(
     enterKeyText = enterKeyText,
     pressedKey = pressedKey,
     accent = accent,
+    pressedKeyText = pressedKeyText,
+    pressedModifierKeyText = pressedModifierKeyText,
+    pressedEnterKeyText = pressedEnterKeyText,
     hintText = hintText,
     overrides = keyOverrides,
     keysHaveFaces = keysHaveFaces,
     modifierRadiusDp = modifierKeyRadiusDp,
     actionRadiusDp = actionKeyRadiusDp,
+    honeycomb = honeycomb,
+    honeycombPlainBottomRow = honeycombPlainBottomRow,
+    hexCornerRadiusDp = hexCornerRadiusDp(),
+    uncut = frost?.uncut,
 )
 
 /**
@@ -19487,7 +22681,7 @@ internal data class KeyVisual(
      * own slot where they are drawn, since it cannot change.
      */
     val iconSlot: String?,
-    /** Shift is on or locked, so its icon draws in the accent colour, or on it once locked. */
+    /** Shift is on or locked, so its icon draws in the accent colour. */
     val iconActive: Boolean,
     /** Enter with an app-supplied actionLabel draws that wording, not an icon. */
     val enterLabel: String?,
@@ -19525,6 +22719,16 @@ internal data class KeyVisual(
     val labelScale: Float? = null,
     /** Whether the theme made this one key's label bold; null follows the board. */
     val bold: Boolean? = null,
+    /** A single-key style's own font axes ([KeyOverride.fontAxes]); null draws the board's. */
+    val fontAxes: Map<String, Float>? = null,
+    /** This key's own say on being glass (single-key styles); null follows its class. */
+    val glass: Boolean? = null,
+    /**
+     * The theme keeps this key off the picture on its keys (#1675): it draws
+     * no piece of it, and wears the fill, the sheen and the glass the theme
+     * had before the picture went on. See [KeyPalette.uncut].
+     */
+    val offPicture: Boolean = false,
     /**
      * A letter on a strip board (`LayoutSpec.strip`): drawn bare, at the one
      * size every letter of the strip shares, free to reach past its narrow key.
@@ -19547,6 +22751,12 @@ internal data class KeyVisual(
     /** A halo behind this key, and how far it reaches in dp; null draws none. */
     val glow: Color? = null,
     val glowDp: Float = DEFAULT_KEY_GLOW_DP,
+    /** How much of that glow washes over the neighbouring keys, 0..1 (#1473); 0 keeps it in the gaps. */
+    val glowSpill: Float = 0f,
+    /** The halo's colour while held; null keeps [glow]. */
+    val pressedGlow: Color? = null,
+    /** How bright the halo is while held, against its brightness at rest. */
+    val pressedGlowStrength: Float = 1f,
     /**
      * The roman this key feeds a transliterating layout's buffer, shift
      * included ([transliterationRoman]), for the corner to ask the composer
@@ -19557,12 +22767,26 @@ internal data class KeyVisual(
      */
     val transliterationRoman: String? = null,
     /**
+     * The key as its popup is now, on a key that has another popup for Shift
+     * ([Key.shiftLongPress]) and is showing it; null for [key] itself. Apart
+     * from [key], which the touch handler is keyed on: a Shift that lets go
+     * while a finger is down on the next letter must not restart that finger's
+     * press.
+     */
+    val shiftHold: Key? = null,
+    /**
      * Shift is capitalising what this key's alternates type ([shiftCasesText]),
      * so its popup and corner hint draw the capitals (issue #211). False on a
-     * key with no alternates whatever shift is doing, so a shift press leaves
-     * those keys' parameters alone.
+     * key with no alternates and no corner text whatever shift is doing, so a
+     * shift press leaves those keys' parameters alone.
      */
     val alternatesShifted: Boolean = false,
+    /**
+     * Shift is on, for the corner of a key that has one: what it shows then
+     * depends on what Shift put on the key ([cornerText]). False on a bare
+     * key, for the reason [alternatesShifted] is.
+     */
+    val cornerShifted: Boolean = false,
     /**
      * Shift is on and this key has flick arms, so its cross popup draws what
      * each arm types under Shift (issue #550): an arm's own [Key.flickShift]
@@ -19609,7 +22833,22 @@ private data class KeyRowVisual(
      */
     val splitGapWeight: Float,
     val heightDp: Int,
-)
+    /** What each half's keys and side pad are drawn at, as a share of their widths (#1607). */
+    val leftScale: Float = 1f,
+    val rightScale: Float = 1f,
+    /**
+     * Where in [left] the spacebar that bridges the gap sits (#399), the keys
+     * after it being the right half's; -1 for a row cut into [left] and [right].
+     */
+    val bridge: Int = -1,
+) {
+    /** The scale [left]'s key at [index] is drawn at. The bridging spacebar's width is already final. */
+    fun leftScaleAt(index: Int): Float = when {
+        bridge < 0 || index < bridge -> leftScale
+        index == bridge -> 1f
+        else -> rightScale
+    }
+}
 
 /**
  * A run of rows that has to be drawn as one block because a key spans across
@@ -19680,6 +22919,8 @@ internal fun keyVisual(
     palette: KeyPalette,
     /** The grid's label-size multiplier; see [KeyVisual.fontScale]. */
     fontScale: Float = 1f,
+    /** Where the key is drawn, for the styles that are for that place alone. */
+    page: KeyPage = keyPageOf(state.layoutMode),
 ): KeyVisual {
     val action = key.action
     // A latched modifier has to look held: it changes what the *next* key does,
@@ -19691,7 +22932,7 @@ internal fun keyVisual(
     val overrideId = if (palette.overrides.isEmpty()) {
         null
     } else {
-        keyOverrideIds(key).firstOrNull { it in palette.overrides }
+        keyOverrideIds(key, page).firstOrNull { it in palette.overrides }
     }
     val override = overrideId?.let { palette.overrides[it] }
     val overrideBackground = override?.background
@@ -19717,14 +22958,18 @@ internal fun keyVisual(
     val stripLetter = state.layouts.strip && action == KeyAction.Text && key.letters != null
     val faceless = stripLetter ||
         !palette.keysHaveFaces && overrideBackground == null && overrideShape == null
+    // A key the theme keeps off the picture on its keys (#1675) wears the fill
+    // it had before the picture went on them; the keys showing the picture
+    // are see-through.
+    val uncut = palette.uncut?.takeUnless { it.showsPicture(keyOverrideIds(key, page), frostSurfaceFor(action)) }
     val background = overrideBackground ?: when {
         latch == ModifierState.LOCKED -> palette.accent
         latch == ModifierState.ARMED -> palette.pressedKey
         selectLit || noSpaceLit -> palette.accent
         faceless -> Color.Transparent
         action == KeyAction.Enter -> palette.enterKey
-        action != KeyAction.Text -> palette.modifierKey
-        else -> palette.key
+        action != KeyAction.Text -> uncut?.let { it.modifierKey ?: palette.modifierKey.copy(alpha = 1f) } ?: palette.modifierKey
+        else -> uncut?.let { it.key ?: palette.key.copy(alpha = 1f) } ?: palette.key
     }
     val contentColor = override?.text?.let { Color(it.toInt()) } ?: when {
         selectLit || noSpaceLit -> palette.enterKeyText
@@ -19736,13 +22981,10 @@ internal fun keyVisual(
     }
     return KeyVisual(
         key = key.withEnterHoldFor(state),
-        // Issue #689: on a right-to-left board a bracket key draws the glyph
-        // the text will show, the way its hint already does (#645). What it
-        // commits is unchanged, so `(` still opens and `)` still closes.
-        label = rtlMirrored(
-            displayLabel(key, state),
-            action == KeyAction.Text && state.script.direction == TextDirection.RTL,
-        ),
+        // A bracket key draws its own glyph on a right-to-left board too, and
+        // types the character that shows as that glyph there (#689, #1683):
+        // see the service's keyOutput.
+        label = displayLabel(key, state),
         spoken = spokenLabel(key, state),
         latch = latch,
         background = background,
@@ -19757,8 +22999,13 @@ internal fun keyVisual(
         contentColor = contentColor,
         // Enter is the one key that recolours under the finger: its text colour
         // is picked for its own accented face, which the press paints over.
-        pressedContentColor =
-            if (action == KeyAction.Enter) palette.modifierKeyText else contentColor,
+        // A theme or a single-key style may give the held label its own
+        // colour (Telegram 7588), for a pressed face far from the key's.
+        pressedContentColor = override?.pressedText?.let { Color(it.toInt()) } ?: when (action) {
+            KeyAction.Enter -> palette.pressedEnterKeyText ?: palette.modifierKeyText
+            KeyAction.Text -> palette.pressedKeyText ?: contentColor
+            else -> palette.pressedModifierKeyText ?: contentColor
+        },
         hintColor = override?.hint?.let { Color(it.toInt()) } ?: palette.hintText,
         overrideId = overrideId,
         // Clamped here rather than at the draw, the way every other value out
@@ -19768,6 +23015,9 @@ internal fun keyVisual(
             ?.takeIf { it.isFinite() }
             ?.coerceIn(KEY_OVERRIDE_LABEL_SCALE_RANGE),
         bold = override?.bold,
+        fontAxes = override?.fontAxes?.takeIf { it.isNotEmpty() },
+        glass = override?.glass,
+        offPicture = uncut != null,
         stripLetter = stripLetter,
         shapeKind = overrideShape,
         // A single-key style's radius first, then its class's (gap list item
@@ -19779,8 +23029,17 @@ internal fun keyVisual(
             ?.takeIf { it.colors.isNotEmpty() && (latch == null || latch == ModifierState.OFF) },
         glow = override?.glow?.let { Color(it.toInt()) }?.takeIf { it.alpha > 0f },
         glowDp = override?.glowDp?.takeIf { it.isFinite() }?.coerceIn(KEY_GLOW_RANGE) ?: DEFAULT_KEY_GLOW_DP,
+        glowSpill = override?.glowSpill?.takeIf { it.isFinite() }?.coerceIn(KEY_GLOW_SPILL_RANGE) ?: 0f,
+        pressedGlow = override?.pressedGlow?.let { Color(it.toInt()) }?.takeIf { it.alpha > 0f },
+        pressedGlowStrength = override?.pressedGlowStrength
+            ?.takeIf { it.isFinite() }
+            ?.coerceIn(KEY_PRESSED_GLOW_STRENGTH_RANGE) ?: 1f,
         transliterationRoman = transliterationRoman(key, state),
-        alternatesShifted = key.longPress.isNotEmpty() && state.shiftCasesText(),
+        shiftHold = key.underShift(state.shiftState != ShiftState.OFF).takeIf { it !== key },
+        alternatesShifted = (key.holdTexts().isNotEmpty() || key.hint != null) && state.shiftCasesText(),
+        // A key with a Shift label of its own redraws under Shift anyway.
+        cornerShifted = (key.holdTexts().isNotEmpty() || key.hint != null || key.shiftDrawn != null) &&
+            state.shiftState != ShiftState.OFF,
         flickShiftOn = key.hasFlicks() && state.shiftState != ShiftState.OFF,
         flickShiftCases = key.hasFlicks() && state.shiftCasesText(),
         iconSlot = when {
@@ -19859,7 +23118,29 @@ internal fun KeyVisual.drawnLabelScale(): Float? = key.drawnLabelScale() ?: labe
  * apart from its Home and End (issue #265). This is the id the theme editor's
  * key picker writes; [keyOverrideIds] is what the keyboard looks up.
  */
-internal fun keyOverrideId(key: Key): String? = keyOverrideIds(key).firstOrNull()
+internal fun keyOverrideId(key: Key, page: KeyPage = KeyPage.OTHER): String? =
+    keyOverrideIds(key, page).firstOrNull()
+
+/**
+ * The places where a key means something else than the same key does
+ * elsewhere, so a style picked there is for that place alone.
+ */
+internal enum class KeyPage {
+    OTHER,
+
+    /** The first symbols page, whose `=\<` is the same action as `?123`. */
+    SYMBOLS,
+
+    /** The Numpad, whose digits and signs are not the number row's. */
+    NUMPAD,
+}
+
+/** How many rings a single key's glow is drawn as, outermost faintest. */
+private const val GLOW_RINGS = 4
+
+/** The [KeyPage] of a typing grid in [mode]; a panel names its own. */
+internal fun keyPageOf(mode: LayoutMode): KeyPage =
+    if (mode == LayoutMode.SYMBOLS) KeyPage.SYMBOLS else KeyPage.OTHER
 
 /**
  * Every entry name that can style [key], most specific first. A parameterised
@@ -19867,9 +23148,16 @@ internal fun keyOverrideId(key: Key): String? = keyOverrideIds(key).firstOrNull(
  * before ids carried the parameter — or by an importer that only knows the
  * class — still styles every key of that class, and a key given a style of its
  * own wins over it whole.
+ *
+ * [page] does the same for a place: the `5` of the Numpad is `NUMPAD_5` and
+ * then `5`, and the key to the second symbols page is `SYMBOLS_MORE` and then
+ * `SYMBOLS` (Telegram 14762).
  */
-internal fun keyOverrideIds(key: Key): List<String> = when (val action = key.action) {
-    KeyAction.Text -> listOfNotNull(key.label.takeIf { it.isNotBlank() }?.lowercase())
+internal fun keyOverrideIds(key: Key, page: KeyPage = KeyPage.OTHER): List<String> = when (val action = key.action) {
+    KeyAction.Text -> key.label.takeIf { it.isNotBlank() }?.lowercase()?.let { label ->
+        if (page == KeyPage.NUMPAD) listOf("NUMPAD_$label", label) else listOf(label)
+    }.orEmpty()
+    KeyAction.Symbols -> if (page == KeyPage.SYMBOLS) listOf("SYMBOLS_MORE", "SYMBOLS") else listOf("SYMBOLS")
     is KeyAction.Mod -> listOf("MOD_${action.key.name}")
     is KeyAction.Edit -> listOf("EDIT_${action.op.name}", "EDIT")
     is KeyAction.Tool -> listOf("TOOL_${action.tool.name}", "TOOL")
@@ -19897,7 +23185,7 @@ private fun spacebarArrowsShown(state: KeyboardUiState): Boolean {
     return state.settings.spacebarLanguageArrows &&
         state.settings.layoutBehavior.spacebarDisplay != SpacebarDisplay.NONE &&
         swipeSwitchesLanguage &&
-        state.settings.switchLayoutIds().size > 1
+        state.settings.languageStopIds(state.layoutId).size > 1
 }
 
 /**
@@ -19982,6 +23270,7 @@ private fun rememberKeyGrid(
     val split = settings.splitKeyboard
     val splitGapPercent = settings.splitGapPercent
     val splitSpacebar = settings.layoutBehavior.splitSpacebar
+    val splitHalves = settings.layoutBehavior.splitHalves
     // Optional taller (or shorter) bottom row — space / enter — set independently
     // of the other keys. Ignored when the layout carries its own per-row heights,
     // so a custom layout's bottom row wins and the height is never applied twice.
@@ -20020,7 +23309,7 @@ private fun rememberKeyGrid(
         val fontScale = layout.appearance.drawnFontScale()
         val digits = extraRow?.let { row ->
             keyRowVisual(
-                row, split, splitGapPercent, splitSpacebar, row.size.toFloat(),
+                row, split, splitGapPercent, splitSpacebar, splitHalves, row.size.toFloat(),
                 settings.numberRowHeightDp, state, palette, fontScale,
             )
         }
@@ -20041,10 +23330,28 @@ private fun rememberKeyGrid(
             }
         }
         // A honeycomb is one band whatever its keys say: its rows interlock, so
-        // no row of it can be drawn on its own (see [hexBandVisual]).
-        if (layout.hex && bodyRows.isNotEmpty()) {
+        // no row of it can be drawn on its own (see [hexBandVisual]). A theme's
+        // honeycomb may stop above the bottom row, which then sits under it as
+        // a plain row of the theme's key shape.
+        if ((layout.hex || palette.honeycomb) && bodyRows.isNotEmpty()) {
+            val plainBottom = !layout.hex && palette.honeycombPlainBottomRow && bodyRows.size > 1
+            if (!plainBottom) {
+                return@remember digits to listOf(
+                    KeyGridBlock.Band(hexBandVisual(bodyRows, gridWeight, heights, settings, state, palette, fontScale)),
+                )
+            }
+            val last = bodyRows.lastIndex
             return@remember digits to listOf(
-                KeyGridBlock.Band(hexBandVisual(bodyRows, gridWeight, heights, settings, state, palette, fontScale)),
+                KeyGridBlock.Band(
+                    hexBandVisual(bodyRows.dropLast(1), gridWeight, heights.dropLast(1), settings, state, palette, fontScale),
+                ),
+                KeyGridBlock.Row(
+                    keyRowVisual(
+                        bodyRows[last], split, splitGapPercent, splitSpacebar, splitHalves,
+                        rowWeightFor(bodyRows[last], gridWeight, settings.layoutBehavior.fillRows),
+                        heights[last], state, palette, fontScale,
+                    ),
+                ),
             )
         }
         // Split mode cuts every row at its own midpoint, which a key belonging to
@@ -20053,12 +23360,21 @@ private fun rememberKeyGrid(
         // layout had before spans existed — rather than drawing them wrong.
         val banded = !split && hasRowSpans(bodyRows)
         val bands = if (banded) spanBands(bodyRows) else bodyRows.indices.map { it..it }
-        val slots = if (banded) spanSlots(bodyRows, gridWeight) else emptyList()
+        // Fill the width on every row (#1839): a short row's keys widen over its
+        // side gaps. The cells report where they landed, so touches, glide and
+        // the popups follow the wider keys with nothing more to do.
+        val fill = settings.layoutBehavior.fillRows
+        val slots = when {
+            !banded -> emptyList()
+            fill -> spanSlots(stretchSpanRows(bodyRows, gridWeight), gridWeight)
+            else -> spanSlots(bodyRows, gridWeight)
+        }
         digits to bands.map { band ->
             if (band.first == band.last) {
                 KeyGridBlock.Row(
                     keyRowVisual(
-                        bodyRows[band.first], split, splitGapPercent, splitSpacebar, gridWeight,
+                        bodyRows[band.first], split, splitGapPercent, splitSpacebar, splitHalves,
+                        rowWeightFor(bodyRows[band.first], gridWeight, fill),
                         heights[band.first], state, palette, fontScale,
                     ),
                 )
@@ -20147,10 +23463,15 @@ private fun hexBandVisual(
                 zigBottom = board.joinedBelow(slot.row),
                 gapDp = gapH,
                 maxAmplitudeDp = maxAmplitude,
+                cornerRadiusDp = palette.hexCornerRadiusDp,
             )
             val cell = slot.touchWidth.takeIf { it > 0f } ?: 1f
+            val visual = keyVisual(slot.key, state, palette, fontScale)
             KeyBandSlot(
-                visual = keyVisual(slot.key, state, palette, fontScale).copy(faceShape = shape),
+                // A shape the theme gave this one key is drawn over the
+                // honeycomb's (#1826); the key keeps its cell, and its touches
+                // are the honeycomb's like any other's.
+                visual = if (visual.shapeKind == null) visual.copy(faceShape = shape) else visual,
                 x = slot.touchX,
                 width = slot.touchWidth,
                 row = slot.row,
@@ -20168,7 +23489,9 @@ private fun hexBandVisual(
 
 /** Each key of a honeycomb band and the outline it is drawn in; empty for any other grid. */
 private fun hexFaceShapes(blocks: List<KeyGridBlock>): Map<Key, Shape> {
-    val band = (blocks.singleOrNull() as? KeyGridBlock.Band)?.band?.takeIf { it.hex != null } ?: return emptyMap()
+    // The honeycomb is the whole grid, or the grid but its plain bottom row.
+    val band = blocks.firstNotNullOfOrNull { block -> (block as? KeyGridBlock.Band)?.band?.takeIf { it.hex != null } }
+        ?: return emptyMap()
     val out = HashMap<Key, Shape>(band.slots.size)
     for (slot in band.slots) slot.visual.faceShape?.let { out[slot.visual.key] = it }
     return out
@@ -20190,7 +23513,19 @@ internal data class KeyPreview(
     /** A per-key style's own bubble colours; null follows the theme. */
     val popupBackground: Color? = null,
     val popupText: Color? = null,
-)
+    /** [KeyPreviewState.carrier] when the key was pressed. */
+    val carriedFrom: Offset? = null,
+    /** Which press this is, counted by [KeyPreviewState], so the bubble opens anew for each. */
+    val press: Int = 0,
+    /**
+     * An icon drawn after [label], for a tool's hold hint with Icons in hold
+     * bubbles on (#1525); the label is then only a swipe's arrow, or empty.
+     */
+    val iconSlot: String? = null,
+) {
+    /** The key's centre in the compose root, as laid out. */
+    val center: Offset get() = position + Offset(size.width / 2f, size.height / 2f)
+}
 
 /**
  * The preview bubbles the whole board shares.
@@ -20212,16 +23547,25 @@ internal class KeyPreviewState(
     /** Bubbles on screen, in the order their keys were pressed. */
     val shown = mutableStateListOf<KeyPreview>()
 
+    /**
+     * Where the floating panel last reported itself in the compose root, from
+     * the same layout the keys report theirs from. Noted on every press, so a
+     * bubble can follow the panel when it moves under it. Null under a frame
+     * that stays put.
+     */
+    var carrier: Offset? = null
+
     /** Bumped by every press and release, to wake the overlay's timer. */
     var revision by mutableIntStateOf(0)
         private set
 
     private val shownAt = HashMap<Any, Long>()
     private val releasedAt = HashMap<Any, Long>()
+    private var presses = 0
 
     fun press(preview: KeyPreview) {
         drop(preview.token)
-        shown.add(preview)
+        shown.add(preview.copy(carriedFrom = carrier ?: preview.carriedFrom, press = ++presses))
         shownAt[preview.token] = now()
         revision++
     }
@@ -20290,7 +23634,7 @@ internal val LocalKeyPreviewState = staticCompositionLocalOf<KeyPreviewState?> {
  * last key to the next one, and starts wherever it was parked — which is the bug
  * this replaced. The bubbles move inside it instead, which is ordinary layout.
  */
-private class GridOverlayPositionProvider(private val headroomPx: Int) : PopupPositionProvider {
+internal class GridOverlayPositionProvider(private val headroomPx: Int) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
@@ -20352,6 +23696,11 @@ private fun Density.onKeyLabelLanePx(popup: KeyPopupSettings): Int =
  * composed on its own, as a test does) sets [virtualHeadroom]: the anchors
  * are lifted by the headroom and the bubbles dropped back, so the top row's
  * bubble lands above the grid rather than being pushed down into it.
+ *
+ * [carry] is how far a bubble's key is drawn from where the press read it (see
+ * [previewCarry]). It is read in placement, so a bubble follows a panel being
+ * dragged without a recomposition, and before the bubble is kept inside the
+ * overlay, so it never follows it off the screen.
  */
 @Composable
 internal fun KeyPreviewOverlay(
@@ -20361,6 +23710,7 @@ internal fun KeyPreviewOverlay(
     size: IntSize,
     modifier: Modifier = Modifier,
     virtualHeadroom: Boolean = false,
+    carry: (KeyPreview) -> Offset = { Offset.Zero },
 ) {
     val popup = settings.popup
     // The height and the placement come off the theme rather than the
@@ -20438,7 +23788,7 @@ internal fun KeyPreviewOverlay(
     // empty Layout costs a node and nothing else.
     //
     // And inside a box of its own, which [modifier] (`matchParentSize`, at
-    // both call sites) measures at one fixed size. Every press and release
+    // every call site) measures at one fixed size. Every press and release
     // still changes this Layout — its children, and its measure block, which
     // closes over the bubbles — and Compose walks such a change up to the
     // first parent whose size cannot depend on it. Straight under the frame
@@ -20498,10 +23848,11 @@ internal fun KeyPreviewOverlay(
             layout(laidOut.width, laidOut.height) {
                 placeables.forEach { (preview, placeable) ->
                     // The key in the overlay's space, pushed down by the band.
+                    val carried = carry(preview)
                     val keyBounds = IntRect(
                         IntOffset(
-                            (preview.position.x - origin.x).roundToInt(),
-                            (preview.position.y - origin.y).roundToInt() + headroomPx,
+                            (preview.position.x + carried.x - origin.x).roundToInt(),
+                            (preview.position.y + carried.y - origin.y).roundToInt() + headroomPx,
                         ),
                         preview.size,
                     )
@@ -20556,7 +23907,7 @@ private fun KeyPreviewBubble(
     val border = kb.popupSurfaceBorder()
     val widthScale = popup.previewWidthScale.takeIf { it.isFinite() }?.coerceIn(KeyPreviewWidthScaleRange) ?: 1f
     val keyWidth = with(density) { preview.size.width.toDp() }
-    val labelStyle = LocalTextStyle.current.merge(
+    val labelStyle = LocalTextStyle.current.inRoleFont(LocalBoardFonts.current.popup).merge(
         TextStyle(fontSize = ((if (onKeyStyle) OnKeyLabelSp else FloatingLabelSp) * popup.fontScale).sp),
     )
     // One letter's bubble is as wide as a mid-width letter in its case, so
@@ -20583,7 +23934,7 @@ private fun KeyPreviewBubble(
     // drawn in the keyboard's own window now, over the row above its key.
     // The next tap has to reach that row through it.
     Box(
-        modifier = Modifier
+        modifier = keyPopupMotion(preview.press)
             .shadow(elevationFor(kb.popupShapeKind, kb.popupElevation), shape, clip = false)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
             // Glass like the keys under it, for a glass theme.
@@ -20612,16 +23963,55 @@ private fun KeyPreviewBubble(
         // Through the overlay's cache: a bubble is composed for every press
         // and gone a moment later, and its label is nearly always one the
         // keyboard has shown before. See [CachedTextLine].
-        CachedTextLine(
-            text = AnnotatedString(preview.label),
-            modifier = if (onKeyStyle) Modifier.padding(top = OnKeyLabelTopPadding) else Modifier,
-            style = labelStyle,
-            color = labelColor,
-            overflow = TextOverflow.Clip,
-            cache = labelCache,
-        )
+        val iconSlot = preview.iconSlot
+        if (iconSlot == null) {
+            CachedTextLine(
+                text = AnnotatedString(preview.label),
+                modifier = if (onKeyStyle) Modifier.padding(top = OnKeyLabelTopPadding) else Modifier,
+                style = labelStyle,
+                color = labelColor,
+                overflow = TextOverflow.Clip,
+                cache = labelCache,
+            )
+        } else {
+            // A tool's hold hint as its icon (#1525), the height of a letter
+            // in the bubble, after a swipe's arrow.
+            KeyPreviewIcon(preview.label, iconSlot, onKeyStyle, labelStyle, labelColor, labelCache)
+        }
     }
 }
+
+/** [KeyPreviewBubble]'s icon, apart so the bubble's own body stays the size it was. */
+@Composable
+private fun KeyPreviewIcon(
+    arrow: String,
+    slot: String,
+    onKeyStyle: Boolean,
+    labelStyle: TextStyle,
+    color: Color,
+    labelCache: TextMeasurer,
+) {
+    val iconSize = with(LocalDensity.current) { labelStyle.fontSize.toDp() } * PreviewIconScale
+    Row(
+        modifier = if (onKeyStyle) Modifier.padding(top = OnKeyLabelTopPadding) else Modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (arrow.isNotEmpty()) {
+            CachedTextLine(
+                text = AnnotatedString(arrow),
+                style = labelStyle,
+                color = color,
+                overflow = TextOverflow.Clip,
+                cache = labelCache,
+            )
+        }
+        ToolGlyph(slot, null, Modifier.size(iconSize), color, null)
+    }
+}
+
+/** A hint icon's size against the bubble's letters (#1525): a little under the font size. */
+private const val PreviewIconScale = 0.9f
 
 /**
  * The preview bubble's outline: the popups' own shape, at [radiusDp] when the
@@ -20667,6 +24057,7 @@ private fun keyRowVisual(
     split: Boolean,
     splitGapPercent: Int,
     splitSpacebar: Boolean,
+    splitHalves: SplitHalvesSettings,
     gridWeight: Float,
     heightDp: Int,
     state: KeyboardUiState,
@@ -20685,12 +24076,30 @@ private fun keyRowVisual(
         split -> splitKeys(row)
         else -> row to emptyList()
     }
+    val sidePad = sidePadFor(row, gridWeight)
+    // Each half at its own width (#1607): what it gives up goes to the gap, or
+    // to the spacebar across it. A row of one key has no halves to size.
+    val bridge = if (bridged == null) -1 else bridged.indices.firstOrNull { bridged[it] !== row[it] } ?: -1
+    val sized = splitHalfScales(splitHalves).takeIf { bridge >= 0 || right.isNotEmpty() } ?: SplitHalfScales.Full
+    val freed = sized.freed(
+        left = if (bridge >= 0) row.subList(0, bridge) else left,
+        right = if (bridge >= 0) row.subList(bridge + 1, row.size) else right,
+        sidePad = sidePad.coerceAtLeast(0f),
+    )
+    val drawnLeft = if (bridge >= 0 && freed > 0f) {
+        left.mapIndexed { i, key -> if (i == bridge) key.copy(width = key.width + freed) else key }
+    } else {
+        left
+    }
     return KeyRowVisual(
-        left = left.map { keyVisual(it, state, palette, fontScale) },
+        left = drawnLeft.map { keyVisual(it, state, palette, fontScale) },
         right = right.map { keyVisual(it, state, palette, fontScale) },
-        sidePad = sidePadFor(row, gridWeight),
-        splitGapWeight = if (bridged != null) 0f else gapWeight,
+        sidePad = sidePad,
+        splitGapWeight = if (bridged != null) 0f else gapWeight + freed,
         heightDp = heightDp,
+        leftScale = sized.left,
+        rightScale = sized.right,
+        bridge = bridge,
     )
 }
 
@@ -20699,24 +24108,22 @@ private fun KeyRows(
     state: KeyboardUiState,
     onKey: (Key) -> Unit,
     onText: (String) -> Unit,
-    onGesture: (List<GesturePoint>, List<KeyCenter>, Float, GlideVerdict) -> Unit =
-        { _, _, _, _ -> },
-    onGesturePreview: (List<GesturePoint>, List<KeyCenter>, Float, GlideCase) -> Unit = { _, _, _, _ -> },
-    onCursorMove: (Int) -> Unit = {},
-    onLayoutSelect: (String) -> Unit = {},
-    onGestureWords: (List<List<GesturePoint>>, List<KeyCenter>, Float, GlideVerdict) -> Unit =
-        { _, _, _, _ -> },
-    onKeyboardHandwritingStroke: (HwStroke, IntSize) -> Unit = { _, _ -> },
+    onGesture: (List<GesturePoint>, List<KeyCenter>, Float, GlideVerdict) -> Unit,
+    onGesturePreview: (List<GesturePoint>, List<KeyCenter>, Float, GlideCase) -> Unit,
+    onCursorMove: (Int) -> Unit,
+    onLayoutSelect: (String) -> Unit,
+    onGestureWords: (List<List<GesturePoint>>, List<KeyCenter>, Float, GlideVerdict) -> Unit,
+    onKeyboardHandwritingStroke: (HwStroke, IntSize) -> Unit,
     /** A handwriting layout's canvas (#557): undo the last stroke. */
-    onHandwritingUndo: () -> Unit = {},
+    onHandwritingUndo: () -> Unit,
     /** A handwriting layout's canvas: fetch, or cancel fetching, the model. */
-    onHandwritingDownload: () -> Unit = {},
+    onHandwritingDownload: () -> Unit,
     /** Down position of the tap that committed a letter, in key-width units
      * (keyboard space). Fired just before the matching onKey. */
-    onKeyTouch: (Float, Float, Long) -> Unit = { _, _, _ -> },
+    onKeyTouch: (Float, Float, Long) -> Unit,
     /** Letter-key centres of the live layout in key-width units, for the
      * engine's touch-likelihood model. */
-    onTouchKeys: (List<KeyCenter>) -> Unit = {},
+    onTouchKeys: (List<KeyCenter>) -> Unit,
 ) {
     // Issue #108: a drag off `?123` or `ABC` looks through to that layer for as
     // long as the finger is down. The layer drawn is the only thing it changes —
@@ -20725,9 +24132,13 @@ private fun KeyRows(
     // as they were, and nothing under the finger moves except the key faces.
     val layerPeek = rememberLayerPeek()
     val peeked = layerPeek.mode
-    val layout = rememberCurrentLayout(
+    val baseLayout = rememberCurrentLayout(
         if (peeked == null) state else state.withLayoutMode(peeked),
     )
+    // Rows with more pages (#1526's follow-up): a swipe across one slides its
+    // next page in. Every layout without them draws [baseLayout] unchanged.
+    val rowPager = remember(state.layoutId) { RowPager() }
+    val layout = rememberPagedLayout(baseLayout, rowPager, state)
     // Issue #345: a drag off shift draws the letters as the capitals a lift
     // would type, and lights the key under the finger. Like the peek, this is
     // the drawn grid only — the board's shift latch never moves, and the layout
@@ -20735,7 +24146,7 @@ private fun KeyRows(
     val chordDrag = remember { ChordDrag() }
     // Issue #367: shift held down while other fingers type capitals. Read by
     // the chord loop through [liveShift], which it outlives a composition of.
-    val shiftHold = remember { ShiftHold() }
+    val shiftHold = LocalDeleteSwipe.current.heldShift
     val liveShift = rememberUpdatedState(state.shiftState)
     val gridState = if (chordDrag.shifted && state.shiftState == ShiftState.OFF) {
         state.withShift(ShiftState.ON)
@@ -20772,6 +24183,10 @@ private fun KeyRows(
     // loop below still runs for Shift, whose hold types capitals under the
     // other fingers, but never starts a drag.
     val modifierDragLive = rememberUpdatedState(state.settings.layoutBehavior.modifierDrag)
+    // Whether a drag off ?123 or ABC peeks at the other layer (#108). Off, the
+    // peek names no layer, so the stroke is the key's own: a short drift is
+    // still its tap and a slide away cancels. Live, like the modifier switch.
+    val layerDragLive = rememberUpdatedState(state.settings.layoutBehavior.layerDrag)
     // Every other keyboard-owned field glides too (#161): the stroke spells a
     // word into that field's own buffer at its own caret, never into the app
     // behind the panel. `state.panel == PanelMode.NONE` used to be the whole
@@ -20797,7 +24212,7 @@ private fun KeyRows(
     // Read here so the gesture below can close over it: a popup with a finger in
     // it owns that finger, and this loop must not read the same travel as a word.
     val alternatesGate = LocalAlternatesGate.current
-    val restGate = LocalRestGate.current
+    val restGate = gridRestGate(state)
 
     // Letter-key centres and width, captured from layout in this Box's space.
     // Keyed on the layout: the map is written by onGloballyPositioned per key,
@@ -21045,12 +24460,17 @@ private fun KeyRows(
     val capitalFlickOn = state.settings.layoutBehavior.capitalFlick
     // How a stroke off a letter key with flick arms is shared with glide typing
     // (#720): the flick reach, whether a flick onto a letter glides, and the
-    // flick distance the key's own handler also reads. Live, because the glide
-    // loops build a judge per stroke and moving a slider should restart none.
+    // flick distance, which the key's own handler reads too and the hint and
+    // capital flicks scale their least travel by (#1664). Live, because the
+    // glide loops build a judge per stroke and moving a slider should restart
+    // none.
     val flickGlideLive = rememberUpdatedState(state.settings.layoutBehavior)
     // The same two, read live by the two-thumb loop (#746), which asks them at
     // each finger's down and does not restart when they change.
     val hintFlickLive = rememberUpdatedState(hintFlickOn)
+    // What it types: what the corner shows, which Shift can change (#1591).
+    val hintTextLive = rememberUpdatedState(hintFlickTextUnder(state, layout))
+    val hintSourceLive = rememberUpdatedState(state.hintSourceOf(layout))
     val capitalFlickLive = rememberUpdatedState(capitalFlickOn)
     // A drag off 🌐 onto one of the six shortcut letters runs its action. Read
     // live by the loops that must leave such a drag alone, so switching it
@@ -21093,6 +24513,7 @@ private fun KeyRows(
     val undoPinyinCaption = rememberUpdatedState("↶")
     val retryPinyinCaption = rememberUpdatedState("↺")
     val glideCloseCall = rememberUpdatedState(state.glideCloseCall)
+    val glideStroke = rememberUpdatedState(state.glideStroke)
     val glideSettings = rememberUpdatedState(state.settings.gesture)
     val hapticOn = rememberUpdatedState(state.settings.haptics.enabled)
     val kbTheme = LocalKbTheme.current
@@ -21103,69 +24524,17 @@ private fun KeyRows(
     val hoistedPreview = LocalKeyPreviewState.current
     val ownPreview = remember { KeyPreviewState() }
     val keyPreview = hoistedPreview ?: ownPreview
-    // The eight colours the keys themselves are painted with. Remembered so the
-    // resolved rows below compare it by identity rather than by value.
-    val palette = remember(kbTheme) { kbTheme.keyPalette() }
-    // The key-press particle burst. The field and its glyphs exist only while
-    // the theme carries an effect (reduce motion and power saving both zero
-    // the count); the spawn lambda is what the keys see, and it reads the box
-    // origin live so a burst lands under the finger wherever the grid sits.
-    val particleField = remember { ParticleField() }
-    val particleGlyphs = rememberEffectGlyphs(kbTheme)
-    val particleBurst = burstCount(kbTheme)
-    val particlePhysics = rememberEffectPhysics(kbTheme)
-    // Key lighting, and the board's answer to typing: both read the presses
-    // through [ThemePulse], so the press path feeds it only while the theme
-    // has something that listens. Reduce motion stills both, unless the theme's
-    // effects were let through it (#1129).
-    val themeEffects = kbTheme.motion.themeEffects
-    val keyLighting = kbTheme.keyLighting?.takeIf { themeEffects }
-    // The touch bloom: light from the finger and the keys near it dipping. Fed
-    // from the grid's own pointer pass below, so it follows a glide too; its
-    // clock sleeps whenever nothing is moving.
-    val touchBloom = kbTheme.liveTouchBloom
-    touchBloom?.let { TouchBloomClock(it) }
-    // The moving board's press kinds (paint, ink, light and the rest) splash
-    // over the keys rather than move behind them. They have no still picture,
-    // so reduce motion (unless the theme's effects were let through it) and
-    // power saving's moving-theme drop leave them out.
-    val pressEffect = kbTheme.boardEffect?.takeIf {
-        it.kind.onPress && themeEffects && !kbTheme.boardEffectStill
-    }
-    val pulseOn = themeEffects && (
-        keyLighting?.pattern?.reactive == true ||
-            pressEffect != null ||
-            kbTheme.boardEffect?.let { it.reactive > 0f || it.kind in PRESS_DRAWN_EFFECTS } == true
-        )
-    val particlesOn = particleBurst > 0 && !particleGlyphs.isEmpty
-    val onBurst: ((Rect, String?) -> Unit)? =
-        if (particlesOn || pulseOn) {
-            remember(particleField, particleBurst, particleGlyphs, particlePhysics, particlesOn, pulseOn) {
-                { bounds, overrideId ->
-                    if (pulseOn) ThemePulse.press(bounds.center)
-                    if (particlesOn) {
-                        // The key's own particles when the theme gave it some, and
-                        // the board's otherwise; an empty slice throws nothing.
-                        val slice = particleGlyphs.sliceFor(overrideId)
-                        particleField.spawn(
-                            bounds.center.x - boxOrigin.x,
-                            bounds.center.y - boxOrigin.y,
-                            particleBurst,
-                            slice.first,
-                            slice.count(),
-                            SystemClock.uptimeMillis(),
-                            particlePhysics,
-                        )
-                    }
-                }
-            }
-        } else {
-            null
-        }
+    // Where the grid sits, read live by what outlives a composition of it.
+    val gridOrigin = remember { { boxOrigin } }
+    val looks = rememberKeyGridLooks(kbTheme, layout, state.settings.gesture.trailOpacity > 0f, gridOrigin)
+    val palette = looks.palette
+    val touchBloom = looks.touchBloom
+    val fontMotion = looks.fontMotion
+    val trailLook = looks.trail
+    val ringMode = trailLook.ring
     // Customisable glide-trail + start-sensitivity knobs (Settings → Gestures).
     val gesture = state.settings.gesture
     val trailMs = gesture.trailDurationMs.toLong()
-    val trailOpacity = gesture.trailOpacity
     val trailHeadWidth = gesture.trailWidthDp
     val startSlop = gesture.startThresholdSlop
     val cooldownMs = gesture.postTypeCooldownMs
@@ -21194,6 +24563,9 @@ private fun KeyRows(
     val twoThumbTarget = state.captureTarget()
     val twoThumbOn = gesture.twoThumbGlide && !state.typingTestActive &&
         (state.panel == PanelMode.NONE || (twoThumbTarget != null && twoThumbTarget != CaptureTarget.WORD_SPELL))
+    // Under the lift word end a held key is how a letter overlaps the other
+    // thumb's swipe, so no hold there is a thumb resting (#737).
+    val thumbsRest = rememberUpdatedState(gesture.twoThumbWordEnd != TwoThumbWordEnd.LIFT)
     // Multi-finger swipes (#647): the letters, and since #712 the keys under a
     // tool whose own box has them (the translator, a search, a note), never a
     // typing test. The bindings are read live inside the loop, and so is the
@@ -21218,6 +24590,14 @@ private fun KeyRows(
         !state.typingTestActive && !state.layouts.handwriting && state.layoutMode == LayoutMode.LETTERS &&
         (state.panel == PanelMode.NONE || keysInBox || state.captureHandedToApp)
     val oneFingerMap = rememberUpdatedState(gesture.oneFingerBindings)
+    val letterDelete = rememberLetterDeleteSwipe(state.settings)
+    // Row pages: on whenever the grid has a row with more of them, outside a
+    // typing test, whose taps are the score. With glide in any form on, a row
+    // swipe has to be a fling no word looks like.
+    val rowPagesOn = baseLayout.rowPages.isNotEmpty() && !state.typingTestActive
+    val rowSwipeStrict = rememberUpdatedState(state.settings.gestureTyping || gestureEnabled)
+    val liveLayout = rememberUpdatedState(layout)
+    val liveRowsByKey = rememberUpdatedState(remember(layout) { rowsByKey(layout) })
     val splitNow = rememberUpdatedState(state.settings.splitKeyboard)
     val boxSelection = rememberUpdatedState(
         if (keysInBox) LocalCaptureCaret.current.onSelectionAction else null,
@@ -21226,6 +24606,9 @@ private fun KeyRows(
     // (#115). Read live for the same reason the apostrophe key is: the stroke's
     // loop outlives this composition.
     val capitalGlide = rememberUpdatedState(gesture.shiftGlideCapitals)
+    // The delete key and the strip as places a stroke can go (#1386).
+    val editTargets = rememberUpdatedState(gesture.glideEditTargets)
+    val stripTargets = LocalGlideStripTargets.current
     // Whether each crossing names one letter rather than the word (#163).
     val letterGlide = rememberUpdatedState(gesture.shiftGlideMode == ShiftGlideMode.LETTER)
     // Stamp of the last tap-typed key (uptime ms). A glide starting within
@@ -21255,47 +24638,17 @@ private fun KeyRows(
             onText(t)
         }
     }
-    // Issue #754: hold ?123 still and tap a key to run its chord. The keys meet
-    // in the gate; the grid says which chords are in force (none during a typing
-    // test, whose taps are the score) and runs one the way a multi-finger swipe
-    // runs its binding.
-    val chordGate = LocalChordGate.current
-    val chordsInForce = remember(gesture.symbolChords, gesture.chords, state.typingTestActive) {
-        if (gesture.symbolChords && !state.typingTestActive) gesture.chords.effectiveChords() else emptyMap()
-    }
-    SideEffect {
-        chordGate.chords = chordsInForce
-        chordGate.run = { binding ->
-            if (hapticOn.value) pickerHaptic()
-            if (binding.action == KeyAction.Text) {
-                if (binding.label.isNotEmpty()) stampedOnText(binding.label)
-            } else {
-                stampedOnKey(Key(label = binding.label, action = binding.action))
-            }
-        }
-    }
+    KeyGridChords(gesture, state.typingTestActive, hapticOn, pickerHaptic, stampedOnKey, stampedOnText)
+    val popText = rememberKeyGridPopText(state.settings, liveSpace, gridOrigin)
     // What the drawn keys commit through: a letter tapped under a held shift
     // comes out a capital (issue #367). The grid's own gestures keep calling
     // [stampedOnKey] directly; a chord drag has already decided its key.
-    // Pop text (gap list item 45): the service's field, or the grid's own
-    // where no service hosts it. The settings reach it here, not through the
-    // keys, so a pop never touches a key's parameters.
-    val popText = LocalPopText.current ?: remember { PopTextField() }
-    val popAnchor = remember(popText) {
-        { liveSpace.value.value?.center?.let { it + boxOrigin } }
-    }
-    val popOrigin = remember { { boxOrigin } }
-    SideEffect {
-        popText.mode = state.settings.popup.popText
-        popText.still = state.settings.reduceMotion
-        popText.wordAnchor = popAnchor
-    }
     val keyTapOnKey = remember(stampedOnKey, popText) {
         { k: Key ->
             shiftHold.route(k)?.let { routed ->
                 stampedOnKey(routed)
-                // Every key: the character rises from the key that typed it.
-                if (popText.mode == PopTextMode.EVERY_KEY && routed.action == KeyAction.Text) {
+                // Every key (or keys only): the character rises from the key that typed it.
+                if (popTextKeys(popText.mode) && routed.action == KeyAction.Text) {
                     liveRects.value.rectOf(k)?.let { cell ->
                         popText.key(popKeyText(routed, liveShift.value), cell.center)
                     }
@@ -21313,19 +24666,7 @@ private fun KeyRows(
     // it is already keeping and the lambda that types a key. Published in a
     // SideEffect because the controller holds plain vars read from outside
     // Compose — the same reason [PanelFocusTarget] does.
-    val keyGridFocus = LocalPanelFocus.current.keyGrid
-    val dpadRing = state.settings.hardwareKeyboard.dpadKeyNavigation
-    // The centre button spends the same click a finger would, in the key's own
-    // role, so the spacebar and backspace still sound like themselves. It is
-    // the only feedback a ring press gets: a television has speakers and no
-    // vibrator, and `applyTelevision` has already switched the haptics off.
-    val ringFeedback = LocalKeyRoleFeedback.current
-    if (dpadRing) {
-        val typeKey: (Key) -> Unit = remember(stampedOnKey, ringFeedback) {
-            { key -> ringFeedback(key.keySoundTarget()); stampedOnKey(key) }
-        }
-        SideEffect { keyGridFocus.publish(keyRects, typeKey) }
-    }
+    if (state.settings.hardwareKeyboard.dpadKeyNavigation) KeyGridDpadRing(keyRects, stampedOnKey)
     val dotCooldownMs = gesture.handwriteDotCooldownMs
     // Uptime of the last *drawn* handwriting stroke. For [dotCooldownMs] after
     // it, a tap over the letters is grabbed as an ink dot (the mark on an i/j/t)
@@ -21344,27 +24685,22 @@ private fun KeyRows(
 
     KeyGridPassthrough(state, boxOrigin, boxSize)
 
-    // Drives the age fade. Keyed on `visible`, which flips twice a stroke, so
-    // this restarts when a glide begins and ends — not when the finger moves.
-    // After finger-up the trail is left in place to fade out on its own; tick
-    // reports false once every point has expired.
-    LaunchedEffect(trail.visible) {
-        while (trail.visible) {
-            withFrameMillis { now -> trail.tick(now, trailMs) }
-        }
-    }
-    LaunchedEffect(trail2.visible) {
-        while (trail2.visible) {
-            withFrameMillis { now -> trail2.tick(now, trailMs) }
-        }
-    }
-    for (fingerTrail in fingerTrails) {
-        LaunchedEffect(fingerTrail.visible) {
-            while (fingerTrail.visible) {
-                withFrameMillis { now -> fingerTrail.tick(now, trailMs) }
-            }
-        }
-    }
+    // Every stroke the grid can draw, in drawing order, for the loops that
+    // walk all of them.
+    val allTrails = remember { arrayOf(trail, trail2, *fingerTrails) }
+    GlideTrailClocks(allTrails, trailMs)
+    // What a glide does beyond its line: the keys it crosses light up, and the
+    // trail sheds its sparkles and bursts where it lifts.
+    GlideTrailFx(
+        strokes = allTrails,
+        trail = trailLook,
+        lightKeys = looks.glideLightsKeys,
+        sparks = looks.trailSparks,
+        keyRects = keyRects,
+        origin = gridOrigin,
+        solid = trailColor,
+        headWidthDp = trailHeadWidth,
+    )
     // A trail outlives the thing that drew it otherwise: switching the feature
     // off or changing the layout leaves the last stroke painted over the new
     // grid, because the pointer loop that would have released it is gone.
@@ -21536,6 +24872,23 @@ private fun KeyRows(
                     }
                 }
             }
+            // A row with more pages: a swipe across it moves that row a page
+            // along. Ahead of the one-finger swipe, which it beats on such a
+            // row by claiming sooner; with glide on only a fast straight
+            // fling across the row counts (see [RowFlingTracker]).
+            .pointerInput(rowPagesOn, rowPager) {
+                if (!rowPagesOn) return@pointerInput
+                detectRowSwipes(
+                    strict = { rowSwipeStrict.value },
+                    rowAt = { at -> rowHitAt(at, boxOrigin, liveLayout.value, liveRowsByKey.value, liveRects.value) },
+                    gate = fingerGate,
+                    alternatesGate = alternatesGate,
+                ) { row, step ->
+                    if (hapticOn.value) pickerHaptic()
+                    val grid = liveLayout.value
+                    rowPager.flip(grid.name, row, step, grid.rowPageCount(row))
+                }
+            }
             // Gap list item 44: one finger swiped across the letters runs the
             // action bound to its direction, only ever with glide off (see
             // [oneFingerOn]). Third in the chain and built like the two above:
@@ -21547,43 +24900,81 @@ private fun KeyRows(
             // for reduceMotion to cut.
             .pointerInput(oneFingerOn, stampedOnKey, stampedOnText) {
                 if (!oneFingerOn) return@pointerInput
-                val claimPx = OneFingerSwipeClaimDp.dp.toPx()
-                awaitEachGesture {
-                    val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val startKey = liveRects.value.keyAt(first.position + boxOrigin)
-                    if (startKey == null || !startsOneFingerSwipe(startKey)) return@awaitEachGesture
-                    val tracker = OneFingerSwipeTracker(claimPx, OneFingerSwipeWindowMs)
-                    tracker.track(first.id.value, first.position.x, first.position.y, pressed = true, uptimeMs = first.uptimeMillis)
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        // A multi-finger swipe or a pinch took the touch, or the
-                        // alternates popup has the finger.
-                        if (fingerGate.claimed && !tracker.claimed) tracker.abandon()
-                        if (alternatesGate.open && !tracker.claimed) tracker.abandon()
-                        for (change in event.changes) {
-                            val claimedNow = tracker.track(
-                                change.id.value, change.position.x, change.position.y, change.pressed, change.uptimeMillis,
-                            )
-                            if (claimedNow) fingerGate.claimed = true
+                val dpPx = 1.dp.toPx()
+                // Whether this loop set the gate, so it is the one to put it
+                // back, as the row pager does (#1901). Left set, every later
+                // swipe was given up at its first move, and the keys took
+                // every touch for a swipe's, unless the multi-finger swipes
+                // or the pinch, which clear it at each touch, were on.
+                var heldGate = false
+                try {
+                    awaitEachGesture {
+                        val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        if (heldGate) {
+                            fingerGate.claimed = false
+                            heldGate = false
                         }
-                        if (tracker.abandoned) return@awaitEachGesture
-                        if (tracker.claimed) event.changes.forEach { it.consume() }
-                        if (event.changes.none { it.pressed }) break
+                        val rects = liveRects.value
+                        val startKey = rects.keyAt(first.position + boxOrigin)
+                        if (startKey == null || !startsOneFingerSwipe(startKey)) return@awaitEachGesture
+                        // How far each direction asks for (#1666): further up, down
+                        // or along a row where a flick or a page turn is shorter.
+                        val claims = oneFingerClaims(
+                            gesture = glideSettings.value,
+                            behavior = flickGlideLive.value,
+                            dpPx = dpPx,
+                            keyHeightPx = rects.cellAt(first.position + boxOrigin)?.height ?: 0f,
+                            flickFloorPx = viewConfiguration.touchSlop * HINT_FLICK_SLOP_FLOOR,
+                            rowPages = rowHitAt(
+                                first.position, boxOrigin, liveLayout.value, liveRowsByKey.value, rects,
+                            ) != null,
+                        )
+                        val claimDp = maxOf(OneFingerSwipeClaimDp, glideSettings.value.oneFingerDistanceDp.toFloat())
+                        val tracker = OneFingerSwipeTracker(claimDp * dpPx, OneFingerSwipeWindowMs, claims)
+                        letterDelete.reset()
+                        tracker.track(first.id.value, first.position.x, first.position.y, pressed = true, uptimeMs = first.uptimeMillis)
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            // A multi-finger swipe or a pinch took the touch, or the
+                            // alternates popup has the finger.
+                            if (fingerGate.claimed && !tracker.claimed) tracker.abandon()
+                            if (alternatesGate.open && !tracker.claimed) tracker.abandon()
+                            for (change in event.changes) {
+                                val claimedNow = tracker.track(
+                                    change.id.value, change.position.x, change.position.y, change.pressed, change.uptimeMillis,
+                                )
+                                if (claimedNow) {
+                                    fingerGate.claimed = true
+                                    heldGate = true
+                                    letterDelete.begin(tracker.claimedAs, change.position.x, dpPx, change.uptimeMillis)
+                                } else if (change.id == first.id && change.pressed) {
+                                    letterDelete.move(change.position.x, change.uptimeMillis)
+                                }
+                            }
+                            if (tracker.abandoned) return@awaitEachGesture
+                            if (tracker.claimed) event.changes.forEach { it.consume() }
+                            if (event.changes.none { it.pressed }) break
+                        }
+                        // The text followed the finger (#1822); nothing is left to run.
+                        if (letterDelete.active) return@awaitEachGesture
+                        val direction = tracker.result() ?: return@awaitEachGesture
+                        val binding = oneFingerMap.value.oneFingerActionOf(direction) ?: return@awaitEachGesture
+                        val inBox = boxSelection.value?.let { onBox -> binding.action.inCaptureBox()?.let { onBox to it } }
+                        if (inBox != null) {
+                            val (onBox, meant) = inBox
+                            if (meant is CaptureSwipe.Selection) onBox(meant.action)
+                            return@awaitEachGesture
+                        }
+                        if (hapticOn.value) pickerHaptic()
+                        if (binding.action == KeyAction.Text) {
+                            if (binding.label.isNotEmpty()) stampedOnText(binding.label)
+                        } else {
+                            stampedOnKey(Key(label = binding.label, action = binding.action))
+                        }
                     }
-                    val direction = tracker.result() ?: return@awaitEachGesture
-                    val binding = oneFingerMap.value.oneFingerActionOf(direction) ?: return@awaitEachGesture
-                    val inBox = boxSelection.value?.let { onBox -> binding.action.inCaptureBox()?.let { onBox to it } }
-                    if (inBox != null) {
-                        val (onBox, meant) = inBox
-                        if (meant is CaptureSwipe.Selection) onBox(meant.action)
-                        return@awaitEachGesture
-                    }
-                    if (hapticOn.value) pickerHaptic()
-                    if (binding.action == KeyAction.Text) {
-                        if (binding.label.isNotEmpty()) stampedOnText(binding.label)
-                    } else {
-                        stampedOnKey(Key(label = binding.label, action = binding.action))
-                    }
+                } finally {
+                    // A loop restarted for new settings leaves no claim behind.
+                    if (heldGate) fingerGate.claimed = false
                 }
             }
             // Issue #67: a drag that starts on a modifier key and lifts on
@@ -21850,7 +25241,9 @@ private fun KeyRows(
                     rects = { liveRects.value },
                     origin = { boxOrigin },
                     window = { boxWindow },
-                    peekFor = { source -> layerDragMode(source, liveMode.value) },
+                    peekFor = { source ->
+                        if (layerDragLive.value) layerDragMode(source, liveMode.value) else null
+                    },
                     trail = trail,
                     trailMs = trailMs,
                     dwellMs = state.settings.longPressDelayMs.toLong(),
@@ -22004,7 +25397,7 @@ private fun KeyRows(
                                 key.startsGlobeDrag(globeDragLive.value) ||
                                 key.ownsDeleteStroke() || key.ownsSpaceStroke()
                         },
-                        nearLetter = { at -> nearLetterKey(at, liveCenters.value, keyWidth.value) },
+                        nearLetter = { at -> nearLetterKey(at, liveCenters.value, keyWidth.value, overhang = true) },
                         grid = {
                             liveLayouts.value.glideKeys(
                                 apostropheCenter = apostropheCenter(
@@ -22044,7 +25437,7 @@ private fun KeyRows(
                             liveRects.value.keyAt(at + boxOrigin)?.let { strayTap.value(it, id) }
                         },
                         hintAt = { at ->
-                            if (hintFlickLive.value) liveRects.value.hintFlickTarget(at + boxOrigin) else null
+                            if (hintFlickLive.value) liveRects.value.hintFlickTarget(at + boxOrigin, hintSourceLive.value) else null
                         },
                         capitalAt = { at ->
                             if (capitalFlickLive.value) {
@@ -22058,18 +25451,37 @@ private fun KeyRows(
                         },
                         // Typed as a pick from the key's popup is, which already
                         // decides how a character meets an open word.
-                        onHintFlick = { key -> stampedOnText(key.longPress.first()) },
+                        onHintFlick = { key -> stampedOnText(hintTextLive.value(key)) },
                         // A shifted tap of the letter, so it joins the open word
                         // the way a tap under a held shift does: a capital flick
                         // can start "Hello" and the thumbs carry on.
                         onCapitalFlick = { key -> stampedOnKey(shiftChordKey(key) ?: key) },
                         anotherLetterFrom = { cell, at -> liveRects.value.anotherLetterFrom(cell, at) },
+                        flickDistanceDp = { flickGlideLive.value.flickDistanceDp },
                         restGate = restGate,
+                        thumbsRest = { thumbsRest.value },
                     )
                     return@pointerInput
                 }
+                // The letter grid of a stroke whose previews are on screen and
+                // whose lift has not answered for them yet. The loop only ever
+                // ends by cancellation (its keys changed, or the board left the
+                // screen) and that can only land while it waits for the finger,
+                // so a stroke caught mid-air owes the service the cancel its
+                // lift would have sent: without it the preview's word stays on
+                // the strip, alone under "One word on the strip", until the
+                // next glide happens to clear it.
+                val owedCancel = arrayOfNulls<List<KeyCenter>>(1)
+                // Not re-indented, so the loop below reads as it did.
+                try {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    owedCancel[0] = null
+                    // A pad a cancelled stroke left up goes with the next touch.
+                    picker.letters.close()
+                    val carry = picker.carry
+                    carry.reset()
+                    val first = restGate.firstLetter
                     // A drag off a modifier key is a chord (issue #67) and one
                     // off `?123`/`ABC` looks through to that layer (issue #108),
                     // neither of them a word. Answered at the down, where it
@@ -22114,7 +25526,7 @@ private fun KeyRows(
                     // at the down the way the octopus anchor is: the stroke is
                     // judged at the lift, but the key it began on cannot change.
                     val hintTarget = if (hintFlickOn) {
-                        liveRects.value.hintFlickTarget(down.position + boxOrigin)
+                        liveRects.value.hintFlickTarget(down.position + boxOrigin, hintSourceLive.value)
                     } else {
                         null
                     }
@@ -22124,6 +25536,13 @@ private fun KeyRows(
                     } else {
                         null
                     }
+                    // A hold on this key may offer its letters to start the
+                    // word with (#1519), off unless the setting is on. A down
+                    // already taken (a tap on a floating word) is no hold.
+                    first.land(
+                        down.id.value, down.position.x, down.position.y, down.uptimeMillis,
+                        downKey.takeUnless { down.isConsumed }, glideSettings.value.pauseLetterSource, globeHoldMs.value,
+                    )
                     val slop = viewConfiguration.touchSlop
                     // Post-typing cooldown: right after a tap, hold the glide back
                     // by requiring more travel, fading out across the window. A
@@ -22186,6 +25605,14 @@ private fun KeyRows(
                     // Its centre in the stroke's own space, for the cut.
                     var shiftCenter: GesturePoint? = null
                     var wasOverShift = false
+                    // The delete key's inner part, read with the grid like the
+                    // shift key's cell, and whether the finger is in it: going
+                    // in drops a word (#1386). What the last drop took, so a
+                    // stroke left with nothing to type still retires its
+                    // previews at the lift.
+                    var deleteRect: Rect? = null
+                    var wasOverDelete = false
+                    var droppedPoints: List<GesturePoint>? = null
                     var shiftCrossings = 0
                     @Suppress("DoubleMutabilityForCollection")
                     var shiftCuts = ArrayList<Int>()
@@ -22229,6 +25656,10 @@ private fun KeyRows(
                     var pinyinHoverSince=0L
                     var pinyinProbeAfter=0L
                     var pinyinRequestedEnd=Long.MIN_VALUE
+                    // When this word began. A preview the word before it asked
+                    // for can still arrive after this one has asked for its
+                    // own, so what arrives is checked against this too.
+                    var wordSince = down.uptimeMillis
                     // How far below the anchor the finger has to drop before a
                     // lift cancels the stroke: the anchor key's height, read
                     // when the picker opens.
@@ -22236,6 +25667,11 @@ private fun KeyRows(
                     // The letter grid, built once per stroke rather than per
                     // preview: it cannot change while a finger is down.
                     var keyList: List<KeyCenter>? = null
+                    // Letters picked off keys by pausing on them (#1519), and
+                    // the pad that offers them.
+                    // A new one for each word drawn after a pick (#1639).
+                    var picks = GlideLetterPicks()
+                    val pad = picker.letters
                     seg.add(GesturePoint(down.position.x, down.position.y, down.uptimeMillis))
                     dwell.reset(down.position.x, down.position.y, down.uptimeMillis)
                     // The finger has held still long enough: freeze the stroke
@@ -22324,6 +25760,7 @@ private fun KeyRows(
                             keyHeight,
                             if(readingMode==2) pinyinFrozen.map { it.second.pairSlot } else emptyList(),
                         )
+                        if (readingMode == 0) carry.opened(dwell.stillY, on = glideStroke.value.glideCarryOn)
                         if(readingMode==2 && picker.isOpen) {
                             pinyinLocked=true
                             pinyinLockedPoints=seg.toList()
@@ -22368,6 +25805,36 @@ private fun KeyRows(
                         glideFeedback.value()
                         return true
                     }
+                    // The finger has paused on a key with letters to offer
+                    // (#1519): they come up around it. The pause itself goes
+                    // into the word as a sample where the finger stopped, so
+                    // the decoder still reads it as a mark on this key, and
+                    // nothing more is added until a letter is picked or the
+                    // finger leaves the pad. When the key went from under the
+                    // finger meanwhile nothing opens and the clock restarts.
+                    fun openPad(now: Long) {
+                        val cell = liveRects.value.cellAt(Offset(dwell.stillX, dwell.stillY) + boxOrigin)
+                        if (cell == null || !pad.open(dwell.stillX, dwell.stillY, cell.width, cell.height)) {
+                            dwell.reset(dwell.stillX, dwell.stillY, now)
+                            return
+                        }
+                        seg.add(GesturePoint(dwell.stillX, dwell.stillY, now))
+                        if (hapticOn.value) pickerHaptic()
+                    }
+                    // A word was picked without a lift (#1639) and the finger
+                    // has stopped: on a letter, the next word starts there,
+                    // which the trail and a tick say. A key that types nothing
+                    // is not one, however near a letter it sits.
+                    fun restHere(now: Long) {
+                        val at = Offset(carry.restX, carry.restY)
+                        val key = liveRects.value.keyAt(at + boxOrigin)
+                        val onLetter = (key == null || key.action == KeyAction.Text) &&
+                            nearLetterKey(at, liveCenters.value, keyWidth.value, overhang = true)
+                        if (!carry.rest(now, onLetter)) return
+                        trail.begin()
+                        trail.add(at.x, at.y, now, trailMs)
+                        if (hapticOn.value) pickerHaptic()
+                    }
                     // The stroke is a glide from here on: the trail starts,
                     // and the grid and the targets a glide reads are fixed.
                     // A stroke off a flick key was watched before it was
@@ -22375,6 +25842,8 @@ private fun KeyRows(
                     // finger landed rather than starting in mid-air.
                     fun claim(x: Float, y: Float, t: Long) {
                         isGesture = true
+                        // A low start distance claims inside the hold's drift.
+                        first.letGo()
                         dwell.reset(x, y, t)
                         trail.begin()
                         if (flickJudge != null) {
@@ -22399,6 +25868,17 @@ private fun KeyRows(
                         // Read with the grid, and only when the stroke could
                         // use it: one table walk per glide rather than one
                         // per pointer sample.
+                        // Only its inner part counts, so a word ending on a
+                        // letter beside it that overshoots by a little is
+                        // still that word.
+                        deleteRect = if (editTargets.value) {
+                            liveRects.value.cellOf(KeyAction.Delete)?.let { r ->
+                                val inset = r.width * GLIDE_DELETE_INSET
+                                Rect(r.left + inset, r.top + inset / 2, r.right - inset / 2, r.bottom - inset / 2)
+                            }
+                        } else {
+                            null
+                        }
                         shiftRect = if (capitalGlide.value) {
                             liveRects.value.cellOf(KeyAction.Shift)
                         } else {
@@ -22426,14 +25906,57 @@ private fun KeyRows(
                             liveCenters.value[codePoint]?.let { it.x to it.y }
                         }
                     }
+                    // Out of the letters a hold offered and on to the next key
+                    // (#1519): a glide that starts where the finger was held,
+                    // led by the letter picked, if one was. Never a flick.
+                    fun goOn(choice: FirstLetterChoice, into: GlideLetterPicks) {
+                        seg = ArrayList(choice.start())
+                        val left = choice.walk.first()
+                        val last = choice.walk.last()
+                        claim(last.x, last.y, last.t)
+                        flickAnchor = null
+                        choice.letter?.let { letter ->
+                            keyList = keyList?.let { into.pick(seg, letter, pad, left.x, left.y, it, leads = true) }
+                        }
+                        for (point in choice.walk) {
+                            seg.add(point)
+                            trail.add(point.x, point.y, point.t, trailMs)
+                        }
+                    }
+                    // The letter a hold picked with no word drawn after it,
+                    // typed as its flick or a pick from the popup types it.
+                    // With none picked, the key the hold was on.
+                    fun typeFirst() {
+                        val letter = first.letter
+                        val arm = letter?.let(first::armOf)
+                        when {
+                            downKey == null -> Unit
+                            letter == null -> stampedOnKey(downKey)
+                            arm != null -> stampedOnKey(arm)
+                            else -> {
+                                alternatesGate.onPicked(downKey.output ?: downKey.label, letter.text)
+                                stampedOnText(letter.text)
+                            }
+                        }
+                    }
                     while (true) {
                         val dwellMs = glideSettings.value.pickerDwellMs.toLong()
-                        val closeCall = previewedSeg && glideCloseCall.value
+                        val closeCall = previewedSeg && glideStroke.value.glideCloseCall &&
+                            glideStroke.value.isOfWordSince(wordSince)
                         val holdToAsk = previewedSeg && glideSettings.value.ambiguityPicker &&
                             glideSettings.value.pickerHoldToAsk
                         // Only an unfrozen stroke off the spacebar is on a
                         // clock: a finger resting on the spacebar mid-phrase
                         // is thinking, not asking.
+                        val onClock = pinyinMode.value == 0 && isGesture && !picker.isOpen && !pad.isOpen && !crossings.overBar &&
+                            !carry.waiting
+                        // A pause on a key with letters to offer is theirs
+                        // (#1519), after the same hold; every other key's is
+                        // the word picker's, as before.
+                        val padHere = onClock && glideSettings.value.pauseLetters &&
+                            pad.offersAt(dwell.stillSince, glideSettings.value.pauseLetterSource) {
+                                liveRects.value.keyAt(Offset(dwell.stillX, dwell.stillY) + boxOrigin)
+                            }
                         val nowForPicker=SystemClock.uptimeMillis()
                         val pairStart=if(pinyinMode.value==2) pinyinKey(seg.firstOrNull())?.let { Offset(it.x,it.y) } else null
                         val pairEnd=if(pinyinMode.value==2) pinyinKey(seg.lastOrNull())?.let { Offset(it.x,it.y) } else null
@@ -22455,10 +25978,14 @@ private fun KeyRows(
                             // Longer than a touch-report gap: moving across the first key is not a pause.
                             val delay=if(pinyinMode.value==2) 28L else dwellMs
                             maxOf(dwell.stillSince+delay,pinyinProbeAfter,if(pinyinMode.value==2) pinyinPairEnteredAt+28L else 0L)-nowForPicker
-                        } else if (pinyinMode.value==0 && isGesture && !picker.isOpen && !crossings.overBar) {
-                            dwell.timeout(SystemClock.uptimeMillis(), closeCall, holdToAsk, dwellMs)
-                        } else {
-                            null
+                        } else when {
+                            // Only before anything is drawn (#1519).
+                            first.waiting -> first.dueAt - SystemClock.uptimeMillis()
+                            // The stop the next word starts at is timed too (#1639).
+                            carry.waiting -> carry.timeout(SystemClock.uptimeMillis(), GlideCarry.pauseMs(dwellMs))
+                            padHere -> dwell.stillSince + dwellMs - SystemClock.uptimeMillis()
+                            onClock -> dwell.timeout(SystemClock.uptimeMillis(), closeCall, holdToAsk, dwellMs)
+                            else -> null
                         }
                         val event = if (timeout == null) {
                             awaitPointerEvent(PointerEventPass.Initial)
@@ -22471,6 +25998,19 @@ private fun KeyRows(
                             // next move — the old check never ran for the
                             // people holding stillest (#96).
                             this.withTimeoutOrNull(timeout) { awaitPointerEvent(PointerEventPass.Initial) }
+                        }
+                        // The hold offers its letters (#1519), and follows the
+                        // finger until it has lifted, gone or started a glide.
+                        if (first.dueOn(event, keyWidth.value * PICKER_STILL_WIDTHS, SystemClock.uptimeMillis())) {
+                            val choice = chooseFirstLetter(
+                                first, pad, liveRects.value.cellAt(down.position + boxOrigin), fingerGate,
+                            ) { if (hapticOn.value) pickerHaptic() } ?: continue
+                            if (choice.end == FirstLetterChoice.End.GLIDES) {
+                                goOn(choice, picks)
+                                continue
+                            }
+                            if (choice.end == FirstLetterChoice.End.TYPES) typeFirst()
+                            return@awaitEachGesture
                         }
                         if (event == null) {
                             if(pinyinMode.value!=0) {
@@ -22490,7 +26030,18 @@ private fun KeyRows(
                                 continue
                             }
                             val now = SystemClock.uptimeMillis()
-                            val choices = glideChoices.value.size
+                            if (carry.waiting) {
+                                if (carry.rested(now, GlideCarry.pauseMs(dwellMs))) restHere(now)
+                                continue
+                            }
+                            if (padHere) {
+                                if (now >= dwell.stillSince + dwellMs) openPad(now)
+                                continue
+                            }
+                            // None while the last word's preview is all there
+                            // is: the clock starts over and asks again.
+                            val choices = glideStroke.value
+                                .takeIf { it.isOfWordSince(wordSince) }?.glideChoices.orEmpty().size
                             when (dwell.onTimeout(now, closeCall, holdToAsk, dwellMs, choices)) {
                                 GlideDwell.Action.OPEN -> askHere()
                                 GlideDwell.Action.REARM -> dwell.reset(dwell.stillX, dwell.stillY, now)
@@ -22501,14 +26052,25 @@ private fun KeyRows(
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         // A multi-finger swipe took the touch (#647): the
                         // stroke is dropped where it is, and a preview it sent
-                        // is retired the way a cancelled stroke's is.
-                        if (fingerGate.claimed) {
+                        // is retired the way a cancelled stroke's is. So is one
+                        // a hold began (#1519) when the touch is lost, which
+                        // arrives as a lift already consumed.
+                        if (fingerGate.claimed || first.went && !change.pressed && change.isConsumed) {
                             picker.close()
+                            pad.close()
                             trail.clear()
-                            if (isGesture) glideFeedback.value()
-                            if (previewedSeg || (isGesture && pinyinMode.value != 0)) {
-                                keyList?.let { onGesture(seg, it, keyWidth.value, GlideVerdict.Cancel) }
-                            }
+                        if (!predictsPinyinLive.value) {
+                                // Every preview the stroke sent, not only this
+                                // segment's: words chained across the spacebar
+                                // and a word run into delete are on screen too.
+                                owedCancel[0]?.let { onGesture(seg, it, keyWidth.value, GlideVerdict.Cancel) }
+                                owedCancel[0] = null
+                        } else {
+                                if (isGesture) glideFeedback.value()
+                                if (previewedSeg || (isGesture && pinyinMode.value != 0)) {
+                                    keyList?.let { onGesture(seg, it, keyWidth.value, GlideVerdict.Cancel) }
+                                }
+                        }
                             return@awaitEachGesture
                         }
                         pinyinFinger=change.position
@@ -22598,6 +26160,7 @@ private fun KeyRows(
                                 down.position,
                                 liveCenters.value,
                                 keyWidth.value,
+                                overhang = true,
                             )
                         ) {
                             if (travelled > glideStartDistancePx(slop * effectiveSlop, keyWidth.value, midWord)) {
@@ -22613,54 +26176,156 @@ private fun KeyRows(
                         if (isGesture) {
                             change.consume()
                             reachPx = maxOf(reachPx, (change.position - down.position).getDistance())
-                            if (picker.isOpen || pinyinLocked) {
-                                // Frozen: the stroke is finished and the finger
-                                // is only choosing. Hover and the cancel zone
-                                // are all a move can change now.
-                                val entered = picker.track(change.position.x, change.position.y, cancelBelowPx)
-                                if (entered && hapticOn.value) pickerHaptic()
-                                if(pinyinMode.value!=0 && (entered || picker.hover<0 ||
-                                    (pinyinMode.value==2 && (change.position-pinyinHoverAnchor).getDistance()>keyWidth.value*0.08f))) {
-                                    pinyinHoverSince=change.uptimeMillis
-                                    pinyinHoverAnchor=change.position
-                                }
-                                continue
-                            }
-                            val letterCell=if(pinyinMode.value==2) liveRects.value
-                                .letterCellAt(change.position+boxOrigin)?.translate(-boxOrigin) else null
-                            val outsideGrid=change.position.x < -keyWidth.value*0.1f ||
-                                change.position.x > boxSize.width+keyWidth.value*0.1f ||
-                                change.position.y < -keyWidth.value*0.1f ||
-                                change.position.y > boxSize.height+keyWidth.value*0.1f
-                            if(pinyinMode.value==2 && !pinyinReturning && outsideGrid) {
-                                // Gaps and non-letter keys inside the keyboard do not end a stroke.
-                                pinyinReturning=true
-                                pinyinRestart.clear()
-                                seg=ArrayList()
-                                previewedSeg=false
-                                pinyinPairLeftStart=false
-                                pinyinPairEndpoint=null
-                                pinyinRequestedEnd=Long.MIN_VALUE
-                                trail.release()
-                            }
-                            if(pinyinMode.value!=0 && pinyinReturning) {
-                                if(pinyinMode.value==2) {
-                                    val point=GesturePoint(change.position.x,change.position.y,change.uptimeMillis)
-                                    if(outsideGrid) pinyinRestart.clear()
-                                    val restart=pinyinRestart.sample(point,letterCell,keyWidth.value)
-                                    if(restart!=null) resumePinyin(restart.first,restart.second)
-                                } else {
-                                    val nearLetter=keyList.orEmpty().any { key ->
-                                        kotlin.math.hypot(change.position.x-key.x,change.position.y-key.y)<=keyWidth.value*0.55f
+                            if (pinyinMode.value == 0) {
+                                // Between a word picked without a lift and the next
+                                // one (#1639): the trip is no part of either. A
+                                // stop this move ended is answered first, in case
+                                // its timer was late, and the move that leaves the
+                                // letter it was on is the next word's second sample.
+                                if (carry.waiting) {
+                                    if (carry.rested(change.uptimeMillis, GlideCarry.pauseMs(dwellMs))) {
+                                        restHere(change.uptimeMillis)
                                     }
-                                    if(nearLetter) {
-                                        pinyinReturning=false
-                                        seg.add(GesturePoint(change.position.x,change.position.y,change.uptimeMillis))
-                                        dwell.reset(change.position.x,change.position.y,change.uptimeMillis)
+                                    val leaves = carry.move(
+                                        change.position.x,
+                                        change.position.y,
+                                        change.uptimeMillis,
+                                        keyWidth.value * PICKER_STILL_WIDTHS,
+                                        slop * startSlop,
+                                    )
+                                    if (!leaves) continue
+                                    seg.add(carry.start)
+                                    dwell.reset(change.position.x, change.position.y, change.uptimeMillis)
+                                }
+                                if (picker.isOpen) {
+                                    // Back down at the keys with a word (#1639): it
+                                    // is sent as a lift on it would be, and nothing
+                                    // of its stroke is kept for the next one. Null
+                                    // unless the setting is on.
+                                    val word = picker.carriedOff(change.position.x, change.position.y, change.uptimeMillis)
+                                    if (word != null) {
+                                        val previewed = owedCancel[0] != null
+                                        owedCancel[0] = null
+                                        val floor = glideFloor(octopusFlickWanted && !carry.carried, wasOpen = true)
+                                        carry.picked(
+                                            change.position.x,
+                                            change.position.y,
+                                            change.uptimeMillis,
+                                            picker.anchorKeyPx,
+                                        )
+                                        picker.close()
+                                        sendGlide(
+                                            segments, segCases, seg, floor, shiftCuts, shiftCenter, shiftCrossings,
+                                            wasOverShift, letterGlide.value, keyList, keyWidth.value, picks,
+                                            GlideVerdict.Word(word, carriesOn = true), previewed, droppedPoints,
+                                            onGesture, onGestureWords,
+                                        )
+                                        segments.clear()
+                                        segCases.clear()
+                                        seg = ArrayList()
+                                        shiftCuts = ArrayList()
+                                        shiftCrossings = 0
+                                        wasOverShift = false
+                                        wasOverDelete = false
+                                        droppedPoints = null
+                                        picks = GlideLetterPicks()
+                                        keyList = keyList?.withoutPicks()
+                                        previewedSeg = false
+                                        wordSince = change.uptimeMillis
+                                        // A flick belongs to the key the finger landed on.
+                                        flickAnchor = null
+                                        looksLikeFlick = false
+                                        if (hapticOn.value) pickerHaptic()
+                                        continue
+                                    }
+                                    // Off to the side, over no word (#1726): the
+                                    // pause was a pause, and the stroke carries on
+                                    // with the same word from here. The words go,
+                                    // the trail starts again, and a later stop
+                                    // asks again once a preview has read the
+                                    // longer stroke.
+                                    if (picker.movedOn(change.position.x, change.position.y, keyWidth.value)) {
+                                        picker.close()
+                                        carry.dismissed()
                                         trail.begin()
+                                        dwell.reset(change.position.x, change.position.y, change.uptimeMillis)
+                                        previewedSeg = false
+                                    } else {
+                                        // Frozen: the stroke is finished and the finger
+                                        // is only choosing. Hover and the cancel zone
+                                        // are all a move can change now.
+                                        val entered = picker.track(change.position.x, change.position.y, cancelBelowPx)
+                                        if (entered && hapticOn.value) pickerHaptic()
+                                        continue
                                     }
                                 }
-                                continue
+                                // The letters a pause offered (#1519). Nothing is
+                                // added to the word while the finger is choosing;
+                                // landing on a letter picks it, leaving the pad
+                                // without one picks nothing, and either way the
+                                // stroke carries on from here.
+                                if (pad.isOpen) {
+                                    trail.add(change.position.x, change.position.y, change.uptimeMillis, trailMs)
+                                    val step = pad.track(change.position.x, change.position.y)
+                                    if (step == PAD_CHOOSING) continue
+                                    val letter = pad.letters.getOrNull(step)
+                                    val keys = keyList
+                                    if (letter != null && keys != null) {
+                                        keyList = picks.pick(seg, letter, pad, change.position.x, change.position.y, keys)
+                                        if (hapticOn.value) pickerHaptic()
+                                    }
+                                    pad.close()
+                                }
+                            } else {
+                                if (picker.isOpen || pinyinLocked) {
+                                    // Frozen: the stroke is finished and the finger
+                                    // is only choosing. Hover and the cancel zone
+                                    // are all a move can change now.
+                                    val entered = picker.track(change.position.x, change.position.y, cancelBelowPx)
+                                    if (entered && hapticOn.value) pickerHaptic()
+                                    if(pinyinMode.value!=0 && (entered || picker.hover<0 ||
+                                        (pinyinMode.value==2 && (change.position-pinyinHoverAnchor).getDistance()>keyWidth.value*0.08f))) {
+                                        pinyinHoverSince=change.uptimeMillis
+                                        pinyinHoverAnchor=change.position
+                                    }
+                                    continue
+                                }
+                                val letterCell=if(pinyinMode.value==2) liveRects.value
+                                    .letterCellAt(change.position+boxOrigin)?.translate(-boxOrigin) else null
+                                val outsideGrid=change.position.x < -keyWidth.value*0.1f ||
+                                    change.position.x > boxSize.width+keyWidth.value*0.1f ||
+                                    change.position.y < -keyWidth.value*0.1f ||
+                                    change.position.y > boxSize.height+keyWidth.value*0.1f
+                                if(pinyinMode.value==2 && !pinyinReturning && outsideGrid) {
+                                    // Gaps and non-letter keys inside the keyboard do not end a stroke.
+                                    pinyinReturning=true
+                                    pinyinRestart.clear()
+                                    seg=ArrayList()
+                                    previewedSeg=false
+                                    pinyinPairLeftStart=false
+                                    pinyinPairEndpoint=null
+                                    pinyinRequestedEnd=Long.MIN_VALUE
+                                    trail.release()
+                                }
+                                if(pinyinMode.value!=0 && pinyinReturning) {
+                                    if(pinyinMode.value==2) {
+                                        val point=GesturePoint(change.position.x,change.position.y,change.uptimeMillis)
+                                        if(outsideGrid) pinyinRestart.clear()
+                                        val restart=pinyinRestart.sample(point,letterCell,keyWidth.value)
+                                        if(restart!=null) resumePinyin(restart.first,restart.second)
+                                    } else {
+                                        val nearLetter=keyList.orEmpty().any { key ->
+                                            kotlin.math.hypot(change.position.x-key.x,change.position.y-key.y)<=keyWidth.value*0.55f
+                                        }
+                                        if(nearLetter) {
+                                            pinyinReturning=false
+                                            seg.add(GesturePoint(change.position.x,change.position.y,change.uptimeMillis))
+                                            dwell.reset(change.position.x,change.position.y,change.uptimeMillis)
+                                            trail.begin()
+                                        }
+                                    }
+                                    continue
+                                }
                             }
                             // Crossing the spacebar ends the current word and
                             // begins the next, so a stroke can chain words
@@ -22700,26 +26365,60 @@ private fun KeyRows(
                                 shiftCuts.add(seg.size)
                             }
                             wasOverShift = overShift
+                            // Into the delete key (#1386): the word being drawn
+                            // goes, or with none begun since the last spacebar
+                            // crossing, the last word chained. The stroke
+                            // carries on, and the next word starts as the
+                            // finger leaves the key.
+                            val overDelete = deleteRect?.contains(change.position + boxOrigin) == true
+                            if (overDelete && !wasOverDelete) {
+                                val dropped = when {
+                                    seg.size >= PREVIEW_MIN_POINTS -> {
+                                        droppedPoints = crossings.withHeld(seg).toList()
+                                        GLIDE_PING_DROP_SEGMENT
+                                    }
+                                    segments.isNotEmpty() -> {
+                                        droppedPoints = segments.removeAt(segments.lastIndex)
+                                        segCases.removeAt(segCases.lastIndex)
+                                        GLIDE_PING_DROP_WORD
+                                    }
+                                    else -> null
+                                }
+                                seg = ArrayList()
+                                shiftCuts = ArrayList()
+                                previewedSeg = false
+                                wordSince = change.uptimeMillis
+                                if (dropped != null) {
+                                    if (hapticOn.value) pickerHaptic()
+                                    owedCancel[0] = keyList
+                                    onGesturePreview(emptyList(), emptyList(), dropped, GlideCase.None)
+                                }
+                            }
+                            wasOverDelete = overDelete
                             when (space) {
                                 SpacebarCrossings.Step.CROSSED -> if (seg.size >= 3) {
                                     val (points, case) = glideSegment(
                                         seg, shiftCuts, shiftCenter, keyWidth.value, letterGlide.value,
-                                        endedOnShift = false,
+                                        endedOnShift = false, picks = picks,
                                     )
                                     segments.add(points)
                                     segCases.add(case)
                                     shiftCuts = ArrayList()
                                     seg = ArrayList()
                                     previewedSeg = false
+                                    wordSince = change.uptimeMillis
                                     // The finger cannot see the word break
                                     // under it, so it is told. And the service
                                     // takes the finished word into the phrase
                                     // the preview shows.
                                     if (hapticOn.value) pickerHaptic()
-                                    keyList?.let { keys -> onGesturePreview(points, keys, -keyWidth.value, case) }
+                                    keyList?.let { keys ->
+                                        owedCancel[0] = keys
+                                        onGesturePreview(points, keys, -keyWidth.value, case)
+                                    }
                                 }
                                 SpacebarCrossings.Step.HELD -> Unit
-                                SpacebarCrossings.Step.KEEP -> if (!overShift) seg.add(point)
+                                SpacebarCrossings.Step.KEEP -> if (!overShift && !overDelete) seg.add(point)
                             }
                             // The picker's clock: a finger that stops moving is
                             // asking to be asked. Restarted only by a move past
@@ -22763,9 +26462,10 @@ private fun KeyRows(
                                 lastPreviewMs = change.uptimeMillis
                                 keyList?.let { keys ->
                                     previewedSeg = true
+                                    owedCancel[0] = keys
                                     val (points, case) = glideSegment(
                                         crossings.withHeld(seg), shiftCuts, shiftCenter, keyWidth.value,
-                                        letterGlide.value, endedOnShift = wasOverShift,
+                                        letterGlide.value, endedOnShift = wasOverShift, picks = picks,
                                     )
                                     if(pinyinMode.value!=0) onGesture(pinyinPoints(points),keys,keyWidth.value,
                                         GlideVerdict.Pinyin(pinyinSession.choices,preview=true,strokeId=down.uptimeMillis)) else onGesturePreview(
@@ -22776,7 +26476,46 @@ private fun KeyRows(
                             }
                         }
                     }
+                    // A lift while letters were up picks none of them.
+                    pad.close()
+                    // From here to the end of the stroke nothing suspends, so
+                    // the lift answers for every preview below and the loop
+                    // can no longer be cancelled owing one.
+                    val previewed = owedCancel[0] != null
+                    owedCancel[0] = null
                     if (isGesture) {
+                        // Lifted after a pick and before the next word (#1639):
+                        // the picked word has been sent, and that is all there is.
+                        if (carry.waiting) {
+                            trail.release()
+                            return@awaitEachGesture
+                        }
+                        // Every question below about a whole touch, a flick off
+                        // its key or a tap that rolled, is about one word drawn
+                        // from where the finger landed. A word after a pick
+                        // started somewhere else, and is asked only whether it
+                        // was drawn at all.
+                        // So is one a hold began (#1519), which was no flick
+                        // or tap. That one, too small to be a word, is the
+                        // letter it was to start with, unless the delete key
+                        // has dropped it.
+                        // So is what is left after the delete key dropped a
+                        // word (#1710): it starts at the key, not where the
+                        // finger landed. Read as a touch from the down, the
+                        // nothing a lift on the delete key leaves was a tap,
+                        // and the key the dropped word began on was typed.
+                        val afterDrop = droppedPoints != null
+                        val fromDown = segments.isEmpty() && !carry.carried && !first.went && !afterDrop
+                        if ((carry.carried || first.went || afterDrop) && segments.isEmpty() && !picker.isOpen &&
+                            carriedStrokeIsStub(seg, keyWidth.value)
+                        ) {
+                            trail.clear()
+                            if (previewed) {
+                                keyList?.let { onGesture(seg, it, keyWidth.value, GlideVerdict.Cancel) }
+                            }
+                            if (!carry.carried && droppedPoints == null) typeFirst()
+                            return@awaitEachGesture
+                        }
                         // A short flick down off the key it began on is its hint,
                         // not a word (#178). Asked before the picker's verdict and
                         // the decoder alike: a stroke this quick never froze the
@@ -22785,12 +26524,12 @@ private fun KeyRows(
                         // a cancelled stroke's is, and the hint is typed as a
                         // popup's pick would be.
                         val flickPoints = liftAt?.let { seg + it } ?: seg
-                        if (hintTarget != null && segments.isEmpty() && !picker.isOpen &&
+                        if (hintTarget != null && fromDown && !picker.isOpen &&
                             hintFlick(
                                 points = flickPoints,
                                 keyHeightPx = hintTarget.second.height,
-                                minTravelPx = maxOf(
-                                    hintTarget.second.height * HINT_FLICK_MIN_TRAVEL_HEIGHTS,
+                                minTravelPx = flickMinTravelPx(
+                                    hintTarget.second.height, flickGlideLive.value.flickDistanceDp,
                                     slop * effectiveSlop * OCTOPUS_SLOP_CLEARANCE,
                                 ),
                                 // "ok" from `o` lifts on `k` (#859).
@@ -22798,22 +26537,22 @@ private fun KeyRows(
                             )
                         ) {
                             trail.release()
-                            if (previewedSeg) {
+                            if (previewed) {
                                 keyList?.let { onGesture(seg, it, keyWidth.value, GlideVerdict.Cancel) }
                             }
-                            stampedOnText(hintTarget.first.longPress.first())
+                            stampedOnText(hintTextLive.value(hintTarget.first))
                             return@awaitEachGesture
                         }
                         // Its upward twin, the capital. Not over a key carrying
                         // an octopus word ([flickAnchor] is set only then): an
                         // upward flick there has always taken the word.
-                        if (capitalTarget != null && flickAnchor == null && segments.isEmpty() &&
+                        if (capitalTarget != null && flickAnchor == null && fromDown &&
                             !picker.isOpen &&
                             keyFlick(
                                 points = flickPoints,
                                 keyHeightPx = capitalTarget.second.height,
-                                minTravelPx = maxOf(
-                                    capitalTarget.second.height * HINT_FLICK_MIN_TRAVEL_HEIGHTS,
+                                minTravelPx = flickMinTravelPx(
+                                    capitalTarget.second.height, flickGlideLive.value.flickDistanceDp,
                                     slop * effectiveSlop * OCTOPUS_SLOP_CLEARANCE,
                                 ),
                                 direction = KeyFlickDirection.UP,
@@ -22822,7 +26561,7 @@ private fun KeyRows(
                             )
                         ) {
                             trail.release()
-                            if (previewedSeg) {
+                            if (previewed) {
                                 keyList?.let { onGesture(seg, it, keyWidth.value, GlideVerdict.Cancel) }
                             }
                             stampedOnText(capitalTarget.first)
@@ -22843,11 +26582,11 @@ private fun KeyRows(
                             sinceTapMs = sinceTap,
                             keyWidthPx = keyWidth.value,
                         )
-                        if (downKey != null && segments.isEmpty() && !picker.isOpen && !looksLikeFlick &&
+                        if (downKey != null && fromDown && !picker.isOpen && !looksLikeFlick &&
                             (slipped || glideStrokeIsTap(reachPx, seg.size, keyWidth.value))
                         ) {
                             trail.clear()
-                            if (previewedSeg) {
+                            if (previewed) {
                                 keyList?.let { onGesture(seg, it, keyWidth.value, GlideVerdict.Cancel) }
                             }
                             strayTap.value(downKey, down.id)
@@ -22863,69 +26602,113 @@ private fun KeyRows(
                         // one more thing to say about the word, and
                         // ServiceKeyboardContent has no room for another
                         // parameter (see [GlideVerdict]).
-                        val answer = picker.verdict()
+                        // Lifted on a word of the strip (#1386): that word, for
+                        // the one being drawn, and the climb up to it is cut off
+                        // so the decoder reads only the word.
+                        val stripWord = if (!wasOpen && editTargets.value) {
+                            (liftAt ?: seg.lastOrNull())?.let { at -> stripTargets.wordAt(Offset(at.x, at.y) + boxOrigin) }
+                        } else {
+                            null
+                        }
+                        if (stripWord != null) {
+                            while (seg.isNotEmpty() && seg.last().y < 0f) seg.removeAt(seg.lastIndex)
+                        }
+                        val answer = if (stripWord != null) GlideVerdict.Word(stripWord) else picker.verdict()
                         picker.close()
-                        // A picker opens on a preview, and a preview needs only
-                        // three points, so a frozen last segment is committed
-                        // at that floor rather than the four an ordinary lift
-                        // asks for — or the service would never hear about the
-                        // pick, or the cancel, and would keep the stroke's
-                        // previews on screen.
-                        // A flick is fast, and a fast stroke can be over in two
-                        // or three samples. At the ordinary floor those never
-                        // reached the service at all, so the word was not picked
-                        // *and* nothing was typed — the stroke simply vanished.
-                        // Two is enough to have a direction, which is all the
-                        // flick test asks for; the decoder refuses a stroke this
-                        // short by itself, so nothing is glided on the strength
-                        // of it either.
-                        val floor = when {
-                            predictsPinyinLive.value -> 2
-                            octopusFlickWanted -> OCTOPUS_MIN_POINTS
-                            wasOpen -> PREVIEW_MIN_POINTS
-                            else -> COMMIT_MIN_POINTS
-                        }
-                        if (seg.size >= floor) {
-                            val (points, case) = glideSegment(
-                                seg, shiftCuts, shiftCenter, keyWidth.value, letterGlide.value,
-                                endedOnShift = wasOverShift,
+                        if (!predictsPinyinLive.value) {
+                            sendGlide(
+                                segments, segCases, seg,
+                                glideFloor(octopusFlickWanted && !carry.carried, wasOpen),
+                                shiftCuts, shiftCenter, shiftCrossings, wasOverShift, letterGlide.value,
+                                keyList, keyWidth.value, picks,
+                                // Nor does the service look for a flick in it (#1639, #1519).
+                                if ((carry.carried || first.went) && answer is GlideVerdict.Leader) {
+                                    answer.copy(carried = true)
+                                } else {
+                                    answer
+                                },
+                                previewed, droppedPoints, onGesture, onGestureWords,
                             )
-                            segments.add(points)
-                            segCases.add(case)
-                        }
-                        val words = ArrayList<List<GesturePoint>>(segments.size)
-                        val cases = ArrayList<GlideCase>(segments.size)
-                        segments.forEachIndexed { index, segment ->
-                            if (segment.size >= floor) {
-                                words.add(segment)
-                                cases.add(segCases[index])
+                        } else {
+                            // A picker opens on a preview, and a preview needs only
+                            // three points, so a frozen last segment is committed
+                            // at that floor rather than the four an ordinary lift
+                            // asks for — or the service would never hear about the
+                            // pick, or the cancel, and would keep the stroke's
+                            // previews on screen.
+                            // A flick is fast, and a fast stroke can be over in two
+                            // or three samples. At the ordinary floor those never
+                            // reached the service at all, so the word was not picked
+                            // *and* nothing was typed — the stroke simply vanished.
+                            // Two is enough to have a direction, which is all the
+                            // flick test asks for; the decoder refuses a stroke this
+                            // short by itself, so nothing is glided on the strength
+                            // of it either.
+                            val floor = when {
+                                predictsPinyinLive.value -> 2
+                                octopusFlickWanted -> OCTOPUS_MIN_POINTS
+                                wasOpen -> PREVIEW_MIN_POINTS
+                                else -> COMMIT_MIN_POINTS
                             }
-                        }
-                        // Under the whole-word reading the stroke's crossings
-                        // are counted together and land on its first word,
-                        // the only one a held shift reaches either.
-                        if (cases.isNotEmpty()) {
-                            cases[0] = wordCaseOr(cases[0], letterGlide.value, shiftCrossings)
-                        }
-                        val verdict = answer.withCases(cases)
-                        val keys = keyList
-                        glideFeedback.value()
-                        if (words.isNotEmpty() && keys != null) {
-                            if (words.size > 1) {
-                                onGestureWords(words, keys, keyWidth.value, verdict)
-                            } else {
-                                val word = words.first()
-                                val lift = if (predictsPinyinLive.value && verdict is GlideVerdict.Leader) {
-                                    GlideVerdict.Pinyin(strokeId = word.first().t)
-                                } else verdict
-                                onGesture(word, keys, keyWidth.value, lift)
+                            if (seg.size >= floor) {
+                                val (points, case) = glideSegment(
+                                    seg, shiftCuts, shiftCenter, keyWidth.value, letterGlide.value,
+                                    endedOnShift = wasOverShift, picks = picks,
+                                )
+                                segments.add(points)
+                                segCases.add(case)
                             }
-                        } else if (keys != null && (segments.isNotEmpty() || previewedSeg)) {
-                            // Every segment fell under the floor, but the
-                            // stroke crossed: end what its previews began.
-                            onGesture(segments.firstOrNull() ?: seg, keys, keyWidth.value, GlideVerdict.Cancel)
+                            val words = ArrayList<List<GesturePoint>>(segments.size)
+                            val cases = ArrayList<GlideCase>(segments.size)
+                            segments.forEachIndexed { index, segment ->
+                                if (segment.size >= floor) {
+                                    words.add(segment)
+                                    cases.add(segCases[index])
+                                }
+                            }
+                            // Under the whole-word reading the stroke's crossings
+                            // are counted together and land on its first word,
+                            // the only one a held shift reaches either.
+                            if (cases.isNotEmpty()) {
+                                cases[0] = wordCaseOr(cases[0], letterGlide.value, shiftCrossings)
+                            }
+                            val verdict = answer.withCases(cases)
+                            val keys = keyList
+                            glideFeedback.value()
+                            if (words.isNotEmpty() && keys != null) {
+                                if (words.size > 1) {
+                                    onGestureWords(words, keys, keyWidth.value, verdict)
+                                } else {
+                                    val word = words.first()
+                                    val lift = if (predictsPinyinLive.value && verdict is GlideVerdict.Leader) {
+                                        GlideVerdict.Pinyin(strokeId = word.first().t)
+                                    } else verdict
+                                    onGesture(word, keys, keyWidth.value, lift)
+                                }
+                            } else if (keys != null && (segments.isNotEmpty() || previewedSeg)) {
+                                // Every segment fell under the floor, but the
+                                // stroke crossed: end what its previews began.
+                                onGesture(segments.firstOrNull() ?: seg, keys, keyWidth.value, GlideVerdict.Cancel)
+                            }
                         }
                         trail.release()
+                    }
+                }
+                } finally {
+                    // A hold this loop will never see come due is the key's.
+                    restGate.firstLetter.letGo()
+                    // The dot a word after a pick starts at (#1639) is up
+                    // before there is any preview to owe a cancel for.
+                    if (picker.carry.waiting) {
+                        picker.carry.reset()
+                        trail.clear()
+                    }
+                    owedCancel[0]?.let { keys ->
+                        owedCancel[0] = null
+                        picker.close()
+                        picker.letters.close()
+                        trail.clear()
+                        onGesture(emptyList(), keys, keyWidth.value, GlideVerdict.Cancel)
                     }
                 }
             }
@@ -23019,7 +26802,7 @@ private fun KeyRows(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val at = down.position + boxOrigin
-                    val hint = if (hintFlickOn) liveRects.value.hintFlickTarget(at) else null
+                    val hint = if (hintFlickOn) liveRects.value.hintFlickTarget(at, hintSourceLive.value) else null
                     val capital = if (capitalFlickOn) {
                         liveRects.value.capitalFlickTarget(at)?.takeUnless {
                             octopusFlickWanted &&
@@ -23029,12 +26812,23 @@ private fun KeyRows(
                         null
                     }
                     val cell = hint?.second ?: capital?.second ?: return@awaitEachGesture
-                    // Floored at the system slop with room to spare, so a tiny
-                    // key cannot turn a sloppy tap into a flick.
-                    val minTravel = maxOf(
-                        cell.height * HINT_FLICK_MIN_TRAVEL_HEIGHTS,
+                    // Floored at the system slop with room to spare, so neither
+                    // a tiny key nor a very short Flick distance can turn a
+                    // sloppy tap into a flick.
+                    val minTravel = flickMinTravelPx(
+                        cell.height, flickGlideLive.value.flickDistanceDp,
                         viewConfiguration.touchSlop * HINT_FLICK_SLOP_FLOOR,
                     )
+                    // With no glide to tell it from, a flick may lean further,
+                    // go on past two keys and last almost until the key's hold
+                    // (#1664). A key that repeats while held waits on a delay
+                    // of its own, so it keeps the shorter clock.
+                    val limits = if (gestureEnabled) {
+                        FlickLimits.GLIDE
+                    } else {
+                        val repeats = liveRects.value.keyAt(at)?.holdRepeats() == true
+                        FlickLimits.withoutGlide(if (repeats) 0L else globeHoldMs.value)
+                    }
                     val points = ArrayList<GesturePoint>()
                     points.add(GesturePoint(down.position.x, down.position.y, down.uptimeMillis))
                     while (true) {
@@ -23059,10 +26853,10 @@ private fun KeyRows(
                                 { _, _ -> false }
                             }
                             val typed = when {
-                                hint != null && hintFlick(points, cell.height, minTravel, ontoLetter) ->
-                                    hint.first.longPress.first()
+                                hint != null && hintFlick(points, cell.height, minTravel, limits, ontoLetter) ->
+                                    hintTextLive.value(hint.first)
                                 capital != null &&
-                                    keyFlick(points, cell.height, minTravel, KeyFlickDirection.UP, ontoLetter) ->
+                                    keyFlick(points, cell.height, minTravel, KeyFlickDirection.UP, limits, ontoLetter) ->
                                     capital.first
                                 else -> null
                             }
@@ -23202,30 +26996,13 @@ private fun KeyRows(
             // Initial pass, taps and glides alike, in root space. Never
             // consumes. Keyed on the bloom being on, so a theme without one
             // runs no loop at all.
-            .pointerInput(touchBloom != null) {
-                if (touchBloom == null) return@pointerInput
-                try {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val at = boxOrigin
-                            for (change in event.changes) {
-                                val x = change.position.x + at.x
-                                val y = change.position.y + at.y
-                                when {
-                                    change.changedToDownIgnoreConsumed() ->
-                                        TouchBloom.down(change.id.value, x, y, change.uptimeMillis)
-                                    change.pressed -> TouchBloom.move(change.id.value, x, y)
-                                    change.previousPressed -> TouchBloom.up(change.id.value, change.uptimeMillis)
-                                }
-                            }
-                        }
-                    }
-                } finally {
-                    // A grid torn down under a finger never sees it lift.
-                    TouchBloom.liftAll(SystemClock.uptimeMillis())
-                }
-            }
+            .then(
+                if (touchBloom != null || fontMotion?.followsFingers == true || ringMode != null) {
+                    Modifier.touchBloomFingers({ boxOrigin }, rings = ringMode)
+                } else {
+                    Modifier
+                },
+            )
             // Touch-position capture for the engine's typo model: record every
             // down, always on (unlike smart hit above). Never consumes; the
             // committed key reads the position via smartResolve on release.
@@ -23250,170 +27027,164 @@ private fun KeyRows(
                 }
             },
     ) {
-        // The theme's key lighting, the halo half: under the keys, so it shows
-        // in the gaps the way a backlit keyboard's light leaks round its caps.
-        keyLighting?.let {
-            KeyLightingLayer(
-                it, keyRects::cellRects, { keyRects.revision }, kbTheme.keyRadiusDp.toFloat(),
-                behind = true, modifier = Modifier.matchParentSize(),
-                gapHDp = keyGapH(state.settings).value, gapVDp = keyGapV(state.settings).value,
-                shapeAt = keyRects::shapeAt,
-            )
-        }
-        // The touch bloom's light, the full half: across the board under the keys.
-        touchBloom?.let { TouchBloomLayer(it, behind = true, modifier = Modifier.matchParentSize()) }
-        // No spacing between cells: each key's touch target fills its whole
-        // grid cell (gaps included) so a press landing between two keys
-        // still hits the nearest one. The visual gap comes from per-key
-        // padding inside KeyButton.
-        Column(
-            modifier = Modifier
-                .keyGridRasterCache()
-                .fillMaxWidth()
-                .padding(horizontal = KeyRowsPadHorizontal, vertical = KeyRowsPadVertical),
+        KeyGridUnderlays(
+            looks, kbTheme, state.settings, keyRects, shifted = state.shiftState != ShiftState.OFF,
+            layoutId = state.layoutId, mode = state.layoutMode,
+        )
+        // The glowing keys' light on their neighbours, for every key of the grid,
+        // and the motion the keys come in with.
+        CompositionLocalProvider(
+            LocalKeyGlowSpill provides looks.glowSpill,
+            LocalBoardMotion provides looks.boardMotion,
         ) {
-            // Records the spacebar's rect in *root* coordinates for the
-            // multi-word split. Stored root-relative rather than box-relative on
-            // purpose: this callback can fire before the Box's own
-            // onGloballyPositioned has set `boxOrigin`, and unlike the letter
-            // centres (a state map the keys keep re-reporting) it fires only
-            // once, so subtracting a still-zero `boxOrigin` here would leave the
-            // rect stuck in absolute space and the containment test — which runs
-            // in box space — would never hit. The gesture loop adds the live
-            // `boxOrigin` at test time instead, when the Box is laid out.
-            val onSpacePositioned: (LayoutCoordinates) -> Unit = remember(spaceRect) {
-                { coords -> spaceRect.value = coords.boundsInRoot() }
-            }
-            // A layer may show or hide its flick arms over the setting (#588).
-            val settings = remember(state.settings, layout.flickHints) {
-                state.settings.withLayerFlickHints(layout.flickHints)
-            }
-            val split = settings.splitKeyboard
-            val splitGapPercent = settings.splitGapPercent
-            // The focused field wants a keypad, which suppresses the preview
-            // bubble unless the user opted back in.
-            val numericField = state.fieldKind.isNumericPad
-            // The layer the grid is *drawing*, which a peek (issue #108) moves
-            // and the board's own state does not follow. Everything else here
-            // reads [KeyboardUiState.layoutMode] directly, so the row keeps its
-            // digits and the board keeps its height while a peek is up.
-            val mode = layerPeek.mode ?: state.layoutMode
-            // The digits keep the same slot on every layer, so switching
-            // layers moves neither the row nor the pad below it. The `?123`
-            // layer leads with its own digit row, which would be a second
-            // copy directly underneath — `bodyRows` swaps that one out for
-            // the symbols the layer otherwise has no room for.
-            val numberRow = numberRowShown(state)
-            // Whether the `?123` layer gives its digit row away. Keyed off the
-            // *global* number row rather than [numberRowShown], because the
-            // digits are already up on the letters layer whenever that switch
-            // is on — including when the user has kept the row off the symbol
-            // layers. That is what makes "number row in symbols" hide the
-            // digits and nothing else. Reading the visible row instead put the
-            // digit row back on top of ?123 and took the fill row away with
-            // it, so the option looked like it deleted a row of symbols
-            // (issue #93).
-            val symbolsGiveUpDigits = state.settings.numberRow &&
-                state.layoutMode != LayoutMode.SECONDARY
-            // Remembered, not written inline: this and the spacebar's callback
-            // above are parameters of every row and every key, so a fresh
-            // instance per composition would be enough on its own to stop the
-            // whole grid from skipping. It reads what it writes to — the centres
-            // map, the rect table, the box origin — when the layout calls it, so
-            // holding one instance changes nothing it sees.
-            //
-            // The token is how the rect table learns that the rows it holds are
-            // the old ones: everything that can move a key is in it, and the
-            // first key to report under a new one wipes the table. Identity
-            // rather than a value, so two grids that compare equal still count
-            // as two (see [KeyRects.record]).
-            val gridToken = remember(
-                layout, boxOrigin, boxSize, split, settings.layoutBehavior.splitSpacebar,
-                mode, numberRow, symbolsGiveUpDigits,
-            ) { Any() }
-            // Read live rather than captured, so a grid that moves does not also
-            // hand every key a new lambda and cost the whole board a skip.
-            val liveToken = rememberUpdatedState(gridToken)
-            val onKeyPositioned: (Key, LayoutCoordinates) -> Unit =
-                remember(keyCenters, keyRects, keyBounds, carrierCenters) {
-                    { key, coords ->
-                        keyRects.record(liveToken.value, key, coords.boundsInRoot())
-                        // The key's centre is reported under the first character
-                        // it writes, which is the same character the glide grid
-                        // anchors it by. Not `singleOrNull`: a Bengali nukta key
-                        // (ড়, ঢ়, য়) writes two characters, and keying it by
-                        // "exactly one" drops the key — and its shifted twin —
-                        // off the grid.
-                        //
-                        // The comma, full stop and apostrophe keys report too,
-                        // because the apostrophe-in-a-glide setting needs to know
-                        // where they are. They are not letters and nothing treats
-                        // them as letters: both consumers of the map that are
-                        // about letters filter them back out (see
-                        // [GlidePunctuationCodePoints]).
-                        // A multi-letter key (Klingon's `ch`) reports under
-                        // the letter it carries on the glide grid, when it has one.
-                        val letter = key.glideAnchor() ?: liveLayouts.value.digraphAnchors[key]
-                            ?: key.glidePunctuationCodePoint()
-                        if (letter == null && key.carriedGlideSpellings().isNotEmpty()) {
-                            val topLeft = coords.positionInRoot() - boxOrigin
-                            carrierCenters[key] = Offset(
-                                topLeft.x + coords.size.width / 2f,
-                                topLeft.y + coords.size.height / 2f,
-                            )
-                        }
-                        if (letter != null) {
-                            val topLeft = coords.positionInRoot() - boxOrigin
-                            val center = Offset(
-                                topLeft.x + coords.size.width / 2f,
-                                topLeft.y + coords.size.height / 2f,
-                            )
-                            val bounds = Rect(
-                                topLeft,
-                                Size(
-                                    coords.size.width.toFloat(),
-                                    coords.size.height.toFloat(),
-                                ),
-                            )
-                            keyCenters[Character.toLowerCase(letter)] = center
-                            keyBounds[Character.toLowerCase(letter)] = bounds
-                            // Every letter of an ambiguous key reports the same
-                            // centre and the same rect, because they are the
-                            // same key. That is what puts all of `abc` into the
-                            // touch model — so the decoder can price a reading
-                            // through any of them — and it costs nothing on the
-                            // 1:1 boards, where the set is the anchor alone. A
-                            // set letter with a key of its own (One-row QWERTY's
-                            // overlapping sets) reports from that key only.
-                            for (code in key.lettersPlacedHere(liveLayouts.value.letterOwners)) {
-                                if (code == Character.toLowerCase(letter)) continue
-                                keyCenters[code] = center
-                                keyBounds[code] = bounds
+            // No spacing between cells: each key's touch target fills its whole
+            // grid cell (gaps included) so a press landing between two keys
+            // still hits the nearest one. The visual gap comes from per-key
+            // padding inside KeyButton.
+            Column(
+                modifier = Modifier
+                    .keyGridRasterCache()
+                    .fillMaxWidth()
+                    .padding(horizontal = KeyRowsPadHorizontal, vertical = KeyRowsPadVertical),
+            ) {
+                // Records the spacebar's rect in *root* coordinates for the
+                // multi-word split. Stored root-relative rather than box-relative on
+                // purpose: this callback can fire before the Box's own
+                // onGloballyPositioned has set `boxOrigin`, and unlike the letter
+                // centres (a state map the keys keep re-reporting) it fires only
+                // once, so subtracting a still-zero `boxOrigin` here would leave the
+                // rect stuck in absolute space and the containment test — which runs
+                // in box space — would never hit. The gesture loop adds the live
+                // `boxOrigin` at test time instead, when the Box is laid out.
+                val onSpacePositioned: (LayoutCoordinates) -> Unit = remember(spaceRect) {
+                    { coords -> spaceRect.value = coords.boundsInRoot() }
+                }
+                // A layer may show or hide its flick arms over the setting (#588).
+                // So may it say what a hint Shift repeats does (#1591), and
+                // whether and from where its corners are drawn (#1854).
+                val hints = LayerHints(
+                    layout.flickHints, layout.shiftCornerHintMode, layout.cornerHints, layout.cornerHintSource,
+                )
+                val settings = remember(state.settings, hints) { state.settings.withLayerHints(hints) }
+                val split = settings.splitKeyboard
+                val splitGapPercent = settings.splitGapPercent
+                // The focused field wants a keypad, which suppresses the preview
+                // bubble unless the user opted back in.
+                val numericField = state.fieldKind.isNumericPad
+                // The layer the grid is *drawing*, which a peek (issue #108) moves
+                // and the board's own state does not follow. Everything else here
+                // reads [KeyboardUiState.layoutMode] directly, so the row keeps its
+                // digits and the board keeps its height while a peek is up.
+                val mode = layerPeek.mode ?: state.layoutMode
+                // The digits keep the same slot on every layer, so switching
+                // layers moves neither the row nor the pad below it. The `?123`
+                // layer leads with its own digit row, which would be a second
+                // copy directly underneath — `bodyRows` swaps that one out for
+                // the symbols the layer otherwise has no room for.
+                val numberRow = numberRowShown(state)
+                // Whether the `?123` layer gives its digit row away. Keyed off the
+                // *global* number row rather than [numberRowShown], because the
+                // digits are already up on the letters layer whenever that switch
+                // is on — including when the user has kept the row off the symbol
+                // layers. That is what makes "number row in symbols" hide the
+                // digits and nothing else. Reading the visible row instead put the
+                // digit row back on top of ?123 and took the fill row away with
+                // it, so the option looked like it deleted a row of symbols
+                // (issue #93).
+                val symbolsGiveUpDigits = state.settings.numberRow &&
+                    state.layoutMode != LayoutMode.SECONDARY
+                // Remembered, not written inline: this and the spacebar's callback
+                // above are parameters of every row and every key, so a fresh
+                // instance per composition would be enough on its own to stop the
+                // whole grid from skipping. It reads what it writes to — the centres
+                // map, the rect table, the box origin — when the layout calls it, so
+                // holding one instance changes nothing it sees.
+                //
+                // The token is how the rect table learns that the rows it holds are
+                // the old ones: everything that can move a key is in it, and the
+                // first key to report under a new one wipes the table. Identity
+                // rather than a value, so two grids that compare equal still count
+                // as two (see [KeyRects.record]).
+                val gridToken = remember(
+                    layout, boxOrigin, boxSize, split, settings.layoutBehavior.splitSpacebar,
+                    mode, numberRow, symbolsGiveUpDigits,
+                ) { Any() }
+                // Read live rather than captured, so a grid that moves does not also
+                // hand every key a new lambda and cost the whole board a skip.
+                val liveToken = rememberUpdatedState(gridToken)
+                val onKeyPositioned: (Key, LayoutCoordinates) -> Unit =
+                    remember(keyCenters, keyRects, keyBounds, carrierCenters) {
+                        { key, coords ->
+                            keyRects.record(liveToken.value, key, coords.boundsInRoot())
+                            // The key's centre is reported under the first character
+                            // it writes, which is the same character the glide grid
+                            // anchors it by. Not `singleOrNull`: a Bengali nukta key
+                            // (ড়, ঢ়, য়) writes two characters, and keying it by
+                            // "exactly one" drops the key — and its shifted twin —
+                            // off the grid.
+                            //
+                            // The comma, full stop and apostrophe keys report too,
+                            // because the apostrophe-in-a-glide setting needs to know
+                            // where they are. They are not letters and nothing treats
+                            // them as letters: both consumers of the map that are
+                            // about letters filter them back out (see
+                            // [GlidePunctuationCodePoints]).
+                            // A multi-letter key (Klingon's `ch`) reports under
+                            // the letter it carries on the glide grid, when it has one.
+                            val letter = key.glideAnchor() ?: liveLayouts.value.digraphAnchors[key]
+                                ?: key.glidePunctuationCodePoint()
+                            if (letter == null && key.carriedGlideSpellings().isNotEmpty()) {
+                                val topLeft = coords.positionInRoot() - boxOrigin
+                                carrierCenters[key] = Offset(
+                                    topLeft.x + coords.size.width / 2f,
+                                    topLeft.y + coords.size.height / 2f,
+                                )
+                            }
+                            if (letter != null) {
+                                val topLeft = coords.positionInRoot() - boxOrigin
+                                val center = Offset(
+                                    topLeft.x + coords.size.width / 2f,
+                                    topLeft.y + coords.size.height / 2f,
+                                )
+                                val bounds = Rect(
+                                    topLeft,
+                                    Size(
+                                        coords.size.width.toFloat(),
+                                        coords.size.height.toFloat(),
+                                    ),
+                                )
+                                keyCenters[Character.toLowerCase(letter)] = center
+                                keyBounds[Character.toLowerCase(letter)] = bounds
+                                // Every letter of an ambiguous key reports the same
+                                // centre and the same rect, because they are the
+                                // same key. That is what puts all of `abc` into the
+                                // touch model — so the decoder can price a reading
+                                // through any of them — and it costs nothing on the
+                                // 1:1 boards, where the set is the anchor alone. A
+                                // set letter with a key of its own (One-row QWERTY's
+                                // overlapping sets) reports from that key only.
+                                for (code in key.lettersPlacedHere(liveLayouts.value.letterOwners)) {
+                                    if (code == Character.toLowerCase(letter)) continue
+                                    keyCenters[code] = center
+                                    keyBounds[code] = bounds
+                                }
                             }
                         }
                     }
+                val fillRow = state.layouts.symbolsFillRow ?: BuiltInLayouts.SYMBOLS_FILL_ROW
+                // The row the number row puts over `=\<`, which its top row
+                // holds instead when the number row is not there (#1560).
+                val symbols2Row = state.authoredNumberRow(LayoutMode.SYMBOLS_SHIFTED)
+                    ?: BuiltInLayouts.defaultNumberRow(LayoutLayer.SYMBOLS_SHIFTED)
+                val bodyRows = remember(layout, mode, symbolsGiveUpDigits, fillRow, numberRow, symbols2Row) {
+                    symbolBodyRows(layout.rows, mode, symbolsGiveUpDigits, numberRow, fillRow, symbols2Row)
                 }
-            val fillRow = state.layouts.symbolsFillRow ?: BuiltInLayouts.SYMBOLS_FILL_ROW
-            val bodyRows = remember(layout, mode, symbolsGiveUpDigits, fillRow) {
-                // Only when that first row really is the digits. A custom
-                // symbols layer that leads with something else would otherwise
-                // lose its top row outright, with nothing on screen to explain
-                // where it went.
-                if (symbolsGiveUpDigits && mode == LayoutMode.SYMBOLS && leadsWithDigitRow(layout.rows)) {
-                    listOf(fillRow) + layout.rows.drop(1)
-                } else {
-                    layout.rows
-                }
-            }
-            // Hoisted out of the render loop so the digit row resolves in the
-            // same pass as the body rows below; null when it is not shown.
-            // Issue #673: "symbols on shift" follows the finger on shift, not
-            // the shift latch, so a tap for one capital (or the board's own
-            // sentence-start capital) leaves the digits where they are.
-            val extraRow = if (numberRow) rememberExtraRow(state, fillRow, chordDrag.shifted) else null
-            CompositionLocalProvider(
-                LocalSymbolKeyLabels provides (mode == LayoutMode.SYMBOLS || mode == LayoutMode.SYMBOLS_SHIFTED),
-            ) {
+                // Hoisted out of the render loop so the digit row resolves in the
+                // same pass as the body rows below; null when it is not shown.
+                // Issue #673: "symbols on shift" follows the finger on shift, not
+                // the shift latch, so a tap for one capital (or the board's own
+                // sentence-start capital) leaves the digits where they are.
+                val extraRow = if (numberRow) rememberExtraRow(state, fillRow, chordDrag.shifted) else null
                 KeyGridRows(
                     state = state,
                     gridState = gridState,
@@ -23434,41 +27205,17 @@ private fun KeyRows(
                     onKeyPositioned = onKeyPositioned,
                     onSpacePositioned = onSpacePositioned,
                     smartResolve = smartResolve,
-                    onBurst = onBurst,
+                    onBurst = looks.onBurst,
                     onHandwritingStroke = onKeyboardHandwritingStroke,
                     onHandwritingUndo = onHandwritingUndo,
                     onHandwritingDownload = onHandwritingDownload,
                     keyRects = keyRects,
+                    rowSlide = rowPager.slide,
                 )
             }
         }
 
-        // The theme's stickers, laid over the keys and under the transient
-        // layers (trail, ink, popups). A plain Canvas takes no touches, so
-        // typing goes straight through a decal; it draws only when the board
-        // draws, with no clock of its own.
-        BoardDecalsOverlay(kbTheme)
-
-        // The press splashes, over the keys so a solid key still shows them,
-        // asleep whenever nobody is typing.
-        pressEffect?.let {
-            PressEffectOverlay(
-                it, Modifier.matchParentSize(), keyRects::cellRects, kbTheme.keyRadiusDp.toFloat(),
-                keyGapH(state.settings).value, keyGapV(state.settings).value,
-            )
-        }
-
-        // The key lighting's face and outline half, over the keys.
-        keyLighting?.let {
-            KeyLightingLayer(
-                it, keyRects::cellRects, { keyRects.revision }, kbTheme.keyRadiusDp.toFloat(),
-                behind = false, modifier = Modifier.matchParentSize(),
-                gapHDp = keyGapH(state.settings).value, gapVDp = keyGapV(state.settings).value,
-                shapeAt = keyRects::shapeAt,
-            )
-        }
-        // And its faint wash over the keys, for a theme whose keys hide the board.
-        touchBloom?.let { TouchBloomLayer(it, behind = false, modifier = Modifier.matchParentSize()) }
+        KeyGridOverlays(looks, kbTheme, state.settings, keyRects)
 
         // The key a layer peek is over, lit the way a press lights a key
         // (issue #108). The grid owns that finger, so the key itself never runs
@@ -23506,13 +27253,13 @@ private fun KeyRows(
 
         // The press bursts, over the decals and under the trail. Composed only
         // while particles live; the frame loop dies with them.
-        KeyPressEffectsOverlay(particleField, particleGlyphs)
+        KeyPressEffectsOverlay(looks.particleField, looks.particleGlyphs)
 
         // Pop text (gap list item 45), over the bursts. Composed only while a
         // pop is alive; see [PopTextField].
         PopTextOverlay(
             popText,
-            popOrigin,
+            gridOrigin,
             keyColor = kbTheme.suggestionText,
             wordColor = kbTheme.suggestionText,
             correctionColor = kbTheme.accent,
@@ -23528,119 +27275,12 @@ private fun KeyRows(
             )
         }
 
-        // `visible` flips twice a stroke, so this composes and decomposes once
-        // per glide. Everything that changes per sample is read inside the draw
-        // lambda below, where it invalidates the draw alone.
-        // Two of them under two-thumb typing (#638), one per thumb, and one per
-        // finger of a multi-finger swipe (#647).
-        for (stroke in arrayOf(trail, trail2, *fingerTrails)) {
-            if (!stroke.visible) continue
-            Canvas(modifier = Modifier.matchParentSize()) {
-                // Comet-style trail: each segment fades and thins with age,
-                // so the tail dissolves behind the finger instead of leaving
-                // the whole path on screen. Head width, life span and peak
-                // opacity all come from the gesture settings.
-                val count = stroke.sampleCount(stroke.revision)
-                val headWidth = trailHeadWidth.dp.toPx()
-                val tailWidth = headWidth * 0.3f
-                // A modifier chord drag is a rubber band, not a comet: one
-                // even line from the key it started on to the fingertip, so
-                // what it draws is the pair of keys it will fire (issue #67).
-                // Two gestures draw one even line rather than a comet, for the
-                // same reason: the path the finger wandered says something
-                // neither of them means. A chord runs to the fingertip, because
-                // its far end *is* the second key. A flick runs straight up
-                // from where the finger landed however far off vertical the
-                // finger actually is, because the gesture is judged inside a
-                // cone and a line that leaned with the finger would promise a
-                // precision the test never asks for (discussion #102).
-                if (stroke.straight || stroke.flick) {
-                    drawTrailBand(stroke, trailColor, trailOpacity, headWidth, trailMs)
-                    return@Canvas
-                }
-                // The comet is *filled* as a ribbon rather than stroked as a
-                // chain of round-capped lines, in one piece per sample.
-                //
-                // A round cap put a whole disc at both ends of every segment,
-                // so each interior sample was painted twice — and translucent
-                // paint over translucent paint composites: 0.55 over 0.55 is
-                // 0.80. Every sample showed as a brighter bead, worst at the
-                // head where the stroke is widest, which read as the trail
-                // stuttering rather than flowing.
-                //
-                // A piece runs from the midpoint of the edge behind it to the
-                // midpoint of the edge ahead, curving through the sample's own
-                // edge point as the control. Neighbours therefore meet at that
-                // midpoint sharing a tangent as well as a point: no pixel is
-                // covered twice (no beads), no pixel is left uncovered (no
-                // seam), and the ribbon reads as a curve rather than as the
-                // polygon the raw samples spell. It also closes the gaps the
-                // old draw left when a fast flick spaced the samples further
-                // apart than the stroke was thick.
-                //
-                // Per-piece rather than one path for the whole trail because
-                // the age fade is per sample, and one path can carry only one
-                // opacity. The cost is a drawPath per sample where the old one
-                // cost a drawLine.
-                fun edgeAt(i: Int): Offset = stroke.sampleEdge(
-                    i,
-                    count,
-                    stroke.sampleHalfWidth(i, trailMs, headWidth, tailWidth),
-                )
-                var prevEdge = edgeAt(0)
-                var edge = prevEdge
-                for (i in 0 until count) {
-                    val nextEdge = if (i + 1 < count) edgeAt(i + 1) else edge
-                    val life = stroke.sampleLife(i, trailMs)
-                    if (life > 0f) {
-                        val here = Offset(stroke.x(i), stroke.y(i))
-                        val back = if (i > 0) Offset(stroke.x(i - 1), stroke.y(i - 1)) else here
-                        val ahead =
-                            if (i + 1 < count) Offset(stroke.x(i + 1), stroke.y(i + 1)) else here
-                        // The tail end and the head end have no neighbour to
-                        // meet halfway, so they take the sample itself and the
-                        // ribbon simply stops there.
-                        val fromLeft = (back + prevEdge + here + edge) / 2f
-                        val toLeft = (here + edge + ahead + nextEdge) / 2f
-                        val fromRight = (back - prevEdge + here - edge) / 2f
-                        val toRight = (here - edge + ahead - nextEdge) / 2f
-                        trailQuad.reset()
-                        trailQuad.moveTo(fromLeft.x, fromLeft.y)
-                        trailQuad.quadraticTo(here.x + edge.x, here.y + edge.y, toLeft.x, toLeft.y)
-                        if (i == count - 1) {
-                            // The head would be cut square otherwise, which
-                            // shows as soon as the finger lifts and the trail
-                            // is left on screen to fade. One quadratic bulging
-                            // forward by the half width rounds it off, inside
-                            // the same fill so it costs no second coverage.
-                            // The forward direction is the edge offset turned a
-                            // quarter turn, so it needs no second derivation.
-                            trailQuad.quadraticTo(
-                                here.x + edge.y * 2f,
-                                here.y - edge.x * 2f,
-                                toRight.x,
-                                toRight.y,
-                            )
-                        } else {
-                            trailQuad.lineTo(toRight.x, toRight.y)
-                        }
-                        trailQuad.quadraticTo(
-                            here.x - edge.x,
-                            here.y - edge.y,
-                            fromRight.x,
-                            fromRight.y,
-                        )
-                        trailQuad.close()
-                        drawPath(
-                            trailQuad,
-                            color = trailColor.copy(alpha = trailOpacity * life),
-                        )
-                    }
-                    prevEdge = edge
-                    edge = nextEdge
-                }
-            }
-        }
+        GlideTrailLines(allTrails, trailLook, kbTheme, gesture, trailQuad)
+
+        // The sparkles the trail sheds, over its line, and the rings round a
+        // touch. Each is composed only while something of it is alive.
+        TrailSparksOverlay(looks.trailSparks)
+        if (ringMode != null) TouchRingsOverlay(kbTheme.trailHead, trailLook.ringSizeDp) { boxOrigin }
 
         // Handwriting ink drawn over the keys: the finished strokes still
         // waiting to be recognized (service state) plus the one under the
@@ -23665,6 +27305,456 @@ private fun KeyRows(
         )
 
         SpaceTouchpadShield(spaceTouchpad)
+    }
+}
+
+/** The tool being dragged, under the finger. A composable of its own, so a drag's moves recompose only this. */
+@Composable
+private fun ToolDragGhost(tool: ToolKey, drag: ToolDragController, bodyOrigin: Offset, state: KeyboardUiState) {
+    val kb = LocalKbTheme.current
+    val ghost = drag.position - bodyOrigin
+    // The thing under the finger is the thing that will land, in the
+    // shape it will land in. Over a pill toolbox that is a full-width
+    // pill; over the toolbar it is the bar's circle, because the bar
+    // draws circles whatever the toolbox does. Between the two it
+    // MORPHS — width, corner and name together — rather than swapping
+    // shapes on the frame the finger crosses the bar's edge, which
+    // read as the tool blinking into something else halfway through
+    // one gesture.
+    val pillToolbox = state.panel == PanelMode.TOOLBOX &&
+        state.settings.toolbox.layout == ToolboxLayout.PILLS
+    val asPill = pillToolbox && drag.barSlot == null && drag.secondSlot == null && drag.stripSpot == null
+    // As wide as the cell it is heading for, so the preview is the real
+    // footprint; the cell size is whatever the grid last measured, and
+    // a fallback covers the frame before it has.
+    val cellWidth = drag.toolboxCellSize.width
+    val pillWidth = with(LocalDensity.current) {
+        if (cellWidth > 0f) cellWidth.toDp() else 160.dp
+    }
+    val reduced = state.settings.reduceMotion
+    val morphDp: AnimationSpec<Dp> = if (reduced) snap() else ghostMorphSpring()
+    val morphFloat: AnimationSpec<Float> = if (reduced) snap() else ghostMorphSpring()
+    // One box, two looks. The height never changes (the circle and the
+    // pill are both [GhostSize] tall), so the whole morph is the width,
+    // the corner radius and the name fading out as the room for it goes.
+    val width by animateDpAsState(
+        if (asPill) pillWidth else GhostSize,
+        animationSpec = morphDp,
+        label = "ghostWidth",
+    )
+    val corner by animateDpAsState(
+        if (asPill) pillRadius() else GhostSize / 2,
+        animationSpec = morphDp,
+        label = "ghostCorner",
+    )
+    // The name goes first and comes back last, so it is never caught
+    // half-clipped by a box that is still narrowing around it.
+    val labelAlpha by animateFloatAsState(
+        if (asPill) 1f else 0f,
+        animationSpec = morphFloat,
+        label = "ghostLabel",
+    )
+    Box(
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    (ghost.x - width.toPx() / 2f).roundToInt(),
+                    (ghost.y - GhostSize.toPx() / 2f).roundToInt(),
+                )
+            }
+            .size(width = width, height = GhostSize)
+            .ghostMergeShrink(drag)
+            .clip(RoundedCornerShape(corner))
+            .background(kb.toolCircleActive, RoundedCornerShape(corner)),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                // The icon sits (GhostSize - icon) / 2 from the
+                // start, which is dead centre once the box is a circle —
+                // so the icon holds still and the pill grows out from
+                // behind it rather than sliding under the finger.
+                .padding(start = (GhostSize - kb.toolIconSizeDp.dp) / 2),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SlotIcon(
+                toolKeySlot(tool),
+                contentDescription = null,
+                modifier = Modifier.size(kb.toolIconSizeDp.dp),
+                tint = kb.toolCircleActiveIcon,
+            )
+            if (labelAlpha > 0.01f) {
+                Text(
+                    toolLabel(tool, state),
+                    fontSize = toolboxLabelSize(state),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = kb.toolCircleActiveIcon,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 8.dp, end = 10.dp)
+                        .graphicsLayer { alpha = labelAlpha },
+                )
+            }
+        }
+    }
+}
+
+/** What the theme puts on the key grid besides the keys; see [rememberKeyGridLooks]. */
+private class KeyGridLooks(
+    val palette: KeyPalette,
+    val glowSpill: KeyGlowSpill?,
+    val particleField: ParticleField,
+    val particleGlyphs: EffectGlyphs,
+    val onBurst: ((Rect, String?) -> Unit)?,
+    val keyLighting: KbLighting?,
+    val touchBloom: KbTouchBloom?,
+    val boardFonts: BoardFonts,
+    val fontMotion: KbFontMotion?,
+    val pressEffect: KbBoardEffect?,
+    /** Its [KbTrail.ring] says which touches ring; the grid's finger pass records them. */
+    val trail: KbTrail,
+    val trailSparks: TrailSparkField,
+    val glideLightsKeys: Boolean,
+    /** How the keys come in as the board opens and changes layer; null while neither is picked. */
+    val boardMotion: BoardMotionState?,
+)
+
+/**
+ * [KeyRows]' reading of the theme, out of that method so it stays under ART's
+ * size limit. [origin] is the grid's place in root, read when a burst starts.
+ */
+@Composable
+private fun rememberKeyGridLooks(
+    kbTheme: KbTheme,
+    layout: KeyboardLayout,
+    trailShown: Boolean,
+    origin: () -> Offset,
+): KeyGridLooks {
+    // The eight colours the keys themselves are painted with. Remembered so the
+    // resolved rows below compare it by identity rather than by value.
+    val palette = remember(kbTheme) { kbTheme.keyPalette() }
+    // Where the keys whose glow falls on their neighbours are (#1473), for
+    // those neighbours to light themselves from. None on a theme without such
+    // a key, so the keys of every other theme read nothing for it.
+    val glowSpill = remember(layout, kbTheme.keyOverrides) {
+        if (kbTheme.keyOverrides.values.any { (it.glowSpill ?: 0f) > 0f }) KeyGlowSpill() else null
+    }
+    // The key-press particle burst. The field and its glyphs exist only while
+    // the theme carries an effect (reduce motion and power saving both zero
+    // the count); the spawn lambda is what the keys see, and it reads the box
+    // origin live so a burst lands under the finger wherever the grid sits.
+    val particleField = remember { ParticleField() }
+    val particleGlyphs = rememberEffectGlyphs(kbTheme)
+    val particleBurst = burstCount(kbTheme)
+    val particlePhysics = rememberEffectPhysics(kbTheme)
+    // Key lighting, and the board's answer to typing: both read the presses
+    // through [ThemePulse], so the press path feeds it only while the theme
+    // has something that listens. Reduce motion stills both, unless the theme's
+    // effects were let through it (#1129).
+    val themeEffects = kbTheme.motion.themeEffects
+    val keyLighting = kbTheme.keyLighting?.takeIf { themeEffects }
+    // The touch bloom: light from the finger and the keys near it dipping. Fed
+    // from the grid's own pointer pass below, so it follows a glide too; its
+    // clock sleeps whenever nothing is moving.
+    val touchBloom = kbTheme.liveTouchBloom
+    touchBloom?.let { TouchBloomClock(it) }
+    // The theme's font motion: the labels' axes moving, and their size. The
+    // axes only with a variable font under the labels; a motion that grows
+    // the labels moves a static face too.
+    val boardFonts = LocalBoardFonts.current
+    val fontMotion = kbTheme.liveFontMotion?.takeIf { boardFonts.variations != null || it.scales }
+    // The moving board's press kinds (paint, ink, light and the rest) splash
+    // over the keys rather than move behind them. They have no still picture,
+    // so reduce motion (unless the theme's effects were let through it) and
+    // power saving's moving-theme drop leave them out.
+    val pressEffect = kbTheme.boardEffect?.takeIf {
+        it.kind.onPress && themeEffects && !kbTheme.boardEffectStill
+    }
+    val pulseOn = themeEffects && (
+        keyLighting?.pattern?.reactive == true ||
+            fontMotion?.readsPresses == true ||
+            pressEffect != null ||
+            kbTheme.boardEffect?.let { it.reactive > 0f || it.kind in PRESS_DRAWN_EFFECTS } == true
+        )
+    val particlesOn = particleBurst > 0 && !particleGlyphs.isEmpty
+    val onBurst: ((Rect, String?) -> Unit)? =
+        if (particlesOn || pulseOn) {
+            remember(particleField, particleBurst, particleGlyphs, particlePhysics, particlesOn, pulseOn) {
+                { bounds, overrideId ->
+                    if (pulseOn) ThemePulse.press(bounds.center)
+                    if (particlesOn) {
+                        // The key's own particles when the theme gave it some, and
+                        // the board's otherwise; an empty slice throws nothing.
+                        val slice = particleGlyphs.sliceFor(overrideId)
+                        particleField.spawn(
+                            bounds.center.x - origin().x,
+                            bounds.center.y - origin().y,
+                            particleBurst,
+                            slice.first,
+                            slice.count(),
+                            SystemClock.uptimeMillis(),
+                            particlePhysics,
+                        )
+                    }
+                }
+            }
+        } else {
+            null
+        }
+    // The trail's theme looks (colours, glow, sparkles, rings), their moving
+    // parts already gone under reduce motion and power saving; and whether a
+    // glide lights the keys it crosses, which feeds the same pulse a press
+    // does and so means something only while something listens to it.
+    // A trail power saving has faded out (its Glide trail drop) sheds nothing
+    // either: sparkles flying off a line nobody can see.
+    val trailLook = kbTheme.liveTrail.let {
+        if (trailShown) it else it.copy(sparkles = null, liftBurst = false)
+    }
+    val trailSparks = remember { TrailSparkField() }
+    val glideLightsKeys = pulseOn && trailLook.lightsKeys
+    return KeyGridLooks(
+        palette = palette,
+        glowSpill = glowSpill,
+        particleField = particleField,
+        particleGlyphs = particleGlyphs,
+        onBurst = onBurst,
+        keyLighting = keyLighting,
+        touchBloom = touchBloom,
+        boardFonts = boardFonts,
+        fontMotion = fontMotion,
+        pressEffect = pressEffect,
+        trail = trailLook,
+        trailSparks = trailSparks,
+        glideLightsKeys = glideLightsKeys,
+        boardMotion = rememberBoardMotion(kbTheme.motion.animations),
+    )
+}
+
+/** The ?123 chords [KeyRows] has in force. Not skippable: its effect has to run whenever the grid's own would. */
+@NonSkippableComposable
+@Composable
+private fun KeyGridChords(
+    gesture: GestureSettings,
+    inTypingTest: Boolean,
+    hapticOn: State<Boolean>,
+    haptic: () -> Unit,
+    onKey: (Key) -> Unit,
+    onText: (String) -> Unit,
+) {
+    // Issue #754: hold ?123 still and tap a key to run its chord. The keys meet
+    // in the gate; the grid says which chords are in force (none during a typing
+    // test, whose taps are the score) and runs one the way a multi-finger swipe
+    // runs its binding.
+    val chordGate = LocalChordGate.current
+    val chordsInForce = remember(gesture.symbolChords, gesture.chords, inTypingTest) {
+        if (gesture.symbolChords && !inTypingTest) gesture.chords.effectiveChords() else emptyMap()
+    }
+    SideEffect {
+        chordGate.chords = chordsInForce
+        chordGate.run = { binding ->
+            if (hapticOn.value) haptic()
+            if (binding.action == KeyAction.Text) {
+                if (binding.label.isNotEmpty()) onText(binding.label)
+            } else {
+                onKey(Key(label = binding.label, action = binding.action))
+            }
+        }
+    }
+}
+
+/** The pop text [KeyRows] writes into, with the settings and the spacebar's place on it. */
+@Composable
+private fun rememberKeyGridPopText(
+    settings: KeyboardSettings,
+    spaceRect: State<State<Rect?>>,
+    origin: () -> Offset,
+): PopTextField {
+    // Pop text (gap list item 45): the service's field, or the grid's own
+    // where no service hosts it. The settings reach it here, not through the
+    // keys, so a pop never touches a key's parameters.
+    val popText = LocalPopText.current ?: remember { PopTextField() }
+    val popAnchor = remember(popText) {
+        { spaceRect.value.value?.center?.let { it + origin() } }
+    }
+    SideEffect {
+        popText.mode = settings.popup.popText
+        popText.copies = settings.popup.popTextCopies
+        popText.still = settings.reduceMotion
+        popText.wordAnchor = popAnchor
+    }
+    return popText
+}
+
+/** Hands the D-pad ring [KeyRows]' cells. Not skippable: its effect has to run whenever the grid's own would. */
+@NonSkippableComposable
+@Composable
+private fun KeyGridDpadRing(keyRects: KeyRects, onKey: (Key) -> Unit) {
+    val keyGridFocus = LocalPanelFocus.current.keyGrid
+    // The centre button spends the same click a finger would, in the key's own
+    // role, so the spacebar and backspace still sound like themselves. It is
+    // the only feedback a ring press gets: a television has speakers and no
+    // vibrator, and `applyTelevision` has already switched the haptics off.
+    val ringFeedback = LocalKeyRoleFeedback.current
+    val typeKey: (Key) -> Unit = remember(onKey, ringFeedback) {
+        { key -> ringFeedback(key.keySoundTarget()); onKey(key) }
+    }
+    SideEffect { keyGridFocus.publish(keyRects, typeKey) }
+}
+
+/** Ages every stroke [KeyRows] can draw. */
+@Composable
+private fun GlideTrailClocks(strokes: Array<GlideTrail>, trailMs: Long) {
+    // Drives the age fade. Keyed on `visible`, which flips twice a stroke, so
+    // this restarts when a glide begins and ends — not when the finger moves.
+    // After finger-up the trail is left in place to fade out on its own; tick
+    // reports false once every point has expired.
+    for (stroke in strokes) {
+        LaunchedEffect(stroke.visible) {
+            while (stroke.visible) {
+                withFrameMillis { now -> stroke.tick(now, trailMs) }
+            }
+        }
+    }
+}
+
+/** What the theme draws under the keys of [KeyRows]. */
+@Composable
+private fun BoxScope.KeyGridUnderlays(
+    looks: KeyGridLooks,
+    kbTheme: KbTheme,
+    settings: KeyboardSettings,
+    keyRects: KeyRects,
+    shifted: Boolean,
+    layoutId: String,
+    mode: LayoutMode,
+) {
+    looks.boardMotion?.let {
+        BoardMotionDriver(it, layoutId, mode, kbTheme.motion.languageSwitch, Modifier.matchParentSize())
+    }
+    // The theme's key lighting, the halo half: under the keys, so it shows
+    // in the gaps the way a backlit keyboard's light leaks round its caps.
+    looks.keyLighting?.let {
+        KeyLightingLayer(
+            it, keyRects::cellRects, { keyRects.revision }, kbTheme.keyRadiusDp.toFloat(),
+            behind = true, modifier = Modifier.matchParentSize(),
+            gapHDp = keyGapH(settings).value, gapVDp = keyGapV(settings).value,
+            shapeAt = keyRects::shapeAt,
+        )
+    }
+    // The touch bloom's light, the full half: across the board under the keys.
+    looks.touchBloom?.let { TouchBloomLayer(it, behind = true, modifier = Modifier.matchParentSize()) }
+    // The font motion's clock; it draws nothing itself, the labels do.
+    looks.fontMotion?.let {
+        FontMotionLayer(
+            it,
+            looks.boardFonts,
+            shifted = shifted,
+            modifier = Modifier.matchParentSize(),
+        )
+    }
+}
+
+/** What the theme draws over the keys of [KeyRows], under the press bursts, the trail and the popups. */
+@Composable
+private fun BoxScope.KeyGridOverlays(
+    looks: KeyGridLooks,
+    kbTheme: KbTheme,
+    settings: KeyboardSettings,
+    keyRects: KeyRects,
+) {
+    // The theme's stickers, laid over the keys and under the transient
+    // layers (trail, ink, popups). A plain Canvas takes no touches, so
+    // typing goes straight through a decal; it draws only when the board
+    // draws, with no clock of its own.
+    BoardDecalsOverlay(kbTheme)
+
+    // The press splashes, over the keys so a solid key still shows them,
+    // asleep whenever nobody is typing.
+    looks.pressEffect?.let {
+        PressEffectOverlay(
+            it, Modifier.matchParentSize(), keyRects::cellRects, kbTheme.keyRadiusDp.toFloat(),
+            keyGapH(settings).value, keyGapV(settings).value,
+        )
+    }
+
+    // The key lighting's face and outline half, over the keys.
+    looks.keyLighting?.let {
+        KeyLightingLayer(
+            it, keyRects::cellRects, { keyRects.revision }, kbTheme.keyRadiusDp.toFloat(),
+            behind = false, modifier = Modifier.matchParentSize(),
+            gapHDp = keyGapH(settings).value, gapVDp = keyGapV(settings).value,
+            shapeAt = keyRects::shapeAt,
+        )
+    }
+    // And its faint wash over the keys, for a theme whose keys hide the board.
+    looks.touchBloom?.let { TouchBloomLayer(it, behind = false, modifier = Modifier.matchParentSize()) }
+}
+
+/** The lines of [KeyRows]' strokes, one canvas for each being drawn or fading out. */
+@Composable
+private fun BoxScope.GlideTrailLines(
+    strokes: Array<GlideTrail>,
+    trailLook: KbTrail,
+    kbTheme: KbTheme,
+    gesture: GestureSettings,
+    trailQuad: Path,
+) {
+    val trailColor = kbTheme.gestureTrail
+    val trailMs = gesture.trailDurationMs.toLong()
+    val trailOpacity = gesture.trailOpacity
+    val trailHeadWidth = gesture.trailWidthDp
+    // `visible` flips twice a stroke, so this composes and decomposes once
+    // per glide. Everything that changes per sample is read inside the draw
+    // lambda below, where it invalidates the draw alone.
+    // Two of them under two-thumb typing (#638), one per thumb, and one per
+    // finger of a multi-finger swipe (#647).
+    for (stroke in strokes) {
+        if (!stroke.visible) continue
+        Canvas(modifier = Modifier.matchParentSize()) {
+            // Comet-style trail: each segment fades and thins with age,
+            // so the tail dissolves behind the finger instead of leaving
+            // the whole path on screen. Head width, life span and peak
+            // opacity all come from the gesture settings; the colours and
+            // the glow from the theme.
+            val count = stroke.sampleCount(stroke.revision)
+            val headWidth = trailHeadWidth.dp.toPx()
+            // A modifier chord drag is a rubber band, not a comet: one
+            // even line from the key it started on to the fingertip, so
+            // what it draws is the pair of keys it will fire (issue #67).
+            // Two gestures draw one even line rather than a comet, for the
+            // same reason: the path the finger wandered says something
+            // neither of them means. A chord runs to the fingertip, because
+            // its far end *is* the second key. A flick runs straight up
+            // from where the finger landed however far off vertical the
+            // finger actually is, because the gesture is judged inside a
+            // cone and a line that leaned with the finger would promise a
+            // precision the test never asks for (discussion #102).
+            if (stroke.straight || stroke.flick) {
+                drawTrailBand(
+                    stroke, kbTheme.trailHead, kbTheme.trailBandColors, trailOpacity, headWidth, trailMs,
+                )
+                return@Canvas
+            }
+            // The theme's colours run tail to head, and flow toward the
+            // finger on the clock the trail already keeps for its fade.
+            val phase = trailLook.flowPhase(stroke.nowMs)
+            val colors = trailLook.colors
+            if (trailLook.glow > 0f) {
+                // The glow: the same ribbon twice more under the line, wider
+                // and fainter, which reads as a soft halo without a blur.
+                drawCometPass(
+                    stroke, count, trailMs, headWidth * GLOW_OUTER_WIDTH, trailQuad,
+                    trailOpacity * trailLook.glow * GLOW_OUTER_ALPHA, trailColor, colors, phase,
+                )
+                drawCometPass(
+                    stroke, count, trailMs, headWidth * GLOW_INNER_WIDTH, trailQuad,
+                    trailOpacity * trailLook.glow * GLOW_INNER_ALPHA, trailColor, colors, phase,
+                )
+            }
+            drawCometPass(stroke, count, trailMs, headWidth, trailQuad, trailOpacity, trailColor, colors, phase)
+        }
     }
 }
 
@@ -23704,6 +27794,8 @@ private fun KeyGridRows(
     onHandwritingDownload: () -> Unit,
     /** The cell table, told which keys draw as hexagons; see [KeyRects.faceShapes]. */
     keyRects: KeyRects? = null,
+    /** The last row page flip, which that row slides in with; see [RowPager]. */
+    rowSlide: RowSlide? = null,
 ) {
     // Layers shorter than the reserved span (the symbols pages under a
     // six-row alphabet, a keypad under a five-row board) fill it the way
@@ -23795,6 +27887,8 @@ private fun KeyGridRows(
     }
     KeyGridBlocks(
         bodyBlocks = bodyBlocks,
+        pagedRows = layout.rowPages.keys,
+        rowSlide = rowSlide,
         arrowRow = arrowRow && !arrowOnTop,
         touchBelow = touchBelow,
         lane = lane,
@@ -23838,6 +27932,9 @@ private fun KeyGridRows(
 @Composable
 private fun KeyGridBlocks(
     bodyBlocks: List<KeyGridBlock>,
+    /** Rows with more pages, by index: each draws inside a [RowPageSlideBox]. */
+    pagedRows: Set<Int>,
+    rowSlide: RowSlide?,
     arrowRow: Boolean,
     touchBelow: Dp,
     lane: Dp,
@@ -23855,36 +27952,62 @@ private fun KeyGridBlocks(
     smartResolve: (Key, PointerId) -> Key,
     onBurst: ((Rect, String?) -> Unit)?,
 ) {
+    val animate = LocalKbTheme.current.motion.any
+    var rowIndex = 0
     for ((blockIndex, block) in bodyBlocks.withIndex()) {
+        val firstRow = rowIndex
+        rowIndex += when (block) {
+            is KeyGridBlock.Row -> 1
+            is KeyGridBlock.Band -> block.band.rowHeights.size
+        }
         val blockBelow = if (!arrowRow && blockIndex == bodyBlocks.lastIndex) touchBelow else 0.dp
-        if (lane > 0.dp) {
-            // A band stands for several rows, so it reserves several
-            // lanes — the words above its second row need somewhere to
-            // go as much as the ones above its first.
-            val rows = when (block) {
-                is KeyGridBlock.Row -> 1
-                is KeyGridBlock.Band -> block.band.rowHeights.size.coerceAtLeast(1)
-            }
-            Spacer(modifier = Modifier.height(lane * rows))
+        // A band lays a lane above each of its own rows (#1384): stacked
+        // here, all of them sat over its first row, a honeycomb's letters
+        // opened a gap of several lanes under the number row, and the words
+        // for its lower rows had nowhere above those rows to go.
+        if (lane > 0.dp && block is KeyGridBlock.Row) {
+            Spacer(modifier = Modifier.height(lane))
         }
         when (block) {
-            is KeyGridBlock.Row -> KeyRow(
-                row = block.row,
-                settings = settings,
-                split = split,
-                numericField = numericField,
-                layoutId = layoutId,
-                keyPreview = keyPreview,
-                onKey = onKey,
-                onText = onText,
-                onCursorMove = onCursorMove,
-                onLayoutSelect = onLayoutSelect,
-                onKeyPositioned = onKeyPositioned,
-                onSpacePositioned = onSpacePositioned,
-                smartResolve = smartResolve,
-                onBurst = onBurst,
-                touchBelow = blockBelow,
-            )
+            is KeyGridBlock.Row -> if (rowSlide != null && firstRow in pagedRows) {
+                RowPageSlideBox(rowSlide, firstRow, animate) {
+                    KeyRow(
+                        row = block.row,
+                        settings = settings,
+                        split = split,
+                        numericField = numericField,
+                        layoutId = layoutId,
+                        keyPreview = keyPreview,
+                        onKey = onKey,
+                        onText = onText,
+                        onCursorMove = onCursorMove,
+                        onLayoutSelect = onLayoutSelect,
+                        onKeyPositioned = onKeyPositioned,
+                        onSpacePositioned = onSpacePositioned,
+                        smartResolve = smartResolve,
+                        onBurst = onBurst,
+                        touchBelow = blockBelow,
+                    )
+                }
+            } else {
+                KeyRow(
+                    row = block.row,
+                    settings = settings,
+                    split = split,
+                    numericField = numericField,
+                    layoutId = layoutId,
+                    keyPreview = keyPreview,
+                    onKey = onKey,
+                    onText = onText,
+                    onCursorMove = onCursorMove,
+                    onLayoutSelect = onLayoutSelect,
+                    onKeyPositioned = onKeyPositioned,
+                    onSpacePositioned = onSpacePositioned,
+                    smartResolve = smartResolve,
+                    onBurst = onBurst,
+                    touchBelow = blockBelow,
+                )
+            }
 
             is KeyGridBlock.Band -> KeyBand(
                 band = block.band,
@@ -23901,6 +28024,7 @@ private fun KeyGridBlocks(
                 smartResolve = smartResolve,
                 onBurst = onBurst,
                 touchBelow = blockBelow,
+                lane = lane,
             )
         }
     }
@@ -24059,7 +28183,7 @@ private fun rememberExtraRow(state: KeyboardUiState, fillRow: List<Key>, shiftHe
                 BuiltInLayouts.defaultNumberRow(LayoutLayer.SYMBOLS_SHIFTED)
             // The digits, with the symbol layer's long-presses.
             else -> BuiltInLayouts.defaultNumberRow(LayoutLayer.LETTERS)
-        }.map { it.withDigitHold(digitHolds) }.withOtherNumerals(otherDigits).withFancyDigitForms(fancy)
+        }.withDigitRowHolds(digitHolds, otherDigits, fancy)
         val row = if (tabletRow) base.expandNumberRowForTablet() else base
         if (rowHints) row else row.map { it.copy(hideHint = true) }
     }
@@ -24101,7 +28225,8 @@ private fun ArrowKeyRow(
         val keys = authored ?: custom ?: order.map(::arrowRowKey)
         keyRowVisual(
             keys, split, settings.splitGapPercent, settings.layoutBehavior.splitSpacebar,
-            keys.sumOf { it.width.toDouble() }.toFloat(), settings.numberRowHeightDp, state, palette,
+            settings.layoutBehavior.splitHalves,
+            keys.sumOf { it.width.toDouble() }.toFloat(), arrowRowHeightDp(settings), state, palette,
             layout.appearance.drawnFontScale(),
         )
     }
@@ -24220,7 +28345,7 @@ private fun BoxScope.KeyGridWordOverlays(
         // A stroke's own alternates while one is being drawn, the buffer's
         // words otherwise. Two fields rather than one because the flick
         // asks, at the lift, what was over the key the finger went down on.
-        words = if (glideActive) state.octopusGlide else state.octopus,
+        words = if (glideActive) state.octopusGlide else state.octopusHere,
         bounds = keyBounds,
         keyWidth = keyWidth,
         boardSize = Size(boxSize.width.toFloat(), boxSize.height.toFloat()),
@@ -24254,7 +28379,7 @@ private fun BoxScope.KeyGridWordOverlays(
     val suppressing = state.settings.octopus.enabled &&
         state.settings.octopus.suppressHints
     SideEffect {
-        occupancy.set(if (suppressing) state.octopus.keys else emptySet())
+        occupancy.set(if (suppressing) state.octopusHere.keys else emptySet())
     }
 }
 
@@ -24312,6 +28437,12 @@ private fun GlideStrokeOverlay(
         val phrase = state.glidePhrase.takeLast(GLIDE_PILL_PHRASE_WORDS)
         val pillText = if (phrase.isEmpty() || pillWord == null) pillWord else (phrase + pillWord).joinToString(" ")
         GlideOverlay(trail, picker, pillText, glide, boxSize, pillPromise, pillExpansion, state.glideExpansions, reading=state.composer.glidesPinyinReadings)
+    }
+    // The letters a pause offers (#1519), around the finger. Those a hold
+    // offers come before the stroke, while the trail's start is the last one's.
+    GlideLetterPadOverlay(picker.letters, boxSize) {
+        val pad = picker.letters
+        if (pad.starts) Offset(pad.anchorX, pad.anchorY) else Offset(trail.downX, trail.downY)
     }
 }
 
@@ -24869,15 +29000,18 @@ private fun KeyRow(
     val extend = settings.layoutBehavior.extendEdgeKeys && row.sidePad > 0.01f
     val rightDrawn = split && row.splitGapWeight > 0f
     val endsLeft = !rightDrawn || row.right.isEmpty()
+    // Each side pad goes with the half beside it (#1607).
+    val startPad = row.sidePad * row.leftScaleAt(0)
+    val endPad = row.sidePad * (if (endsLeft) row.leftScaleAt(row.left.lastIndex) else row.rightScale)
     Row {
-        if (row.sidePad > 0.01f && !extend) Spacer(modifier = Modifier.weight(row.sidePad))
+        if (row.sidePad > 0.01f && !extend) Spacer(modifier = Modifier.weight(startPad))
         for ((index, visual) in row.left.withIndex()) {
             val start = if (extend && index == 0) row.sidePad else 0f
             val end = if (extend && endsLeft && index == row.left.lastIndex) row.sidePad else 0f
             val cell = visual.key.width + start + end
             KeyCell(
                 visual,
-                Modifier.weight(cell),
+                Modifier.weight(cell * row.leftScaleAt(index)),
                 row.heightDp,
                 settings,
                 numericField,
@@ -24908,7 +29042,7 @@ private fun KeyRow(
                 val cell = visual.key.width + start + end
                 KeyCell(
                     visual,
-                    Modifier.weight(cell),
+                    Modifier.weight(cell * row.rightScale),
                     row.heightDp,
                     settings,
                     numericField,
@@ -24928,7 +29062,7 @@ private fun KeyRow(
                 )
             }
         }
-        if (row.sidePad > 0.01f && !extend) Spacer(modifier = Modifier.weight(row.sidePad))
+        if (row.sidePad > 0.01f && !extend) Spacer(modifier = Modifier.weight(endPad))
     }
 }
 
@@ -24962,16 +29096,24 @@ private fun KeyBand(
     onBurst: ((Rect, String?) -> Unit)? = null,
     /** Touch area the keys on the band's last row reach below it (#649). */
     touchBelow: Dp = 0.dp,
+    /**
+     * Room above each row for the octopus's floating words, as an ordinary
+     * row has a lane above it (#1384); 0 while the octopus is off.
+     */
+    lane: Dp = 0.dp,
 ) {
     // Row pitch in px: the key height the row was given, plus the gap above and
     // below it, exactly as an ordinary KeyCell measures itself.
     val gap = keyGapV(settings)
+    val lanePx = with(LocalDensity.current) { lane.roundToPx() }
     val rowPitch = with(LocalDensity.current) {
         band.rowHeights.map { (it.dp + gap * 2).roundToPx() }
     }
-    // Row tops, and the band's own height as the last entry.
+    // Row tops, each under its own lane, and the band's own height as the
+    // last entry. A key starts below its row's lane, and one spanning rows
+    // takes the lanes between them.
     val tops = IntArray(rowPitch.size + 1).also {
-        for (i in rowPitch.indices) it[i + 1] = it[i] + rowPitch[i]
+        for (i in rowPitch.indices) it[i + 1] = it[i] + lanePx + rowPitch[i]
     }
     // A honeycomb's keys commit the key whose hexagon the touch went down in,
     // which in a point's corner is not the rectangle that took it.
@@ -24983,7 +29125,7 @@ private fun KeyBand(
         modifier = if (hex == null) {
             Modifier
         } else {
-            Modifier.hexTouchOwners(hex, band.rowHeights, gap, band.hexMaxAmplitudeDp, rtl, hexOwners)
+            Modifier.hexTouchOwners(hex, band.rowHeights, gap, band.hexMaxAmplitudeDp, rtl, hexOwners, lane)
         },
         content = {
             for (slot in band.slots) {
@@ -25024,13 +29166,13 @@ private fun KeyBand(
             measurable.measure(
                 Constraints.fixed(
                     width = (right - left).coerceIn(0, width),
-                    height = tops[slot.row + slot.span] - tops[slot.row],
+                    height = tops[slot.row + slot.span] - tops[slot.row] - lanePx,
                 ),
             )
         }
         layout(width, tops.last()) {
             placeables.forEachIndexed { index, placeable ->
-                placeable.placeRelative(lefts[index], tops[band.slots[index].row])
+                placeable.placeRelative(lefts[index], tops[band.slots[index].row] + lanePx)
             }
         }
     }
@@ -25137,19 +29279,24 @@ private fun KeyCell(
  * Painted as a key face so it sits in the grid like one, and taller than one
  * row as a rule ([Key.rowSpan]); each entry is three quarters of a row, so a
  * three-row column shows four and says by the cut-off fifth that there are more.
+ *
+ * A panel grid draws it too (issue #1526), with [readings] off: no reading is
+ * composed there, so it is only ever the key's own list, the Numpad's column of
+ * operators, say.
  */
 @Composable
-private fun ReadingColumnKey(
+internal fun ReadingColumnKey(
     visual: KeyVisual,
     settings: KeyboardSettings,
     modifier: Modifier,
     keyHeightDp: Int,
     onKey: (Key) -> Unit,
+    readings: Boolean = true,
 ) {
     val key = visual.key
-    val readings = LocalConversionReadings.current.value
-    val picking = readings.isNotEmpty()
-    val entries = if (picking) readings else key.longPress
+    val composing = LocalConversionReadings.current.value
+    val picking = readings && composing.isNotEmpty()
+    val entries = if (picking) composing else key.longPress
     val kb = LocalKbTheme.current
     val keyShape = kb.keyShape(bleedDp = keyGapH(settings).value, kind = visual.shapeKind, radiusDp = visual.cornerRadiusDp)
     val onPress = LocalKeyRoleFeedback.current
@@ -25182,7 +29329,7 @@ private fun ReadingColumnKey(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = entry,
+                        text = if (picking) entry else key.labelOf(entry) ?: blankCharacterName(entry) ?: entry,
                         color = visual.contentColor,
                         fontSize = fontSize,
                         maxLines = 1,
@@ -25288,6 +29435,33 @@ internal fun bridgeSpaceAcrossGap(keys: List<Key>, gapWeight: Float): List<Key>?
 }
 
 /**
+ * What each half of a split row is drawn at, as a share of its own width
+ * (#1607), both 1 for the halves as the split gap leaves them.
+ */
+internal data class SplitHalfScales(val left: Float, val right: Float) {
+    /**
+     * The row weight the two halves give up: the keys of each with the
+     * [sidePad] on its outer side, which shrinks along with them so the half's
+     * columns stay lined up from row to row. A half with no keys of its own
+     * gives up nothing: the pad beside it belongs to whatever key is there.
+     */
+    fun freed(left: List<Key>, right: List<Key>, sidePad: Float): Float {
+        fun given(keys: List<Key>, scale: Float): Float =
+            if (keys.isEmpty()) 0f else (keys.sumOf { it.width.toDouble() }.toFloat() + sidePad) * (1f - scale)
+        return given(left, this.left) + given(right, this.right)
+    }
+
+    companion object {
+        val Full = SplitHalfScales(1f, 1f)
+    }
+}
+
+internal fun splitHalfScales(settings: SplitHalvesSettings): SplitHalfScales = SplitHalfScales(
+    settings.leftWidthPercent.coerceIn(SplitHalfWidthRange) / 100f,
+    settings.rightWidthPercent.coerceIn(SplitHalfWidthRange) / 100f,
+)
+
+/**
  * The punctuation keys that report a centre alongside the letters, for the
  * apostrophe-in-a-glide setting to find. Kept out of everything that means
  * "letter key" — the engine's touch model and [nearLetterKey] — so tracking them
@@ -25299,11 +29473,16 @@ internal fun bridgeSpaceAcrossGap(keys: List<Key>, gapWeight: Float): List<Key>?
  */
 private val GlidePunctuationCodePoints = setOf(
     ','.code, '.'.code, '\''.code, '/'.code,
-    KanaGlide.DAKUTEN.code, KanaGlide.HANDAKUTEN.code,
+    KanaGlide.DAKUTEN.code, KanaGlide.HANDAKUTEN.code, KanaGlide.SHIFT_DAKUTEN.code,
 )
 
 /** The character this key contributes to the centres map if it is punctuation. */
 private fun Key.glidePunctuationCodePoint(): Int? {
+    // A ⇧ that flicks up to 小゛゜ (JIS kana, #1132) is a ゛ to glide over too,
+    // under a mark of its own: the ゛ key keeps the spacing one.
+    if (action == KeyAction.Shift && flickActions[FlickDirection.UP]?.action == KeyAction.KanaVariant) {
+        return KanaGlide.SHIFT_DAKUTEN.code
+    }
     val text = (output ?: label).singleOrNull() ?: return null
     // A ゛ or ゜ key is usually the 小゛゜ action wearing the mark as its label,
     // and sometimes a key that types the mark, spacing or combining.
@@ -25314,7 +29493,9 @@ private fun Key.glidePunctuationCodePoint(): Int? {
     }
     return when {
         mark != null && (action == KeyAction.Text || action == KeyAction.KanaVariant) -> mark.code
-        action == KeyAction.Text -> text.code.takeIf { it in GlidePunctuationCodePoints }
+        // By slot, so the period key showing the smart key's `?` is still
+        // where "the full stop key" is (#1479).
+        action == KeyAction.Text -> (slotPunctuation() ?: text).code.takeIf { it in GlidePunctuationCodePoints }
         else -> null
     }
 }
@@ -25334,10 +29515,46 @@ private fun nearLetterKey(
     position: Offset,
     centers: Map<Int, Offset>,
     keyWidth: Float,
-): Boolean = centers.any { (codePoint, center) ->
-    codePoint !in GlidePunctuationCodePoints &&
-        (center - position).getDistance() < keyWidth
+    overhang: Boolean = false,
+): Boolean {
+    val near = centers.any { (codePoint, center) ->
+        codePoint !in GlidePunctuationCodePoints && (center - position).getDistance() < keyWidth
+    }
+    return near || overhang && glideStartsAboveTopRow(position, centers, keyWidth)
 }
+
+/**
+ * Whether a glide may start at [position], above the top letter row (#970):
+ * on the number row, or the top edge of a key that is taller than it is
+ * wide. Keys are commonly about 1.4 widths tall, so the digit over `q` sits
+ * further from it than [nearLetterKey]'s one key width, and a word begun a
+ * little high never became a glide. A start within [GLIDE_START_ABOVE_ROWS]
+ * row pitches above the top row counts when, folded straight down onto that
+ * row, it is within a key width of one of its letters; the stroke's samples
+ * up there are folded the same way before it is decoded ([GlideOverhang]).
+ * Only above: below the bottom row sit the comma and the period, whose
+ * slides keep their own meaning.
+ */
+internal fun glideStartsAboveTopRow(position: Offset, centers: Map<Int, Offset>, keyWidth: Float): Boolean {
+    var top = Float.MAX_VALUE
+    for ((codePoint, center) in centers) {
+        if (codePoint !in GlidePunctuationCodePoints && center.y < top) top = center.y
+    }
+    if (top == Float.MAX_VALUE || position.y >= top) return false
+    var next = Float.MAX_VALUE
+    for ((codePoint, center) in centers) {
+        if (codePoint !in GlidePunctuationCodePoints && center.y > top + keyWidth / 2f && center.y < next) next = center.y
+    }
+    val pitch = if (next == Float.MAX_VALUE) keyWidth else next - top
+    if (top - position.y > pitch * GLIDE_START_ABOVE_ROWS) return false
+    val folded = Offset(position.x, top)
+    return centers.any { (codePoint, center) ->
+        codePoint !in GlidePunctuationCodePoints && center.y == top && (center - folded).getDistance() < keyWidth
+    }
+}
+
+/** See [glideStartsAboveTopRow]: the number row's own height and half a row of slack above it. */
+internal const val GLIDE_START_ABOVE_ROWS = 1.5f
 
 /**
  * Whether a stroke the glide loop claimed was really a tap (#782): the finger
@@ -25473,8 +29690,9 @@ internal enum class ThumbFlick { NONE, HINT, CAPITAL }
  *
  * The one-finger loop's tests, unchanged, so #178's trade between a flick and a
  * short vertical swipe (`e→d`) is the same under both: [hintFlick] and
- * [keyFlick], and a floor of half a key's height or a little past the stroke's
- * own start distance ([startSlopPx], the cooldown included), whichever is more.
+ * [keyFlick], and a floor of half a key's height, scaled by Flick distance
+ * ([flickDistanceDp], #1664), or a little past the stroke's own start distance
+ * ([startSlopPx], the cooldown included), whichever is more.
  * The hint is asked first, as there. [landsOnLetter] is the one-finger
  * loop's test too: a fragment that lifts inside another letter's core, which
  * a two-thumb fragment like `o`→`k` mostly is, is part of the word (#859).
@@ -25484,14 +29702,20 @@ internal fun flickForKey(
     hintKeyHeightPx: Float?,
     capitalKeyHeightPx: Float?,
     startSlopPx: Float,
+    flickDistanceDp: Int = HALF_KEY_FLICK_DISTANCE_DP.toInt(),
     landsOnLetter: (x: Float, y: Float) -> Boolean = NoLetter,
 ): ThumbFlick {
-    fun floor(height: Float) = maxOf(height * HINT_FLICK_MIN_TRAVEL_HEIGHTS, startSlopPx * OCTOPUS_SLOP_CLEARANCE)
-    if (hintKeyHeightPx != null && hintFlick(points, hintKeyHeightPx, floor(hintKeyHeightPx), landsOnLetter)) {
+    fun floor(height: Float) = flickMinTravelPx(height, flickDistanceDp, startSlopPx * OCTOPUS_SLOP_CLEARANCE)
+    if (hintKeyHeightPx != null &&
+        hintFlick(points, hintKeyHeightPx, floor(hintKeyHeightPx), landsOnLetter = landsOnLetter)
+    ) {
         return ThumbFlick.HINT
     }
     if (capitalKeyHeightPx != null &&
-        keyFlick(points, capitalKeyHeightPx, floor(capitalKeyHeightPx), KeyFlickDirection.UP, landsOnLetter)
+        keyFlick(
+            points, capitalKeyHeightPx, floor(capitalKeyHeightPx), KeyFlickDirection.UP,
+            landsOnLetter = landsOnLetter,
+        )
     ) {
         return ThumbFlick.CAPITAL
     }
@@ -25586,8 +29810,16 @@ private suspend fun PointerInputScope.twoThumbGlide(
      * in this root-space cell, so a short fragment is not a flick (#859).
      */
     anotherLetterFrom: (cell: Rect, origin: Offset) -> (Float, Float) -> Boolean,
+    /** Flick distance, which scales the least travel of a hint or capital flick (#1664). */
+    flickDistanceDp: () -> Int,
     /** Resting fingers, shared with the keys' long press (#737). */
     restGate: RestGate,
+    /**
+     * Whether a long hold through the other thumb's input is a thumb resting.
+     * Not under the lift word end: there it types its letter, and the word
+     * stays open until that finger lifts too.
+     */
+    thumbsRest: () -> Boolean,
 ) {
     val strokes = HashMap<PointerId, ThumbStroke>()
     // When each half of the board last tapped, for that thumb's cooldown.
@@ -25706,7 +29938,7 @@ private suspend fun PointerInputScope.twoThumbGlide(
                         // (#737) types nothing: consuming its lift is what tells
                         // the key so. The keys the loop owns (space, delete, the
                         // chords) keep their lifts, as they keep their strokes.
-                        if (!stroke.owned &&
+                        if (!stroke.owned && thumbsRest() &&
                             isRestingThumb(stroke.still, stroke.heldThrough, change.uptimeMillis - stroke.downAt)
                         ) {
                             change.consume()
@@ -25734,6 +29966,7 @@ private suspend fun PointerInputScope.twoThumbGlide(
                             hintKeyHeightPx = stroke.hint?.second?.height,
                             capitalKeyHeightPx = stroke.capital?.second?.height,
                             startSlopPx = stroke.startSlopPx,
+                            flickDistanceDp = flickDistanceDp(),
                             landsOnLetter = (stroke.hint ?: stroke.capital)?.second
                                 ?.let { cell -> anotherLetterFrom(cell, origin()) } ?: NoLetter,
                         )
@@ -25848,7 +30081,7 @@ private suspend fun PointerInputScope.twoThumbGlide(
             // RESTING_HOLD_MS. Anything that changes that (a new finger, a
             // resting one moving off its key) calls it off at the next event.
             val rest = strokes.values.filterNot { it.ignored }
-            val allResting = !allUpSent && rest.isNotEmpty() &&
+            val allResting = thumbsRest() && !allUpSent && rest.isNotEmpty() &&
                 rest.all { !it.owned && !it.swiping && it.still && it.heldThrough }
             if (!allResting) {
                 restPing?.cancel()
@@ -26010,7 +30243,7 @@ internal fun rememberCurrentLayout(state: KeyboardUiState): KeyboardLayout = rem
  * The capital this key would type under shift, as a long-press alternate, or
  * null when it has none to add (issue #108).
  *
- * The layout's own [Key.shiftLabel] wins, which is what gets the scripts whose
+ * The layout's own [Key.shiftTyped] wins, which is what gets the scripts whose
  * shifted form is a different character altogether — and the Bengali keys that
  * write two code points, where uppercasing would be nonsense. Next is [twin],
  * the key in the same seat on a shift page the layout drew for itself (see
@@ -26023,7 +30256,7 @@ internal fun rememberCurrentLayout(state: KeyboardUiState): KeyboardLayout = rem
  */
 internal fun shiftedAlternate(key: Key, twin: Key? = null): String? {
     val base = key.output ?: key.label
-    val shifted = key.shiftLabel
+    val shifted = key.shiftTyped
         ?: twin?.takeIf { it.action == KeyAction.Text }?.let { it.output ?: it.label }
         ?: base.takeIf { it.length == 1 && it[0].isLetter() }?.let(::keyUppercase)
         ?: return null
@@ -26194,6 +30427,21 @@ internal fun KeyboardLayout.withMatraPager(state: KeyboardUiState): KeyboardLayo
     return if (changed) copy(rows = paged) else this
 }
 
+/**
+ * This symbols page with the row the Bottom row preset draws on the letters,
+ * when the symbols pages take the letters' rows (#1430). The set already
+ * carries the row the layout wrote; the preset is a setting, so it lands here.
+ */
+private fun KeyboardLayout.withLettersPreset(state: KeyboardUiState): KeyboardLayout {
+    val preset = state.settings.bottomRow.preset
+    val wanted = state.settings.layoutBehavior.lettersRowsOnSymbols &&
+        preset != BottomRowPreset.AS_LAID_OUT && state.layouts.gridWidth == null
+    if (!wanted) return this
+    val letters = state.layouts.letters
+    if (letters.bottomRowAsLaidOut) return this
+    return withBottomRowOf(letters.arrangedBy(BottomRowRules(preset = preset)).layout)
+}
+
 /** A page key's label: `1/4`. */
 private val PageKeyLabel = Regex("""\d+/\d+""")
 
@@ -26202,12 +30450,22 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
         state.layouts.numeric?.let { pad ->
             // Mode keys on a pad draw their mode's name too (#874).
             val names = state.settings.keyboardModes.associate { it.id to it.name }
-            return (if (state.layouts.numericAuthored) pad else pad.withNumpadActionKeys(state)).withModeKeyNames(names)
+            val drawn = (if (state.layouts.numericAuthored) pad else pad.withNumpadActionKeys(state)).withModeKeyNames(names)
+            // A PIN field's digits in the order Shuffle the digits drew (#1927).
+            // Only a field that hides what is typed: a phone number or a sum
+            // typed on keys that move would only be slower.
+            return if (state.secureField && state.digitShuffleSeed != 0 &&
+                state.settings.numpadDigitShuffle != DigitShuffle.OFF
+            ) {
+                drawn.copy(rows = shuffleDigitKeys(drawn.rows, state.digitShuffleSeed))
+            } else {
+                drawn
+            }
         }
     }
     val grid = when (state.layoutMode) {
-        LayoutMode.SYMBOLS -> state.layouts.symbols
-        LayoutMode.SYMBOLS_SHIFTED -> state.layouts.symbolsShifted
+        LayoutMode.SYMBOLS -> state.layouts.symbols.withLettersPreset(state)
+        LayoutMode.SYMBOLS_SHIFTED -> state.layouts.symbolsShifted.withLettersPreset(state)
         // Falls back to the letters when the layout has no Fn layer: a stored
         // Fn key can outlive the layer it points at, and onFn already refuses to
         // switch, so this only ever fires on a state built out of order.
@@ -26239,12 +30497,14 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
     // it, since a 🌐 key there can be the only way back out of it, and an
     // expanded tablet grid arranges its own bottom row. A layer laid out by
     // hand in the editor is left alone by every one of these; see
-    // [LayerSpec.bottomRowAsLaidOut].
+    // [LayerSpec.bottomRowAsLaidOut]. The emoji rewrites below still reach it,
+    // each key in its own seat.
     //
     // The Bottom row preset (competitor gap list item 15) draws a whole row in
     // place of the letters page's own before any of that, and only there: the
-    // symbols pages keep their ABC row, and a secondary layout and the tablet
-    // grid are exempt for the reasons above.
+    // symbols pages keep their ABC row unless they take the letters' (#1430,
+    // see [withLettersPreset]), and a secondary layout and the tablet grid are
+    // exempt for the reasons above.
     val secondaryGrid = state.layoutMode == LayoutMode.SECONDARY
     val laidOut = grid.bottomRowAsLaidOut
     val presetHere = state.layoutMode == LayoutMode.LETTERS && state.layouts.gridWidth == null
@@ -26287,22 +30547,13 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
     // takes the key outright; a browser's address bar is its search box too,
     // so there the comma stays and "/" leads its popup instead.
     val lettersLayer = state.layoutMode == LayoutMode.LETTERS
-    // The character and its popup, not a finished key: the key is built by
-    // copying the slot it replaces, so a comma the layout drew wide stays wide.
-    // A fresh Key here reset the width, and the bottom row jumped on the way
-    // into a URL field (issue #25) — the same trap `commaAsEmoji` fell into.
-    val fieldKey: Pair<String, List<String>>? = when {
+    // What those popups start with is the layout's to change; see
+    // [LayoutSpec.addressHolds].
+    val addressField = when {
         !lettersLayer -> null
-        state.fieldKind == FieldKind.EMAIL -> "@" to emptyList()
-        state.fieldKind == FieldKind.URI -> "," to listOf("/", "?", "#", "&", "=")
+        state.fieldKind == FieldKind.EMAIL -> AddressField.EMAIL
+        state.fieldKind == FieldKind.URI -> AddressField.WEB
         else -> null
-    }
-    val domainAlternates = when {
-        !lettersLayer -> emptyList()
-        state.fieldKind == FieldKind.EMAIL -> listOf(".com", ".net", ".org", ".edu", ".co")
-        state.fieldKind == FieldKind.URI ->
-            listOf(".com", ".org", ".net", "www.", "https://", "/")
-        else -> emptyList()
     }
     // Bengali (and any other script that ends a sentence with something other
     // than a full stop) types its own mark from the key next to the spacebar,
@@ -26321,6 +30572,12 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
     // key that would type "?", on every layer, the symbols pages included.
     // ASCII "?" leads that key's hold, for URLs and code.
     val questionSwap = state.script.questionMark.takeIf { it != "?" }
+    // Issue #1558: the script's own comma and semicolon, the same way, on the
+    // letters and symbols pages of an ordinary text field. A number pad and an
+    // address or email box keep ASCII: that is where numbers and addresses go.
+    val punctuationSwaps = state.script.punctuationSwaps.takeIf {
+        it.isNotEmpty() && state.fieldKind == FieldKind.TEXT && (lettersLayer || symbolsPage) && !grid.digitPad
+    }.orEmpty()
     // Issue #606: the Arabic harakat at the end of the period key's hold.
     // Issue #972: unless the language opts out, as Sorani does.
     val periodAlternates = if (lettersLayer) {
@@ -26336,11 +30593,16 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
     val tabletGrid = state.layouts.gridWidth != null
     // Optional Gboard-style emoji key: the letter layouts' comma key becomes
     // an emoji-panel key, with comma demoted to its long-press alternates.
-    // Neither on a row the With emoji preset drew, which has its own.
-    val commaAsEmoji = state.settings.commaAsEmoji && !tabletGrid && !laidOut &&
+    // Neither on a row the With emoji preset drew, which has its own, nor on a
+    // laid-out row whose hidden 🌐 key already became one.
+    //
+    // Both reach a row laid out by hand: they change what a key is, in its own
+    // seat, and move nothing. Gated off it, they did nothing on any layout that
+    // had ever had a bottom-row key edited (Telegram, 2026-11-27).
+    val commaAsEmoji = state.settings.commaAsEmoji && !tabletGrid &&
         state.layoutMode == LayoutMode.LETTERS && !arrangement.ownEmojiKey
     // 🌐 → emoji key: language switching lives on spacebar swipes instead.
-    val globeAsEmoji = state.settings.globeAsEmoji && !tabletGrid && !laidOut && !arrangement.ownEmojiKey
+    val globeAsEmoji = state.settings.globeAsEmoji && !tabletGrid && !arrangement.ownEmojiKey
     // What the digits on the letters' long press become (issue #672). Auto is
     // the long-standing rule: with the dedicated number row on they are
     // redundant, so they go and those keys lead with their accents (or lose
@@ -26399,6 +30661,34 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
         } else {
             emptySet()
         }
+    // Issue #1558: the same for a non-Latin script, which has no table: the
+    // key's own script's letters ahead of the filled-in symbol, so a hold on
+    // the Persian ا types آ rather than `-`.
+    val scriptLettersFirst = state.settings.layoutBehavior.nativeLettersFirst && lettersLayer &&
+        !state.composer.isClusterShaping && state.script.id in ScriptLettersFirst
+    // The same letters added where the popup lacks them: ã and õ on the a and
+    // o of a QWERTY borrowed for Portuguese, which hold only the accents
+    // English lists, so nobody has to turn on every language's accents for
+    // one tilde. Keyed by the letter they are typed from. Not on a composer's
+    // board, where Telex and the like spell the marks with letters, and not
+    // with the accents turned off.
+    // With "Letters from your other languages" on, the other enabled Latin
+    // languages' letters join after the typing language's own: ç on the c of
+    // an English QWERTY once French is enabled, the way Gboard does it. Only
+    // on a Latin board, which is the only kind whose keys are a-z.
+    val languageLetters =
+        if (lettersLayer && !noAccents && state.composer === NoComposer) {
+            val others = if (state.settings.layoutBehavior.otherLanguagesLetters &&
+                state.script.id == ScriptId.LATIN
+            ) {
+                state.settings.enabledLanguages.map { it.localeTag }.filter { it != state.language.localeTag }
+            } else {
+                emptyList()
+            }
+            NativeLetters.byBase(state.language.localeTag, others)
+        } else {
+            emptyMap()
+        }
     // Issue #108: each letter key's shifted form joins its popup, so a capital
     // can be typed from a hold — including from the hold a layer peek opens,
     // where the shift key is on the layer the finger has left behind. Every
@@ -26410,6 +30700,8 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
     // the sort at the end.
     val alternatesOrder = state.settings.popup.alternatesOrder
     val reorderAlternates = alternatesOrder != DefaultAlternatesOrder
+    // How often each alternate was picked, while the popup orders by use (#1408).
+    val alternatePicks = state.settings.popup.alternatePicks.takeIf { state.settings.popup.alternatesByUse && it.isNotEmpty() }
     // A converted Keyman layout keeps its shifted keys on a page of their own
     // rather than in each key's shiftLabel, which is most of the Arabic-script
     // and Indic boards. Only while the letters page is the one showing: on the
@@ -26463,7 +30755,11 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
     // Keyed on the field's own action rather than [effectiveEnterAction], which
     // folds in the live shift: reading that here would rebuild the whole grid on
     // every shift press, and the entry belongs in the popup either way.
-    val newlineAlternate = state.enterAction != EnterAction.DEFAULT
+    //
+    // Unless the user turned it off (#1430). A keyboard mode that makes Enter
+    // a line break keeps it, as that hold is where the field's action went.
+    val newlineAlternate = state.enterAction != EnterAction.DEFAULT &&
+        (state.settings.layoutBehavior.enterHoldNewline || state.settings.layoutBehavior.enterAlwaysNewline)
     // Opt-in: the emoji panel under a hold on enter, for a bottom row with no
     // emoji key. See [LayoutBehaviorSettings.enterLongPressEmoji].
     val emojiAlternate = state.settings.layoutBehavior.enterLongPressEmoji
@@ -26489,16 +30785,17 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
     // The smart punctuation key: the mark the model expects the sentence to
     // end with takes the period key's face on the letters page. Not in an
     // address field, whose period key is spoken for by domain endings.
-    val smartMark = state.smartPunctuation?.takeIf { lettersLayer && fieldKey == null && domainAlternates.isEmpty() }
+    val smartMark = state.smartPunctuation?.takeIf { lettersLayer && addressField == null }
     if (!commaAsEmoji && !globeAsEmoji && !stripDigits && !digitSymbols && holdSymbols.isEmpty() &&
         punctuationPicks.isEmpty() && smartMark == null &&
-        clipboardKeys.isEmpty() && fieldKey == null && domainAlternates.isEmpty() &&
+        clipboardKeys.isEmpty() && addressField == null &&
         currencyKeys.isEmpty() && !allAccents && !noAccents && !shiftedKeys && fullStop == null &&
         !newlineAlternate && !emojiAlternate && holdActions.isEmpty() && spaceHoldKeys.isEmpty() &&
-        punctuationAlternates.isEmpty() && !kanaVariantKeys && nativeLetters.isEmpty() &&
-        questionMark == null && questionSwap == null && periodAlternates.isEmpty() &&
+        punctuationAlternates.isEmpty() && !kanaVariantKeys && nativeLetters.isEmpty() && !scriptLettersFirst &&
+        languageLetters.isEmpty() &&
+        questionMark == null && questionSwap == null && punctuationSwaps.isEmpty() && periodAlternates.isEmpty() &&
         !reorderAlternates && !numpadOnHold && !fancyDigits &&
-        currencyOnHolds == null && currencyOnKey == null
+        currencyOnHolds == null && currencyOnKey == null && alternatePicks == null
     ) {
         // With every rewrite off, mode keys still draw their mode's name (#874).
         return base.withModeKeyNames(modeNames)
@@ -26522,6 +30819,24 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
                 )
             } else {
                 rowKey
+            }.let { k ->
+                // Issue #1558: see punctuationSwaps. Beside the question swap
+                // and for the same reason: the passes below see what it types.
+                val own = if (k.action == KeyAction.Text && role != KeyRole.Plain) {
+                    punctuationSwaps[k.output ?: k.label]
+                } else {
+                    null
+                }
+                if (own == null) {
+                    k
+                } else {
+                    val ascii = k.output ?: k.label
+                    k.copy(
+                        label = own,
+                        output = null,
+                        longPress = listOf(ascii) + k.longPress.filterNot { it == own || it == ascii },
+                    )
+                }
             }
             // Ahead of the field/emoji rewrites below, which may replace the
             // period key outright or hang domain endings off it — the script's
@@ -26556,41 +30871,31 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
             }
             // Ahead of the "." the swap above moved there too: a question is
             // asked far more often than a decimal or a file name is typed.
-            val key = if (questionMark != null && role == KeyRole.Period) {
+            val key = if (rowKey.holdAsLaidOut) {
+                // Issue #1612: the popup is the layout's word, so a swap above
+                // changes what the key types and not what it holds. What the
+                // field, the emoji key and the mark passes below move onto the
+                // hold still joins it, or the character they take off the key
+                // would be out of reach.
+                stopped.withHoldOf(rowKey)
+            } else if (questionMark != null && role == KeyRole.Period) {
                 stopped.copy(
                     longPress = listOf(questionMark) + stopped.longPress.filterNot { it == questionMark },
                 )
             } else {
                 stopped
             }
+            // What an address field puts on this key's popup, if it is one of
+            // the two such a field changes: the layout's own entries for it, or
+            // the keyboard's.
+            val addressHold = addressField?.takeIf { role == KeyRole.Comma || role == KeyRole.Period }?.let { field ->
+                state.layouts.addressHolds?.hold(field, role) ?: rowKey.defaultAddressHold(field, requireNotNull(role))
+            }
             var mapped = when {
                 // Field adaptation outranks the emoji-key preference: an
                 // email box needs its @ more than a shortcut to emoji.
-                // Everything the slot decides about itself — width, span, label
-                // scale — survives; everything about the character it used to
-                // type is replaced, icons and flicks included. The actions the
-                // user put on its hold (Clipboard, Emoji, Switch layout) are not
-                // about the character and stay; a web address field, whose key
-                // still types a comma, keeps the user's own hold characters
-                // after the address ones too.
-                fieldKey != null && role == KeyRole.Comma -> key.copy(
-                    label = fieldKey.first,
-                    output = null,
-                    shiftLabel = null,
-                    longPress = if (fieldKey.first == ",") {
-                        (fieldKey.second + key.longPress.filterNot { it == "," }).distinct()
-                    } else {
-                        fieldKey.second
-                    },
-                    icon = null,
-                    iconHint = null,
-                    hint = null,
-                    flick = emptyMap(),
-                    flickShift = emptyMap(),
-                    flickActions = emptyMap(),
-                )
-                domainAlternates.isNotEmpty() && role == KeyRole.Period ->
-                    key.copy(longPress = domainAlternates + key.longPress)
+                addressField != null && addressHold != null ->
+                    (if (role == KeyRole.Comma) key.asAddressComma(addressField) else key).withAddressHold(addressHold)
                 commaAsEmoji && role == KeyRole.Comma -> key.asEmojiKey()
                 globeAsEmoji && key.action == KeyAction.LanguageSwitch ->
                     key.asGlobeReplacement(state.settings.layoutBehavior.globeTool)
@@ -26609,6 +30914,18 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
             if (smartMark != null && role == KeyRole.Period) {
                 mapped = mapped.withSmartPunctuation(smartMark)
             }
+            // Issue #1479: a slot whose role came from its "." or "," face
+            // keeps it once the passes above change that face, so
+            // [slotPunctuation] still finds the comma and full stop keys.
+            if ((role == KeyRole.Period || role == KeyRole.Comma) && mapped.role == null &&
+                mapped.action == KeyAction.Text
+            ) {
+                mapped = mapped.copy(role = role)
+            }
+            // Everything below that touches the hold is undone for a popup the
+            // key keeps to itself (#1612): one place, where a check in each
+            // pass would be one to forget in the next.
+            val keptHold = if (rowKey.holdAsLaidOut || addressHold?.holdAsLaidOut == true) mapped else null
             if (currencyOnHolds != null && mapped.action == KeyAction.Text && rowKey !in state.layouts.authoredHolds) {
                 mapped = mapped.holdingCurrency(currencyOnHolds)
             }
@@ -26640,7 +30957,15 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
                         val leadIsSymbol = mapped.longPress.firstOrNull()
                             ?.let { it.length == 1 && !it[0].isLetter() } == true
                         val rest = if (leadIsSymbol) mapped.longPress.drop(1) else mapped.longPress
-                        mapped.copy(longPress = symbols + rest.filter { it !in symbols })
+                        // A shipped key that draws no corner hint ("English
+                        // (Gboard)" hides its accents') still shows the
+                        // symbol the user gave it. Not one drawing flicks in
+                        // its corners, nor one the user hid by hand.
+                        val keepsHidden = rowKey in state.layouts.authoredHolds || mapped.hasFlicks()
+                        mapped.copy(
+                            longPress = symbols + rest.filter { it !in symbols },
+                            hideHint = mapped.hideHint && keepsHidden,
+                        )
                     }
                 }
             }
@@ -26689,6 +31014,19 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
                     }
                 }
             }
+            // Appended, so entry 0 and the order the layout wrote stay as
+            // they were; the pass below can still move them to the front.
+            // Only on a key that already opens a popup: one left empty is
+            // somebody's choice, and an ambiguous grid's key is its letters.
+            if (languageLetters.isNotEmpty() && mapped.action == KeyAction.Text &&
+                mapped.letters == null && mapped.longPress.isNotEmpty()
+            ) {
+                (mapped.output ?: mapped.label).lowercase().singleOrNull()?.let(languageLetters::get)?.let { own ->
+                    val held = mapped.longPress.mapTo(HashSet()) { it.lowercase() }
+                    val missing = own.filter { it !in held }
+                    if (missing.isNotEmpty()) mapped = mapped.copy(longPress = mapped.longPress + missing)
+                }
+            }
             if (noAccents && mapped.action == KeyAction.Text) {
                 val letter = (mapped.output ?: mapped.label).lowercase()
                 LatinAccents[letter.singleOrNull() ?: ' ']?.let { accents ->
@@ -26699,7 +31037,7 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
             // and before the capital below, which belongs at the end. A popup
             // the user wrote themselves keeps their order (issue #622).
             if (rowKey !in state.layouts.authoredHolds) {
-                mapped = nativeLettersFirst(mapped, nativeLetters)
+                mapped = nativeLettersFirst(mapped, nativeLetters, scriptLettersFirst)
             }
             // Issue #108: the shifted form last of all, so it sits after the
             // accents and after whatever the layout itself listed — the first
@@ -26708,7 +31046,10 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
             // capital keeps the one it authored.
             if (shiftedKeys && mapped.action == KeyAction.Text) {
                 shiftedAlternate(mapped, shiftTwins[rowKey])?.let { extra ->
+                    // Drawn the way Shift draws it on the key.
+                    val drawn = mapped.shiftDrawn?.takeIf { extra == mapped.shiftTyped }
                     mapped = mapped.copy(longPress = mapped.longPress + extra)
+                        .let { if (drawn == null || it.labelOf(extra) != null) it else it.withTextLabel(extra, drawn) }
                 }
             } else if (shiftedKeys && mapped.action is KeyAction.KeymanKey) {
                 shiftTwins[rowKey]?.let { mapped = keymanShiftedAlternate(mapped, it) }
@@ -26735,6 +31076,12 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
                         )
                     },
                 )
+            }
+            // Most picked first, when the user asked for it (#1408): a stable
+            // sort over the order built above, so what was never picked stays
+            // where the layout and the group order put it.
+            if (alternatePicks != null && mapped.longPress.size > 1) {
+                mapped = mapped.copy(longPress = byPickCount(mapped.longPress, alternatePicks))
             }
             // Keyed on what the key types, not what it is labelled: a layout
             // that shows "A" and outputs "a" was silently skipped. A key the
@@ -26804,6 +31151,7 @@ internal fun currentLayout(state: KeyboardUiState): KeyboardLayout {
             if (holdActions.isNotEmpty() && holdActionsKey.owns(rowKey, rowIndex, bottom)) {
                 mapped = mapped.withHoldActions(holdActions)
             }
+            if (keptHold != null) mapped = mapped.withHoldOf(keptHold)
             // After the passes above, so a key keyed by what it types is keyed by
             // what it types now. The layout's own arms keep their directions.
             if (keySwipes.isNotEmpty()) {
@@ -26850,7 +31198,9 @@ private fun numericPadActive(state: KeyboardUiState): Boolean =
         // keyboard's own fields has the keys, that field decides what they
         // are — a search box on a phone-number field still needs letters.
         // The two numeric ones are the exception: their keypads are digits.
-        state.captureTarget().let { it == null || it == CaptureTarget.CALC || it == CaptureTarget.CONVERTER }
+        state.captureTarget().let {
+            it == null || it == CaptureTarget.CALC || it == CaptureTarget.CALC_SHEET || it == CaptureTarget.CONVERTER
+        }
 
 
 private fun String.isSingleDigit(): Boolean = length == 1 && this[0].isDigit()
@@ -26893,9 +31243,11 @@ internal fun Key.withRememberedPick(picks: Map<String, String>): Key {
     val typed = output ?: label
     val pick = picks[typed]?.takeIf { it != typed && it in longPress } ?: return this
     return copy(
-        label = pick,
-        output = null,
+        // The face the popup drew the pick with, typing what the popup typed.
+        label = labelOf(pick) ?: pick,
+        output = pick.takeIf { labelOf(pick) != null },
         shiftLabel = null,
+        shiftText = null,
         longPress = listOf(typed) + longPress.filterNot { it == pick },
     )
 }
@@ -26920,6 +31272,7 @@ internal fun Key.withSmartPunctuation(mark: String): Key {
         label = mark,
         output = null,
         shiftLabel = null,
+        shiftText = null,
         longPress = listOf(typed) + longPress.filterNot { it == mark || it == typed },
     )
 }
@@ -26997,6 +31350,27 @@ private fun otherNumeralDigits(state: KeyboardUiState): String? {
 }
 
 /**
+ * What the settings put on the hold of the number row's digits: the user's own
+ * symbols, the other numerals and Fancy Text's forms. Not on a key that keeps
+ * its popup to itself ([Key.holdAsLaidOut]).
+ */
+private fun List<Key>.withDigitRowHolds(holds: Map<String, String>, other: String?, fancy: Boolean): List<Key> {
+    val drawn = map { it.withDigitHold(holds) }.withOtherNumerals(other).withFancyDigitForms(fancy)
+    return if (none { it.holdAsLaidOut }) drawn else mapIndexed { i, key -> if (key.holdAsLaidOut) key else drawn[i] }
+}
+
+/**
+ * [keys], a number row, with the holds it is drawn with under [state]: what the
+ * layout editor shows for them. The keyboard's own row is put together in
+ * [rememberExtraRow], which reads the same three from the state.
+ */
+internal fun numberRowHolds(state: KeyboardUiState, keys: List<Key>): List<Key> = keys.withDigitRowHolds(
+    holds = state.settings.layoutBehavior.holdSymbols.filterKeys { it.singleOrNull()?.isDigit() == true },
+    other = otherNumeralDigits(state),
+    fancy = fancyStyleFor(state) != null,
+)
+
+/**
  * Each digit key offers [other]'s digit first under its hold, so a plain hold
  * and release types it (#309) — an Arabic writer on ٠-٩ reaches 0-9 without a
  * trip to settings, and one on 0-9 reaches ٠-٩. Marked [VERBATIM_DIGITS]
@@ -27007,7 +31381,7 @@ private fun List<Key>.withOtherNumerals(other: String?): List<Key> {
     return map { key ->
         val digit = (key.output ?: key.label).singleOrNull()
         if (key.action != KeyAction.Text || digit == null || digit !in '0'..'9') return@map key
-        val alternate = VERBATIM_DIGITS + other[digit - '0']
+        val alternate = VERBATIM_DIGITS + digitGlyph(other, digit - '0')
         key.copy(longPress = listOf(alternate) + key.longPress.filterNot { it == alternate })
     }
 }
@@ -27045,6 +31419,8 @@ private class AboveAnchorPopupPositionProvider(
      * edge stops at the edge rather than leaving the keyboard.
      */
     private val offsetXPx: Int = 0,
+    /** Under the anchor when there is no room above it, for a menu rather than a key's bubble. */
+    private val flipBelow: Boolean = false,
 ) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -27054,8 +31430,12 @@ private class AboveAnchorPopupPositionProvider(
     ): IntOffset {
         val x = (anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2 + offsetXPx)
             .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
-        val y = (anchorBounds.top - popupContentSize.height - gapPx).coerceAtLeast(0)
-        return IntOffset(x, y)
+        val above = anchorBounds.top - popupContentSize.height - gapPx
+        // No room above (a floating box near the top of the screen, #1456):
+        // under the anchor instead, and never past either edge of the window.
+        if (!flipBelow) return IntOffset(x, above.coerceAtLeast(0))
+        val y = if (above >= 0) above else anchorBounds.bottom + gapPx
+        return IntOffset(x, y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)))
     }
 }
 
@@ -27081,12 +31461,13 @@ private val OnKeyLabelBottomPadding = 4.dp
 /** A text line's height over its font size, for the fonts the bubble draws in. */
 private const val LabelLineHeightRatio = 1.2f
 
+/** [gap] is how far above its anchor the popup sits; the long-press popup's is a setting (#1897). */
 @Composable
-internal fun rememberAboveAnchorPopup(): PopupPositionProvider {
+internal fun rememberAboveAnchorPopup(flipBelow: Boolean = false, gap: Dp = KeyPopupGap): PopupPositionProvider {
     val density = LocalDensity.current
-    return remember(density) {
-        AboveAnchorPopupPositionProvider(with(density) { KeyPopupGap.roundToPx() })
-    }
+    return remember(density, flipBelow, gap) {
+        AboveAnchorPopupPositionProvider(with(density) { gap.roundToPx() }, flipBelow = flipBelow)
+    }.onItsHalf().onScreenFromBox()
 }
 
 /**
@@ -27116,10 +31497,13 @@ private val KeyGapVertical = 4.dp
  * The gaps above, scaled by the user's key-spacing setting. Every gap-consuming
  * site reads these so the touch-cell padding and the height math in
  * [keyRowsHeight] scale together — the keyboard's height and the panels that
- * mirror it stay in step when the spacing changes.
+ * mirror it stay in step when the spacing changes. Each axis then takes its
+ * own multiplier on top (Telegram 10316: wider columns, tighter rows).
  */
-internal fun keyGapH(settings: KeyboardSettings): Dp = KeyGapHorizontal * settings.keyGapScale
-internal fun keyGapV(settings: KeyboardSettings): Dp = KeyGapVertical * settings.keyGapScale
+internal fun keyGapH(settings: KeyboardSettings): Dp =
+    KeyGapHorizontal * settings.keyGapScale * settings.layoutBehavior.keyGapColumnScale
+internal fun keyGapV(settings: KeyboardSettings): Dp =
+    KeyGapVertical * settings.keyGapScale * settings.layoutBehavior.keyGapRowScale
 
 /**
  * Peak extra glide-start slop applied the instant after a tap, on top of the
@@ -27168,7 +31552,7 @@ private const val GLIDE_PILL_PHRASE_WORDS = 3
  * preview of exactly those points.
  */
 private const val PREVIEW_MIN_POINTS = 3
-private const val COMMIT_MIN_POINTS = 4
+internal const val COMMIT_MIN_POINTS = 4
 
 /** Samples a stroke needs before the flick test can be asked about it: two, the
  * fewest that have a direction at all. */
@@ -27349,7 +31733,7 @@ internal val KeyRowsPadHorizontal = 1.5.dp
 internal val TopBarHeight = 44.dp
 
 /** Downward travel on the strip that counts as a "hide the keyboard" flick. */
-private val ToolbarSwipeHideThreshold = 48.dp
+internal val ToolbarSwipeHideThreshold = 48.dp
 
 /**
  * Whether the pinned tools should read right-to-left: the setting is on and
@@ -27374,26 +31758,57 @@ private fun toolbarReadsRtl(state: KeyboardUiState): Boolean =
  * caller (full-bleed absorption, emoji-search sizing) drops the strip with it.
  */
 internal fun topBarHeight(settings: KeyboardSettings): Dp =
-    if (settings.toolbarBehavior.enabled) paddedToolbarHeight(settings) else 0.dp
+    if (settings.toolbarBehavior.enabled) paddedToolbarHeight(settings) + recentStackExtra(settings) else 0.dp
+
+/**
+ * The strip's own height: [topBarHeight], except where Show or hide
+ * suggestions put up one the settings keep off (#413). That is a bare strip's
+ * height with the toolbar off, and the stacked words have their lines again.
+ * Everything else sized by the toolbar stays at [topBarHeight].
+ */
+internal fun stripHeight(state: KeyboardUiState): Dp {
+    val settings = state.settings
+    if (state.fieldStripForce != true) return topBarHeight(settings)
+    val bar = if (settings.toolbarBehavior.enabled) paddedToolbarHeight(settings) else settings.toolbarHeightDp.dp
+    return bar + if (recentStackOn(settings)) RecentStackExtra else 0.dp
+}
+
+/** What [toolbarPadding] leaves of [stripHeight] for the strip's own row. */
+internal fun stripRoom(state: KeyboardUiState): Dp {
+    val behavior = state.settings.toolbarBehavior
+    val padding = if (behavior.enabled) {
+        behavior.paddingTopDp.coerceAtLeast(0) + behavior.paddingBottomDp.coerceAtLeast(0)
+    } else {
+        0
+    }
+    return (stripHeight(state) - padding.dp).coerceAtLeast(0.dp)
+}
 
 /**
  * The toolbar's height with its padding, whether or not the toolbar is on:
  * [topBarHeight] while it is, and the second toolbar's height always (#1217).
  */
-private fun paddedToolbarHeight(settings: KeyboardSettings): Dp {
+private fun paddedToolbarHeight(settings: KeyboardSettings): Dp = paddedBarHeight(settings, settings.toolbarHeightDp)
+
+/** [base] with the toolbar's top and bottom padding, as [paddedToolbarHeight] pads the toolbar's own height. */
+private fun paddedBarHeight(settings: KeyboardSettings, base: Int): Dp {
     // A padding below zero (#970) takes height off the strip, never past
     // the slider floor, and never past a bar a theme made shorter still.
-    val padded = settings.toolbarHeightDp + settings.toolbarBehavior.paddingTopDp + settings.toolbarBehavior.paddingBottomDp
-    return padded.coerceAtLeast(minOf(settings.toolbarHeightDp, ToolbarHeightRange.first)).dp
+    val padded = base + settings.toolbarBehavior.paddingTopDp + settings.toolbarBehavior.paddingBottomDp
+    return padded.coerceAtLeast(minOf(base, ToolbarHeightRange.first)).dp
 }
 
 /**
  * The second toolbar's height (#1217): a toolbar's, padding included, so it
  * follows the toolbar height setting, a theme's toolbar height and the resize
- * tool's toolbar handle. Not gated on the toolbar being on, since the row
+ * tool's toolbar handle. Or its own height when the user gave it one (#1545),
+ * padded the same way. Not gated on the toolbar being on, since the row
  * stays without it.
  */
-internal fun secondToolbarHeight(settings: KeyboardSettings): Dp = paddedToolbarHeight(settings)
+internal fun secondToolbarHeight(settings: KeyboardSettings): Dp {
+    val own = settings.toolbarBehavior.secondRowHeightDp
+    return if (own > 0) paddedBarHeight(settings, own) else paddedToolbarHeight(settings)
+}
 
 /** The second toolbar's tools that can draw here, in its order (#1217). */
 internal fun secondToolbarTools(state: KeyboardUiState): List<ToolKey> =
@@ -27476,6 +31891,15 @@ internal fun numberRowShown(state: KeyboardUiState): Boolean =
 internal fun arrowRowShown(state: KeyboardUiState): Boolean =
     state.settings.layoutBehavior.arrowRow && state.layoutMode != LayoutMode.SECONDARY
 
+/**
+ * The arrow row's key height in dp: the number row's, so resizing scales it
+ * with the keys, or the height the user gave the row itself (#1545). Read by
+ * [ArrowKeyRow] and [keyRowsHeight] alike, so the reserved height is the
+ * drawn one.
+ */
+internal fun arrowRowHeightDp(settings: KeyboardSettings): Int =
+    settings.layoutBehavior.arrowRowHeightDp.takeIf { it > 0 } ?: settings.numberRowHeightDp
+
 // ---- what is on screen: one answer, read by the renderer and the service ----
 //
 // The physical keyboard's hint badges pair a key with the button under it, and
@@ -27504,8 +31928,36 @@ internal fun barClipboardSearching(state: KeyboardUiState): Boolean =
  * [FullBleedTool], which has to leave them room.
  */
 internal fun keyRowsUnderPanel(state: KeyboardUiState): Boolean =
-    // The field's keys were put down to see the panel (#961) until it is tapped.
-    !state.captureKeysLowered && keyRowsUnderPanelRaised(state)
+    // No panel, no second set: the floating box's text box (#1155) takes the
+    // keys with no panel open, and the board's own rows are already the ones
+    // it types on. Asked without this, a note or a clock label tapped in the
+    // box drew the rows a second time, a strip over them (#1446, #1460).
+    state.panel != PanelMode.NONE &&
+        // The field's keys were put down to see the panel (#961) until it is tapped.
+        !state.captureKeysLowered && keyRowsUnderPanelRaised(state)
+
+/** The tools out in the floating boxes, the one in front and those beside it (#1708). */
+internal fun floatingTools(state: KeyboardUiState): List<ToolbarTool> =
+    (listOfNotNull(state.appletPanel) + state.applet.side).mapNotNull(::floatingToolFor)
+
+/**
+ * The floating box's text box (#1155) has the keys with no panel open: its
+ * own words take the suggestion strip's row, as the strip over a panel's
+ * keys does, since a word the app's strip offered would go to the app. The
+ * row is still the box's with its words taken down (#413), and stays empty.
+ */
+internal fun boxFieldTakesStrip(state: KeyboardUiState): Boolean =
+    state.panel == PanelMode.NONE && state.appletPanel != null &&
+        state.captureTarget() != null && captureHoldsStrip(state)
+
+/**
+ * [keyRowsUnderPanel], or the same rows put down to see the panel (#961).
+ * A panel sized over the keys stays sized that way with them down, the
+ * rows' height added to it ([toolPanelHeight]), so it keeps its height bar
+ * and the keyboard keeps its height (#1501).
+ */
+internal fun keyRowsUnderPanelOrPutDown(state: KeyboardUiState): Boolean =
+    state.panel != PanelMode.NONE && keyRowsUnderPanelRaised(state)
 
 /** [keyRowsUnderPanel] for a field whose keys are up. */
 private fun keyRowsUnderPanelRaised(state: KeyboardUiState): Boolean = when (state.panelFieldTarget()) {
@@ -27514,7 +31966,7 @@ private fun keyRowsUnderPanelRaised(state: KeyboardUiState): Boolean = when (sta
     null -> clipboardStacked(state)
     // Their own keypads type into them; the key rows come up only while the
     // focus switch has sent the keys to the app's field (#665).
-    CaptureTarget.CALC, CaptureTarget.CONVERTER -> state.captureHandedToApp
+    CaptureTarget.CALC, CaptureTarget.CALC_SHEET, CaptureTarget.CONVERTER -> state.captureHandedToApp
     CaptureTarget.WORD_SPELL -> false
     // The emoji and clipboard panels reroute their search pills;
     // the rest are only ever up with their own panel open.
@@ -27566,20 +32018,45 @@ internal fun symbolRowVisible(state: KeyboardUiState): Boolean =
  * music is playing. It goes last, and only when the user has not pinned it
  * themselves, so nothing they *did* pin ever moves — every other tool keeps
  * its slot, and with it its hardware digit.
+ *
+ * With the tools on a row of their own, that row and the strip are on screen
+ * together, and a button the user also put beside the suggestions is drawn
+ * there and left off the row (#1300). Putting it beside the words is the
+ * narrower, later choice; the other way round, the copy beside the words was
+ * the one dropped, and adding a pinned tool there did nothing at all.
  */
-internal fun visibleToolbarTools(state: KeyboardUiState): List<ToolKey> =
-    state.settings.toolbarTools
+internal fun visibleToolbarTools(state: KeyboardUiState): List<ToolKey> {
+    val tools = state.settings.toolbarTools
         .let { if (mediaAutoPinned(state)) it + ToolbarTool.MEDIA_CONTROL.key else it }
         .filter { toolShown(it, state) }
+    if (!state.settings.toolbarBehavior.placement.isOwnRow) return tools
+    val beside = stripShortcutTools(state)
+    val besideCustoms = if (state.settings.emojiToolbar) state.settings.toolbarBehavior.stripCustomButtons else emptyList()
+    if (beside.isEmpty() && besideCustoms.isEmpty()) return tools
+    return tools.filter { key ->
+        val builtin = key.tool
+        when {
+            builtin != null -> builtin !in beside
+            key is ToolKey.Custom -> key.id !in besideCustoms
+            else -> true
+        }
+    }
+}
 
 /**
  * Whether [tool] may be drawn at all: a built-in tool switched on that this
- * build ships and can run now, or a plugin that is installed, on and drawing a
- * panel ([KeyboardUiState.pluginTools]).
+ * build ships and can run now, a plugin that is installed, on and drawing a
+ * panel ([KeyboardUiState.pluginTools]), or a custom button that still exists
+ * and this build can run (#1345).
  */
 internal fun toolShown(tool: ToolKey, state: KeyboardUiState): Boolean =
-    tool.shownWith(state.pluginTools.keys) {
-        it in state.settings.enabledTools && isSupportedTool(it) && isUsableTool(it, state.settings)
+    when (tool) {
+        is ToolKey.Custom -> state.settings.toolbox.customButtons.customButtonById(tool.id)?.usable == true
+        // A pinned folder (#1497) while it is still a folder.
+        is ToolKey.Folder -> state.settings.toolbox.folders.folderById(tool.id) != null
+        else -> tool.shownWith(state.pluginTools.keys) {
+            it in state.settings.enabledTools && isSupportedTool(it) && isUsableTool(it, state.settings)
+        }
     }
 
 /**
@@ -27590,25 +32067,39 @@ internal fun toolShown(tool: ToolKey, state: KeyboardUiState): Boolean =
 internal fun barHintSlot(tools: List<ToolKey>, tool: ToolKey): Int? =
     tool.tool?.let { builtin -> tools.builtinTools().indexOf(builtin) + 1 }
 
-/** The name a toolbox entry goes by: a built-in tool's own, or its plugin's. */
+/** The name a toolbox entry goes by: a built-in tool's own, its plugin's, or its custom button's. */
 @Composable
 internal fun toolLabel(tool: ToolKey, state: KeyboardUiState): String = when (tool) {
     is ToolKey.Builtin -> toolLabel(tool.tool)
     is ToolKey.Plugin -> state.pluginTools[tool.pluginId]?.name ?: tool.pluginId
+    is ToolKey.Custom -> {
+        val context = LocalContext.current
+        val buttons = state.settings.toolbox.customButtons
+        remember(buttons, tool.id, context) { customToolName(context, buttons, tool.id) }
+    }
+    is ToolKey.Folder -> state.settings.toolbox.folders.folderById(tool.id)?.name ?: tool.id
 }
 
 /** [toolLabel] for a caller with no composition: the service, the search's ranking. */
 internal fun toolKeyName(context: android.content.Context, tool: ToolKey, state: KeyboardUiState): String = when (tool) {
     is ToolKey.Builtin -> context.getString(toolLabelRes(tool.tool))
     is ToolKey.Plugin -> state.pluginTools[tool.pluginId]?.name ?: tool.pluginId
+    is ToolKey.Custom -> customToolName(context, state.settings.toolbox.customButtons, tool.id)
+    is ToolKey.Folder -> state.settings.toolbox.folders.folderById(tool.id)?.name ?: tool.id
 }
 
-/** Lit while its panel is open: a built-in tool by its own rule, a plugin while it is the one running. */
+/**
+ * Lit while its panel is open: a built-in tool by its own rule, a plugin while
+ * it is the one running, a custom setting switch while its setting is on.
+ */
 @Composable
 private fun toolActive(tool: ToolKey, state: KeyboardUiState): Boolean = when (tool) {
     is ToolKey.Builtin -> toolActive(tool.tool, state)
     is ToolKey.Plugin -> state.panel == PanelMode.PLUGINS &&
         (state.plugins as? PluginPanelUi.Running)?.plugin?.id == tool.pluginId
+    is ToolKey.Custom -> state.settings.toolbox.customButtons.customButtonById(tool.id)
+        ?.toggle?.isOn(state.settings) == true
+    is ToolKey.Folder -> state.panel == PanelMode.TOOLBOX && state.toolboxView.folderOpen == tool.id
 }
 
 /** A built-in tool's colours; a plugin wears the theme's own tool colour. */
@@ -27623,6 +32114,10 @@ private fun toolAccentPaint(tool: ToolKey, settings: KeyboardSettings): ToolPain
             ToolPaint(color, if (settings.toolIconGradients) com.wasimaster.wmkeyboard.core.ui.toolGradientEnd(color) else null)
         }
     }
+    // A custom button wears the theme's own tool colour; a shortcut, its picture.
+    is ToolKey.Custom -> null
+    // A pinned folder wears its tools' colours on its face.
+    is ToolKey.Folder -> null
 }
 
 /**
@@ -27674,7 +32169,27 @@ data class ToolboxCallbacks(
     val onPluginSettings: (String) -> Unit = {},
     /** The second toolbar's tools after a drop on, off or along it (#1217). */
     val onSecondRowChange: (List<ToolKey>) -> Unit = {},
+    /** The buttons beside the suggestions after a drop on, off or along their row in the toolbox. */
+    val onStripButtonsChange: (StripButtons) -> Unit = {},
+    /** The toolbox's own page in Settings: the toolbox button's hold by default (#1516). */
+    val onToolboxSettings: () -> Unit = {},
+    /** The grid's "+" (#1475): Arrange the toolbox in Settings. */
+    val onArrange: () -> Unit = {},
 )
+
+/**
+ * A press and hold on the toolbox button, on the toolbar or beside the
+ * suggestions (#1516): what [ToolboxSettings.buttonHold] says, the toolbox's
+ * settings page by default. Through the controller, as a tool's bound hold is.
+ */
+private fun ToolDragController.toolboxHold(action: ToolHoldAction?) {
+    when (action) {
+        null, ToolHoldAction.OpenSettings, ToolHoldAction.Floating -> toolbox.onToolboxSettings()
+        ToolHoldAction.None -> Unit
+        is ToolHoldAction.Run -> onHoldAction(action.tool)
+        is ToolHoldAction.RunCustom -> custom.onTap(action.id)
+    }
+}
 
 /** One cell of the toolbox grid: a tool, or a folder of them (#709). */
 internal sealed interface ToolboxCell {
@@ -27717,8 +32232,9 @@ internal fun toolboxCells(tools: List<ToolKey>, folders: List<ToolboxFolder>): L
  * The tools the toolbox search lists (#687): every toolbox tool, folders or
  * not, whose name as [label] spells it contains the query, ignoring case. The
  * names that start with it come first, then the ones with a word that does,
- * then the rest, each group in toolbox order. Everything while the query is
- * empty, in the order [ToolboxSettings.searchSort] asks for.
+ * then the rest, then the names holding another form of the query's words
+ * ("translating" finds Translate), each group in toolbox order. Everything
+ * while the query is empty, in the order [ToolboxSettings.searchSort] asks for.
  *
  * [label] is a parameter so the service, which has no composition, can ask the
  * same question when Enter opens the first match.
@@ -27727,12 +32243,13 @@ internal fun toolboxSearchMatches(state: KeyboardUiState, label: (ToolKey) -> St
     val tools = visibleToolboxTools(state)
     val query = state.toolboxView.query.trim()
     if (query.isEmpty()) return sortedByUse(tools, state.settings.toolbox.searchSort, state)
+    val stemmed = com.wasimaster.wmkeyboard.core.engine.SearchStems.matcher(state.language.localeTag, query, label)
     return tools
         .mapNotNull { tool ->
             val name = label(tool)
             val at = name.indexOf(query, ignoreCase = true)
             when {
-                at < 0 -> null
+                at < 0 -> if (stemmed?.invoke(tool) == true) tool to 3 else null
                 at == 0 -> tool to 0
                 !name[at - 1].isLetterOrDigit() -> tool to 1
                 else -> tool to 2
@@ -27797,6 +32314,7 @@ internal fun visibleEmojiBarItems(state: KeyboardUiState): List<String> =
         EmojiBarContent.MOST_USED -> state.emojiFrequents
         EmojiBarContent.RECENTS -> state.emojiRecents
         EmojiBarContent.FAVOURITES -> state.emojiFavourites
+        EmojiBarContent.TYPING -> state.emojiSuggestions.ifEmpty { state.emojiRecents }
     }.ifEmpty { DEFAULT_BAR_EMOJIS.map { emojiDisplay(state, it) } }
 
 /**
@@ -27852,7 +32370,8 @@ internal fun functionKeysPressToolbar(state: KeyboardUiState): Boolean =
 /**
  * Which engine rank each suggestion slot is drawing, left to right.
  *
- * The centre-primary setting swaps the first two chips, so slot 0 shows rank 1.
+ * The centre-primary setting moves the best word to the middle slot, so slot 0
+ * shows rank 1 on a strip of three and rank 3 on one of five.
  * The badges count slots, not ranks — a strip labelled 2 1 3 is exactly the
  * puzzle the badges exist to remove — which means the key must resolve back to
  * the rank before it commits. Shared with the service so the badge and the
@@ -27864,7 +32383,7 @@ internal fun functionKeysPressToolbar(state: KeyboardUiState): Boolean =
 internal fun suggestionDisplayOrder(state: KeyboardUiState): List<Int> {
     val reorders = !state.composer.isConversion && !state.inlineEmoji &&
         state.settings.suggestionStrip.suggestionPrimaryCenter && !state.fixedPhoneticStrip()
-    val order = suggestionSlotOrder(state.suggestions.size, reorders)
+    val order = suggestionSlotOrder(state.suggestions.size, reorders, state.settings.suggestionStrip.slotCount)
     // The word as typed drawn first (#970): its slot moves to the front here
     // too, so its badge and its key stay the first.
     val typed = state.stripTyped?.takeIf {
@@ -27998,7 +32517,7 @@ internal fun keyRowsHeight(state: KeyboardUiState): Dp {
     }
     // The arrow row borrows the digit row's height, see [ArrowKeyRow].
     if (arrowRowShown(state)) {
-        height += settings.numberRowHeightDp.dp + keyGapV(settings) * 2
+        height += arrowRowHeightDp(settings).dp + keyGapV(settings) * 2
     }
     // One lane per reserved row, which is what the render loop draws: a lane
     // before every body block, and the padding rows' share folded into the pad
@@ -28127,13 +32646,13 @@ internal fun KeyButton(
     // is the popup's own — the characters, then the action alternates.
     alternatesHold.onCommit = { index ->
         showAlternates = false
-        when (val entry = key.alternateEntries().getOrNull(index)) {
+        when (val entry = (visual.shiftHold ?: key).alternateEntries().getOrNull(index)) {
             is AlternateEntry.Character -> {
                 alternatesGate.onPicked(key.output ?: key.label, entry.text)
                 onText(entry.text)
             }
             is AlternateEntry.Action ->
-                onKey(Key(label = entry.alternate.label, action = entry.alternate.action))
+                onKey(entry.alternate.pressedKey())
             // A negative index is "nothing selected"; past the end cannot
             // happen, but the popup and the hold are two windows and this is
             // the seam between them.
@@ -28238,9 +32757,37 @@ internal fun KeyButton(
     // The popups' own colours; the key's face is already resolved in [visual].
     val kb = LocalKbTheme.current
     val faceProbe = LocalKeyFaceProbe.current
+    // The board's glowing keys (#1473): a key whose style throws its glow on
+    // its neighbours says where it is, and every key takes the light of those
+    // that reach it. Null on a theme with no such key.
+    val glowSpill = LocalKeyGlowSpill.current
+    if (glowSpill != null && visual.glowSpill > 0f && (visual.glow != null || visual.pressedGlow != null)) {
+        LaunchedEffect(glowSpill, visual.glow, visual.pressedGlow, visual.glowSpill, visual.pressedGlowStrength) {
+            try {
+                snapshotFlow { keyBounds.value }.collect { bounds ->
+                    if (!bounds.isEmpty) {
+                        glowSpill.put(
+                            pressed,
+                            GlowSource(
+                                bounds = bounds,
+                                color = visual.glow,
+                                pressedColor = visual.pressedGlow,
+                                pressedStrength = visual.pressedGlowStrength,
+                                spill = visual.glowSpill,
+                                pressed = pressed,
+                            ),
+                        )
+                    }
+                }
+            } finally {
+                glowSpill.remove(pressed)
+            }
+        }
+    }
     // The touch bloom's dip, when the theme has one that moves the keys. Off
     // the static theme local, so it costs the press path nothing.
     val dipBloom = kb.liveTouchBloom?.takeIf { it.dip > 0f }
+    val boardMotion = LocalBoardMotion.current
     // The theme's key textures. A static local, changing only on a theme
     // switch — reading it here adds nothing to the press path.
     val textures = LocalKeyTextures.current
@@ -28267,6 +32814,9 @@ internal fun KeyButton(
             ?.let { elevationFor(it, kb.keyElevation) }
             ?: kb.keyElevation
         ).takeIf { visual.background.alpha >= 1f && skinSlot == null } ?: 0.dp
+    // The theme's shape and highlight for a held key (#1855). A skin has its
+    // own art for a press, and a honeycomb tile keeps its place in the comb.
+    val heldLook = LocalPressedKey.current?.takeIf { skinSlot == null && visual.faceShape == null }
 
     // Outer box = full grid cell and the touch target; inner box = the
     // visible key, inset by the gap. Presses in the gap between keys land
@@ -28356,18 +32906,25 @@ internal fun KeyButton(
         ?.let { stringResource(R.string.ime_key_octopus_action, it) }
         .orEmpty()
     val octopusPick = LocalOctopusPick.current
+    // What the spacebar adds: the word it is about to put in. Read by that
+    // key alone, so no other recomposes when it changes.
+    val spokenOffer = if (screenReaderKeys && key.action == KeyAction.Space) {
+        spokenSpacebarCorrection()
+    } else {
+        octopusOffer
+    }
     // Nothing announces the keys once the window is passed through — TalkBack
     // no longer sees the touches that would make it speak. The keyboard says
     // the key itself on press; the press only commits on release, so a key can
     // still be heard before it types.
     val view = LocalView.current
-    val announce: (Boolean) -> Unit = remember(passthrough, label, octopusOffer, view) {
+    val announce: (Boolean) -> Unit = remember(passthrough, label, spokenOffer, view) {
         { down ->
             if (passthrough && down) {
                 // Nothing announces the keys once the window is passed through,
                 // so the offer rides the same announcement the letter does.
                 view.announceForAccessibility(
-                    if (octopusOffer.isEmpty()) label else "$label, $octopusOffer",
+                    if (spokenOffer.isEmpty()) label else "$label, $spokenOffer",
                 )
             }
         }
@@ -28390,12 +32947,12 @@ internal fun KeyButton(
                         // every key explored. The keys that do something else
                         // (space, delete, shift, enter) keep the role.
                         if (key.action != KeyAction.Text) role = Role.Button
+                        // Hovering the key says its name, then what it offers.
+                        if (spokenOffer.isNotEmpty()) stateDescription = spokenOffer
                         if (octopusWord != null) {
-                            // Hovering the key says the letter, then what it is
-                            // offering. A custom action rather than the click:
+                            // A custom action rather than the click:
                             // activating a key still has to mean "type this
                             // letter", whatever is floating above it.
-                            stateDescription = octopusOffer
                             customActions = listOf(
                                 CustomAccessibilityAction(octopusAction) {
                                     octopusPick(octopusWord, OctopusSource.A11Y)
@@ -28437,15 +32994,20 @@ internal fun KeyButton(
                     key, settings.longPressDelayMs, settings.keyRepeat, settings.textEditing,
                     spaceShortSwipe = settings.spaceShortSwipe,
                     spaceLongSwipe = settings.spaceLongSwipe,
-                    enabledLayoutIds = settings.switchLayoutIds(),
+                    // One stop per language with Switch by language on.
+                    enabledLayoutIds = settings.languageStopIds(layoutId),
                     currentLayoutId = layoutId,
+                    pickerLayoutIds = settings.switchLayoutIds(),
                     languageAnchor = LocalLanguageAnchor.current,
                     setPressed = { down ->
                         // Judged here rather than at the commit: every branch
                         // below reports the contact before it spends anything
                         // on it, which is the one point where a press can still
                         // be dropped silently.
-                        if (down) gate.press(debounceMs.value)
+                        if (down) {
+                            gate.press(debounceMs.value)
+                            KeyTouches.note()
+                        }
                         pressed.value = down
                         alternatesPrewarm[0]?.cancel()
                         val prewarmAt = settings.longPressDelayMs - AlternatesPrewarmLeadMs
@@ -28547,6 +33109,7 @@ internal fun KeyButton(
                     setPreviewExtraStop = { previewExtraStop = it },
                     echoLanguageSwitch = languageSwitchEcho::show,
                     languageEchoTotalMs = settings.layoutBehavior.languageEchoMs,
+                    languageSwipeLoops = settings.layoutBehavior.languageSwipeLoops,
                     canDelete = canDelete,
                     canForwardDelete = canForwardDelete,
                     deleteSwipe = deleteSwipe,
@@ -28569,6 +33132,9 @@ internal fun KeyButton(
                 keyBounds.value = it.boundsInRoot()
                 faceProbe?.invoke(visual, it)
             }
+            // The board opening or changing layer, outside the dip so a key
+            // pressed on its way in still answers. Off adds nothing.
+            .boardMotion(boardMotion) { keyBounds.value }
             // The touch bloom's dip: the whole key, shadow included, sinks
             // under a finger nearby and springs back. Its transform is set in
             // the layer block, so it never recomposes or redraws the key.
@@ -28582,7 +33148,11 @@ internal fun KeyButton(
                     // The theme's shadow colour, where it has one; both halves
                     // of the platform shadow take it (Android 9 and up).
                     val shadow = kb.keyShadow ?: DefaultShadowColor
-                    Modifier.shadow(keyElevation, keyShape.forShadow(), clip = false, ambientColor = shadow, spotColor = shadow)
+                    if (heldLook != null) {
+                        Modifier.restingKeyShadow(keyElevation, keyShape, shadow, pressed)
+                    } else {
+                        Modifier.shadow(keyElevation, keyShape.forShadow(), clip = false, ambientColor = shadow, spotColor = shadow)
+                    }
                 } else {
                     Modifier
                 }
@@ -28606,10 +33176,13 @@ internal fun KeyButton(
                 // colour and its own texture, which is how the key still shows
                 // that it was hit.
                 val faces = kb.keysHaveFaces
-                // Sheen over letter keys only; pressed/enter/modifier states keep
-                // their solid colors so state changes stay legible.
-                val sheen = kb.keyGradient
-                    ?.takeIf { faces && key.action == KeyAction.Text }
+                // Sheen over letter keys only, unless the theme asks for it on
+                // every key (#1578); a press keeps its solid colour either way,
+                // so the hit stays legible.
+                // A key kept off the picture (#1675) gets back the sheen the
+                // picture took off, unless the theme has one again.
+                val sheen = (if (visual.offPicture) kb.keyGradient ?: kb.frost?.uncut?.keyGradient else kb.keyGradient)
+                    ?.takeIf { faces && (kb.keyGradientEveryKey || key.action == KeyAction.Text) }
                     ?.brush()
                 // This key's own gradient face, which a theme names outright
                 // and so draws whether or not the board's keys have faces.
@@ -28618,12 +33191,28 @@ internal fun KeyButton(
                 // the GLOW key lighting draws one: cheaper than a blur and
                 // close enough at the width of a key gap.
                 val glowColor = visual.glow
+                // Held, the halo may take a colour and a brightness of its
+                // own, and a key with no glow at rest may light up only then.
+                val heldGlow = visual.pressedGlow ?: glowColor
                 val glowReach = visual.glowDp * density
+                // A shape with an outline of its own (a ghost, a heart, a
+                // honeycomb's hexagon) takes the rings round that outline, as
+                // strokes whose inner half the face covers. The rest grow a
+                // rounded rectangle, which is cheaper (Telegram 14770).
+                val glowPath = outline.takeIf { glowColor != null || heldGlow != null } as? Outline.Generic
+                val glowStrokes = glowPath?.let {
+                    Array(GLOW_RINGS) { ring -> Stroke(glowReach * (ring + 1) / GLOW_RINGS * 2f, join = StrokeJoin.Round) }
+                }
                 val glowCorner = when (visual.shapeKind ?: kb.keyShapeKind) {
                     KeyShapeKind.PILL, KeyShapeKind.CIRCLE -> size.minDimension / 2f
                     KeyShapeKind.SHARP -> 0f
                     else -> (visual.cornerRadiusDp ?: kb.keyRadiusDp) * density
                 }
+                // The light the glowing keys round this one throw on its face.
+                // Which of them reach it is a question of where the keys are,
+                // so it is asked here; their presses are read in the draw.
+                val spill = glowSpill?.near(keyBounds.value, pressed)
+                    ?.let { SpillPaint.of(it, keyBounds.value.topLeft) }
                 // The theme's texture for this key class, prepared here so the
                 // press-path draw below only picks between ready-made values.
                 // The clip path and tile brush depend on size/shape alone —
@@ -28641,8 +33230,13 @@ internal fun KeyButton(
                 // The backdrop bitmap and the key's place are state reads
                 // here, so a bake landing or a relayout re-prepares the paint
                 // and the press path still only draws.
-                val frost = kb.frost?.takeIf { faces && it.has(frostSurfaceFor(key.action)) }
-                val glass = frost?.let {
+                // A single-key style may make one key glass or keep it solid.
+                // A key kept off the picture on the keys (#1675) is a pane of
+                // the theme's own glass, rim and grain, with no piece of the
+                // picture in it, as the popups are there.
+                val keyFrost = kb.frost?.let { if (visual.offPicture) it.uncut?.glass ?: it else it }
+                val frost = keyFrost?.takeIf { faces && (visual.glass ?: it.has(frostSurfaceFor(key.action))) }
+                val glass = frost?.takeUnless { visual.offPicture }?.let {
                     val lensKind = visual.shapeKind ?: kb.keyShapeKind
                     val lensRadius = lensRadiusPx(lensKind, visual.cornerRadiusDp ?: kb.keyRadiusDp, size, this)
                     GlassPaint.of(
@@ -28667,23 +33261,53 @@ internal fun KeyButton(
                         hue = keyBounds.value.left / density / 2f,
                     )
                 }
+                val held = heldLook?.let {
+                    val shape = if (it.shape == null) {
+                        keyShape
+                    } else {
+                        kb.keyShape(keyGapH(settings).value, it.shape, visual.cornerRadiusDp)
+                    }
+                    PressedKeyPaint.of(
+                        it, shape, outline, size, layoutDirection, this,
+                        fill = visual.pressedBackground,
+                        textures = textures,
+                        overrideId = visual.overrideId,
+                        border = visual.borderColor ?: kb.keyBorder?.takeIf { faces && kb.keyBorderWidthDp > 0f },
+                        borderWidth = faceBorderWidthDp(visual, kb).dp,
+                    )
+                }
                 onDrawBehind {
                     val down = pressed.value
-                    if (glowColor != null) {
-                        val steps = 4
-                        for (step in steps downTo 1) {
-                            val grow = glowReach * step / steps
+                    val halo = if (down) heldGlow else glowColor
+                    val haloStrength = if (down) visual.pressedGlowStrength else 1f
+                    if (halo != null && haloStrength > 0f) {
+                        for (step in GLOW_RINGS downTo 1) {
+                            val grow = glowReach * step / GLOW_RINGS
+                            val ring = halo.alpha * 0.3f * haloStrength * (1f - (step - 1f) / GLOW_RINGS)
+                            if (glowPath != null && glowStrokes != null) {
+                                drawOutline(
+                                    glowPath,
+                                    halo.copy(alpha = ring.coerceAtMost(1f)),
+                                    style = glowStrokes[step - 1],
+                                )
+                                continue
+                            }
                             drawRoundRect(
-                                glowColor.copy(alpha = glowColor.alpha * 0.3f * (1f - (step - 1f) / steps)),
+                                halo.copy(alpha = ring.coerceAtMost(1f)),
                                 Offset(-grow, -grow),
                                 Size(size.width + grow * 2, size.height + grow * 2),
                                 CornerRadius(glowCorner + grow),
                             )
                         }
                     }
+                    if (down && held != null) {
+                        held.draw(this)
+                        return@onDrawBehind
+                    }
                     glass?.draw(this, down)
                     if (skin != null) {
                         skin.draw(this, down)
+                        spill?.draw(this, outline)
                         return@onDrawBehind
                     }
                     material?.drawUnder(this, down)
@@ -28699,6 +33323,7 @@ internal fun KeyButton(
                     }
                     if (faceBrush != null && !down) drawOutline(outline, faceBrush)
                     if (sheen != null && !down) drawOutline(outline, sheen)
+                    spill?.draw(this, outline)
                     material?.drawOver(this, down)
                     rim?.draw(this)
                     grain?.draw(this)
@@ -28715,12 +33340,13 @@ internal fun KeyButton(
                 run {
                     val border = (visual.borderColor ?: kb.keyBorder?.takeIf { kb.keysHaveFaces })
                         ?.takeIf { skinSlot == null }
-                    val width = if (visual.borderColor != null) {
-                        maxOf(kb.keyBorderWidthDp, 1.5f)
-                    } else {
-                        kb.keyBorderWidthDp
-                    }
-                    if (border != null && width > 0f) {
+                    val width = faceBorderWidthDp(visual, kb)
+                    if (border != null && width > 0f && keyShape is HexFaceShape) {
+                        // A honeycomb face draws its own (#1391).
+                        Modifier.hexFaceBorder(width.dp, border, keyShape)
+                    } else if (border != null && width > 0f && heldLook != null) {
+                        Modifier.restingKeyBorder(width.dp, border, keyShape, pressed)
+                    } else if (border != null && width > 0f) {
                         Modifier.border(width.dp, border, keyShape)
                     } else {
                         Modifier
@@ -28735,7 +33361,7 @@ internal fun KeyButton(
         // The `&&` reaches [hasFlicks] on no key but one with arms; every other
         // key stays a single test off this path (issue #410).
         if (settings.layoutBehavior.flickHints && key.hasFlicks() && !key.bendsVowels) FlickFaceArms(visual, settings)
-        val popupPosition = rememberAboveAnchorPopup()
+        val popupPosition = rememberAboveAnchorPopup(gap = settings.popup.alternatesGapDp.dp)
 
         if ((showAlternates || alternatesPrepared) && key.opensAlternatesPopup()) {
             // The popup can go away with the finger still down: a second finger
@@ -28754,10 +33380,10 @@ internal fun KeyButton(
                 DisposableEffect(alternatesHold) {
                     onDispose { alternatesHold.cancel() }
                 }
-                if (touchExploration) AlternatesAnnouncer(key, alternatesHold.takeIf { holdToSelect }, view)
+                if (touchExploration) AlternatesAnnouncer(visual.shiftHold ?: key, alternatesHold.takeIf { holdToSelect }, view)
             }
             AlternatesPopup(
-                key = key,
+                key = visual.shiftHold ?: key,
                 visible = showAlternates,
                 growMs = alternatesGrowMs(settings.longPressDelayMs),
                 popupPosition = popupPosition,
@@ -28801,7 +33427,7 @@ internal fun KeyButton(
         // (see PopupWindowExit.kt): the echo has to end when the setting says.
         rememberPopupExit(shownLanguage)?.let { previewExit ->
             val previewMode = previewExit.value
-            val switchIds = settings.switchLayoutIds()
+            val switchIds = settings.languageStopIds(layoutId)
             val extraStop = settings.layoutBehavior.switcherExtraStop
                 .takeIf { previewExtraStop && languagePreview != null }
                 ?: SwitcherExtraStop.NONE
@@ -28843,11 +33469,11 @@ internal fun KeyButton(
                     modifier = Modifier
                         .alpha(if (previewExit.exiting) 0f else 1f)
                         .frostGlass(kb, kb.popupShape(), FrostSurface.POPUPS)
-                        .popupDressingOnly(kb, kb.popupShape()),
+                        .popupDressingOnly(kb, kb.popupShape(), elevationFor(kb.popupShapeKind, 8.dp)),
                     shape = kb.popupShape(),
                     color = kb.popupSurfaceColor(),
                     border = kb.popupSurfaceBorder(),
-                    shadowElevation = elevationFor(kb.popupShapeKind, 8.dp),
+                    shadowElevation = kb.popupSurfaceElevation(elevationFor(kb.popupShapeKind, 8.dp)),
                 ) {
                     Row(
                         modifier = Modifier
@@ -28889,7 +33515,7 @@ internal fun KeyButton(
                                     .padding(horizontal = 2.dp)
                                     .background(
                                         if (selected) kb.pressedKey else Color.Transparent,
-                                        RoundedCornerShape(kb.popupRadiusDp.dp),
+                                        kb.popupShape(),
                                     )
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                             ) {
@@ -28922,6 +33548,8 @@ internal fun KeyButton(
         }
 
         if (showLanguagePicker) {
+            // Every layout, Switch by language or not: the list is where
+            // one is picked by name.
             val pickerIds = settings.switchLayoutIds()
             val onPick: (String) -> Unit = {
                 showLanguagePicker = false
@@ -28992,7 +33620,7 @@ private fun AlternatesAnnouncer(key: Key, hold: AlternatesHold?, view: View) {
     val spoken = remember(key) {
         key.alternateEntries().map { entry ->
             when (entry) {
-                is AlternateEntry.Character -> entry.text
+                is AlternateEntry.Character -> key.labelOf(entry.text) ?: blankCharacterName(entry.text) ?: entry.text
                 is AlternateEntry.Action -> entry.alternate.label
             }
         }
@@ -29412,7 +34040,6 @@ private fun AlternatesPopup(
         )
         return
     }
-    val mirrorBrackets = LocalMirrorBrackets.current
     val configuration = LocalConfiguration.current
     val classic = popup.alternatesClassic
     hold?.classic = classic
@@ -29461,7 +34088,12 @@ private fun AlternatesPopup(
     val centred = !orderedStrip && popup.alternatesCentred && !classic && centredFits.value
     // Classic: placed where the key is, as before #532.
     val firstAt = firstEntry.value.takeIf { !classic || orderedStrip }
-    val provider = remember(popupPosition, hold, marginPx, firstAt, orderedStrip) {
+    // For a key drawn away from its layout ([DrawnShift]) the popup goes
+    // where the key is drawn, which [popupPosition] has seen to by itself.
+    // The finger is still told of in the layout's own space, so that is where
+    // the entries' place is left for it.
+    val drawn = currentDrawnShift()
+    val provider = remember(popupPosition, hold, marginPx, firstAt, orderedStrip, drawn) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -29471,7 +34103,9 @@ private fun AlternatesPopup(
             ): IntOffset {
                 val at = popupPosition
                     .calculatePosition(anchorBounds, windowSize, layoutDirection, popupContentSize)
-                val key = anchorBounds.center
+                val laidOut = anchorBounds.center
+                val shift = drawn?.shiftAt(laidOut.x.toFloat(), laidOut.y.toFloat()) ?: IntOffset.Zero
+                val key = laidOut + shift
                 val wanted = if (firstAt == null) {
                     at.x
                 } else if (orderedStrip) {
@@ -29495,7 +34129,7 @@ private fun AlternatesPopup(
                 }
                 val x = alternatesPopupX(wanted, windowSize.width - popupContentSize.width, marginPx)
                 growPivot.value = Offset((key.x - x).toFloat(), (key.y - at.y).toFloat())
-                return IntOffset(x, at.y).also { hold?.popupOffset = it }
+                return IntOffset(x, at.y).also { hold?.popupOffset = it - shift }
             }
         }
     }
@@ -29521,6 +34155,17 @@ private fun AlternatesPopup(
     // step. The lean is a few percent of the entry, never enough to look like
     // the highlight is on the wrong one.
     val lean = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    // Each entry its own key rather than one bubble (#1461): the entries draw
+    // their tiles and their share of the highlight; see [AlternateTiles].
+    val tiles = popup.alternatesTiles
+    val tileSet = remember(tiles, hold) {
+        if (!tiles) {
+            null
+        } else {
+            val lit: (() -> Rect?)? = hold?.let { held -> { highlight.value.takeIf { held.selected.intValue >= 0 } } }
+            AlternateTiles(entryRects, lit)
+        }
+    }
     val reduceMotion = kb.reduceMotion
     val still = reduceMotion || classic
     if (hold != null) {
@@ -29604,16 +34249,19 @@ private fun AlternatesPopup(
             // hold-drag reads the grid's window position and its entries'
             // laid-out rects, and a layer transform would shift both for as
             // long as the popup was growing. The layer's alpha moves nothing.
+            //
+            // Drawn as separate keys, the Surface is only a clear frame: the
+            // glass, the material, the shadow and the border are each tile's.
             modifier = Modifier
                 .graphicsLayer { alpha = if (shown) 1f else 0f }
                 .growFrom(pivot = { growPivot.value }) { grow.value }
-                .frostGlass(kb, kb.popupShape(), FrostSurface.POPUPS)
-                .popupDressingOnly(kb, kb.popupShape()),
-            shape = kb.popupShape(),
-            color = kb.popupSurfaceColor(),
-            border = kb.popupSurfaceBorder(),
-            shadowElevation = elevationFor(kb.popupShapeKind, 8.dp),
+                .alternatesBubble(kb, tiles),
+            shape = if (tiles) RectangleShape else kb.popupShape(),
+            color = if (tiles) Color.Transparent else kb.popupSurfaceColor(),
+            border = if (tiles) null else kb.popupSurfaceBorder(),
+            shadowElevation = if (tiles) 0.dp else kb.popupSurfaceElevation(elevationFor(kb.popupShapeKind, 8.dp)),
         ) {
+            val highlightShape = LocalPopupHighlight.current
             AlternatesGrid(
                 // The key's own count wins, and 0 there means it has none of its
                 // own rather than "wrap": a key set to 5 keeps 5 whatever the
@@ -29646,7 +34294,9 @@ private fun AlternatesPopup(
                         publishFirst()
                     }
                     .then(
-                        if (hold == null) {
+                        // Separate keys paint the highlight on their own tiles,
+                        // which would cover one drawn here.
+                        if (hold == null || tiles) {
                             Modifier
                         } else {
                             // The theme's Selected highlight, which the editor
@@ -29654,14 +34304,17 @@ private fun AlternatesPopup(
                             // #504, this popup ignored for the pressed-key
                             // colour. Read in the draw phase, so it moves by
                             // repainting the popup and recomposes nothing.
+                            // In the popup's own shape, as the theme editor's
+                            // preview draws it (#1442): a slanted or arched
+                            // popup's selection was always a rounded rectangle.
+                            // The theme may make it a square or only an outline.
                             Modifier.drawBehind {
                                 if (hold.selected.intValue >= 0) {
-                                    val at = highlight.value
-                                    drawRoundRect(
-                                        color = kb.popupSelected,
-                                        topLeft = at.topLeft + lean.value,
-                                        size = at.size,
-                                        cornerRadius = CornerRadius(kb.popupRadiusDp.dp.toPx()),
+                                    drawPopupHighlight(
+                                        highlightShape,
+                                        kb.popupShape(),
+                                        highlight.value.translate(lean.value),
+                                        kb.popupSelected,
                                     )
                                 }
                             }
@@ -29673,11 +34326,13 @@ private fun AlternatesPopup(
                 entries.forEachIndexed { index, entry ->
                     when (entry) {
                         is AlternateEntry.Character -> AlternateCharacter(
-                            text = rtlMirrored(visibleAlternate(shiftCased(entry.text, shifted)), mirrorBrackets),
+                            text = key.labelOf(entry.text)
+                                ?: visibleAlternate(shiftCased(entry.text, shifted)),
                             index = index,
                             hold = hold,
                             fontSize = (18 * fontScale).sp,
                             modifier = Modifier
+                                .alternateTile(index, tileSet)
                                 .clickable { onText(entry.text) }
                                 .alternateMagnify(index, hold)
                                 .alternatePadding(entryPadding),
@@ -29688,7 +34343,7 @@ private fun AlternatesPopup(
                             hold = hold,
                             fontScale = fontScale,
                             padding = entryPadding,
-                            modifier = Modifier.alternateMagnify(index, hold),
+                            modifier = Modifier.alternateTile(index, tileSet).alternateMagnify(index, hold),
                         ) {
                             onAction(
                                 Key(
@@ -29761,9 +34416,7 @@ private fun PairedKeyAlternatesPopup(
  * or the Arabic harakat (issue #606) float over nothing and an Indic vowel
  * sign draws wherever the font puts a broken cluster.
  */
-internal fun visibleAlternate(text: String): String = when {
-    text == "\u200D" -> "ZWJ"
-    text == "\u200C" -> "ZWNJ"
+internal fun visibleAlternate(text: String): String = blankCharacterName(text) ?: when {
     text.isNotEmpty() && text.all { it.category in SPELLING_MARK_CATEGORIES } -> "\u25CC$text"
     else -> text
 }
@@ -29879,7 +34532,7 @@ private fun Modifier.growFrom(pivot: () -> Offset?, scale: () -> Float): Modifie
  * always starts a row.
  */
 @Composable
-private fun AlternatesGrid(
+internal fun AlternatesGrid(
     columns: Int,
     balanced: Boolean,
     nearestFirst: Boolean,
@@ -29891,7 +34544,7 @@ private fun AlternatesGrid(
      * columns stay columns and a part-full row hugs the right instead.
      */
     mirrored: Boolean,
-    singleRow: Boolean,
+    singleRow: Boolean = false,
     /**
      * Called with every entry's rect inside the grid, in content order, each
      * time the grid is placed. This is the only place those rects exist: the
@@ -30037,10 +34690,9 @@ internal fun alternateRowSizes(widths: List<Int>, columns: Int, limit: Int, bala
 /**
  * [count] alternates on a grid of [columns], top row first: every row full but
  * the last, or with [balanced] the same number of rows with the entries shared
- * evenly between them (#1169). Public for the layout editor's popup preview,
- * which draws the same rows the keyboard does.
+ * evenly between them (#1169).
  */
-fun fixedAlternateRowSizes(count: Int, columns: Int, balanced: Boolean): List<Int> {
+internal fun fixedAlternateRowSizes(count: Int, columns: Int, balanced: Boolean): List<Int> {
     if (count <= 0 || columns <= 0) return emptyList()
     val rows = (count + columns - 1) / columns
     if (balanced) return evenRowSizes(count, rows)
@@ -30122,7 +34774,7 @@ internal fun alternatesPopupX(x: Int, room: Int, margin: Int): Int =
  * the sides can go to nothing, and that is the width [AlternatesGrid] fits its
  * column count to.
  */
-private fun Modifier.alternatePadding(padding: Dp): Modifier = this then AlternatePaddingElement(padding)
+internal fun Modifier.alternatePadding(padding: Dp): Modifier = this then AlternatePaddingElement(padding)
 
 private data class AlternatePaddingElement(val padding: Dp) : ModifierNodeElement<AlternatePaddingNode>() {
     override fun create() = AlternatePaddingNode(padding)
@@ -30179,9 +34831,32 @@ private fun AlternateAction(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    Box(
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .then(modifier)
+            .alternatePadding(padding),
+        contentAlignment = Alignment.Center,
+    ) {
+        AlternateFace(
+            alternate = alternate,
+            iconSize = (20 * fontScale).dp,
+            fontSize = (18 * fontScale).sp,
+            tint = tint,
+        )
+    }
+}
+
+/**
+ * What [AlternateAction] draws, without its cell: an icon [iconSize] across, or
+ * the label. Also the face of a `?123` chord over its key ([ChordFaceLabel]).
+ */
+@Composable
+internal fun AlternateFace(alternate: KeyAlternate, iconSize: Dp, fontSize: TextUnit, tint: Color) {
     val action = alternate.action
     val tool = (action as? KeyAction.Tool)?.tool
     val editOp = (action as? KeyAction.Edit)?.op
+    val faceLabel = alternate.faceLabel()
     // The icon slot an action draws from on the board, so an alternate wears
     // the same face the key would (#156). `fallbackLabel` returns "" for every
     // one of these — on the board their icon branches run first — and a popup
@@ -30201,15 +34876,17 @@ private fun AlternateAction(
         KeyAction.InputMethodPicker, is KeyAction.SwitchInputMethod -> IconSlots.KEY_INPUT_METHOD_PICKER
         KeyAction.Emoji -> IconSlots.KEY_EMOJI
         KeyAction.Toolbox -> IconSlots.CHROME_TOOLBOX
-        is KeyAction.Tool -> IconSlots.forTool(action.tool)
+        // A custom button's own picture or glyph (#1300), else the tool's.
+        is KeyAction.Tool -> action.custom?.let(::customToolSlot) ?: IconSlots.forTool(action.tool)
         is KeyAction.SendKey -> arrowKeySlot(action.keyCode)
         else -> null
-    }?.takeIf { alternate.label.isBlank() }
+    }?.takeIf { faceLabel.isBlank() }
     // Named, so both branches below can speak the entry rather than going silent
     // on an icon: the label the author gave it, else the tool's own name, else
     // what the same key on the board would be read out as.
     val spoken = alternate.label.ifBlank {
-        tool?.let { toolLabel(it) }
+        (action as? KeyAction.Tool)?.custom?.let { customToolName(LocalContext.current, CustomButtonFaces.buttons, it) }
+            ?: tool?.let { toolLabel(it) }
             ?: editOp?.let { stringResource(textEditDescription(it)) }
             ?: (editorActionSpoken(alternate) ?: alternateActionSpoken(action))?.let { stringResource(it) }
             .orEmpty()
@@ -30217,41 +34894,35 @@ private fun AlternateAction(
     // A text-editing alternate (Page Up on a held Home) draws its operation's
     // icon, exactly as the key it would be on its own.
     val namedIcon = KeyIcons.byName(alternate.icon)
-        ?: editOp?.takeIf { alternate.label.isBlank() }?.let { textEditIcon(it) }
+        ?: editOp?.takeIf { faceLabel.isBlank() }?.let { textEditIcon(it) }
         // The ▦ ▤ ⚡ ⌨ an unlabelled layout, layer, broadcast or key-send entry
         // used to draw as text. Only where no slot answers, so an icon pack
         // still dresses an arrow or Tab entry the way it dresses the key.
-        ?: action.takeIf { slot == null && alternate.label.isBlank() }?.let(KeyIcons::forAction)
-    Box(
-        modifier = Modifier
-            .clickable(onClick = onClick)
-            .then(modifier)
-            .alternatePadding(padding),
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            namedIcon != null -> Icon(
-                namedIcon,
-                contentDescription = spoken.ifBlank { null },
-                tint = tint,
-                modifier = Modifier.size((20 * fontScale).dp),
-            )
-            slot != null -> SlotIcon(
-                slot,
-                contentDescription = spoken.ifBlank { null },
-                tint = tint,
-                modifier = Modifier.size((20 * fontScale).dp),
-            )
-            else -> Text(
-                // A space alternate has no icon slot and a label of " ", which
-                // draws as nothing; the open-box glyph is what keycap
-                // legends use for it.
-                text = alternate.drawnLabel().ifBlank { AlternateSpaceGlyph },
-                fontSize = (18 * fontScale).sp,
-                color = tint,
-                maxLines = 1,
-            )
-        }
+        ?: action.takeIf { slot == null && faceLabel.isBlank() }?.let(KeyIcons::forAction)
+    when {
+        namedIcon != null -> Icon(
+            namedIcon,
+            contentDescription = spoken.ifBlank { null },
+            tint = tint,
+            modifier = Modifier.size(iconSize),
+        )
+        slot != null -> SlotIcon(
+            slot,
+            contentDescription = spoken.ifBlank { null },
+            tint = tint,
+            modifier = Modifier.size(iconSize),
+        )
+        else -> Text(
+            // A space alternate has no icon slot and a label of " ", which
+            // draws as nothing; the open-box glyph is what keycap
+            // legends use for it.
+            text = alternate.drawnLabel().ifBlank { AlternateSpaceGlyph },
+            fontSize = fontSize,
+            fontFamily = LocalBoardFonts.current.popup,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -30264,7 +34935,7 @@ private fun AlternateAction(
  * character's: a hold-drag recomposes the two entries it moves between.
  */
 @Composable
-private fun AlternateActionEntry(
+internal fun AlternateActionEntry(
     alternate: KeyAlternate,
     index: Int,
     hold: AlternatesHold?,
@@ -30279,11 +34950,21 @@ private fun AlternateActionEntry(
         alternate = alternate,
         fontScale = fontScale,
         padding = padding,
-        tint = if (selected) kb.popupSelectedText else kb.popupText,
+        tint = if (selected) kb.popupLitText() else kb.popupText,
         modifier = modifier,
         onClick = onClick,
     )
 }
+
+/**
+ * The label an action alternate wears as its face, where an icon would
+ * otherwise go: the author's label, except on a switch to a named keyboard.
+ * Its picker writes that keyboard's name into the label so the entry can be
+ * spoken and told apart, and drawn it filled the popup cell with the name
+ * (#1535). That entry wears the keyboard icon the key itself does, and the
+ * name stays its spoken label.
+ */
+private fun KeyAlternate.faceLabel(): String = if (action is KeyAction.SwitchInputMethod) "" else label
 
 /** What an unlabelled space alternate draws: the keycap legend for the space bar. */
 private const val AlternateSpaceGlyph = "␣"
@@ -30316,6 +34997,7 @@ private fun editorActionSpoken(alternate: KeyAlternate): Int? =
 private fun alternateActionSpoken(action: KeyAction): Int? = when (action) {
     KeyAction.Shift -> R.string.ime_key_shift
     KeyAction.CapsLock -> R.string.ime_key_caps_lock
+    KeyAction.ShiftOff -> R.string.ime_key_shift_off
     KeyAction.Delete -> R.string.ime_key_delete
     KeyAction.ForwardDelete -> R.string.ime_key_forward_delete
     KeyAction.Enter -> R.string.ime_enter_default
@@ -30339,7 +35021,7 @@ private fun alternateActionSpoken(action: KeyAction): Int? = when (action) {
  * of twenty around them.
  */
 @Composable
-private fun AlternateCharacter(
+internal fun AlternateCharacter(
     text: String,
     index: Int,
     hold: AlternatesHold?,
@@ -30351,10 +35033,22 @@ private fun AlternateCharacter(
     Text(
         text = text,
         modifier = modifier,
-        fontSize = fontSize,
-        color = if (selected) kb.popupSelectedText else kb.popupText,
+        fontSize = fontSize * alternateGlyphScale(text),
+        fontFamily = LocalBoardFonts.current.popup,
+        color = if (selected) kb.popupLitText() else kb.popupText,
     )
 }
+
+/**
+ * How much larger than a letter a popup draws [text]. SignWriting puts a whole
+ * hand or face in the space of one letter, and at a letter's size the fingers
+ * and mouths that tell two entries apart can't be made out.
+ */
+internal fun alternateGlyphScale(text: String): Float =
+    if (text.isNotEmpty() && text.codePointAt(0) in SignWritingBlock) SignWritingAlternateScale else 1f
+
+private val SignWritingBlock = 0x1D800..0x1DAAF
+private const val SignWritingAlternateScale = 1.7f
 
 /**
  * Draws an alternate bigger the closer the finger is aimed at it
@@ -30392,7 +35086,7 @@ private val AlternatesHighlightSpring = spring(
  * leftward when it was measured, which says which edge [x] is counted from.
  * [centred] rows (#585) put it near the middle instead, counted from the left.
  */
-private data class FirstAlternate(val x: Float, val mirrored: Boolean, val centred: Boolean)
+internal data class FirstAlternate(val x: Float, val mirrored: Boolean, val centred: Boolean)
 
 /**
  * Where the alternates popup's left edge goes so its first entry sits over the
@@ -30422,10 +35116,10 @@ internal fun alternatesAnchoredX(
 }
 
 /** Clearance the alternates popup keeps from each edge of the display. */
-private const val PopupSideMarginDp = 8
+internal const val PopupSideMarginDp = 8
 
 /** How much of the display a wrapped alternates popup may fill before it scrolls. */
-private const val MaxPopupHeightFraction = 0.6f
+internal const val MaxPopupHeightFraction = 0.6f
 
 /**
  * The key's label, in a restart scope of its own.
@@ -30443,6 +35137,22 @@ private const val MaxPopupHeightFraction = 0.6f
  */
 @Composable
 private fun KeyLabel(visual: KeyVisual, settings: KeyboardSettings, pressed: State<Boolean>) {
+    if (!visual.isDivided(settings)) {
+        WholeKeyLabel(visual, settings, pressed)
+        return
+    }
+    // A key in two halves (#1821): everything it draws on its own account goes
+    // in the lower one, and [FlickFaceArms] draws the flick above it.
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.5f), contentAlignment = Alignment.Center) {
+            WholeKeyLabel(visual, settings, pressed)
+        }
+    }
+}
+
+/** [KeyLabel]'s face, in whatever room it is given. */
+@Composable
+private fun WholeKeyLabel(visual: KeyVisual, settings: KeyboardSettings, pressed: State<Boolean>) {
     val recolours = visual.pressedContentColor != visual.contentColor
     val color = if (recolours && pressed.value) visual.pressedContentColor else visual.contentColor
     // The material's label treatment — a neon glow, letters pressed into paper
@@ -30528,9 +35238,12 @@ private fun KeyFlickPopup(
             peek.value = false
         }
     }
-    if (!alternatesOpen && (peeking || (enabled && down && (held || flickDirection.value != null)))) {
+    // Nor over the letters a hold offers to start a word with (#1519).
+    if (!alternatesOpen && (peeking || (enabled && down && (held || flickDirection.value != null))) &&
+        !LocalRestGate.current.firstLetter.padUp
+    ) {
         LaunchedEffect(Unit) { onShown() }
-        Popup(popupPositionProvider = FlickPopupPositionProvider) {
+        Popup(popupPositionProvider = FlickPopupPositionProvider.onItsHalf()) {
             FlickCrossPopup(key, flickDirection.value, flickReturned.value, flickBent.value, fontScale, shiftOn, shiftCases)
         }
     }
@@ -30569,13 +35282,10 @@ private fun FlickCrossPopup(
     // A Keyman key's caps are already the page Shift is on; recasing them would
     // draw a letter the key does not type.
     val keyman = key.action is KeyAction.KeymanKey
-    fun shown(text: String, shifted: String?): String = when {
-        keyman -> text
-        shiftOn && shifted != null -> shifted
-        else -> shiftCased(text, shiftCases)
-    }
+    fun shown(text: String, shifted: String?): String =
+        if (keyman) text else key.drawnFlick(text, shifted.takeIf { shiftOn }, shiftCases)
     val centre = if (key.action == KeyAction.Text || keyman) {
-        FlickArm.Text(shown(key.output ?: key.label, key.shiftLabel))
+        FlickArm.Text(shown(key.output ?: key.label, key.shiftDrawn))
     } else {
         FlickArm.Action(KeyAlternate(action = key.action, label = key.label, icon = key.icon))
     }
@@ -30586,14 +35296,30 @@ private fun FlickCrossPopup(
             val arm = when (val raw = key.flickArm(direction)) {
                 is FlickArm.Text -> FlickArm.Text(
                     if (lit && bent != null) bent
-                    else if (lit && returned) key.flickShiftedText(direction) ?: raw.text
+                    else if (lit && returned) (key.flickShiftedText(direction) ?: raw.text).let { key.labelOf(it) ?: it }
                     else shown(raw.text, key.flickShift[direction]),
                 )
                 else -> raw
+            }.let { shownArm ->
+                // Brought back on an arm with a return action (#1409): the
+                // cell shows what the lift will run.
+                val back = key.flickReturn[direction]?.takeIf { lit && returned && key.flickReturnKey(direction) != null }
+                if (back != null) FlickArm.Action(back) else shownArm
             }
             FlickCell(arm, lit, flickCellAlignment(direction), fontScale)
         }
     }
+}
+
+/**
+ * What an arm of this key draws for [text], or for [shifted] when Shift is on
+ * and the arm has a form of its own: the layout's label for it, a name for a
+ * character that draws nothing, else the text, cased by [cased]. A label is
+ * drawn as written, whatever Shift does.
+ */
+private fun Key.drawnFlick(text: String, shifted: String?, cased: Boolean): String {
+    val typed = shifted ?: text
+    return labelOf(typed) ?: blankCharacterName(typed) ?: if (shifted != null) shifted else shiftCased(text, cased)
 }
 
 /** Where an arm's chip sits in the cross: the edge or corner it is flicked towards. */
@@ -31059,9 +35785,23 @@ fun layoutSwitchLabel(
             } ->
             layout
         // A layout named after its language ("Banglish (Banglish)") collapses.
-        (mode == SpacebarDisplay.BOTH || sameLangCount > 1) && layout != lang -> "$lang ($layout)"
+        (mode == SpacebarDisplay.BOTH || sameLangCount > 1) && layout != lang -> languageAndLayout(lang, layout)
         else -> lang
     }
+}
+
+/**
+ * "Language (Layout)" without the language in it twice. Most shipped layouts
+ * have it in their own name, as "English (Gboard)" and "Italiano + English
+ * (Thumb-Key)" do, and those are left as they are rather than becoming
+ * "English (English (Gboard))". One with it in brackets at the end keeps the
+ * rest: "T9 (Italiano)" is "Italiano (T9)".
+ */
+internal fun languageAndLayout(lang: String, layout: String): String {
+    // "Ga" does not start "Gana": the name has to end there.
+    if (layout.startsWith(lang) && layout.getOrNull(lang.length)?.isLetterOrDigit() != true) return layout
+    val rest = layout.removeSuffix("($lang)").trimEnd()
+    return "$lang (${rest.ifEmpty { layout }})"
 }
 
 /**
@@ -31103,6 +35843,9 @@ private fun NamedKeyIcon(icon: ResolvedIcon, contentDescription: String?, tint: 
     }
 }
 
+/** How far a theme's letter outline (#1222) spreads round a key's label, in dp. */
+private const val LabelOutlineDp = 3f
+
 /** The side an action key's icon is drawn at when nothing sizes it: Material's own 24 dp. */
 private const val ActionKeyIconDp = 24f
 
@@ -31133,8 +35876,10 @@ private fun ShiftKeyLabel(visual: KeyVisual, settings: KeyboardSettings, fontSca
         val fit = remember(visual.label, baseSize, fontScale) { LabelFit() }
         Text(
             text = visual.label,
+            modifier = Modifier.hiddenWhileFitting(fit),
             fontSize = (baseSize * fontScale * fit.scale).sp,
-            fontWeight = keyLabelWeight(visual, settings, visual.label),
+            fontFamily = keyOwnFontFamily(visual.fontAxes),
+            fontWeight = if (visual.bold ?: settings.accessibility.boldLabels) FontWeight.Bold else FontWeight.Medium,
             color = tint,
             maxLines = 1,
             softWrap = false,
@@ -31145,20 +35890,29 @@ private fun ShiftKeyLabel(visual: KeyVisual, settings: KeyboardSettings, fontSca
 }
 
 /**
- * A key label's shrink-to-fit: one step down per layout that overflows, floored
- * so a label nothing could fit ellipsises rather than shrinking to nothing.
+ * A key label's shrink-to-fit, floored so a label nothing could fit ellipsises
+ * rather than shrinking to nothing.
  *
  * The step used to be the whole of it, and nothing ever stepped back up (#979).
  * A key laid out once in less room than it ends with (a panel growing in, the
  * board measured before its height settles) kept the label it shrank to there:
  * a `1` on the number pad at under half size, sitting off its centre. So the
  * room each step was taken for is kept, and a layout given more room than that
- * starts again from full size and steps down only as far as the new room needs.
+ * starts again from full size and shrinks only as far as the new room needs.
+ *
+ * A label too big for its key used to draw at full size first and then come
+ * down 0.08 a frame: every Persian letter on a switch from English swelled and
+ * settled (#1743). So the step is worked out from how far the text overflows,
+ * which lands in one go, and [pending] keeps the label off screen until the
+ * layout that fits; see [hiddenWhileFitting].
  * Read in the layout callback alone, so a label that fits pays nothing.
  */
 @Stable
 private class LabelFit {
     var scale by mutableFloatStateOf(1f)
+        private set
+    /** A size this label must not be drawn at is still laid out. */
+    var pending by mutableStateOf(false)
         private set
     private var shrunkForWidth = Int.MAX_VALUE
     private var shrunkForHeight = Int.MAX_VALUE
@@ -31171,13 +35925,47 @@ private class LabelFit {
             shrunkForHeight = Int.MAX_VALUE
             return
         }
-        if (result.hasVisualOverflow && scale > 0.5f) {
-            scale -= 0.08f
-            shrunkForWidth = room.maxWidth
-            shrunkForHeight = room.maxHeight
+        if (!result.hasVisualOverflow || scale <= MinLabelFitScale) {
+            if (pending) pending = false
+            return
         }
+        var ratio = 1f
+        val natural = result.multiParagraph
+        if (result.didOverflowWidth && natural.intrinsics.maxIntrinsicWidth > 0f) {
+            ratio = minOf(ratio, room.maxWidth / natural.intrinsics.maxIntrinsicWidth)
+        }
+        if (result.didOverflowHeight && natural.height > 0f) {
+            ratio = minOf(ratio, room.maxHeight / natural.height)
+        }
+        // A hair under the exact ratio, as glyph shaping does not scale quite
+        // linearly; never less than the old step, so a label always settles.
+        scale = minOf(scale * ratio * 0.98f, scale - 0.02f).coerceAtLeast(MinLabelFitScale)
+        shrunkForWidth = room.maxWidth
+        shrunkForHeight = room.maxHeight
+        // This layout is the too-big one: hidden until the next, which fits
+        // or is at the floor, clears it.
+        pending = true
     }
 }
+
+private const val MinLabelFitScale = 0.5f
+
+/** Leaves the label undrawn while [fit] is still shrinking it (#1743). */
+private fun Modifier.hiddenWhileFitting(fit: LabelFit): Modifier =
+    drawWithContent { if (!fit.pending) drawContent() }
+
+/**
+ * Whether [key] is a half-space key (it types the zero-width non-joiner) spelt
+ * with the `◌│◌` stand-in the shipped layouts use, or with the invisible
+ * character itself: such a key draws [KeyboardIcons.ZeroWidthNonJoiner]. A
+ * label written in words ("ZWNJ", نیم‌فاصله) is the author's and is kept.
+ */
+private fun drawsHalfSpaceGlyph(key: Key): Boolean =
+    key.action == KeyAction.Text && (key.output ?: key.label) == HALF_SPACE &&
+        (key.label == HALF_SPACE_STAND_IN || key.label == HALF_SPACE || key.label.isBlank())
+
+private const val HALF_SPACE = "\u200C"
+private const val HALF_SPACE_STAND_IN = "◌│◌"
 
 @Composable
 private fun KeyContent(visual: KeyVisual, settings: KeyboardSettings, contentColor: Color) {
@@ -31205,42 +35993,24 @@ private fun KeyContent(visual: KeyVisual, settings: KeyboardSettings, contentCol
         // the author wrote in place of the arrow is drawn instead (issue #559),
         // lit the same way the arrow would be while shift is on.
         KeyAction.Shift, KeyAction.CapsLock -> {
-            // Locked sits on a patch of the accent, the accent alone being what
-            // Shift on wears: an icon pack can give the two the same picture,
-            // and then only this tells them apart. A patch rather than a second
-            // colour because no theme names one, and a grey accent has no hue
-            // to turn into another.
-            val accent = MaterialTheme.colorScheme.primary
-            val locked = visual.iconActive &&
-                (key.action == KeyAction.CapsLock || visual.iconSlot == IconSlots.KEY_SHIFT_LOCK)
-            val tint = when {
-                locked -> maxContrastOn(accent)
-                visual.iconActive -> accent
-                else -> contentColor
-            }
-            val patch = if (locked) {
-                Modifier
-                    .background(accent, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 6.dp, vertical = 3.dp)
+            // On and locked both wear the accent; locked tells itself apart by
+            // its own glyph, the filled arrow over a bar. The accent patch it
+            // sat on for a while read as a smaller key in poor contrast (#679).
+            val tint = if (visual.iconActive) MaterialTheme.colorScheme.primary else contentColor
+            if (namedIcon == null && shiftLabelReplacesIcon(visual.label)) {
+                ShiftKeyLabel(visual, settings, fontScale, tint)
             } else {
-                Modifier
-            }
-            Box(modifier = patch, contentAlignment = Alignment.Center) {
-                if (namedIcon == null && shiftLabelReplacesIcon(visual.label)) {
-                    ShiftKeyLabel(visual, settings, fontScale, tint)
-                } else {
-                    ActionKeyIcon(
-                        namedIcon,
-                        visual.iconSlot ?: if (key.action == KeyAction.Shift) {
-                            IconSlots.KEY_SHIFT
-                        } else {
-                            IconSlots.KEY_CAPS_LOCK
-                        },
-                        contentDescription = visual.spoken.resolved(),
-                        tint = tint,
-                        scale = iconScale,
-                    )
-                }
+                ActionKeyIcon(
+                    namedIcon,
+                    visual.iconSlot ?: if (key.action == KeyAction.Shift) {
+                        IconSlots.KEY_SHIFT
+                    } else {
+                        IconSlots.KEY_CAPS_LOCK
+                    },
+                    contentDescription = visual.spoken.resolved(),
+                    tint = tint,
+                    scale = iconScale,
+                )
             }
         }
         KeyAction.Delete -> ActionKeyIcon(
@@ -31287,13 +36057,15 @@ private fun KeyContent(visual: KeyVisual, settings: KeyboardSettings, contentCol
             }
             // The other thing this key does right now, drawn small in the same
             // corner lane a letter puts its alternate in (see [enterHintSlot]).
-            // It answers to no hint switch: it is not an annotation of a hold
-            // but half of a pair with the face below it, and the pair is the
-            // whole point — a shift swaps them over rather than making the
-            // field's action disappear (issue #107). `hideHint` still silences
-            // it, since that is an author asking for a clean corner, and the
-            // face still names whatever Enter does.
-            val hint = if (key.hideHint) null else visual.enterHint
+            // Half of a pair with the face below it — a shift swaps them over
+            // rather than making the field's action disappear (issue #107) —
+            // and also what the hold offers, so it follows Press and hold
+            // hints like every other corner (#1430): with them off, a search
+            // box's Enter drew a second magnifier no switch could take off.
+            // `forceHint` keeps it on that one key, `hideHint` silences it,
+            // and the face still names whatever Enter does.
+            val showEnterHint = settings.longPressHints || key.forceHint
+            val hint = if (key.hideHint || !showEnterHint) null else visual.enterHint
             if (hint != null) {
                 SlotIcon(
                     hint,
@@ -31377,8 +36149,17 @@ private fun KeyContent(visual: KeyVisual, settings: KeyboardSettings, contentCol
             // key asks for both (issue #187). A keypad's space key draws its
             // open-box legend as a glyph, like any other key on the pad (#459).
             val padGlyph = key.label == PAD_SPACE_LABEL && namedIcon == null
-            val showText = !padGlyph && key.label.isNotEmpty() && (namedIcon == null || key.iconBesideLabel)
-            if (padGlyph) {
+            // The kana flick pad's space says what it does, as a Japanese
+            // phone keyboard's does: 空白 (space), and 変換 (convert) while a
+            // reading is waiting to be converted.
+            val kanaSpace = key.label == KANA_SPACE_LABEL && namedIcon == null
+            val showText = !padGlyph && !kanaSpace && key.label.isNotEmpty() && (namedIcon == null || key.iconBesideLabel)
+            val correction = spacebarCorrection()
+            if (correction != null) {
+                SpacebarCorrectionLabel(correction, contentColor, fontScale)
+            } else if (kanaSpace) {
+                KanaSpaceLabel(contentColor, fontScale)
+            } else if (padGlyph) {
                 Text(
                     text = PAD_SPACE_LABEL,
                     fontSize = (LetterLabelSp * (visual.drawnLabelScale() ?: 1f) * fontScale).sp,
@@ -31420,15 +36201,18 @@ private fun KeyContent(visual: KeyVisual, settings: KeyboardSettings, contentCol
         }
         else -> Box(modifier = Modifier.fillMaxSize()) {
             // A key may draw a named icon in place of its glyph; an unknown name
-            // resolves to null and falls through to the text label below.
-            val mainIcon = namedIcon
+            // resolves to null and falls through to the text label below. A
+            // half-space key spelt ◌│◌ (or not spelt at all) wears the drawn
+            // half-space instead (#1737); one labelled in words keeps them.
+            val halfSpace = namedIcon == null && drawsHalfSpaceGlyph(key)
+            val mainIcon = namedIcon ?: if (halfSpace) ResolvedIcon(vector = KeyboardIcons.ZeroWidthNonJoiner) else null
             // A tool key with no label and no icon of its own wears the icon the
             // tool wears on the toolbar — through the slot registry, so an icon
             // pack redresses the key with the tool. A label the author typed wins:
             // a key that says "Voice" was asked for in words.
             val toolSlot = (key.action as? KeyAction.Tool)
                 ?.takeIf { mainIcon == null && key.label.isBlank() }
-                ?.let { IconSlots.forTool(it.tool) }
+                ?.let { tool -> tool.custom?.let(::customToolSlot) ?: IconSlots.forTool(tool.tool) }
                 // The toolbox key wears the toolbar launcher's icon (#970).
                 ?: IconSlots.CHROME_TOOLBOX
                     .takeIf { key.action == KeyAction.Toolbox && mainIcon == null && key.label.isBlank() }
@@ -31451,8 +36235,12 @@ private fun KeyContent(visual: KeyVisual, settings: KeyboardSettings, contentCol
                 NamedKeyIcon(
                     mainIcon,
                     // A library picture's name is an id, nothing to read out.
-                    contentDescription = key.label.ifBlank {
-                        if (libraryIcon != null) visual.spoken.resolved() else key.icon.orEmpty()
+                    contentDescription = if (halfSpace) {
+                        visual.spoken.resolved()
+                    } else {
+                        key.label.ifBlank {
+                            if (libraryIcon != null) visual.spoken.resolved() else key.icon.orEmpty()
+                        }
                     },
                     tint = contentColor,
                     modifier = Modifier
@@ -31513,6 +36301,12 @@ private fun KeyContent(visual: KeyVisual, settings: KeyboardSettings, contentCol
                 // layout whether it overflowed is script-agnostic, costs the
                 // ordinary one-glyph key nothing, and settles in a frame or two.
                 val fit = remember(text, baseSize, fontScale) { LabelFit() }
+                // One letter is never worth an ellipsis (#1558): a Persian ض
+                // that met a narrow key at its smallest step drew `…`, which
+                // says nothing about the key. It still shrinks like any label;
+                // only what is left over at the floor draws past the edge
+                // instead of being swapped for dots.
+                val singleGlyph = remember(text) { Graphemes.firstLength(text) == text.length }
                 // Arms drawn on the face (issue #410) take the edges, so the
                 // label is held in from whichever edges carry one and the
                 // overflow rule below shrinks it clear of them. The corners
@@ -31521,14 +36315,42 @@ private fun KeyContent(visual: KeyVisual, settings: KeyboardSettings, contentCol
                 // edges, so it keeps its size (#979): held in as well, it was
                 // shrunk to a speck on a short key and sat low beside the arm
                 // under it.
-                val armsShown = settings.layoutBehavior.flickHints && key.hasFlicks() &&
+                // A divided key's label has its half to itself (#1821).
+                val divided = visual.isDivided(settings)
+                val armsShown = settings.layoutBehavior.flickHints && key.hasFlicks() && !divided &&
                     text.codePointCount(0, text.length) > 1
                 val sideArms = armsShown &&
                     (key.flickArm(FlickDirection.LEFT) != null || key.flickArm(FlickDirection.RIGHT) != null)
                 val endArms = armsShown &&
                     (key.flickArm(FlickDirection.UP) != null || key.flickArm(FlickDirection.DOWN) != null)
+                // A theme's letter outline (#1222): a halo that keeps the
+                // letters readable over a photo, drawn by the text itself.
+                val outline = LocalKbTheme.current.labelOutline
+                val outlinePx = with(LocalDensity.current) { LabelOutlineDp.dp.toPx() }
+                val labelStyle = if (outline == null) {
+                    LocalTextStyle.current
+                } else {
+                    LocalTextStyle.current.copy(shadow = androidx.compose.ui.graphics.Shadow(outline, blurRadius = outlinePx))
+                }
+                val halfScale = if (divided) DividedLabelScale else 1f
+                val labelSize = (baseSize * fontScale * halfScale * (if (strip) 1f else fit.scale)).sp
+                val labelWeight = if (visual.bold ?: settings.accessibility.boldLabels) FontWeight.Bold else FontWeight.Medium
+                // The theme's font motion redraws this label at its moving
+                // axes and size: axes on a variable font, size on any. See fontMorph.
+                val liveMotion = LocalKbTheme.current.liveFontMotion
+                val morph = if (liveMotion != null && (LocalBoardFonts.current.variations != null || liveMotion.scales)) {
+                    Modifier.fontMorph(
+                        text,
+                        labelStyle.merge(TextStyle(color = contentColor, fontSize = labelSize, fontWeight = labelWeight)),
+                        letter = key.action == KeyAction.Text,
+                        own = visual.fontAxes,
+                    )
+                } else {
+                    Modifier
+                }
                 Text(
                     text = text,
+                    style = labelStyle,
                     modifier = Modifier
                         .align(Alignment.Center)
                         // Moved off the centre when the user asked (#970), to
@@ -31545,13 +36367,18 @@ private fun KeyContent(visual: KeyVisual, settings: KeyboardSettings, contentCol
                         .padding(
                             horizontal = if (sideArms) FlickArmInsetDp else 0.dp,
                             vertical = if (endArms) FlickArmInsetDp else 0.dp,
-                        ),
-                    fontSize = (baseSize * fontScale * (if (strip) 1f else fit.scale)).sp,
-                    fontWeight = keyLabelWeight(visual, settings, text),
+                        )
+                        // Ahead of the font motion, which draws its own text.
+                        .hiddenWhileFitting(fit)
+                        .then(morph),
+                    fontSize = labelSize,
+                    // A single-key style's own axes; null keeps the board's face.
+                    fontFamily = keyOwnFontFamily(visual.fontAxes),
+                    fontWeight = labelWeight,
                     color = contentColor,
                     maxLines = 1,
                     softWrap = false,
-                    overflow = if (strip) TextOverflow.Visible else TextOverflow.Ellipsis,
+                    overflow = if (strip || singleGlyph) TextOverflow.Visible else TextOverflow.Ellipsis,
                     onTextLayout = { if (!strip) fit.onLayout(it) },
                 )
             }
@@ -31575,19 +36402,26 @@ private fun KeyContent(visual: KeyVisual, settings: KeyboardSettings, contentCol
             // whose global toggle is off. hideHint wins if a file sets both.
             val hintIcon = if (key.hideHint) null else KeyIcons.byName(key.iconHint)
             // Cased with the popup it previews: under shift a hold types the capital.
-            // Mirrored the way RTL text will show it (#645).
-            val mirrorBrackets = LocalMirrorBrackets.current
-            val hint = if (key.hideHint) {
-                null
-            } else {
-                key.longPress.firstOrNull()?.let {
-                    rtlMirrored(shiftCased(it, visual.alternatesShifted), mirrorBrackets)
-                }
+            // With Shift on, not the character Shift has just put on the key
+            // (#1591): the corner is empty, or has the next alternate.
+            val corner = (visual.shiftHold ?: key).cornerText(
+                mode = if (visual.cornerShifted) settings.layoutBehavior.shiftHints else ShiftHintMode.KEEP,
+                cased = visual.alternatesShifted,
+                source = settings.layoutBehavior.cornerHintSource,
+            )
+            val cornerDrawn = corner != null &&
+                key.drawsCorner(corner, settings.longPressHints, settings.layoutBehavior.cornerHintSource)
+            val hint = corner?.takeUnless { it.authored || it.fromShift }?.text?.let {
+                key.labelOf(it) ?: blankCharacterName(it)
+                    ?: shiftCased(it, visual.alternatesShifted)
             }
             // Issue #769: a hint the author wrote, in place of the first
             // alternate. Not cased or mirrored, and drawn on any key the way an
             // icon hint is: it is an annotation, not a preview of the hold.
-            val authoredHint = if (key.hideHint) null else key.hint?.takeIf { it.isNotBlank() }
+            // The character Shift draws (#1854) is drawn the same way: it is
+            // the label Shift would put on the key, and no popup's.
+            val authoredHint = corner?.takeIf { it.authored || it.fromShift }?.text
+                ?.let { if (corner?.fromShift == true) blankCharacterName(it) ?: it else it }
             val showHints = settings.longPressHints || key.forceHint
             // A theme may name the hint colour outright (issue #72); otherwise
             // it is the label colour faded, so it follows a per-key override
@@ -31614,7 +36448,7 @@ private fun KeyContent(visual: KeyVisual, settings: KeyboardSettings, contentCol
                 } else {
                     Modifier.drawWithContent { if (!octopusHere.value) drawContent() }
                 }
-                ).clearHexCorner(visual.faceShape)
+                ).clearHexCorner(visual.faceShape.takeUnless { visual.isDivided(settings) })
             // An arm drawn in the top right corner (issue #410) owns it; the
             // character hint would sit on top of it. The alternates are still
             // one hold away, as with [Key.hideHint].
@@ -31623,8 +36457,8 @@ private fun KeyContent(visual: KeyVisual, settings: KeyboardSettings, contentCol
             KeyCornerHint(
                 transliterationRoman = if (key.hideHint) null else visual.transliterationRoman,
                 hintIcon = hintIcon.takeIf { showHints && !cornerTaken },
-                hint = authoredHint?.takeIf { showHints && !cornerTaken }
-                    ?: hint.takeIf { showHints && !cornerTaken && key.opensAlternatesPopup() },
+                hint = authoredHint?.takeIf { cornerDrawn && !cornerTaken }
+                    ?: hint.takeIf { cornerDrawn && !cornerTaken && key.opensAlternatesPopup() },
                 hintMask = hintMask,
                 hintColor = hintColor,
                 // The key's own hint size on top (#970), for the one hint a
@@ -31670,6 +36504,13 @@ private fun BoxScope.FlickFaceArms(visual: KeyVisual, settings: KeyboardSettings
             fontWeight = if (bold) FontWeight.Bold else null,
         )
     }
+    // A divided key (#1821) draws its flick up as large as its own label, over
+    // the shaded half the label is in.
+    val divided = visual.isDivided(settings)
+    val upScale = settings.fontScale * visual.fontScale * DividedLabelScale
+    val upStyle = remember(style, divided, upScale, visual.contentColor) {
+        if (divided) style.copy(fontSize = (LetterLabelSp * upScale).sp, color = visual.contentColor) else style
+    }
     // What each arm shows: text, or an icon for an action arm. Resolved in
     // composition because a vector painter has to be remembered there; the
     // list only changes with the key or the live Shift, both already keys of
@@ -31678,20 +36519,26 @@ private fun BoxScope.FlickFaceArms(visual: KeyVisual, settings: KeyboardSettings
         when (val arm = key.flickArm(direction)) {
             null -> null
             is FlickArm.Text -> {
+                val shifted = key.flickShift[direction].takeIf { visual.flickShiftOn }
                 val text = when {
                     keyman -> arm.text
-                    visual.flickShiftOn && key.flickShift[direction] != null -> key.flickShift.getValue(direction)
-                    else -> shiftCased(arm.text, visual.flickShiftCases)
+                    else -> key.drawnFlick(arm.text, shifted, visual.flickShiftCases)
                 }
                 direction to FlickFace.Glyph(text)
             }
             is FlickArm.Action -> {
                 val icon = flickArmIcon(arm.alternate)
+                val custom = (arm.alternate.action as? KeyAction.Tool)?.custom
                 // Qualified: `key` is the Key in this scope.
-                direction to if (icon != null) {
-                    FlickFace.Vector(androidx.compose.runtime.key(direction) { rememberVectorPainter(icon) })
-                } else {
-                    FlickFace.Glyph(arm.alternate.drawnLabel().ifBlank { flickArmGlyph(arm.alternate.action) })
+                direction to when {
+                    icon != null ->
+                        FlickFace.Picture(androidx.compose.runtime.key(direction) { rememberVectorPainter(icon) })
+                    // One of the user's own buttons wears its own face (#1840).
+                    custom != null && arm.alternate.label.isBlank() -> {
+                        val face = androidx.compose.runtime.key(direction) { rememberCustomButtonFace(custom) }
+                        FlickFace.Picture(face.painter, face.tinted)
+                    }
+                    else -> FlickFace.Glyph(arm.alternate.drawnLabel().ifBlank { flickArmGlyph(arm.alternate.action) })
                 }
             }
         }
@@ -31708,31 +36555,46 @@ private fun BoxScope.FlickFaceArms(visual: KeyVisual, settings: KeyboardSettings
                 val inset = (FlickArmEdgeInsetDp + nudgeDp.dp).toPx()
                 val top = topOffsetDp.dp.toPx()
                 val iconPx = iconDp.dp.toPx()
+                val upIconPx = (DividedIconDp * upScale).dp.toPx()
+                fun place(direction: FlickDirection, width: Float, height: Float): Offset =
+                    if (divided) {
+                        dividedFaceTopLeft(direction, size, width, height, inset, top)
+                    } else {
+                        flickFaceTopLeft(direction, size, width, height, inset, top)
+                    }
+                val tint = ColorFilter.tint(color)
+                val upTint = ColorFilter.tint(visual.contentColor)
                 val laid = faces.map { (direction, face) ->
+                    val large = divided && direction == FlickDirection.UP
                     when (face) {
                         is FlickFace.Glyph -> {
-                            val result = measurer.measure(face.text, style, maxLines = 1, softWrap = false)
-                            val at = flickFaceTopLeft(
-                                direction, size, result.size.width.toFloat(), result.size.height.toFloat(), inset, top,
+                            val result = measurer.measure(
+                                face.text, if (large) upStyle else style, maxLines = 1, softWrap = false,
                             )
-                            LaidArm(at, result, null)
+                            LaidArm(place(direction, result.size.width.toFloat(), result.size.height.toFloat()), result)
                         }
-                        is FlickFace.Vector -> LaidArm(
-                            flickFaceTopLeft(direction, size, iconPx, iconPx, inset, top),
-                            null,
-                            face.painter,
-                        )
+                        is FlickFace.Picture -> {
+                            val side = if (large) upIconPx else iconPx
+                            val colour = (if (large) upTint else tint).takeIf { face.tinted }
+                            LaidArm(place(direction, side, side), null, face.painter, side, colour)
+                        }
                     }
                 }
-                val tint = ColorFilter.tint(color)
+                // Over the label rather than under it, which shows nowhere: the
+                // shade is the label's own colour.
+                val lower = visual.faceShape?.takeIf { divided }?.createOutline(size, layoutDirection, this)
+                val shade = visual.contentColor.copy(alpha = DividedShadeAlpha)
                 onDrawBehind {
+                    if (lower != null) {
+                        clipRect(top = size.height / 2f, bottom = size.height * 2f) { drawOutline(lower, shade) }
+                    }
                     for (arm in laid) {
                         val text = arm.text
                         if (text != null) {
                             drawText(text, topLeft = arm.at)
                         } else {
                             translate(arm.at.x, arm.at.y) {
-                                with(arm.painter!!) { draw(Size(iconPx, iconPx), colorFilter = tint) }
+                                with(arm.painter!!) { draw(Size(arm.side, arm.side), colorFilter = arm.tint) }
                             }
                         }
                     }
@@ -31744,11 +36606,19 @@ private fun BoxScope.FlickFaceArms(visual: KeyVisual, settings: KeyboardSettings
 /** One arm's face, resolved in composition; see [FlickFaceArms]. */
 private sealed interface FlickFace {
     class Glyph(val text: String) : FlickFace
-    class Vector(val painter: Painter) : FlickFace
+    /** An icon, or one of the user's own buttons' pictures, which keeps its colours ([tinted] off). */
+    class Picture(val painter: Painter, val tinted: Boolean = true) : FlickFace
 }
 
 /** One arm measured and placed, cached for the draw. */
-private class LaidArm(val at: Offset, val text: TextLayoutResult?, val painter: Painter?)
+private class LaidArm(
+    val at: Offset,
+    val text: TextLayoutResult?,
+    val painter: Painter? = null,
+    /** How wide and tall [painter] is drawn, and in what colour. */
+    val side: Float = 0f,
+    val tint: ColorFilter? = null,
+)
 
 /**
  * The icon an action arm wears on the face, resolved the way [AlternateAction]
@@ -31767,7 +36637,13 @@ private fun flickArmIcon(alternate: KeyAlternate): ImageVector? {
     val action = alternate.action
     return KeyIcons.byName(alternate.icon)
         ?: (action as? KeyAction.Edit)?.takeIf { alternate.label.isBlank() }?.let { textEditIcon(it.op) }
-        ?: (action as? KeyAction.Tool)?.takeIf { alternate.label.isBlank() }?.let { IconDefaults.forTool(it.tool) }
+        // Not for one of the user's own buttons, whose `tool` only fills the
+        // field: it drew the emoji tool's smiley (#1840).
+        ?: (action as? KeyAction.Tool)?.takeIf { alternate.label.isBlank() && it.custom == null }
+            ?.let { IconDefaults.forTool(it.tool) }
+        // A named keyboard's arm, as in the popup (#1535): its label is the
+        // keyboard's name, so it wears the keyboard icon rather than the name.
+        ?: (action as? KeyAction.SwitchInputMethod)?.let { IconDefaults.forSlot(IconSlots.KEY_INPUT_METHOD_PICKER) }
         ?: action.takeIf { alternate.label.isBlank() }?.let(KeyIcons::forAction)
 }
 
@@ -31778,6 +36654,7 @@ private fun flickArmGlyph(action: KeyAction): String = when (action) {
     KeyAction.Enter, KeyAction.Newline, KeyAction.EditorAction -> "⏎"
     KeyAction.Shift -> "⇧"
     KeyAction.CapsLock -> "⇪"
+    KeyAction.ShiftOff -> "⇩"
     KeyAction.Space -> AlternateSpaceGlyph
     KeyAction.LanguageSwitch -> "🌐"
     KeyAction.Emoji -> "☺"
@@ -31810,6 +36687,36 @@ private fun flickFaceTopLeft(
     }
     return Offset(x, y)
 }
+
+/**
+ * [flickFaceTopLeft] on a key drawn in two halves (#1821): the flick up in the
+ * middle of the upper half, and the side arms level with the label in the
+ * lower one, where half way down the key would put them on the line between.
+ */
+private fun dividedFaceTopLeft(
+    direction: FlickDirection,
+    size: Size,
+    width: Float,
+    height: Float,
+    inset: Float,
+    top: Float,
+): Offset {
+    val at = flickFaceTopLeft(direction, size, width, height, inset, top)
+    return when (direction) {
+        FlickDirection.UP -> at.copy(y = (size.height / 2f - height) / 2f)
+        FlickDirection.LEFT, FlickDirection.RIGHT -> at.copy(y = size.height * 0.75f - height / 2f)
+        else -> at
+    }
+}
+
+/** Each character of a divided key, against a letter with the whole key to itself. */
+private const val DividedLabelScale = 0.8f
+
+/** The icon of an action on a divided key's flick up. */
+private const val DividedIconDp = 20f
+
+/** How dark the lower half of a divided key is shaded, in its label's colour. */
+private const val DividedShadeAlpha = 0.1f
 
 /** The size a flick arm is drawn at on the face: the hint lane's, a step up for legibility. */
 private const val FlickArmSp = 9.5f
@@ -32015,7 +36922,9 @@ internal fun hintTextStyle(): TextStyle {
 @Composable
 private fun keyHintTextStyle(): TextStyle {
     val base = hintTextStyle()
-    return remember(base) { base.copy(lineHeight = TextUnit.Unspecified) }
+    // The hints' own face, when their font axes were tuned apart from the keys'.
+    val family = LocalBoardFonts.current.hint
+    return remember(base, family) { base.copy(lineHeight = TextUnit.Unspecified).inRoleFont(family) }
 }
 
 private val NoFontPadding = TextStyle(
@@ -32065,9 +36974,9 @@ private fun transliterationRoman(key: Key, state: KeyboardUiState): String? {
     // `T` is ট, so a hint read from the unshifted label would name the wrong
     // letter every time shift is down.
     val base = key.output ?: key.label
-    val shiftLabel = key.shiftLabel
+    val shifted = key.shiftTyped
     return when {
-        state.shiftState != ShiftState.OFF && shiftLabel != null -> shiftLabel
+        state.shiftState != ShiftState.OFF && shifted != null -> shifted
         state.shiftState != ShiftState.OFF -> keyUppercase(base)
         else -> base
     }
@@ -32095,25 +37004,24 @@ internal class TransliterationPreview(
 }
 
 /**
- * True on a right-to-left board (Arabic, Persian, Urdu, Hebrew...). The key
- * grid itself is laid out left to right, so a lone `(` drawn on it shows as
- * `(`; typed into the right-to-left text it is for, the same character is
- * mirrored and reads as `)`. The hint and the popup preview what a hold
- * types, so on these boards they draw the glyph the text will show (issue
- * #645), and so does the key's own label ([keyVisual], #689). What is
- * committed is unchanged.
- */
-internal val LocalMirrorBrackets = staticCompositionLocalOf { false }
-
-/**
  * [text] as right-to-left text displays it: a single paired bracket swapped
- * for its mirror. Longer strings are left alone — mirroring them character by
- * character would also have to reverse their order, and a hint is one glyph.
+ * for its mirror. Longer strings are left alone, since mirroring them character
+ * by character would also have to reverse their order.
+ *
+ * The key grid is laid out left to right on every board, so a key drawn `(`
+ * sits on the left of one drawn `)`, as on any other keyboard. Right-to-left
+ * text mirrors paired brackets, so for the text to show the glyph the key
+ * draws, a bracket key on a right-to-left board types the mirror of its label
+ * (issues #645, #689, #1683, and AOSP's `keyspec_left_parenthesis` `(|)`).
+ * The user picks the glyph they want to see, and what lands in the text is
+ * the logical bracket that shows as that glyph.
  */
 internal fun rtlMirrored(text: String, mirror: Boolean): String =
     if (mirror && text.length == 1) RtlMirrorPairs[text[0]]?.toString() ?: text else text
 
-private val RtlMirrorPairs: Map<Char, Char> = "()<>[]{}«»‹›".chunked(2)
+// Every Bidi_Mirrored pair a symbols page or a popup is likely to carry:
+// the comparisons and ≪ ≫ (#1889) flip in right-to-left text the same way.
+private val RtlMirrorPairs: Map<Char, Char> = "()<>[]{}«»‹›≤≥≪≫⟨⟩⟦⟧⌈⌉⌊⌋⁅⁆".chunked(2)
     .flatMap { listOf(it[0] to it[1], it[1] to it[0]) }
     .toMap()
 
@@ -32159,9 +37067,9 @@ private fun displayLabel(key: Key, state: KeyboardUiState): String {
         state.settings.layoutBehavior.numeralSystemFor(state.language.id),
         state.language,
     )
-    val shiftLabel = key.shiftLabel
+    val shifted = key.shiftDrawn
     val raw = when {
-        state.shiftState != ShiftState.OFF && shiftLabel != null -> shiftLabel
+        state.shiftState != ShiftState.OFF && shifted != null -> shifted
         // Cased-script letter labels track the live shift state: lowercase
         // normally, uppercase while shift or caps lock is active (Latin,
         // Cyrillic, Greek — not Bengali/Arabic/Hangul, which have no case).
@@ -32179,7 +37087,11 @@ private fun displayLabel(key: Key, state: KeyboardUiState): String {
             key.label.singleOrNull()?.isLetter() == true ->
             keyUppercase(key.label)
         else -> key.label
-    }.let { label -> labelCased(label, key, state) }
+    }.let { label ->
+        // A key for a direction mark or a joiner would draw as an empty cap.
+        if (key.action == KeyAction.Text) invisibleCharacterName(label)?.let { return it }
+        labelCased(label, key, state)
+    }
     // Fixed Bengali layouts: vowel keys track the cursor context — the
     // independent letter (আ, ই …) at a word start, the kar (া, ি …) after a
     // consonant, the য়-glide (য়া) after a vowel — matching what the key
@@ -32214,7 +37126,7 @@ private fun displayLabel(key: Key, state: KeyboardUiState): String {
  * must never intercept touches, or rapid re-taps land on the bubble window
  * and get dropped before the keyboard sees them.
  */
-private val PreviewPopupProperties = PopupProperties(
+internal val PreviewPopupProperties = PopupProperties(
     flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
         WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
 )
@@ -32406,9 +37318,26 @@ private fun brailleRelease(key: Key): Key {
  * gives back the 56/6/28 dp the curve used to hard-code, and a user who
  * retunes the first pull moves the rest of the curve with it.
  */
-private const val NEXT_WORD_STEP_RATIO = 56f / 72f
+internal const val NEXT_WORD_STEP_RATIO = 56f / 72f
 private const val WORD_STEP_SHRINK_RATIO = 6f / 72f
 private const val MIN_WORD_STEP_RATIO = 28f / 72f
+
+/**
+ * Whether a held [key] repeats as whole words (#1296): a delete of either way,
+ * a forward delete included, with Holding delete clears words on. The
+ * delete key itself always went by the switch; an arm, a hold action or the
+ * pad's ⌦ took one character at a time whatever it said.
+ */
+private fun holdClearsWords(key: Key, textEditing: TextEditingSettings): Boolean =
+    textEditing.deleteHoldDeletesWords && (key.action.deletesBackward() || key.action.deletesForward())
+
+/**
+ * How many times faster a hold on [key] ends up repeating (#1756): the
+ * delete speed-up for a delete of either way, and a steady pace for any
+ * other key, a caret move or a typing arm included.
+ */
+private fun holdSpeedUp(key: Key, keyRepeat: KeyRepeatSettings): Int =
+    if (key.action.deletesBackward() || key.action.deletesForward()) keyRepeat.deleteSpeedUp else 1
 
 /**
  * What a held key's repeat tick plays.
@@ -32419,6 +37348,17 @@ private const val MIN_WORD_STEP_RATIO = 28f / 72f
  * without machine-gunning the click, which is the complaint that made
  * [FeedbackSettings.soundOnRepeat] a setting.
  */
+/**
+ * Whether a held key's repeat may take another step (#1928): not once the
+ * keyboard's window it started on has gone. Holding a repeating flick arm
+ * and pressing Home hid the keyboard under the finger with no lift or cancel
+ * to follow, so the arm's action and its buzz went on with nothing on screen.
+ * [shownAtStart] is the window's state when the press began; false (a
+ * preview, a test) never stops a repeat.
+ */
+private fun repeatMayGoOn(shownAtStart: Boolean): Boolean =
+    !shownAtStart || KeyboardControls.windowShown.value
+
 private fun repeatFeedback(
     vibrate: Boolean,
     sound: Boolean,
@@ -32523,6 +37463,11 @@ private fun Modifier.pointerInputKey(
     spaceLongSwipe: SpaceSwipeAction,
     enabledLayoutIds: List<String>,
     currentLayoutId: String,
+    /**
+     * The rows the hold-drag picker list walks: every layout, where
+     * [enabledLayoutIds] (the swipe's stops) can be one per language.
+     */
+    pickerLayoutIds: List<String> = enabledLayoutIds,
     /** Where the swipe starts when [currentLayoutId] is not in the cycle; see [LocalLanguageAnchor]. */
     languageAnchor: State<String?>,
     setPressed: (Boolean) -> Unit,
@@ -32615,8 +37560,13 @@ private fun Modifier.pointerInputKey(
     setLanguagePreview: (String?) -> Unit,
     /** Keeps a just-switched-to language on screen briefly after the lift. */
     echoLanguageSwitch: (String, Long) -> Unit = { _, _ -> },
-    /** Total time a switched-to language stays up, preview included; 0 skips the echo. */
+    /**
+     * Total time a switched-to language stays up, preview included; 0 skips the
+     * echo, and the preview of a swipe too (#1698).
+     */
     languageEchoTotalMs: Int = 500,
+    /** A language swipe past either end of the ring goes on round it, with no detent (#1698). */
+    languageSwipeLoops: Boolean = true,
     canDelete: () -> Boolean,
     canForwardDelete: () -> Boolean,
     deleteSwipe: DeleteSwipeCallbacks,
@@ -32649,11 +37599,11 @@ private fun Modifier.pointerInputKey(
             key.hasFlicks())
     ) {
         Modifier.pointerInput(
-            key, spaceShortSwipe, spaceLongSwipe, enabledLayoutIds, currentLayoutId, longPressDelayMs,
+            key, spaceShortSwipe, spaceLongSwipe, enabledLayoutIds, pickerLayoutIds, currentLayoutId, longPressDelayMs,
             hapticOnLongPress, hapticOnLongPressRelease, vibrateOnSpace, spaceCursor2d,
             spaceSwipeDownHide, textEditing, alternates, pickerIsCarousel, pickerForLongRing,
             switcherExtraStop, languageEchoTotalMs, spaceTouchpad, keyRepeat, vibrateOnRepeat, soundOnRepeat,
-            flickDistanceDp,
+            flickDistanceDp, languageSwipeLoops,
         ) {
             // The space bar's flick arms (#863), on the delete key's terms
             // (#769): an arm takes the directions it covers, and a swipe waits
@@ -32669,6 +37619,11 @@ private fun Modifier.pointerInputKey(
             val reachPx = AlternatesReachDp.toPx()
             val steerPx = AlternatesSteerDp.toPx()
             val cursorStepPx = textEditing.spaceCursorStepDp.dp.toPx()
+            // A line on the 2-D pad takes a key row's worth of travel, not a
+            // character's (#1573): at the character step, the dip a thumb
+            // makes sweeping sideways was a line down, which in a one-line
+            // paragraph threw the caret to the end of the text.
+            val lineStepPx = maxOf(cursorStepPx, SpaceCursorLineStepDp.dp.toPx())
             // Issue #385: with acceleration on, the step shrinks as the drag
             // runs on; a top speed of 1 is the flat step it always was.
             val cursorTopSpeed = if (textEditing.spaceCursorAccelerate) {
@@ -32691,12 +37646,23 @@ private fun Modifier.pointerInputKey(
             // twice the slop, so a tap that rolls upward still types a space.
             val swipeUpPx = SpaceSwipeUpTouchpadDp.dp.toPx().let { if (armed) maxOf(it, flickSlopPx) else it }
             // Extra travel demanded before the language list wraps around at
-            // either end — the boundary acts like a detent, not a wall.
-            val langWrapPx = langStepPx * 2.5f
+            // either end — the boundary acts like a detent, not a wall. With
+            // the ring set to loop (#1698) the ends cost what any step does.
+            val langWrapPx = if (languageSwipeLoops) langStepPx else langStepPx * 2.5f
+            // Off on "Keep the new language on screen" hides a swipe's preview
+            // too (#1698): the spacebar shows where it landed. A hold's preview
+            // is a chooser and always shows.
+            val swipePreview = languageEchoTotalMs > 0
             // Set while a cursor drag holds the caret magnifier up, so a
             // restart of this loop mid-drag (one of the keys above changed)
             // still takes the bubble down instead of stranding it.
             var caretDragOpen = false
+            // The repeats a press has running, which the `finally` stops when
+            // the loop restarts under a finger still down (#1928): pressing
+            // Home while holding a repeating arm restarted it, and the arm's
+            // action and its buzz kept going with the keyboard gone.
+            var pressHoldJob: Job? = null
+            var pressArmRepeat: Job? = null
             try {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -32726,6 +37692,11 @@ private fun Modifier.pointerInputKey(
                     // still travelling up from that swipe, and the caret should
                     // not take it as a line up. Cleared by a pause or a turn.
                     var padSettling = false
+                    // Where that swipe up came to rest, which is where the pad
+                    // starts; the press itself when no swipe up opened it.
+                    var padFromY = down.position.y
+                    // Where this press stands with the swipe up (#1413).
+                    val upReader = SpaceSwipeUpReader(slopPx, swipeUpPx, SpaceHoldStillDp.dp.toPx())
                     var langIndex = enabledLayoutIds.indexOf(currentLayoutId).takeIf { it >= 0 }
                         ?: enabledLayoutIds.indexOf(languageAnchor.value).coerceAtLeast(0)
                     // The stops the language swipe walks: the layouts, plus the
@@ -32757,6 +37728,12 @@ private fun Modifier.pointerInputKey(
                     // swipe, a hold or a space.
                     var arm: FlickDirection? = null
                     var flicked = false
+                    // Out to an arm with a return action and back (#1409): the
+                    // arm it went out to and the farthest point it reached.
+                    var returnFrom: FlickDirection? = null
+                    var returned = false
+                    var extreme = Offset.Zero
+                    var extremeDist = 0f
                     var armRepeat: Job? = null
                     var armRepeated = false
                     // With language switching on the short-swipe slot, holding
@@ -32846,7 +37823,7 @@ private fun Modifier.pointerInputKey(
                                     spaceShortSwipe != SpaceSwipeAction.LANGUAGE
                                 if (useList) {
                                     pickerOpened = true
-                                    pickerIndex = langIndex
+                                    pickerIndex = pickerLayoutIds.indexOf(currentLayoutId).takeIf { it >= 0 } ?: langIndex
                                     openLanguagePicker()
                                 } else {
                                     holdPreviewShown = true
@@ -32877,8 +37854,9 @@ private fun Modifier.pointerInputKey(
                         }
                     } else if (holdRepeatsSpace) {
                         scope.launch {
+                            val shown = KeyboardControls.windowShown.value
                             delay(keyRepeat.startDelayMs.toLong())
-                            while (action == null && !hidden) {
+                            while (action == null && !hidden && repeatMayGoOn(shown)) {
                                 spaceRepeated = true
                                 repeatFeedback(vibrateOnRepeat, soundOnRepeat, onKeyPress, onKeySound, onKeyHaptic)
                                 onKeyRepeat(key)
@@ -32888,6 +37866,7 @@ private fun Modifier.pointerInputKey(
                     } else {
                         null
                     }
+                    pressHoldJob = holdJob
                     // Issue #505: a cursor drag parked past either end of the
                     // spacebar keeps the caret moving that way. Which way, or 0
                     // while the finger is over the key; set by the cursor step
@@ -32982,12 +37961,12 @@ private fun Modifier.pointerInputKey(
                             val walk = if (pickerIsCarousel) {
                                 accumulated += change.position.x - lastX
                                 lastX = change.position.x
-                                walkPicker(pickerIndex, accumulated, langStepPx, enabledLayoutIds.size - 1)
+                                walkPicker(pickerIndex, accumulated, langStepPx, pickerLayoutIds.size - 1)
                                     .also { accumulated = it.remainder }
                             } else {
                                 accumulatedY += change.position.y - lastY
                                 lastY = change.position.y
-                                walkPicker(pickerIndex, accumulatedY, pickerRowPx, enabledLayoutIds.size - 1)
+                                walkPicker(pickerIndex, accumulatedY, pickerRowPx, pickerLayoutIds.size - 1)
                                     .also { accumulatedY = it.remainder }
                             }
                             if (walk.index != pickerIndex) {
@@ -33005,6 +37984,14 @@ private fun Modifier.pointerInputKey(
                         if (armed && action == null && !holdPreviewShown && !spaceRepeated) {
                             val offset = change.position - down.position
                             val live = resolveFlickDirection(offset.x, offset.y, flickSlopPx, hasArm)
+                            if (offset.getDistance() > extremeDist) {
+                                extremeDist = offset.getDistance()
+                                extreme = change.position
+                            }
+                            // The arm the finger is out on now; one with no return
+                            // clears it, so a swipe on to another arm types that arm.
+                            if (live != null) returnFrom = live.takeIf { key.flickReturnKey(it) != null }
+                            returned = returnFrom != null && flickReturned(extremeDist, (change.position - extreme).getDistance())
                             if (live != arm) {
                                 arm = live
                                 setFlickDirection(live)
@@ -33017,13 +38004,27 @@ private fun Modifier.pointerInputKey(
                                     // An arrow or a delete on the arm keeps
                                     // going while the finger stays out on it.
                                     armRepeat = key.flickKey(live)?.takeIf { it.flickArmRepeats() }?.let { armKey ->
+                                        // A delete on the arm clears words when
+                                        // held, as the delete key does (#1296).
+                                        val clears = HeldDelete(
+                                            holdClearsWords(armKey, textEditing),
+                                            keyRepeat.lettersFirstMs,
+                                            holdSpeedUp(armKey, keyRepeat),
+                                        )
                                         scope.launch {
+                                            val shown = KeyboardControls.windowShown.value
                                             delay(keyRepeat.startDelayMs.toLong())
                                             armRepeated = true
-                                            while (true) {
+                                            while (repeatMayGoOn(shown)) {
                                                 repeatFeedback(vibrateOnRepeat, soundOnRepeat, onKeyPress, onKeySound, onKeyHaptic)
-                                                onKeyRepeat(armKey)
-                                                delay(textEditing.repeatMs.toLong())
+                                                val word = clears.takesWord(SystemClock.uptimeMillis())
+                                                if (word) deleteSwipe.onHoldWord(armKey.action.deletesForward()) else onKeyRepeat(armKey)
+                                                delay(
+                                                    clears.pace(
+                                                        SystemClock.uptimeMillis(),
+                                                        if (word) keyRepeat.wordDeleteMs else textEditing.repeatMs,
+                                                    ),
+                                                )
                                             }
                                         }
                                     } ?: key.flickKey(live)?.let { armKey ->
@@ -33032,6 +38033,7 @@ private fun Modifier.pointerInputKey(
                                         }
                                     }
                                 }
+                                pressArmRepeat = armRepeat
                             }
                             if (flicked) {
                                 change.consume()
@@ -33081,13 +38083,17 @@ private fun Modifier.pointerInputKey(
                             // same debounce the touchpad waits for.
                             // Or the action bound to the swipe up (competitor gap
                             // list item 3), the same distance, run at the lift.
-                            if (spaceUpOwnsHold(textEditing.spaceSwipeUp, totalDx, totalDy, slopPx)) {
-                                holdJob?.cancel()
-                            }
+                            // Issue #1413: one that starts sideways still
+                            // resolves sideways below (see [SpaceSwipeUpReader]).
+                            val upRead = upReader.read(totalDx, totalDy)
                             val upPress = textEditing.spaceSwipeUp
                                 .pressedAction(textEditing.spaceSwipeBinding(SpaceSwipeSlot.UP))
-                            if (upPress != null && -totalDy > abs(totalDx)) {
-                                if (-totalDy > swipeUpPx) {
+                            val upOpensPad = textEditing.spaceSwipeUp == SpaceSwipeUp.TOUCHPAD
+                            // A finger on its way up is no longer holding the
+                            // key, so what the hold would open stays shut.
+                            if (upReader.climbed && (upPress != null || upOpensPad)) holdJob?.cancel()
+                            if (upPress != null && upRead != SpaceUpRead.ELSEWHERE) {
+                                if (upRead == SpaceUpRead.OPENS) {
                                     if (holdPreviewShown) {
                                         holdPreviewShown = false
                                         setLanguagePreview(null)
@@ -33104,8 +38110,8 @@ private fun Modifier.pointerInputKey(
                                 }
                                 continue
                             }
-                            if (textEditing.spaceSwipeUp == SpaceSwipeUp.TOUCHPAD && -totalDy > abs(totalDx)) {
-                                if (-totalDy > swipeUpPx) {
+                            if (upOpensPad && upRead != SpaceUpRead.ELSEWHERE) {
+                                if (upRead == SpaceUpRead.OPENS) {
                                     touchpadActivatedAt = change.uptimeMillis
                                     action = SpaceSwipeAction.CURSOR
                                     padVertical = true
@@ -33201,15 +38207,17 @@ private fun Modifier.pointerInputKey(
                                     }
                                     // The movement that crossed the slop already
                                     // counts: a quick flick switches one language.
-                                    // At a list end the flick parks on the boundary
-                                    // — wrapping needs a continued drag past the
+                                    // At a list end the flick goes round to the
+                                    // other end when the ring loops (#1698), and
+                                    // otherwise parks on the boundary, wrapping
+                                    // only for a continued drag past the
                                     // langWrapPx detent below. With two languages
                                     // either direction simply toggles to the other.
                                     val dir = if (totalDx > 0) 1 else -1
-                                    val flicked = if (twoModes) {
-                                        1 - langIndex
-                                    } else {
-                                        (langIndex + dir).coerceIn(0, ring.size - 1)
+                                    val flicked = when {
+                                        twoModes -> 1 - langIndex
+                                        languageSwipeLoops -> Math.floorMod(langIndex + dir, ring.size)
+                                        else -> (langIndex + dir).coerceIn(0, ring.size - 1)
                                     }
                                     if (flicked != langIndex) {
                                         langIndex = flicked
@@ -33218,7 +38226,7 @@ private fun Modifier.pointerInputKey(
                                     runDir = dir
                                     runSwitched = true
                                     lastStepAt = change.uptimeMillis
-                                    setLanguagePreview(ring[langIndex])
+                                    if (swipePreview || holdPreviewShown) setLanguagePreview(ring[langIndex])
                                 }
                                 change.consume()
                             }
@@ -33245,25 +38253,30 @@ private fun Modifier.pointerInputKey(
                                     change.uptimeMillis - change.previousUptimeMillis >= SpaceTouchpadSettleMs)
                             ) {
                                 padSettling = false
+                                padFromY = change.position.y
                             }
                             // A sideways drag drifts up and down a little all
                             // the way along, and that drift added up into line
                             // jumps nobody asked for (#505). Vertical travel
                             // counts only while the finger is actually moving
                             // up or down more than sideways; while it moves
-                            // sideways, what had built up drains away.
+                            // sideways, what had built up drains away. Nor does
+                            // that drift, or the swipe up that opened the pad,
+                            // speed the lines up: the travel behind their
+                            // acceleration is only the travel that counts, or
+                            // a long sweep shortened the line step (#1573).
                             val dxNow = change.position.x - lastX
                             if (padSettling) {
                                 accumulatedY = 0f
                             } else if (abs(dy) >= abs(dxNow) * SpaceCursorVerticalShare) {
                                 accumulatedY += dy
+                                cursorRampY.add(dy)
                             } else {
                                 accumulatedY *= 0.5f
                             }
                             lastY = change.position.y
-                            cursorRampY.add(dy)
                             val stepYPx = spaceCursorStepPx(
-                                cursorStepPx, cursorRampY.travel, cursorRampStartPx, cursorRampEndPx, cursorTopSpeed,
+                                lineStepPx, cursorRampY.travel, cursorRampStartPx, cursorRampEndPx, cursorTopSpeed,
                             )
                             var movedV = false
                             while (accumulatedY > stepYPx) {
@@ -33275,9 +38288,9 @@ private fun Modifier.pointerInputKey(
                             if (movedV) change.consume()
                             // Keep moving while held, up and down (#444): only
                             // against the whole keyboard's top and bottom, as
-                            // a drag off the spacebar is above it at once. A
-                            // band the drag began in does not count, so a
-                            // spacebar in the bottom band never sets it off.
+                            // a drag off the spacebar is above it at once, and
+                            // only for a finger that went there on purpose
+                            // (see [spacePadEdgeLine]).
                             val grid = spaceTouchpad?.gridBounds
                             val dirY = if (!padSettling && textEditing.spaceCursorEdgeRepeat && grid != null &&
                                 grid.height > 0f
@@ -33285,12 +38298,9 @@ private fun Modifier.pointerInputKey(
                                 val origin = keyBounds().top
                                 val topEdge = grid.top - origin + touchpadEdgePx
                                 val bottomEdge = grid.bottom - origin - touchpadEdgePx
-                                val y = change.position.y
-                                when {
-                                    y < topEdge && down.position.y >= topEdge -> -1
-                                    y > bottomEdge && down.position.y <= bottomEdge -> 1
-                                    else -> 0
-                                }
+                                spacePadEdgeLine(
+                                    change.position.y, down.position.y, padFromY, topEdge, bottomEdge, lineStepPx,
+                                )
                             } else {
                                 0
                             }
@@ -33343,14 +38353,21 @@ private fun Modifier.pointerInputKey(
                                 val stepPx = spaceCursorStepPx(
                                     cursorStepPx, cursorRampX.travel, cursorRampStartPx, cursorRampEndPx, cursorTopSpeed,
                                 )
-                                var moved = false
+                                // The event's steps go as one move (#1474): one a
+                                // step queued a round-trip to the app for each,
+                                // and the caret walked on after the finger lifted.
+                                var steps = 0
                                 while (accumulated > stepPx) {
-                                    onCursorMove(1); accumulated -= stepPx; moved = true
+                                    steps++; accumulated -= stepPx
                                 }
                                 while (accumulated < -stepPx) {
-                                    onCursorMove(-1); accumulated += stepPx; moved = true
+                                    steps--; accumulated += stepPx
                                 }
-                                if (moved) change.consume()
+                                if (steps != 0) {
+                                    onCursorMove(steps)
+                                    change.consume()
+                                }
+                                val moved = steps != 0
                                 // The drag goes on by itself (#505): at once past
                                 // either end of the key, and after a pause when
                                 // the finger is held still well away from where
@@ -33413,7 +38430,7 @@ private fun Modifier.pointerInputKey(
                                             langIndex = 1 - langIndex
                                             runSwitched = true
                                             lastStepAt = change.uptimeMillis
-                                            setLanguagePreview(ring[langIndex])
+                                            if (swipePreview || holdPreviewShown) setLanguagePreview(ring[langIndex])
                                             onKeyPress()
                                         }
                                         // Drain the overshoot so a reversal only
@@ -33441,7 +38458,7 @@ private fun Modifier.pointerInputKey(
                                     langIndex = step.index
                                     runDir = step.dir
                                     lastStepAt = change.uptimeMillis
-                                    setLanguagePreview(ring[langIndex])
+                                    if (swipePreview || holdPreviewShown) setLanguagePreview(ring[langIndex])
                                     onKeyPress()
                                 }
                                 change.consume()
@@ -33475,6 +38492,9 @@ private fun Modifier.pointerInputKey(
                         hidden -> {}
                         // The arm already ran while held, or it runs now.
                         armRepeated -> {}
+                        // Out to an arm and more than halfway back: the arm's
+                        // return action, where it has one (#1409).
+                        returned && returnFrom != null -> key.flickReturnKey(returnFrom!!)?.let(onKey)
                         armKey != null -> onKey(armKey)
                         // Out to an arm and back inside the flick distance:
                         // the cancel it is on every flick key.
@@ -33492,7 +38512,7 @@ private fun Modifier.pointerInputKey(
                         // the popup up for tapping. Neither types a space.
                         action == null && pickerOpened -> {
                             if (pickerMoved) {
-                                val selected = enabledLayoutIds[pickerIndex]
+                                val selected = pickerLayoutIds[pickerIndex]
                                 closeLanguagePicker()
                                 if (selected != currentLayoutId) onLayoutSelect(selected)
                             }
@@ -33527,6 +38547,10 @@ private fun Modifier.pointerInputKey(
                     }
                 }
             } finally {
+                // No-ops after a lift, which cancelled them already.
+                pressHoldJob?.cancel()
+                pressArmRepeat?.cancel()
+                if (pressArmRepeat != null) setFlickDirection(null)
                 if (caretDragOpen) onCaretDrag(false)
                 spaceTouchpad?.active = false
                 // A no-op after a lift; after a cancel, the press that never saw one (#665).
@@ -33537,6 +38561,9 @@ private fun Modifier.pointerInputKey(
         (key.action.deletesBackward() && backspaceSwipeDelete) ||
         (key.action.deletesBackward() && textEditing.backspaceSwipeUpClears) ||
         (key.action.deletesBackward() && textEditing.deleteLineSwipes) ||
+        // Shift + Backspace deletes forward (#1524): decided per press, which
+        // only this machine knows the start and end of.
+        (key.action.deletesBackward() && textEditing.shiftBackspaceForwardDelete) ||
         (key.action.deletesForward() && textEditing.forwardDeleteSwipe) ||
         // A delete key given flick arms (#769) runs this machine too, swipe
         // or no swipe: the arms live in it, beside the repeat.
@@ -33562,6 +38589,11 @@ private fun Modifier.pointerInputKey(
             }
             val slopPx = 10.dp.toPx()
             val byWord = textEditing.backspaceSwipeUnit == BackspaceSwipeUnit.WORD
+            // The swipe selects and the lift leaves the selection standing, for
+            // the next key to act on: Backspace deletes it, a letter replaces it.
+            // Nothing is deleted by the swipe itself, so where no selection can
+            // be shown it does nothing rather than deleting as it goes.
+            val selectsOnly = textEditing.backspaceSwipeSelects
             // ⌦ runs the identical machine pointed the other way (issue #226):
             // the finger travels the way the deletion travels, so every step is
             // measured along [dir] and nothing else about the gesture forks.
@@ -33578,6 +38610,18 @@ private fun Modifier.pointerInputKey(
             val flickSlopPx = flickDistanceDp.dp.toPx()
             val swipeSlopPx = if (armed) maxOf(slopPx, flickSlopPx) else slopPx
             val dir = if (forward) 1f else -1f
+            // A pull the way the deletion goes, up to 45° off level, is the
+            // swipe's while no arm points that way (#1357). An up or a down
+            // arm answers to anything within 67.5° of it, so on a key with
+            // only those a swipe 25° off level went to the arm instead.
+            val deleteSideFree = swipeOn && (
+                if (forward) {
+                    listOf(FlickDirection.RIGHT, FlickDirection.UP_RIGHT, FlickDirection.DOWN_RIGHT)
+                } else {
+                    listOf(FlickDirection.LEFT, FlickDirection.UP_LEFT, FlickDirection.DOWN_LEFT)
+                }
+                ).none(hasArm)
+            fun swipeOwns(dx: Float, dy: Float): Boolean = deleteSideFree && dx * dir > 0f && abs(dx) >= abs(dy)
             // Swiping up on backspace clears the field. An up arm keeps the
             // direction, as it keeps any direction it points. It costs the same
             // pull as a first word, and selects everything before the lift
@@ -33590,8 +38634,6 @@ private fun Modifier.pointerInputKey(
             // at its own slower cadence — a word every 50 ms empties a
             // paragraph before a finger can lift.
             val holdWords = textEditing.deleteHoldDeletesWords
-            val repeatMs =
-                (if (holdWords) keyRepeat.wordDeleteMs else keyRepeat.deleteMs).toLong()
             // Words accelerate: the first costs a deliberate drag; later ones
             // get cheaper, down to a floor, so clearing a sentence is one long
             // pull but a flick can never take more than a word or two.
@@ -33622,6 +38664,16 @@ private fun Modifier.pointerInputKey(
                 val down = awaitFirstDown()
                 setPressed(true)
                 onKeyPress()
+                // Backspace pressed under a shift the user put up deletes
+                // forward instead (#1524): its tap is a forward delete and its
+                // hold repeats one. Asked once, at the down, as the shift goes
+                // with the press: a hold's later ticks keep going forward
+                // after the field has moved on from it.
+                // A shift another finger is holding down counts as well, and
+                // is not used up: every press under it goes forward (#1804).
+                val shiftForward = !forward && textEditing.shiftBackspaceForwardDelete &&
+                    (deleteSwipe.heldShift.takesDelete() || deleteSwipe.onShiftForward())
+                val pressKey = if (shiftForward) key.copy(action = KeyAction.ForwardDelete) else key
                 var swiping = false
                 // An upward swipe, and whether the whole field is selected for it.
                 var clearing = false
@@ -33635,7 +38687,9 @@ private fun Modifier.pointerInputKey(
                 // Whether the field is showing what the release will delete.
                 // Starts as the setting and can only be given up, when an
                 // editor turns out not to be able to hold a selection.
-                var previewing = textEditing.backspaceSwipePreview
+                var previewing = textEditing.backspaceSwipePreview || selectsOnly
+                // A select-only swipe in a field that cannot hold a selection.
+                var selectRefused = false
                 // X the next step is measured from: the press point until the
                 // first unit goes, then walked one step at a time.
                 var anchorX = down.position.x
@@ -33652,13 +38706,15 @@ private fun Modifier.pointerInputKey(
                 val repeat = scope.launch {
                     delay(keyRepeat.startDelayMs.toLong())
                     longPressFired = true
-                    while (canDeleteHere()) {
+                    val clears = HeldDelete(holdWords, keyRepeat.lettersFirstMs, keyRepeat.deleteSpeedUp)
+                    while (if (shiftForward) canForwardDelete() else canDeleteHere()) {
                         repeatFeedback(vibrateOnRepeat, soundOnRepeat, onKeyPress, onKeySound, onKeyHaptic)
                         // Through the swipe's own delete rather than the key's:
                         // a word clear is the swipe's one-step call, and going
                         // by the key would repeat a single character.
-                        if (holdWords) deleteSwipe.onDeleteUnit(true, forward) else onKeyRepeat(key)
-                        delay(repeatMs)
+                        val word = clears.takesWord(SystemClock.uptimeMillis())
+                        if (word) deleteSwipe.onHoldWord(forward || shiftForward) else onKeyRepeat(pressKey)
+                        delay(clears.pace(SystemClock.uptimeMillis(), if (word) keyRepeat.wordDeleteMs else keyRepeat.deleteMs))
                     }
                 }
                 // Cancelled with the finger down (see the flick key's handler),
@@ -33679,7 +38735,11 @@ private fun Modifier.pointerInputKey(
                         // the finger still down (#662).
                         if (armed && !swiping && !clearing && !longPressFired) {
                             val offset = change.position - down.position
-                            val live = resolveFlickDirection(offset.x, offset.y, flickSlopPx, hasArm)
+                            val live = if (swipeOwns(offset.x, offset.y)) {
+                                null
+                            } else {
+                                resolveFlickDirection(offset.x, offset.y, flickSlopPx, hasArm)
+                            }
                             if (live != arm) {
                                 arm = live
                                 setFlickDirection(live)
@@ -33705,22 +38765,79 @@ private fun Modifier.pointerInputKey(
                                     // A forward delete or an arrow on the arm keeps
                                     // going while the finger stays out on it.
                                     armRepeat = key.flickKey(live)?.takeIf { it.flickArmRepeats() }?.let { armKey ->
+                                        val clears = HeldDelete(
+                                            holdClearsWords(armKey, textEditing),
+                                            keyRepeat.lettersFirstMs,
+                                            holdSpeedUp(armKey, keyRepeat),
+                                        )
+                                        // A line is a lot to take at the pace of a
+                                        // character: at 50 ms a step a whole wrapped
+                                        // message was selected before the finger could
+                                        // lift (#1399). Lines go at a pace a reader
+                                        // can stop on, and the first one waits as long.
+                                        val linePaceMs = (keyRepeat.wordDeleteMs * DELETE_LINE_PACE_WORDS)
+                                            .coerceAtLeast(DELETE_LINE_PACE_MIN_MS)
                                         scope.launch {
-                                            delay(keyRepeat.startDelayMs.toLong())
-                                            armRepeated = true
-                                            while (true) {
-                                                repeatFeedback(vibrateOnRepeat, soundOnRepeat, onKeyPress, onKeySound, onKeyHaptic)
-                                                if (linesShown > 0 && lineForward != null) {
-                                                    // Held out, the preview takes one more line a tick.
-                                                    val more = deleteSwipe.onSelectLines(linesShown + 1, lineForward)
-                                                    if (more > linesShown) linesShown = more
+                                            val shown = KeyboardControls.windowShown.value
+                                            delay(
+                                                if (lineForward != null) {
+                                                    maxOf(keyRepeat.startDelayMs, linePaceMs).toLong()
                                                 } else {
+                                                    keyRepeat.startDelayMs.toLong()
+                                                },
+                                            )
+                                            armRepeated = true
+                                            while (repeatMayGoOn(shown)) {
+                                                val word = clears.takesWord(SystemClock.uptimeMillis())
+                                                if (linesShown > 0 && lineForward != null) {
+                                                    // The lines shown follow the finger's travel, not
+                                                    // this timer (#1684): a line a tick ran on past
+                                                    // the one the finger was after, whatever it did.
+                                                } else if (word) {
+                                                    repeatFeedback(vibrateOnRepeat, soundOnRepeat, onKeyPress, onKeySound, onKeyHaptic)
+                                                    // Words, as a held delete key takes them (#1296).
+                                                    deleteSwipe.onHoldWord(armKey.action.deletesForward())
+                                                } else {
+                                                    // A line arm with no preview deletes as it goes,
+                                                    // and is as quiet once there is nothing left.
+                                                    val more = when (lineForward) {
+                                                        null -> true
+                                                        true -> canForwardDelete()
+                                                        false -> canDelete()
+                                                    }
+                                                    if (more) repeatFeedback(vibrateOnRepeat, soundOnRepeat, onKeyPress, onKeySound, onKeyHaptic)
                                                     onKeyRepeat(armKey)
                                                 }
                                                 // A caret move steps at the caret's pace, a delete at the delete's.
-                                                val stepMs = if (armKey.action.repeatsAsCaretMove()) textEditing.repeatMs else keyRepeat.deleteMs
-                                                delay(stepMs.toLong())
+                                                val stepMs = when {
+                                                    armKey.action.repeatsAsCaretMove() -> textEditing.repeatMs
+                                                    lineForward != null -> linePaceMs
+                                                    word -> keyRepeat.wordDeleteMs
+                                                    else -> keyRepeat.deleteMs
+                                                }
+                                                // Lines keep their pace however long the
+                                                // hold: a reader has to be able to stop on one.
+                                                delay(if (lineForward != null) stepMs.toLong() else clears.pace(SystemClock.uptimeMillis(), stepMs))
                                             }
+                                        }
+                                    }
+                                }
+                            }
+                            // Out on a delete-line arm that shows its lines, the
+                            // finger picks how many (#1684): one more for each
+                            // further step out along the arm, one fewer back.
+                            if (live != null && live == arm && linesShown > 0) {
+                                key.flickKey(live)?.deletesLinesForward()?.let { lineForward ->
+                                    val wanted = DeleteLines.linesForTravel(
+                                        DeleteLines.travelAlong(live.compassDegrees, offset.x, offset.y),
+                                        flickSlopPx,
+                                        maxOf(DELETE_LINE_STEP_DP.dp.toPx(), flickSlopPx),
+                                    )
+                                    if (wanted != linesShown) {
+                                        val covered = deleteSwipe.onSelectLines(wanted, lineForward)
+                                        if (covered > 0 && covered != linesShown) {
+                                            linesShown = covered
+                                            stepFeedback()
                                         }
                                     }
                                 }
@@ -33764,7 +38881,7 @@ private fun Modifier.pointerInputKey(
                             // How far the finger has gone *the way the deletion
                             // goes* since the anchor; negative is a drag back.
                             fun travelled(): Float = (change.position.x - anchorX) * dir
-                            while (travelled() >= stepPx(taken)) {
+                            while (!selectRefused && travelled() >= stepPx(taken)) {
                                 // Held over the whole iteration: the anchor only
                                 // walks for a step that was actually taken, so a
                                 // swipe stopped by the start of the text does not
@@ -33786,7 +38903,12 @@ private fun Modifier.pointerInputKey(
                                     // No preview to be had here (a panel search owns
                                     // backspace, or the editor will not say where its
                                     // cursor is). Bank what is already selected and
-                                    // delete outright from here on.
+                                    // delete outright from here on; a swipe that only
+                                    // selects stops where it is instead.
+                                    if (selectsOnly) {
+                                        selectRefused = true
+                                        break
+                                    }
                                     if (taken > 0) deleteSwipe.onCommit()
                                     previewing = false
                                     taken = 0
@@ -33848,13 +38970,14 @@ private fun Modifier.pointerInputKey(
                     clearing -> Unit
                     // The lift is what deletes, once the finger has had the
                     // whole drag to change its mind.
+                    swiping && previewing && taken > 0 && selectsOnly -> deleteSwipe.onKeep()
                     swiping && previewing && taken > 0 -> deleteSwipe.onCommit()
                     // Dragged out and all the way back: the field goes back to
                     // how the swipe found it, and nothing is deleted.
                     swiping && previewing -> deleteSwipe.onCancel()
                     // The swipe already did the deleting.
                     swiping -> Unit
-                    !longPressFired -> onKey(key)
+                    !longPressFired -> onKey(pressKey)
                     hapticOnLongPressRelease -> onKeyPress()
                 }
             }
@@ -33884,6 +39007,7 @@ private fun Modifier.pointerInputKey(
             // What a still hold does when the key has no alternates to open.
             val numpadHold = key.action == KeyAction.Symbols && symbolsLongPressNumpad
             val pickerHold = key.action == KeyAction.LanguageSwitch
+            val lockHold = key.flickHoldLocksShift()
             awaitEachGesture {
                 val down = awaitFirstDown()
                 setPressed(true)
@@ -33903,6 +39027,8 @@ private fun Modifier.pointerInputKey(
                 // The number pad or the language picker opened on the hold:
                 // the lift is that hold's, not a tap.
                 var holdRan = false
+                // Shift held still: the lift locks it, unless it ends on an arm.
+                var lockHeld = false
                 var dir: FlickDirection? = null
                 val moakey = if (key.bendsVowels) MoakeyDrag(slopPx) else null
                 var bent: String? = null
@@ -33932,10 +39058,11 @@ private fun Modifier.pointerInputKey(
                 val centreRepeat = if (key.holdRepeats() && !key.opensAlternatesPopup()) {
                     val intervalMs = if (key.action is KeyAction.Edit) textEditing.repeatMs else keyRepeat.customKeyMs
                     scope.launch {
+                        val shown = KeyboardControls.windowShown.value
                         delay(keyRepeat.startDelayMs.toLong())
                         if (dir != null) return@launch
                         centreRepeated = true
-                        while (true) {
+                        while (repeatMayGoOn(shown)) {
                             repeatFeedback(vibrateOnRepeat, soundOnRepeat, onKeyPress, onKeySound, onKeyHaptic)
                             onKeyRepeat(key)
                             delay(intervalMs.toLong())
@@ -33944,7 +39071,7 @@ private fun Modifier.pointerInputKey(
                 } else {
                     null
                 }
-                val longJob = if (key.opensAlternatesPopup() || numpadHold || pickerHold) {
+                val longJob = if (key.opensAlternatesPopup() || numpadHold || pickerHold || lockHold) {
                     scope.launch {
                         delay(longPressDelayMs.toLong())
                         // A thumb resting while the other types (#737), or a
@@ -33962,6 +39089,9 @@ private fun Modifier.pointerInputKey(
                                 numpadHold -> {
                                     holdRan = true
                                     onKey(key.copy(action = KeyAction.Numpad))
+                                }
+                                lockHold -> {
+                                    lockHeld = true
                                 }
                                 else -> {
                                     holdRan = true
@@ -34034,7 +39164,8 @@ private fun Modifier.pointerInputKey(
                         )
                         val resolved: FlickDirection?
                         val nowReturned: Boolean
-                        if (peak != null && key.flickShiftedText(peak) != null) {
+                        // A return action (#1409) is reached the same way.
+                        if (peak != null && (key.flickShiftedText(peak) != null || key.flickReturnKey(peak) != null)) {
                             resolved = peak
                             nowReturned = flickReturned(extremeDist, (change.position - extreme).getDistance())
                         } else {
@@ -34067,18 +39198,22 @@ private fun Modifier.pointerInputKey(
                                 keyRepeat.flicksRepeat && arm.action == KeyAction.Text && !key.bendsVowels
                             }
                             armRepeat = dir?.let { key.flickKey(it) }?.takeIf { it.flickArmRepeats() || typingArm(it) }?.let { arm ->
+                                // A delete on the arm clears words when held (#1296).
+                                val clears = HeldDelete(holdClearsWords(arm, textEditing), keyRepeat.lettersFirstMs, holdSpeedUp(arm, keyRepeat))
                                 val intervalMs = when {
                                     typingArm(arm) -> keyRepeat.customKeyMs
                                     arm.action.repeatsAsCaretMove() -> textEditing.repeatMs
                                     else -> keyRepeat.deleteMs
-                                }.toLong()
+                                }
                                 scope.launch {
+                                    val shown = KeyboardControls.windowShown.value
                                     delay(keyRepeat.startDelayMs.toLong())
                                     armRepeated = true
-                                    while (true) {
+                                    while (repeatMayGoOn(shown)) {
                                         repeatFeedback(vibrateOnRepeat, soundOnRepeat, onKeyPress, onKeySound, onKeyHaptic)
-                                        onKeyRepeat(arm)
-                                        delay(intervalMs)
+                                        val word = clears.takesWord(SystemClock.uptimeMillis())
+                                        if (word) deleteSwipe.onHoldWord(arm.action.deletesForward()) else onKeyRepeat(arm)
+                                        delay(clears.pace(SystemClock.uptimeMillis(), if (word) keyRepeat.wordDeleteMs else intervalMs))
                                     }
                                 }
                             } ?: dir?.let { key.flickKey(it) }?.let { arm ->
@@ -34123,14 +39258,24 @@ private fun Modifier.pointerInputKey(
                 // The capital the return asked for rides as both output and
                 // shift label, so an armed Shift and the return agree on it.
                 val capital = dir?.takeIf { returned }?.let { key.flickShiftedText(it) }
+                // What the arm's out-and-back runs, where it has one (#1409):
+                // it wins over the capital.
+                val returnKey = dir?.takeIf { returned }?.let { key.flickReturnKey(it) }
                 when {
                     armRepeated || centreRepeated -> Unit
                     // A chord ran during this hold: the arm the finger
                     // went on to does not type as well (#875).
                     chorded -> Unit
                     holdRan && chosen == null -> if (hapticOnLongPressRelease) onKeyPress()
-                    chosen != null && bent != null -> onKey(chosen.copy(output = bent, shiftLabel = null))
-                    chosen != null && capital != null -> onKey(chosen.copy(output = capital, shiftLabel = capital))
+                    lockHeld && chosen == null -> {
+                        onKey(key.copy(action = KeyAction.CapsLock))
+                        if (hapticOnLongPressRelease) onKeyPress()
+                    }
+                    chosen != null && bent != null ->
+                        onKey(chosen.copy(output = bent, shiftLabel = null, shiftText = null))
+                    chosen != null && returnKey != null -> onKey(returnKey)
+                    chosen != null && capital != null ->
+                        onKey(chosen.copy(output = capital, shiftLabel = capital, shiftText = null))
                     chosen != null -> onKey(chosen)
                     // The long press already opened alternates; release commits
                     // what the popup has highlighted, and never the centre kana.
@@ -34161,7 +39306,7 @@ private fun Modifier.pointerInputKey(
             // handles one gesture at a time per key: a second finger landing
             // on the same key before the first lifts (burst double-taps) was
             // swallowed. Here every pointer gets its own press lifecycle.
-            class Press {
+            class Press(val downAt: Long) {
                 var longPressFired = false
                 var job: Job? = null
                 /**
@@ -34195,7 +39340,7 @@ private fun Modifier.pointerInputKey(
                             val press = presses[change.id]
                             when {
                                 press == null && change.changedToDown() -> {
-                                    val p = Press()
+                                    val p = Press(change.uptimeMillis)
                                     presses[change.id] = p
                                     setPressed(true)
                                     // Space press buzz is gated on its own toggle;
@@ -34285,11 +39430,13 @@ private fun Modifier.pointerInputKey(
                                             // number. The text-edit pad's delete
                                             // keys are delete keys too (issue
                                             // #226), so they count here as well.
-                                            val holdWords = textEditing.deleteHoldDeletesWords &&
-                                                (deletesBack || deletesFwd)
+                                            val clears = HeldDelete(
+                                                holdClearsWords(key, textEditing),
+                                                keyRepeat.lettersFirstMs,
+                                                holdSpeedUp(key, keyRepeat),
+                                            )
                                             val intervalMs = when {
                                                 key.action == KeyAction.Space -> keyRepeat.spaceMs
-                                                holdWords -> keyRepeat.wordDeleteMs
                                                 // Before the edit-key cadence, so a
                                                 // delete key on the pad repeats at
                                                 // the delete interval like every
@@ -34299,7 +39446,7 @@ private fun Modifier.pointerInputKey(
                                                 // Everything left is a key an author
                                                 // turned the repeat on for.
                                                 else -> keyRepeat.customKeyMs
-                                            }.toLong()
+                                            }
                                             // Held backspace stops once there is
                                             // nothing left to delete — no point
                                             // buzzing against an empty field. ⌦
@@ -34320,12 +39467,13 @@ private fun Modifier.pointerInputKey(
                                                 // knows how to take a word; the key
                                                 // itself only ever takes one
                                                 // character.
-                                                if (holdWords) {
-                                                    deleteSwipe.onDeleteUnit(true, deletesFwd)
+                                                val word = clears.takesWord(SystemClock.uptimeMillis())
+                                                if (word) {
+                                                    deleteSwipe.onHoldWord(deletesFwd)
                                                 } else {
                                                     onKeyRepeat(key)
                                                 }
-                                                delay(intervalMs)
+                                                delay(clears.pace(SystemClock.uptimeMillis(), if (word) keyRepeat.wordDeleteMs else intervalMs))
                                             }
                                         } else if (key.clipboardAction != null) {
                                             // Clipboard shortcut replaces the alternates popup
@@ -34347,11 +39495,16 @@ private fun Modifier.pointerInputKey(
                                                 }
                                                 val deletesBack = held.action.deletesBackward()
                                                 val deletesFwd = held.action.deletesForward()
-                                                val intervalMs = if (deletesBack || deletesFwd) {
-                                                    keyRepeat.deleteMs
-                                                } else {
-                                                    textEditing.repeatMs
-                                                }.toLong()
+                                                // A held delete clears words as the delete key does (#1296).
+                                                val clears = HeldDelete(
+                                                    holdClearsWords(held, textEditing),
+                                                    keyRepeat.lettersFirstMs,
+                                                    holdSpeedUp(held, keyRepeat),
+                                                )
+                                                val intervalMs = when {
+                                                    deletesBack || deletesFwd -> keyRepeat.deleteMs
+                                                    else -> textEditing.repeatMs
+                                                }
                                                 onKeyRepeat(held)
                                                 delay(keyRepeat.startDelayMs.toLong())
                                                 while (
@@ -34365,8 +39518,9 @@ private fun Modifier.pointerInputKey(
                                                         vibrateOnRepeat, soundOnRepeat,
                                                         onKeyPress, onKeySound, onKeyHaptic,
                                                     )
-                                                    onKeyRepeat(held)
-                                                    delay(intervalMs)
+                                                    val word = clears.takesWord(SystemClock.uptimeMillis())
+                                                    if (word) deleteSwipe.onHoldWord(deletesFwd) else onKeyRepeat(held)
+                                                    delay(clears.pace(SystemClock.uptimeMillis(), if (word) keyRepeat.wordDeleteMs else intervalMs))
                                                 }
                                             }
                                         } else if (key.opensAlternatesPopup()) {
@@ -34464,11 +39618,13 @@ private fun Modifier.pointerInputKey(
                                     // slightly off the cell still commits; a deliberate
                                     // slide well away (≥ half a key beyond the edge)
                                     // cancels, preserving slide-off-to-cancel.
-                                    val inBounds =
-                                        change.position.x > -size.width * 0.5f &&
-                                            change.position.x < size.width * 1.5f &&
-                                            change.position.y > -size.height * 0.5f &&
-                                            change.position.y < size.height * 1.5f
+                                    // A skid too quick to be one types (#1808).
+                                    val inBounds = liftTypesKey(
+                                        change.position.x, change.position.y,
+                                        size.width.toFloat(), size.height.toFloat(),
+                                        heldMs = change.uptimeMillis - press.downAt,
+                                        types = key.action == KeyAction.Text,
+                                    )
                                     when {
                                         chorded -> Unit
                                         // Smart key-hit may swap in a likelier
@@ -34677,17 +39833,22 @@ internal fun EmojiSearchField(
     val kb = LocalKbTheme.current
     val ink = kb.emojiSearchInk(MaterialTheme.colorScheme.onSurface)
     val quietInk = kb.emojiSearchText?.copy(alpha = 0.7f) ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val clear = onClear?.takeIf { state.emojiQuery.isNotEmpty() }
+    val endsInButton = clear != null || state.emojiSearchActive
     Row(
         modifier = modifier
-            .background(kb.emojiSearchFill(MaterialTheme.colorScheme.surfaceContainer), RoundedCornerShape(20.dp))
+            // The theme's search-bar outline, as every panel's search bar (#1501).
+            // Its fill and ink are its own; its size is a [PanelField]'s.
+            .background(kb.emojiSearchFill(MaterialTheme.colorScheme.surfaceContainer), kb.cardShape())
             .clickable { onEmojiQueryTap() }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .height(panelFieldHeight())
+            .padding(start = PanelMetrics.FieldInset, end = if (endsInButton) PanelMetrics.FieldButtonInset else PanelMetrics.FieldInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             Icons.Outlined.Search,
             contentDescription = null,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(PanelMetrics.FieldIcon),
             tint = quietInk,
         )
         Box(modifier = Modifier.width(8.dp))
@@ -34697,20 +39858,17 @@ internal fun EmojiSearchField(
             active = state.emojiSearchActive,
             textColor = ink,
             placeholderColor = quietInk,
-            fontSize = 14.sp,
+            fontSize = PanelMetrics.FieldText,
             modifier = Modifier.weight(1f),
         )
         // Empties the query in one tap (#907). The backspace beside it edits
         // the app's field, not the query, so it is no way back to the grid.
-        if (onClear != null && state.emojiQuery.isNotEmpty()) {
-            Icon(
+        if (clear != null) {
+            PanelFieldButton(
                 Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.ime_clipboard_search_clear_desc),
-                modifier = Modifier
-                    .padding(start = 8.dp)
-                    .size(18.dp)
-                    .clickable { onClear() },
+                stringResource(R.string.ime_clipboard_search_clear_desc),
                 tint = quietInk,
+                onClick = clear,
             )
         }
         // While searching, the keys type into the query — so an emoji just
@@ -34722,8 +39880,7 @@ internal fun EmojiSearchField(
                 Icons.AutoMirrored.Outlined.Backspace,
                 contentDescription = stringResource(R.string.ime_emoji_search_delete_desc),
                 modifier = Modifier
-                    .padding(start = 8.dp)
-                    .size(18.dp)
+                    .size(PanelMetrics.FieldButton)
                     .pointerInput(
                         state.settings.longPressDelayMs,
                         state.settings.keyRepeat.deleteMs,
@@ -34745,7 +39902,8 @@ internal fun EmojiSearchField(
                                 repeat.cancel()
                             },
                         )
-                    },
+                    }
+                    .padding((PanelMetrics.FieldButton - PanelMetrics.FieldIcon) / 2),
                 tint = quietInk,
             )
         }
@@ -34867,11 +40025,13 @@ internal fun EmojiCell(
     val rowHeight = state.settings.emoji.gridRowHeight
     // A fixed grid (usually another keyboard's, see EmojiOrderPreset) gives a
     // cell wider or taller than the glyph needs; the glyph sits in its middle,
-    // as it does on that keyboard.
+    // as it does on that keyboard. Fitted cells are wider than it too, sharing
+    // out the width left over: it is in the middle across them, or all that
+    // room is on its right and the grid sits off to the left (#1632).
     val fixedGrid = rowHeight > 0 || state.settings.emoji.gridColumns > 0
     Box(
         modifier = if (rowHeight > 0) Modifier.height(rowHeight.dp) else Modifier,
-        contentAlignment = if (fixedGrid) Alignment.Center else Alignment.TopStart,
+        contentAlignment = if (fixedGrid) Alignment.Center else Alignment.TopCenter,
     ) {
         Text(
             text = LocalEmojiShaper.current.shape(display),
@@ -34892,6 +40052,11 @@ internal fun EmojiCell(
                 .padding(6.dp),
             fontSize = state.settings.emoji.gridEmojiSize.sp,
             fontFamily = emojiFamilyFor(display),
+            // A colour emoji ignores this. A plain glyph does not: a character
+            // found by its Unicode name, or one picked from there that sits in
+            // Recent, took the default content colour, black, and was all but
+            // invisible on a dark panel (#1492), as it was on the strip (#1152).
+            color = MaterialTheme.colorScheme.onSurface,
         )
         if (showVariants) {
             EmojiVariantPopup(
@@ -35608,6 +40773,10 @@ data class ToolHoldCallbacks(
      * by the service in one move.
      */
     val onVoiceModePick: (String) -> Unit = {},
+    /** An AI action picked off the AI tool's hold menu (#1890), by id: run at once. */
+    val onAiActionPick: (String) -> Unit = {},
+    /** The Voice tool held with an engine of its own picked for that (#1812): dictate in it. */
+    val onVoiceHold: () -> Unit = {},
     /**
      * The toolbar's show-keys button over the toolbar-only view (#642). Not a
      * hold; it rides here for the reason [dictionaryBar] does.
@@ -35619,6 +40788,8 @@ data class ToolHoldCallbacks(
      * here for the reason [onHardwareKeysToggle] does.
      */
     val onIncognitoBadge: () -> Unit = {},
+    /** A hold on the toolbar's back arrow (#1906): everything open closes, back to the keys. */
+    val onBackToKeys: () -> Unit = {},
     /**
      * A character picked from a key's popup, after what the key types (#1096).
      * Not a hold; it rides here for the reason [onHardwareKeysToggle] does.
@@ -35636,6 +40807,9 @@ data class ToolHoldCallbacks(
     val stickerOffer: StickerOfferCallbacks = StickerOfferCallbacks(),
     /** The emoji mixes panel; here for the same reason as [dictionaryBar]. */
     val emojiMix: EmojiMixCallbacks = EmojiMixCallbacks(),
+    /** The stickers panel's Text chip (dynamic stickers); here for the same reason as [dictionaryBar]. */
+    val dynStickers: com.wasimaster.wmkeyboard.ime.dynstickers.DynStickerCallbacks =
+        com.wasimaster.wmkeyboard.ime.dynstickers.DynStickerCallbacks(),
     /** The toolbox's search and folders (#687, #709); here for the same reason as [dictionaryBar]. */
     val toolbox: ToolboxCallbacks = ToolboxCallbacks(),
     /** The apps on the toolbar (#1159): their faces, and opening one. */
@@ -35677,17 +40851,29 @@ data class ToolHoldCallbacks(
     val send: com.wasimaster.wmkeyboard.ime.send.SendCallbacks = com.wasimaster.wmkeyboard.ime.send.SendCallbacks(),
     /** The WM Pass tool (#1077); its state is the controller's, like [send]. */
     val wmPass: com.wasimaster.wmkeyboard.ime.wmpass.WmPassCallbacks = com.wasimaster.wmkeyboard.ime.wmpass.WmPassCallbacks(),
+    /** The WM Chroma panel; its state is the controller's, like [music]. */
+    val chroma: com.wasimaster.wmkeyboard.ime.wmchroma.ChromaCallbacks = com.wasimaster.wmkeyboard.ime.wmchroma.ChromaCallbacks(),
+    /** The Remote tool (#1576); its state is the controller's, like [chroma]. */
+    val remote: com.wasimaster.wmkeyboard.ime.remote.RemoteCallbacks = com.wasimaster.wmkeyboard.ime.remote.RemoteCallbacks(),
+    /** The Browser tool (#1783); its state is the controller's, like [remote]. */
+    val browser: com.wasimaster.wmkeyboard.ime.browser.BrowserCallbacks = com.wasimaster.wmkeyboard.ime.browser.BrowserCallbacks(),
     /** The strip's AI continuation chip (#944); here for the same reason as [dictionaryBar]. */
     val aiSuggest: AiSuggestCallbacks = AiSuggestCallbacks(),
     val gallery: com.wasimaster.wmkeyboard.ime.gallery.GalleryCallbacks = com.wasimaster.wmkeyboard.ime.gallery.GalleryCallbacks(),
     /** The file manager; its state is the controller's, like [gallery]. */
     val files: com.wasimaster.wmkeyboard.ime.files.FileManagerCallbacks = com.wasimaster.wmkeyboard.ime.files.FileManagerCallbacks(),
+    /** The notes vault (#1211); its state is the controller's, like [files]. */
+    val vault: com.wasimaster.wmkeyboard.ime.vault.VaultCallbacks = com.wasimaster.wmkeyboard.ime.vault.VaultCallbacks(),
     /** The clipboard panel's editor and view switch; here for the same reason as [dictionaryBar]. */
     val clipboard: ClipboardPanelActions = ClipboardPanelActions(),
     /** The caret magnifier (discussion #303); here for the same reason as [dictionaryBar]. */
     val caretMagnifier: CaretMagnifierSeam = CaretMagnifierSeam(),
+    /** The Trackpad tool's mouse mode (#1411); here for the same reason as [dictionaryBar]. */
+    val trackpadMouse: TrackpadMouseSeam = TrackpadMouseSeam(),
     /** The camera's and the text scanner's copy, save and translate (#807); same reason as [dictionaryBar]. */
     val photo: PhotoCallbacks = PhotoCallbacks(),
+    /** The codes the QR scanner read before (#1820); here for the same reason as [dictionaryBar]. */
+    val scans: ScanHistoryCallbacks = ScanHistoryCallbacks(),
     /**
      * The GIF and sticker panels' height bar let go: how many dp taller than
      * the keyboard the emoji, GIF and sticker panels open. Here for the same
@@ -35862,6 +41048,7 @@ private fun SnippetsPanel(
                     focused = tiles.size + index == focused,
                     candidateCount = state.snippetCandidateCounts[snippet.id] ?: 1,
                     titleOnly = state.settings.suggestionStrip.snippetTitlesOnly,
+                    showTriggers = state.settings.suggestionStrip.snippetShowTriggers,
                     modifier = snippetTileMotion(state.settings.reduceMotion),
                     onHold = { callbacks.onSnippetHold(snippet) },
                 ) { callbacks.onSnippet(snippet) }
@@ -35988,6 +41175,8 @@ private fun SnippetTile(
     focused: Boolean,
     candidateCount: Int = 1,
     titleOnly: Boolean = false,
+    /** A line of the triggers that expand it, under the name (#1915). */
+    showTriggers: Boolean = false,
     modifier: Modifier = Modifier,
     onHold: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -36058,6 +41247,23 @@ private fun SnippetTile(
                         color = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
+            }
+        }
+        // What is typed to expand it (#1915), the one thing about a snippet
+        // that is easy to forget. Not a trigger the name already says.
+        if (showTriggers) {
+            val triggers = remember(snippet) {
+                snippet.spellings().filterNot { it.equals(snippet.label.trim(), ignoreCase = true) }.joinToString(", ")
+            }
+            if (triggers.isNotEmpty()) {
+                Text(
+                    text = triggers,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         val image = snippet.image
@@ -36266,64 +41472,39 @@ internal fun ClipboardSearchField(
     showClose: Boolean = true,
 ) {
     val active = state.clipboardSearchActive
-    val kb = LocalKbTheme.current
-    val fieldShape = kb.cardShape()
-    Row(
-        modifier = modifier
-            .clip(fieldShape)
-            .frostGlass(kb, fieldShape, FrostSurface.CHIPS)
-            .background(kb.chip)
-            .chipBorder(kb, fieldShape)
-            .clickable { onToggle() }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val accent = LocalKbTheme.current.accent
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    val showsClose = active && showClose
+    PanelField(
+        query = state.clipboardQuery,
+        placeholder = stringResource(R.string.ime_clipboard_search_hint),
+        active = active,
+        textColor = MaterialTheme.colorScheme.onSurface,
+        placeholderColor = quiet,
+        modifier = modifier,
+        icon = Icons.Outlined.Search,
+        onClick = onToggle,
+        endInset = if (onFilter != null || showsClose) PanelMetrics.FieldButtonInset else PanelMetrics.FieldInset,
     ) {
-        Icon(
-            Icons.Outlined.Search,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(8.dp))
-        SearchQueryText(
-            query = state.clipboardQuery,
-            placeholder = stringResource(R.string.ime_clipboard_search_hint),
-            active = active,
-            textColor = MaterialTheme.colorScheme.onSurface,
-            placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 14.sp,
-            modifier = Modifier.weight(1f),
-        )
         // Which clips, and which way round (#612): its own press, which opens
         // the filter row without starting a search.
         if (onFilter != null) {
-            val filter = stringResource(R.string.ime_clipboard_filter_desc)
-            IconHint(filter, Modifier.padding(start = 8.dp)) {
-                Icon(
-                    Icons.Outlined.FilterList,
-                    contentDescription = filter,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .clickable { onFilter() },
-                    tint = if (filterOn) kb.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            PanelFieldButton(
+                Icons.Outlined.FilterList,
+                stringResource(R.string.ime_clipboard_filter_desc),
+                tint = if (filterOn) accent else quiet,
+                onClick = onFilter,
+            )
         }
         // Only up while searching (typing is the only way to fill the query,
         // and closing clears it). Clears the filter and hands the keys back.
-        if (active && showClose) {
-            val clear = stringResource(R.string.ime_clipboard_search_clear_desc)
-            IconHint(clear, Modifier.padding(start = 8.dp)) {
-                Icon(
-                    Icons.Outlined.Close,
-                    contentDescription = clear,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clickable { onToggle() },
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        if (showsClose) {
+            PanelFieldButton(
+                Icons.Outlined.Close,
+                stringResource(R.string.ime_clipboard_search_clear_desc),
+                tint = quiet,
+                onClick = onToggle,
+            )
         }
     }
 }
@@ -36440,13 +41621,14 @@ private fun ClipEntityChip(
         }
         Icon(
             clipEntityIcon(entity.kind),
-            contentDescription = stringResource(entity.kind.labelRes),
+            // A part one of the user's own detects found goes by that detect's name (#612).
+            contentDescription = entity.label ?: stringResource(entity.kind.labelRes),
             modifier = Modifier.size(15.dp),
             tint = accent,
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            stringResource(entity.kind.tagRes),
+            entity.label?.uppercase() ?: stringResource(entity.kind.tagRes),
             fontSize = 8.sp,
             lineHeight = 10.sp,
             letterSpacing = 0.8.sp,
@@ -36455,8 +41637,10 @@ private fun ClipEntityChip(
             maxLines = 1,
         )
         Spacer(Modifier.width(6.dp))
+        // A phone number in the user's mask or the phone's own format; the
+        // tap still pastes what the clip holds.
         Text(
-            entity.value,
+            entity.display,
             fontSize = 13.sp,
             lineHeight = 16.sp,
             maxLines = 1,
@@ -36538,7 +41722,7 @@ private const val SOURCE_CONTEXT_CHARS = 60
  * Dashed rounded outline with no fill. Deliberately unlike every filled card in
  * the panel — it is the signal that what it wraps was cut out of something else.
  */
-private fun Modifier.dashedOutline(color: Color, radius: Dp, width: Dp = 1.dp) = drawBehind {
+internal fun Modifier.dashedOutline(color: Color, radius: Dp, width: Dp = 1.dp) = drawBehind {
     val line = width.toPx()
     drawRoundRect(
         color = color,
@@ -36560,11 +41744,12 @@ internal fun ClipActionCircle(
     tint: Color,
     onClick: () -> Unit,
 ) = IconHint(description) {
+    val kb = LocalKbTheme.current
     Box(
         modifier = Modifier
             .size(30.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .background(kb.cardButtonFill())
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -36572,7 +41757,7 @@ internal fun ClipActionCircle(
             icon,
             contentDescription = description,
             modifier = Modifier.size(15.dp),
-            tint = tint,
+            tint = kb.cardButtonInk(tint),
         )
     }
 }
@@ -36610,15 +41795,26 @@ internal fun ClipInfoPopup(
     onPick: (() -> Unit)? = null,
     /** The Reorder view (#612). */
     onReorder: (() -> Unit)? = null,
-    /** Show in history: close the search and scroll to this clip (#612); null outside a search. */
+    /** First in its group, nothing pasted (#970). */
+    onMoveTop: (() -> Unit)? = null,
+    /** Into another of the user's clipboards (#1542); null while there is only one. */
+    onMoveTo: (() -> Unit)? = null,
+    /** Show in history: the clip among its neighbours (#612); null outside a search or a filter. */
     onJump: (() -> Unit)? = null,
     /** The clip's tags, in the editor (#612). */
     onTags: (() -> Unit)? = null,
+    /** What the clip is called, in the editor. */
+    onName: (() -> Unit)? = null,
     /** Paste next (#1178): what pastes next, the history left as it is. */
     onPasteNext: (() -> Unit)? = null,
     /** Pastes the clip, as a tap on it does; at the end of the action row (#612). */
     onPaste: (() -> Unit)? = null,
     onDismiss: () -> Unit,
+    /**
+     * The icons' order, without the ones unticked (#612): Order of a held
+     * clip's buttons and Buttons on a held clip, for pictures as for text.
+     */
+    order: List<com.wasimaster.wmkeyboard.core.settings.ClipHoldAction> = com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.entries,
 ) {
     val kb = LocalKbTheme.current
     val now = System.currentTimeMillis()
@@ -36657,11 +41853,17 @@ internal fun ClipInfoPopup(
         else -> characterCount
     }
     Popup(
-        popupPositionProvider = rememberAboveAnchorPopup(),
+        popupPositionProvider = rememberAboveAnchorPopup(flipBelow = true),
         onDismissRequest = onDismiss,
     ) {
         IconHintHost {
+            // As wide as a text clip's popup (#612), so a picture's many icons fit.
             Surface(
+                modifier = Modifier
+                    .onScreenSize()
+                    .padding(horizontal = 8.dp)
+                    .widthIn(max = 440.dp)
+                    .fillMaxWidth(),
                 shape = kb.menuShape(),
                 color = kb.popup,
                 border = kb.popupSurfaceBorder(),
@@ -36669,31 +41871,43 @@ internal fun ClipInfoPopup(
             ) {
                 Column(
                     modifier = Modifier
-                        .widthIn(min = 220.dp, max = 320.dp)
+                        .fillMaxWidth()
                         .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 2.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    ClipInfoRow(
-                        stringResource(R.string.ime_clip_info_copied),
-                        "$relative\n$exact",
-                        kb.popupText,
-                    )
-                    edited?.let {
-                        ClipInfoRow(stringResource(R.string.ime_clip_info_edited), it, kb.popupText)
-                    }
-                    item.sourceApp?.let {
-                        ClipInfoRow(stringResource(R.string.ime_clip_info_from), it, kb.popupText)
-                    }
-                    ClipInfoRow(stringResource(R.string.ime_clip_info_type), typeLabel, kb.popupText)
-                    sizeLabel?.let {
-                        ClipInfoRow(stringResource(R.string.ime_clip_info_size), it, kb.popupText)
-                    }
-                    if (item.sensitive) {
+                    // The details scroll on a short screen, so the icons under
+                    // them keep their room (#1456).
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (item.shownName.isNotEmpty()) {
+                            ClipInfoRow(stringResource(R.string.ime_clip_name), item.shownName, kb.popupText)
+                        }
                         ClipInfoRow(
-                            stringResource(R.string.ime_clip_info_private),
-                            stringResource(R.string.ime_clip_info_private_detail),
+                            stringResource(R.string.ime_clip_info_copied),
+                            "$relative\n$exact",
                             kb.popupText,
                         )
+                        edited?.let {
+                            ClipInfoRow(stringResource(R.string.ime_clip_info_edited), it, kb.popupText)
+                        }
+                        item.sourceApp?.let {
+                            ClipInfoRow(stringResource(R.string.ime_clip_info_from), it, kb.popupText)
+                        }
+                        ClipInfoRow(stringResource(R.string.ime_clip_info_type), typeLabel, kb.popupText)
+                        sizeLabel?.let {
+                            ClipInfoRow(stringResource(R.string.ime_clip_info_size), it, kb.popupText)
+                        }
+                        if (item.sensitive) {
+                            ClipInfoRow(
+                                stringResource(R.string.ime_clip_info_private),
+                                stringResource(R.string.ime_clip_info_private_detail),
+                                kb.popupText,
+                            )
+                        }
                     }
                     // The same row of icons the full text has (#612), at the end
                     // under the thumb, rather than a column of worded buttons as
@@ -36704,68 +41918,83 @@ internal fun ClipInfoPopup(
                     ) {
                         val tint = kb.popupText
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            PopupIcons {
+                                // Back to the text, from a text clip's details: always first.
                                 onViewText?.let {
                                     ClipTextActionIcon(Icons.AutoMirrored.Outlined.Article, stringResource(R.string.ime_clip_view_text), tint, it)
                                 }
-                                onPick?.let {
-                                    ClipTextActionIcon(Icons.Outlined.Checklist, stringResource(R.string.ime_clip_select), tint, it)
-                                }
-                                onReorder?.let {
-                                    ClipTextActionIcon(Icons.Outlined.Reorder, stringResource(R.string.ime_clip_reorder), tint, it)
-                                }
-                                onJump?.let {
-                                    ClipTextActionIcon(Icons.Outlined.History, stringResource(R.string.ime_clip_show_in_history), tint, it)
-                                }
-                                onTags?.let {
-                                    ClipTextActionIcon(Icons.Outlined.Sell, stringResource(R.string.ime_clip_tags), tint, it)
-                                }
-                                onPasteNext?.let {
-                                    ClipTextActionIcon(Icons.Outlined.ContentPaste, stringResource(R.string.ime_clip_paste_next), tint, it)
-                                }
-                                onEdit?.let {
-                                    ClipTextActionIcon(Icons.Outlined.Edit, stringResource(R.string.ime_clip_edit), tint, it)
-                                }
-                                onOpenLink?.let {
-                                    ClipTextActionIcon(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(R.string.ime_clip_open_link), tint, it)
-                                }
-                                onView?.let {
-                                    ClipTextActionIcon(Icons.Outlined.Visibility, stringResource(R.string.ime_clip_view_image), tint, it)
-                                }
-                                onShare?.let {
-                                    ClipTextActionIcon(Icons.Outlined.Share, stringResource(R.string.ime_clip_share_image), tint, it)
-                                }
-                                // Before Extract text, as #807 asks.
-                                onTranslateImage?.let {
-                                    ClipTextActionIcon(Icons.Outlined.Translate, stringResource(R.string.ime_clip_translate_image), tint, it)
-                                }
-                                onExtractText?.let {
-                                    ClipTextActionIcon(Icons.Outlined.TextFields, stringResource(R.string.ime_clip_extract_text), tint, it)
-                                }
-                                onExtractParts?.let {
-                                    ClipTextActionIcon(Icons.Outlined.ContentCut, stringResource(R.string.ime_clip_extract_parts), tint, it)
-                                }
-                                onSendSticker?.let {
-                                    ClipTextActionIcon(Icons.Outlined.EmojiEmotions, stringResource(R.string.ime_clip_send_as_sticker), tint, it)
-                                }
-                                onTogglePin?.let {
-                                    ClipTextActionIcon(
-                                        if (item.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                                        stringResource(if (item.pinned) R.string.ime_clip_unpin else R.string.ime_clip_pin),
-                                        tint,
-                                        it,
-                                    )
-                                }
-                                onDelete?.let {
-                                    ClipTextActionIcon(
-                                        Icons.Outlined.Delete,
-                                        stringResource(CommonR.string.common_delete),
-                                        MaterialTheme.colorScheme.error,
-                                        it,
-                                    )
+                                // The rest in the user's order, a picture's own
+                                // buttons among them (#612); one the clip does not
+                                // offer is skipped where it stands.
+                                for (action in order) {
+                                    when (action) {
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.SHOW_IN_HISTORY -> onJump?.let {
+                                            ClipTextActionIcon(Icons.Outlined.History, stringResource(R.string.ime_clip_show_in_history), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.SELECT -> onPick?.let {
+                                            ClipTextActionIcon(Icons.Outlined.Checklist, stringResource(R.string.ime_clip_select), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.REORDER -> onReorder?.let {
+                                            ClipTextActionIcon(Icons.Outlined.Reorder, stringResource(R.string.ime_clip_reorder), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.MOVE_TOP -> onMoveTop?.let {
+                                            ClipTextActionIcon(Icons.Outlined.VerticalAlignTop, stringResource(R.string.ime_clip_move_top), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.MOVE_TO_CLIPBOARD -> onMoveTo?.let {
+                                            ClipTextActionIcon(Icons.Outlined.Inventory2, stringResource(R.string.ime_clip_move_to_clipboard), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.TAGS -> onTags?.let {
+                                            ClipTextActionIcon(Icons.Outlined.Sell, stringResource(R.string.ime_clip_tags), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.NAME -> onName?.let {
+                                            ClipTextActionIcon(Icons.Outlined.DriveFileRenameOutline, stringResource(R.string.ime_clip_name), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.PASTE_NEXT -> onPasteNext?.let {
+                                            ClipTextActionIcon(Icons.Outlined.ContentPaste, stringResource(R.string.ime_clip_paste_next), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.EDIT -> onEdit?.let {
+                                            ClipTextActionIcon(Icons.Outlined.Edit, stringResource(R.string.ime_clip_edit), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.OPEN_LINK -> onOpenLink?.let {
+                                            ClipTextActionIcon(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(R.string.ime_clip_open_link), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.VIEW_IMAGE -> onView?.let {
+                                            ClipTextActionIcon(Icons.Outlined.Visibility, stringResource(R.string.ime_clip_view_image), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.SHARE_IMAGE -> onShare?.let {
+                                            ClipTextActionIcon(Icons.Outlined.Share, stringResource(R.string.ime_clip_share_image), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.TRANSLATE_IMAGE -> onTranslateImage?.let {
+                                            ClipTextActionIcon(Icons.Outlined.Translate, stringResource(R.string.ime_clip_translate_image), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.EXTRACT_TEXT -> onExtractText?.let {
+                                            ClipTextActionIcon(Icons.Outlined.TextFields, stringResource(R.string.ime_clip_extract_text), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.EXTRACT -> onExtractParts?.let {
+                                            ClipTextActionIcon(Icons.Outlined.ContentCut, stringResource(R.string.ime_clip_extract_parts), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.SEND_STICKER -> onSendSticker?.let {
+                                            ClipTextActionIcon(Icons.Outlined.EmojiEmotions, stringResource(R.string.ime_clip_send_as_sticker), tint, it)
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.PIN -> onTogglePin?.let {
+                                            ClipTextActionIcon(
+                                                if (item.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                                stringResource(if (item.pinned) R.string.ime_clip_unpin else R.string.ime_clip_pin),
+                                                tint,
+                                                it,
+                                            )
+                                        }
+                                        com.wasimaster.wmkeyboard.core.settings.ClipHoldAction.DELETE -> onDelete?.let {
+                                            ClipTextActionIcon(
+                                                Icons.Outlined.Delete,
+                                                stringResource(CommonR.string.common_delete),
+                                                MaterialTheme.colorScheme.error,
+                                                it,
+                                            )
+                                        }
+                                        // The details are this popup; the rest are a text clip's.
+                                        else -> Unit
+                                    }
                                 }
                             }
                         }
@@ -37204,6 +42433,12 @@ internal fun ClipThumbnail(item: ClipItem) {
         }
     }
     val shape = RoundedCornerShape(8.dp)
+    // The picture's shape before its pixels (#1354): read from the file's
+    // header, once per file, so the card is its final height from the first
+    // frame. A card that came in 64 dp tall and grew when the picture had
+    // loaded moved every card packed under it, and scrolling back up over
+    // pictures, which lays them out afresh, shuffled the grid each time.
+    val known = remember(item.imagePath) { item.imagePath?.let(ClipImageRatios::of) }
     bitmap?.let {
         // The card takes the image's own aspect ratio, so there is no
         // letterboxing to leave dead space beside it — the staggered grid just
@@ -37226,9 +42461,38 @@ internal fun ClipThumbnail(item: ClipItem) {
     } ?: Box(
         Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .then(
+                if (known != null) {
+                    Modifier.aspectRatio(known.coerceIn(MIN_THUMBNAIL_RATIO, MAX_THUMBNAIL_RATIO))
+                } else {
+                    Modifier.height(64.dp)
+                },
+            )
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
     )
+}
+
+/**
+ * Each image clip's width over height, by file (#1354): what [ClipThumbnail]
+ * sizes its card by before the picture is decoded. Read from the header
+ * alone, a few hundred bytes, and kept for as long as the keyboard runs.
+ */
+internal object ClipImageRatios {
+    private val known = object : LinkedHashMap<String, Float>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Float>?) = size > MAX_KNOWN
+    }
+
+    fun of(path: String): Float? {
+        synchronized(known) { known[path]?.let { return it } }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(path, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val ratio = bounds.outWidth.toFloat() / bounds.outHeight
+        synchronized(known) { known[path] = ratio }
+        return ratio
+    }
+
+    private const val MAX_KNOWN = 500
 }
 
 private const val THUMBNAIL_TARGET_PX = 256
@@ -37247,16 +42511,112 @@ private const val MAX_THUMBNAIL_RATIO = 2.2f
  */
 private fun glideSegment(
     seg: List<GesturePoint>,
-    cuts: List<Int>,
+    shiftCuts: List<Int>,
     shiftCenter: GesturePoint?,
     keyWidth: Float,
     letters: Boolean,
     endedOnShift: Boolean,
+    /** The stroke's letters picked off keys (#1519), whose walks out are cut first. */
+    picks: GlideLetterPicks,
 ): Pair<List<GesturePoint>, GlideCase> {
-    if (cuts.isEmpty()) return seg.toList() to GlideCase.None
-    val trimmed = GlideShiftDetour.trim(seg, cuts.toIntArray(), keyWidth, key = shiftCenter)
+    val (drawn, cuts) = picks.cut(seg, shiftCuts, keyWidth)
+    if (cuts.isEmpty()) return drawn to GlideCase.None
+    val trimmed = GlideShiftDetour.trim(drawn, cuts.toIntArray(), keyWidth, key = shiftCenter)
     val case = if (letters) GlideCase.Letters(trimmed.cuts, endedOnShift) else GlideCase.None
     return trimmed.points to case
+}
+
+/**
+ * How few samples a segment is sent with.
+ *
+ * A picker opens on a preview, and a preview needs only three points, so a
+ * frozen last segment ([wasOpen]) is committed at that floor rather than the
+ * four an ordinary lift asks for — or the service would never hear about the
+ * pick, or the cancel, and would keep the stroke's previews on screen.
+ *
+ * A flick is fast, and a fast stroke can be over in two or three samples. At
+ * the ordinary floor those never reached the service at all, so the word was
+ * not picked *and* nothing was typed — the stroke simply vanished. With
+ * [flicks] possible, two is enough to have a direction, which is all the flick
+ * test asks for; the decoder refuses a stroke this short by itself, so nothing
+ * is glided on the strength of it either.
+ */
+private fun glideFloor(flicks: Boolean, wasOpen: Boolean): Int = when {
+    flicks -> OCTOPUS_MIN_POINTS
+    wasOpen -> PREVIEW_MIN_POINTS
+    else -> COMMIT_MIN_POINTS
+}
+
+/**
+ * Sends the service a stroke that is over: [segments], the words its spacebar
+ * crossings closed, and [seg], the one it ended on, which joins them here when
+ * it has [floor] samples. [answer] is what was chosen for that last word. What
+ * cannot be typed still retires the previews it put up.
+ *
+ * A function of its own because a lift is not the only end a stroke has: a
+ * word picked without one ends its stroke too (#1639), and has to be sent in
+ * exactly the same way.
+ */
+private fun sendGlide(
+    segments: MutableList<List<GesturePoint>>,
+    segCases: MutableList<GlideCase>,
+    seg: List<GesturePoint>,
+    floor: Int,
+    shiftCuts: List<Int>,
+    shiftCenter: GesturePoint?,
+    shiftCrossings: Int,
+    endedOnShift: Boolean,
+    letters: Boolean,
+    keys: List<KeyCenter>?,
+    keyWidth: Float,
+    picks: GlideLetterPicks,
+    answer: GlideVerdict,
+    previewed: Boolean,
+    droppedPoints: List<GesturePoint>?,
+    onGesture: (List<GesturePoint>, List<KeyCenter>, Float, GlideVerdict) -> Unit,
+    onGestureWords: (List<List<GesturePoint>>, List<KeyCenter>, Float, GlideVerdict) -> Unit,
+) {
+    if (seg.size >= floor) {
+        val (points, case) = glideSegment(
+            seg, shiftCuts, shiftCenter, keyWidth, letters,
+            endedOnShift = endedOnShift, picks = picks,
+        )
+        segments.add(points)
+        segCases.add(case)
+    }
+    val words = ArrayList<List<GesturePoint>>(segments.size)
+    val cases = ArrayList<GlideCase>(segments.size)
+    segments.forEachIndexed { index, segment ->
+        if (segment.size >= floor) {
+            words.add(segment)
+            cases.add(segCases[index])
+        }
+    }
+    // Under the whole-word reading the stroke's crossings are counted together
+    // and land on its first word, the only one a held shift reaches either.
+    if (cases.isNotEmpty()) {
+        cases[0] = wordCaseOr(cases[0], letters, shiftCrossings)
+    }
+    val verdict = answer.withCases(cases)
+    if (words.isNotEmpty() && keys != null) {
+        if (words.size > 1) {
+            onGestureWords(words, keys, keyWidth, verdict)
+        } else {
+            onGesture(words.first(), keys, keyWidth, verdict)
+        }
+    } else if (segments.isNotEmpty() && keys != null) {
+        // Every segment fell under the floor, but the stroke crossed: end what
+        // its previews began.
+        onGesture(segments.first(), keys, keyWidth, GlideVerdict.Cancel)
+    } else if (keys != null && previewed) {
+        // Nothing reached the floor, yet previews went up: everything drawn
+        // went into the delete key (#1386), the finger lifted on the sample the
+        // first preview went out on (a preview needs three, a lift four), or a
+        // lift on the strip cut the climb off below the floor. Nothing to type,
+        // but the previews are retired, or the strip keeps the stroke's word
+        // for good.
+        onGesture(droppedPoints ?: seg, keys, keyWidth, GlideVerdict.Cancel)
+    }
 }
 
 /** [case], or the whole-word count of [crossings] when that is the reading in force. */
@@ -37331,12 +42691,13 @@ internal val RecentRowHeight = 48.dp
  * of their own, the strip is showing, and the row has words or keeps its
  * height without them (#894). A Retype button set on the row (#1189) holds
  * it up while empty too, so the button is there before the first word is
- * written, without touching the keep-its-height setting.
+ * written, without touching the keep-its-height setting. Not while a clip has
+ * its own row (#1635): a tap here changes the app's text.
  */
 internal fun recentRowShown(state: KeyboardUiState): Boolean =
     state.settings.suggestionStrip.recentWordBar &&
         state.settings.rows.recentWordPlacement == RecentWordPlacement.OWN_ROW &&
-        !state.settings.toolbarBehavior.stripHidden &&
+        !stripRowHidden(state) && !state.clipWriteInOwnRow &&
         (
             state.recentBar.isNotEmpty() || state.settings.rows.recentWordSteady ||
                 retypeButtonOn(state, RetypeButtonPlace.RECENT_WORDS_BAR)
@@ -37433,14 +42794,11 @@ private fun KeyboardSettings.applyLayoutSizing(sizing: LayoutAppearance?): Keybo
     return copy(
         keyHeightDp = sizing.keyHeightDp ?: keyHeightDp,
         keyGapScale = sizing.keyGapScale ?: keyGapScale,
-        layoutBehavior = if (sizing.sidePadLeftScale != null || sizing.sidePadRightScale != null) {
-            layoutBehavior.copy(
-                sidePadLeftScale = sizing.sidePadLeftScale ?: layoutBehavior.sidePadLeftScale,
-                sidePadRightScale = sizing.sidePadRightScale ?: layoutBehavior.sidePadRightScale,
-            )
-        } else {
-            layoutBehavior
-        },
+        layoutBehavior = layoutBehavior.copy(
+            sidePadLeftScale = sizing.sidePadLeftScale ?: layoutBehavior.sidePadLeftScale,
+            sidePadRightScale = sizing.sidePadRightScale ?: layoutBehavior.sidePadRightScale,
+            fillRows = sizing.fillRows ?: layoutBehavior.fillRows,
+        ),
     )
 }
 
@@ -37449,7 +42807,33 @@ private fun KeyboardSettings.applyLayoutSizing(sizing: LayoutAppearance?): Keybo
  * not a PIN or a code box, with no one-time code on offer for it and no copy
  * on the paste chip. A code or password copied for this field is the answer
  * the manager chip would only go and look for, and it used to hide it (#1109).
+ * Asked for with the Fill password tool (#1627), it is up in any kind of field.
  */
 internal fun KeyboardUiState.showsPasswordManagerChip(): Boolean =
-    secureField && passwordManagerApp != null && fieldKind == FieldKind.TEXT && otpSuggestion == null &&
-        clipboardSuggestion == null
+    passwordManager.app != null && (passwordManager.asked || (secureField && fieldKind == FieldKind.TEXT)) &&
+        otpSuggestion == null && clipboardSuggestion == null
+
+/** The label the kana flick pad gives its space key; see [KanaSpaceLabel]. */
+private const val KANA_SPACE_LABEL = "\u7a7a\u767d"
+
+/**
+ * 空白 on the kana flick pad's space key, or 変換 while a reading is
+ * composing and space would convert it. Read through a derived state, so a
+ * keystroke recomposes this label when the answer flips and nothing else.
+ */
+@Composable
+private fun KanaSpaceLabel(color: Color, fontScale: Float) {
+    val live = LocalLiveUiState.current
+    val converting = if (live != null) {
+        remember(live) { derivedStateOf { live.value.composingPreview.isNotEmpty() } }.value
+    } else {
+        false
+    }
+    Text(
+        text = if (converting) "\u5909\u63db" else KANA_SPACE_LABEL,
+        fontSize = (13 * fontScale).sp,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+    )
+}

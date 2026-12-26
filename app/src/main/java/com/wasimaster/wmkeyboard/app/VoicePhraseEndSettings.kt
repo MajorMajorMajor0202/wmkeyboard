@@ -1,6 +1,8 @@
 package com.wasimaster.wmkeyboard.app
 
-import android.widget.Toast
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -20,7 +22,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import com.wasimaster.wmkeyboard.R
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.AutoMode
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
@@ -30,6 +31,7 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.VolumeUp
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Waves
 import com.wasimaster.wmkeyboard.core.settings.SettingsDefaults
 import com.wasimaster.wmkeyboard.core.settings.SettingsRepository
+import com.wasimaster.wmkeyboard.core.settings.VoiceBarSettings
 import com.wasimaster.wmkeyboard.core.settings.VoiceSilenceStopRange
 import com.wasimaster.wmkeyboard.core.voice.asr4all.Asr4AllEngine
 import com.wasimaster.wmkeyboard.core.voice.sherpa.SherpaNative
@@ -74,6 +76,25 @@ internal fun VoicePhraseEndGroup(repository: SettingsRepository, settings: LiveS
         }
         item { VoicePhraseEndSetting(repository, settings, scope) }
     }
+}
+
+/** **Longest clip** (#1809): how long an engine that records a clip lets one run before it starts the next. */
+@Composable
+internal fun VoiceClipLengthSetting(repository: SettingsRepository, settings: LiveSettings, scope: CoroutineScope) {
+    ChoiceSetting(
+        R.string.voice_clip_length_title,
+        subtitle = stringResource(R.string.voice_clip_length_subtitle),
+        info = stringResource(R.string.voice_clip_length_info),
+        options = VoiceBarSettings.CLIP_CHOICES.map { seconds ->
+            seconds to when {
+                seconds == VoiceBarSettings.CLIP_AUTOMATIC -> stringResource(R.string.voice_clip_length_auto)
+                seconds < 60 -> pluralStringResource(R.plurals.voice_end_silence_seconds, seconds, seconds)
+                else -> pluralStringResource(R.plurals.voice_model_keep_minutes, seconds / 60, seconds / 60)
+            }
+        },
+        selected = settings.watch { it.voiceBar.clipSeconds },
+        default = SettingsDefaults.voiceBar.clipSeconds,
+    ) { scope.launch { repository.setVoiceClipSeconds(it) } }
 }
 
 /**
@@ -220,6 +241,35 @@ internal fun VoicePhraseEndSetting(repository: SettingsRepository, settings: Liv
     }
 }
 
+/**
+ * Parakeet Ultra's own voice-activity head (#1173), shown once Ultra is on
+ * the device: with it, a dictation that reaches the model's 50 seconds is cut
+ * at its last pause and goes on, instead of the rest being dropped.
+ */
+@Composable
+internal fun ParakeetUltraHeadGroup(settings: LiveSettings) {
+    val filesDir = LocalContext.current.filesDir
+    val ultra = remember(filesDir) {
+        com.wasimaster.wmkeyboard.core.voice.executorch.EtCatalog.byId(
+            com.wasimaster.wmkeyboard.core.voice.parakeet.ParakeetEngine.ULTRA_ID,
+        )?.let { com.wasimaster.wmkeyboard.core.voice.executorch.EtStore.isDownloaded(filesDir, it) } == true
+    }
+    if (!ultra) return
+    SettingsGroup(
+        stringResource(R.string.voice_parakeet_long_group),
+        info = stringResource(R.string.voice_parakeet_long_info),
+    ) {
+        item {
+            VadDownloadRow(
+                settings,
+                VadModels.ULTRA_HEAD,
+                stringResource(R.string.voice_parakeet_head_title),
+                stringResource(R.string.voice_parakeet_head_missing, formatBytes(VadModels.ULTRA_HEAD.bytes)),
+            )
+        }
+    }
+}
+
 /** One detector's download: fetch, progress, delete. */
 @Composable
 private fun VadDownloadRow(settings: LiveSettings, download: VadModels.Download, title: String, missing: String) {
@@ -302,6 +352,18 @@ private fun CustomVadRow() {
             }
         },
     )
-    // Nothing to download says the runtime is still on its way, so say it here.
-    if (kind != null && !SherpaNative.moduleReady) CaptionText(stringResource(R.string.voice_vad_runtime_pending))
+    // Nothing to download says the runtime is still on its way, so say it
+    // here, or why it is not coming when its fetch failed (Telegram 12443).
+    if (kind != null && !SherpaNative.moduleReady) {
+        val runtime by SherpaNative.moduleState.collectAsState()
+        val failed = (runtime as? com.wasimaster.wmkeyboard.core.modules.ModuleState.Missing)
+            ?.let { it.failed || it.consent != null } == true
+        CaptionText(
+            if (failed) {
+                moduleFailedText(runtime, R.string.voice_vad_runtime_failed_online)
+            } else {
+                stringResource(R.string.voice_vad_runtime_pending)
+            },
+        )
+    }
 }

@@ -22,9 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,14 +48,18 @@ import com.wasimaster.wmkeyboard.core.layout.PanelLayoutSpec
 import com.wasimaster.wmkeyboard.core.settings.KeyboardSettings
 import com.wasimaster.wmkeyboard.core.settings.MediaPanelExtraHeightRange
 import com.wasimaster.wmkeyboard.core.settings.MediaSwitcher
+import com.wasimaster.wmkeyboard.core.settings.PanelHeightKind
 import com.wasimaster.wmkeyboard.core.settings.ToolbarTool
 import com.wasimaster.wmkeyboard.core.settings.isSupportedTool
 import com.wasimaster.wmkeyboard.core.settings.isUsableTool
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.KeyboardUiState
 import com.wasimaster.wmkeyboard.ime.PanelMode
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.layoutKind
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelHeaderGap
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelTabHeight
 import kotlin.math.abs
 
 /**
@@ -183,11 +187,14 @@ internal fun mediaSwitchPill(
  *
  * A bar on top drags the panel taller or shorter, the clipboard's bar
  * ([ClipPanelHeightBar]) writing the emoji panel's height setting (#537),
- * which the three panels share.
+ * which the three panels share. A search's bar sets the height of a panel
+ * over the keys instead: the chrome draws it ([FullBleedTool]), or
+ * [MediaSearchOverKeys] where there is none.
  *
  * [browser] draws the panel's body; `fullBleed` says the header already holds
- * the search box, `inGrid` that it is filling a layout cell rather than
- * sizing itself. [headerSearch] is the full-bleed header's search box.
+ * the search box, `inGrid` that it gets its height from its layout cell, or
+ * from a search under the toolbar. [headerSearch] is the full-bleed header's
+ * search box.
  */
 @Composable
 internal fun MediaPanelHost(
@@ -228,8 +235,10 @@ internal fun MediaPanelHost(
     LaunchedEffect(chrome, searching) { if (searching) chrome.hidden = false }
     // The height bar: the panel opens this much taller than the keyboard, up
     // to what the screen can give it, the way the clipboard's does (#414).
-    val setting = state.settings.emoji.panelExtraHeightDp
-    val resize = rememberClipPanelResize(setting)
+    val setting = panelExtraHeight(state, PanelHeightKind.MEDIA, state.settings.emoji.panelExtraHeightDp)
+    // A search outside the full-bleed chrome has a bar of its own, and a drag
+    // that its opening or closing cuts short isn't carried over to it.
+    val resize = key(searching && !fullBleed) { rememberClipPanelResize(setting) }
     val base = if (fullBleed) keyRowsHeight(state) + fullBleedHiddenRows(state, macroRowAtPanelOpen(state)) else keyRowsHeight(state)
     val maxPanel = toolPanelHeight(state, wanted = base + MediaPanelExtraHeightRange.last.dp, floor = base)
     val maxExtra = (maxPanel - base).coerceAtLeast(0.dp)
@@ -238,8 +247,8 @@ internal fun MediaPanelHost(
     SideEffect { resize.maxPanelPx = maxPanelPx }
     val probe = remember(resize) { Modifier.clipPanelHeightProbe(resize) }
     val barDescription = stringResource(R.string.ime_media_height_desc)
-    // Not while a search has the keys, and not where the screen leaves no
-    // room to grow: the bar would drag nothing.
+    // Not while a search has the keys, which has another bar, and not where
+    // the screen leaves no room to grow: the bar would drag nothing.
     val bar: (@Composable () -> Unit)? = if (searching || maxExtra < 1.dp) null else {
         { ClipPanelHeightBar(resize, extra, maxExtra, callbacks.onMediaPanelHeight, barDescription) }
     }
@@ -258,7 +267,10 @@ internal fun MediaPanelHost(
                     headerHidden = chrome.collapsed(state),
                     headerActions = {
                         headerSearch()
-                        pill?.invoke()
+                        if (pill != null) {
+                            pill()
+                            PanelHeaderGap()
+                        }
                     },
                 ) {
                     if (searching) {
@@ -269,7 +281,7 @@ internal fun MediaPanelHost(
                 }
             }
         } else if (searching) {
-            browser(false, false, null)
+            MediaSearchOverKeys(state) { browser(false, true, null) }
         } else {
             Column(
                 modifier = probe
@@ -288,6 +300,25 @@ internal fun MediaPanelHost(
 }
 
 /**
+ * A search under the toolbar, with no full-bleed chrome to size it: [browser]
+ * over the live keys, with the bar every panel there has (#615, #1637). The
+ * query's suggestion strip has never come out of its height, so the results
+ * keep theirs, and where there is no room for the bar so does the panel.
+ */
+@Composable
+private fun MediaSearchOverKeys(state: KeyboardUiState, browser: @Composable () -> Unit) {
+    val wanted = if (state.panel == PanelMode.EMOJI_MIX) EmojiMixSearchHeight else MediaSearchHeight
+    val size = searchOverKeysSize(state, wanted, floor = wanted)
+    Column(modifier = size.probe.fillMaxWidth().height(size.height)) {
+        size.bar?.invoke()
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) { browser() }
+    }
+}
+
+/** A GIF or sticker search under the toolbar, before its bar: the search box and a band of results. */
+private val MediaSearchHeight = 132.dp
+
+/**
  * The switch as a fixed-size pill for a search row: in the full-bleed
  * header, or at the end of the GIF and sticker search bar.
  */
@@ -299,12 +330,11 @@ internal fun MediaTabsPill(state: KeyboardUiState, onPanelChange: (PanelMode) ->
         state, onPanelChange,
         Modifier
             .width(MediaPillSegmentWidth * count)
-            .height(MediaPillHeight),
+            .height(panelTabHeight()),
     )
 }
 
 private val MediaPillSegmentWidth = 36.dp
-private val MediaPillHeight = 32.dp
 
 /**
  * The switch itself, filling what it is given. A segment for the open panel

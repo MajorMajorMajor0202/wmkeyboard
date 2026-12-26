@@ -11,6 +11,11 @@ import java.util.Locale
  * no java.time). Today comes in as a JDN so [find] stays deterministic and
  * testable; only forward dates resolve, because "last friday" needs no
  * annotating and a calendar opened on the past helps nobody.
+ *
+ * English is read by the hand rules below. Every other language — the
+ * keyboard's, and the one of any script the text is written in — is read by
+ * [DatePhrases] from the phone's own ICU data, and its chip speaks that
+ * language too: "morgen (Di., 11. Aug.)".
  */
 object DateSuggest {
 
@@ -38,13 +43,13 @@ object DateSuggest {
     /** Every spelling of a weekday → 0 (Sunday) .. 6, matching [CalendarSystems.dayOfWeek]. */
     private val weekdayNames: Map<String, Int> = buildMap {
         fun day(index: Int, vararg names: String) = names.forEach { put(it, index) }
-        day(0, "sunday", "sun", "রবিবার")
-        day(1, "monday", "mon", "সোমবার")
-        day(2, "tuesday", "tue", "tues", "মঙ্গলবার")
-        day(3, "wednesday", "wed", "বুধবার")
-        day(4, "thursday", "thu", "thur", "thurs", "বৃহস্পতিবার")
-        day(5, "friday", "fri", "শুক্রবার")
-        day(6, "saturday", "sat", "শনিবার")
+        day(0, "sunday", "sun")
+        day(1, "monday", "mon")
+        day(2, "tuesday", "tue", "tues")
+        day(3, "wednesday", "wed")
+        day(4, "thursday", "thu", "thur", "thurs")
+        day(5, "friday", "fri")
+        day(6, "saturday", "sat")
     }
 
     private val monthNames: Map<String, Int> = buildMap {
@@ -66,8 +71,6 @@ object DateSuggest {
     /** Fixed relative phrases → days from today. Longest first so "day after tomorrow" wins. */
     private val relativeDays: List<Pair<String, Int>> = listOf(
         "day after tomorrow" to 2,
-        "আগামীকাল" to 1,
-        "পরশু" to 2,
         "tomorrow" to 1,
         "tmrw" to 1,
         "tmr" to 1,
@@ -77,16 +80,25 @@ object DateSuggest {
     private val WEEKDAY_NAMES = weekdayNames.keys.sortedByDescending { it.length }.joinToString("|")
     private val MONTH_NAMES = monthNames.keys.sortedByDescending { it.length }.joinToString("|")
 
+    // The patterns here are `by lazy`: a compiled Regex holds native ICU
+    // sets for the life of the process (about 50 KB for these five), and the
+    // date chip asks on every keystroke. The day-and-month ones need a digit,
+    // so english() only reaches them once one is typed. They end in `\z`, as a
+    // phrase runs to the end of the text. `$` let a line break into one, and
+    // the chip then typed the date on the next line.
+
     /**
      * "friday", "next friday", "on fri". The word before the prefix decides
      * whether the phrase points forward at all: "last friday", "every
      * friday" and their kin are talking about something other than one
      * upcoming day, so they get no chip.
      */
-    private val WEEKDAY_TAIL = Regex(
-        """(?<![\p{L}])(?:(next|this|coming|on)\s+)?($WEEKDAY_NAMES)$""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val WEEKDAY_TAIL by lazy {
+        Regex(
+            """(?<![\p{L}])(?:(next|this|coming|on)\s+)?($WEEKDAY_NAMES)\z""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
     private val WEEKDAY_GUARDS = setOf("last", "every", "each", "since", "past")
 
     /**
@@ -98,26 +110,53 @@ object DateSuggest {
         setOf("sun", "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat")
 
     /** "aug 14", "august 14th" / "14 aug", "14th of august". */
-    private val MONTH_DAY_TAIL = Regex(
-        """(?<![\p{L}])($MONTH_NAMES)\s+(\d{1,2})(?:st|nd|rd|th)?$""",
-        RegexOption.IGNORE_CASE,
-    )
-    private val DAY_MONTH_TAIL = Regex(
-        """(?<![\w.,])(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?($MONTH_NAMES)$""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val MONTH_DAY_TAIL by lazy {
+        Regex(
+            """(?<![\p{L}])($MONTH_NAMES)\s+(\d{1,2})(?:st|nd|rd|th)?\z""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
+    private val DAY_MONTH_TAIL by lazy {
+        Regex(
+            """(?<![\w.,])(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?($MONTH_NAMES)\z""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
     /** "the 15th" — the next month that has such a day. */
-    private val ORDINAL_TAIL = Regex(
-        """(?<![\p{L}])the\s+(\d{1,2})(?:st|nd|rd|th)$""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val ORDINAL_TAIL by lazy {
+        Regex(
+            """(?<![\p{L}])the\s+(\d{1,2})(?:st|nd|rd|th)\z""",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 
-    /** "next month" keeps the day where the shorter month allows it. */
-    private val NEXT_MONTH_TAIL = Regex("""(?<![\p{L}])next\s+month$""", RegexOption.IGNORE_CASE)
+    /**
+     * "next month" keeps the day where the shorter month allows it. The whole
+     * pattern (9 KB for its \p{L}) waits behind its own end (2 KB), which has
+     * to match before the whole can.
+     */
+    private const val NEXT_MONTH = """next\s+month\z"""
+    private val NEXT_MONTH_SEEN by lazy { Regex(NEXT_MONTH, RegexOption.IGNORE_CASE) }
+    private val NEXT_MONTH_TAIL by lazy { Regex("""(?<![\p{L}])""" + NEXT_MONTH, RegexOption.IGNORE_CASE) }
 
-    fun find(text: String, todayJdn: Long): Hit? {
+    /**
+     * The forward date phrase that ends [text], or null. [languages] are the
+     * keyboard's languages as locale tags ("de", "bn-BD"); English is always
+     * read, and so is the language of any non-Latin script in [text].
+     */
+    fun find(text: String, todayJdn: Long, languages: List<String> = emptyList()): Hit? {
         if (todayJdn <= 0 || text.isEmpty()) return null
+        english(text, todayJdn)?.let { return it }
+        val match = DatePhrases.findAtEnd(text, todayJdn, languages) ?: return null
+        // "Today" is a note's business, not a plan's.
+        if (match.jdn <= todayJdn || match.end != text.length) return null
+        val (annotation, display) = DatePhrases.describe(match.jdn, todayJdn, match.language, match.names)
+        if (annotation.isBlank() || display.isBlank()) return null
+        return Hit(text.substring(match.start), match.start, match.jdn, annotation, display)
+    }
+
+    private fun english(text: String, todayJdn: Long): Hit? {
         val lower = text.lowercase(Locale.ROOT)
 
         for ((phrase, days) in relativeDays) {
@@ -130,7 +169,7 @@ object DateSuggest {
             return hit(text, start, jdn, annotation = dowDate(jdn), todayJdn = todayJdn)
         }
 
-        NEXT_MONTH_TAIL.find(text)?.let { match ->
+        (if (NEXT_MONTH_SEEN.containsMatchIn(text)) NEXT_MONTH_TAIL.find(text) else null)?.let { match ->
             val today = CalendarSystems.jdnToGregorian(todayJdn)
             val year = if (today.month == 12) today.year + 1 else today.year
             val month = if (today.month == 12) 1 else today.month + 1
@@ -160,6 +199,9 @@ object DateSuggest {
                 todayJdn = todayJdn,
             )
         }
+
+        // The rest all read a day number (`\d`): nothing to find without a digit.
+        if (!hasDecimalDigit(text)) return null
 
         val monthDay = MONTH_DAY_TAIL.find(text)?.let { match ->
             Triple(match.range.first, match.groupValues[1], match.groupValues[2])
@@ -236,8 +278,27 @@ object DateSuggest {
         val date = CalendarSystems.jdnToGregorian(jdn)
         return runCatching {
             val day = java.util.GregorianCalendar(date.year, date.month - 1, date.day)
-            java.text.SimpleDateFormat(pattern, Locale.getDefault()).apply { calendar = day }.format(day.time)
+            java.text.SimpleDateFormat(monthNotMinutes(pattern), Locale.getDefault())
+                .apply { calendar = day }.format(day.time)
         }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * [pattern] with every unquoted `m` read as `M` (#1504).
+     *
+     * In `SimpleDateFormat` lowercase `m` is minutes, but a date chip has no
+     * time, so "dd.mm.yyyy" could only ever print "22.00.2026". Everyone who
+     * writes `mm` in a date means the month. Quoted literals ('…') are left
+     * alone.
+     */
+    internal fun monthNotMinutes(pattern: String): String {
+        val out = StringBuilder(pattern.length)
+        var quoted = false
+        for (c in pattern) {
+            if (c == '\'') quoted = !quoted
+            out.append(if (c == 'm' && !quoted) 'M' else c)
+        }
+        return out.toString()
     }
 
     /** "Tue 11 Aug" — for phrases that name neither the weekday nor the date. */

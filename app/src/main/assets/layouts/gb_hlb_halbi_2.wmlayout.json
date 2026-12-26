@@ -3,8 +3,8 @@
   "version": 1,
   "layout": {
     "id": "asset_gb_hlb_halbi_2",
-    "name": "Halbi (Gboard)",
-    "langId": "hlb",
+    "name": "Halbi (Odia) (Gboard)",
+    "langId": "hlb-Orya",
     "version": 1,
     "layers": {
       "letters": {
@@ -721,10 +721,11 @@
               "width": 1.5
             },
             {
-              "label": ",",
+              "label": "<",
               "longPress": [
-                "!",
-                "?"
+                "≤",
+                "«",
+                "‹"
               ],
               "role": "Comma"
             },
@@ -742,14 +743,11 @@
               "width": 4
             },
             {
-              "label": ".",
+              "label": ">",
               "longPress": [
-                "…",
-                ",",
-                "?",
-                "!",
-                ":",
-                ";"
+                "≥",
+                "»",
+                "›"
               ],
               "role": "Period"
             },

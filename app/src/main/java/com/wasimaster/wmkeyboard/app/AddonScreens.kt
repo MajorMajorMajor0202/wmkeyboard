@@ -1,5 +1,7 @@
 package com.wasimaster.wmkeyboard.app
 
+import com.wasimaster.wmkeyboard.core.netlog.OfflineBuild
+import android.content.Context
 import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
@@ -34,7 +36,6 @@ import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Bolt
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Category
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Check
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.CheckCircle
-import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Close
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Code
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Delete
 import com.wasimaster.wmkeyboard.core.icons.symbols.outlined.Refresh
@@ -73,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,9 +92,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -106,8 +108,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.size.Dimension
 import com.wasimaster.wmkeyboard.BuildConfig
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.pluralStringResource
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.addons.AddonApply
 import com.wasimaster.wmkeyboard.core.addons.AddonDownloadManager
@@ -209,7 +215,7 @@ private const val NO_REPO = "-"
  * the wall scannable — and lets the filter chips, the cards and the detail page
  * agree on what a theme looks like.
  */
-private val AddonType.icon
+internal val AddonType.icon
     get() = when (this) {
         AddonType.Theme -> Icons.Outlined.Palette
         AddonType.Layout -> Icons.Outlined.Keyboard
@@ -218,6 +224,7 @@ private val AddonType.icon
         AddonType.Snippets -> Icons.Outlined.Description
         AddonType.Espanso -> Icons.Outlined.Bolt
         AddonType.Stickers -> SymbolIcons.Sticker
+        AddonType.DynamicStickers -> SymbolIcons.AnimatedImages
         AddonType.IconPack -> Icons.Outlined.Category
         AddonType.Font -> Icons.Outlined.TextFields
         AddonType.EmojiFont -> Icons.Outlined.Mood
@@ -243,6 +250,9 @@ private val AddonType.seed: Color
         AddonType.EmojiKeywords -> Color(0xFF0EA5E9)
         AddonType.Snippets, AddonType.Espanso -> Color(0xFFF59E0B)
         AddonType.Stickers -> Color(0xFFEC4899)
+        // Sticker pink's neighbour, for the same reason Sound's and Sound
+        // pack's are neighbours: two kinds of sticker, told apart at a glance.
+        AddonType.DynamicStickers -> Color(0xFFD946EF)
         AddonType.IconPack -> Color(0xFF22A559)
         AddonType.Font -> Color(0xFF6366F1)
         AddonType.EmojiFont -> Color(0xFFEAB308)
@@ -264,7 +274,7 @@ internal fun addonFlightRoute(manifestUrl: String, addonId: String): String =
     "addon-page/$manifestUrl/$addonId"
 
 /** Version, size and author on one line — the same line on card and page. */
-private fun addonMetaLine(version: String, sizeBytes: Long?, author: String): String = buildString {
+internal fun addonMetaLine(version: String, sizeBytes: Long?, author: String): String = buildString {
     // A content hash (a Clink repository's only version) means nothing to read.
     if (version.isNotBlank() && !Semver.isContentVersion(version)) append("v$version")
     sizeBytes?.let {
@@ -335,7 +345,7 @@ internal fun rememberAddonHeading(manifestUrl: String, addonId: String): AddonHe
  * both unreadable untreated.
  */
 @Composable
-private fun tintFor(type: AddonType): Color {
+internal fun tintFor(type: AddonType): Color {
     val dark = MaterialTheme.colorScheme.surface.luminanceIsDark()
     return remember(type, dark) {
         if (dark) lerp(type.seed, Color.White, 0.28f) else lerp(type.seed, Color.Black, 0.3f)
@@ -413,10 +423,29 @@ internal fun CommunityAddonsRow(type: AddonType, onNavigate: (String) -> Unit) {
     )
 }
 
+/**
+ * Whether the repositories' lists may be fetched without being asked for: the
+ * add-on screen's own two switches, then data saving.
+ *
+ * Data saving is the third gate, and the same kind of thing: the store keeps
+ * its own switch for people who never open the data-saver screen, and either
+ * one holding is enough to skip the visit's fetch. Read off the repository
+ * rather than passed in, since the add-on screen is reached from a deep link as
+ * well as from settings and has no settings object.
+ */
+internal suspend fun addonListsMayRefresh(context: Context, store: AddonStore): Boolean {
+    if (!store.autoRefresh()) return false
+    val metered = isMeteredNow(context)
+    if (store.refreshUnmeteredOnly() && metered) return false
+    val dataSaver = SettingsRepository(context).settings.first().dataSaver
+    return !(dataSaver.appliesTo(DeviceNetworkState(metered = metered)) && dataSaver.addonRefresh.stopsBackgroundWork)
+}
+
 /** [AddonStoreRow] as a group of its own, for a screen that has nowhere to put it. */
 @Composable
 internal fun AddonStoreGroup(type: AddonType, onNavigate: (String) -> Unit) {
-    SettingsGroup { item { AddonStoreRow(type, onNavigate) } }
+    // The stores are catalogues on the web, so the offline build has none to open.
+    if (!OfflineBuild.isThisBuild) SettingsGroup { item { AddonStoreRow(type, onNavigate) } }
 }
 
 /** [ReturnAnchor] key for the Addons screen — its repositories and its installs. */
@@ -510,21 +539,7 @@ internal fun AddonsScreen(
     // it without anyone having to pull the list down. Both gates are the
     // user's; a pull ignores them, because making the gesture is the ask.
     LaunchedEffect(Unit) {
-        if (!store.autoRefresh()) return@LaunchedEffect
-        if (store.refreshUnmeteredOnly() && isMeteredNow(context)) return@LaunchedEffect
-        // Data saving is the third gate, and the same kind of thing: the store
-        // keeps its own switch for people who never open the data-saver screen,
-        // and either one holding is enough to skip the visit's fetch. Read off
-        // the repository rather than passed in — this screen is reached from a
-        // deep link as well as from settings, so it has no settings object.
-        val dataSaver = SettingsRepository(context).settings.first().dataSaver
-        val network = DeviceNetworkState(metered = isMeteredNow(context))
-        if (dataSaver.appliesTo(network) &&
-            dataSaver.addonRefresh.stopsBackgroundWork
-        ) {
-            return@LaunchedEffect
-        }
-        refreshAll()
+        if (addonListsMayRefresh(context, store)) refreshAll()
     }
 
     // Resolved here rather than in the coroutine below: a background lambda is
@@ -719,7 +734,7 @@ internal fun AddonsScreen(
  * of these screens is ever composed at a time, so only one dialog appears.
  */
 @Composable
-private fun AddonApplyPrompt() {
+internal fun AddonApplyPrompt() {
     val context = LocalContext.current
     val pending by AddonDownloadManager.pendingApply.collectAsStateWithLifecycle()
     val ask = pending ?: return
@@ -787,12 +802,12 @@ private data class RequiresPrompt(
 )
 
 @Composable
-private fun RequiresAwareInstall(
+internal fun RequiresAwareInstall(
     store: AddonStore,
     manifestUrl: String,
     repo: AddonRepoInfo,
     all: List<AddonEntry>,
-    content: @Composable (request: (AddonEntry) -> Unit) -> Unit,
+    content: @Composable (request: (AddonEntry) -> Unit, requestAll: (List<AddonEntry>) -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
     val notifyDownload = rememberDownloadNotifier()
@@ -840,18 +855,30 @@ private fun RequiresAwareInstall(
     val enabledLangIds by remember(context) {
         SettingsRepository(context).settings.map { settings -> settings.enabledLanguages.map { it.id } }
     }.collectAsStateWithLifecycle(initialValue = emptyList())
-    content { requested ->
+    // A localized addon, or "install all" of an addon's variants, is several
+    // installs. All but the last ride along the way dependencies do, under
+    // the same single-install lock.
+    val launch: (List<AddonEntry>) -> Unit = launch@{ targets ->
         // Following a link doesn't add the repository; choosing to install
         // from it does. No-op when it is already there.
         store.addRepo(manifestUrl)
-        // A localized addon is several installs. All but the last ride along
-        // the way dependencies do, under the same single-install lock.
-        val targets = installTargets(store, repo.id, requested, enabledLangIds)
-        val entry = targets.lastOrNull() ?: return@content
+        val entry = targets.lastOrNull() ?: return@launch
         val extra = targets.dropLast(1)
         val missing = missingRequirements(store, repo.id, all, entry)
         if (missing.isEmpty()) start(entry, extra) else prompt = RequiresPrompt(entry, missing, extra)
     }
+    content(
+        { requested -> launch(installTargets(store, repo.id, requested, enabledLangIds)) },
+        { requested ->
+            val installed = store.installed()
+            launch(
+                requested.filter { variant ->
+                    val record = installed[variant.key(repo.id)]
+                    record == null || Semver.isNewer(variant.version, record.version)
+                },
+            )
+        },
+    )
     prompt?.let { (entry, missing, extra) ->
         AlertDialog(
             onDismissRequest = { prompt = null },
@@ -905,9 +932,11 @@ private fun RequiresAwareInstall(
  *
  * A plain addon is itself. A localized one is: its installed languages that
  * have a newer version, when there are any (the card's Update badge); else the
- * languages [AddonLocales] picks for this user that are not installed yet. A
- * single language row on the addon's page requests that variant directly, which
- * is not localized and so comes back as itself.
+ * languages [AddonLocales] picks for this user that are not installed yet. One
+ * with variants is its installed variants that have a newer version, else its
+ * own build when that is not installed. A single language or variant row on
+ * the addon's page requests that one directly, which has neither and so comes
+ * back as itself.
  */
 private fun installTargets(
     store: AddonStore,
@@ -915,12 +944,15 @@ private fun installTargets(
     requested: AddonEntry,
     enabledLangIds: List<String>,
 ): List<AddonEntry> {
-    if (!requested.isLocalized) return listOf(requested)
+    if (!requested.isLocalized && !requested.hasStyles) return listOf(requested)
     val installed = store.installed()
-    val outdated = requested.variants.filter { variant ->
+    val outdated = requested.installables.filter { variant ->
         installed[variant.key(repoId)]?.let { Semver.isNewer(variant.version, it.version) } == true
     }
     if (outdated.isNotEmpty()) return outdated
+    // A variant the user has not picked is not fetched behind their back: the
+    // card installs the entry's own build, and the page has the others.
+    if (requested.hasStyles) return listOf(requested).filter { installed[it.key(repoId)] == null }
     val deviceLocales = androidx.core.os.LocaleListCompat.getAdjustedDefault().toLanguageTags().split(',')
     return AddonLocales.pick(requested, enabledLangIds, deviceLocales)
         .filter { installed[it.key(repoId)] == null }
@@ -1075,6 +1107,7 @@ private fun RefreshSettingsGroup(
                 stringResource(R.string.addon_refresh_unmetered_subtitle),
                 refreshUnmeteredOnly,
                 default = false,
+                info = stringResource(R.string.addon_refresh_unmetered_info),
             ) { store.setRefreshUnmeteredOnly(it) }
         }
     }
@@ -1264,7 +1297,7 @@ internal fun AddonRepoScreen(
     // addon's first screenshot, which a list row cannot, and screenshots are
     // most of what tells two themes apart.
     Spacer(Modifier.height(8.dp))
-    RequiresAwareInstall(store, manifestUrl, manifest.repo, manifest.addons) { request ->
+    RequiresAwareInstall(store, manifestUrl, manifest.repo, manifest.addons) { request, _ ->
         for (row in shown.chunked(2)) {
             Row(modifier = Modifier.padding(horizontal = 12.dp)) {
                 for (entry in row) {
@@ -1315,18 +1348,35 @@ private const val MAX_PREVIEW_RATIO = 2.2f
 private const val DEFAULT_PREVIEW_RATIO = 4f / 3f
 
 /**
+ * A screenshot narrower than this is a whole phone screen. People share their
+ * themes and layouts from the keyboard, with one screenshot of it open over an
+ * app, so the keyboard is the foot of the picture and the rest is the app.
+ */
+private const val PHONE_SCREEN_RATIO = 0.75f
+
+/** The foot of a phone screen a card shows: about the lower 45%, the keyboard and its toolbar (#1859). */
+private const val KEYBOARD_CROP_RATIO = 1.05f
+
+/** Whether a phone screenshot of this add-on is a picture of the keyboard. */
+private val AddonType.shotIsKeyboard: Boolean
+    get() = this == AddonType.Theme || this == AddonType.Layout || this == AddonType.IconPack
+
+/**
  * One addon in the catalogue grid: its first screenshot (or its type's glyph
  * when it has none), then the name and the metadata under it.
  */
 @Composable
-private fun AddonCard(
+internal fun AddonCard(
     entry: AddonEntry,
     repo: AddonRepoInfo,
     manifestUrl: String,
+    /** False keeps the type's glyph up and fetches no picture yet, for a card not on the screen. */
+    loadPreview: Boolean = true,
     /** The download arrow / Update badge. Routed through [RequiresAwareInstall]. */
     onInstall: () -> Unit,
     onClick: () -> Unit,
 ) {
+    val context = LocalContext.current
     val states by AddonDownloadManager.states.collectAsStateWithLifecycle()
     val status = cardStatus(states, entry, repo.id)
     val tint = tintFor(entry.type)
@@ -1353,7 +1403,14 @@ private fun AddonCard(
         // the half of each that said what it was. Clamped at both ends so one
         // extreme picture can't own the whole column — past the clamp the image
         // letterboxes against the card's tint rather than being cut.
+        //
+        // A whole phone screen of a theme or a layout is the exception: two
+        // thirds of it are the app the keyboard was open over, and at half the
+        // screen's width the keys were too small to tell one theme from
+        // another. Only its foot is shown (#1859). The add-on's page still has
+        // the whole picture.
         var ratio by remember(preview) { mutableFloatStateOf(DEFAULT_PREVIEW_RATIO) }
+        var footOnly by remember(preview) { mutableStateOf(false) }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1362,17 +1419,35 @@ private fun AddonCard(
                 .background(tint.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
-            if (preview != null) {
+            if (preview != null && loadPreview) {
+                // Asked for at the card's own width whatever its height. Left to
+                // the box it is drawn in, a tall screenshot was decoded to fit
+                // the first 4:3 box and then stretched, so it came out blurred.
+                val cardWidth = with(LocalDensity.current) {
+                    (LocalConfiguration.current.screenWidthDp.dp / 2).roundToPx().coerceAtLeast(1)
+                }
+                val request = remember(preview, cardWidth) {
+                    ImageRequest.Builder(context)
+                        .data(preview)
+                        .size(Dimension(cardWidth), Dimension.Undefined)
+                        .build()
+                }
                 AsyncImage(
-                    model = preview,
+                    model = request,
                     contentDescription = null,
                     imageLoader = rememberMediaImageLoader(),
-                    contentScale = ContentScale.Fit,
+                    contentScale = if (footOnly) ContentScale.Crop else ContentScale.Fit,
+                    alignment = if (footOnly) Alignment.BottomCenter else Alignment.Center,
                     onSuccess = { state ->
                         state.painter.intrinsicSize.takeIf { it.isSpecified }?.let { size ->
                             if (size.width > 0f && size.height > 0f) {
-                                ratio = (size.width / size.height)
-                                    .coerceIn(MIN_PREVIEW_RATIO, MAX_PREVIEW_RATIO)
+                                val shot = size.width / size.height
+                                footOnly = entry.type.shotIsKeyboard && shot < PHONE_SCREEN_RATIO
+                                ratio = if (footOnly) {
+                                    KEYBOARD_CROP_RATIO
+                                } else {
+                                    shot.coerceIn(MIN_PREVIEW_RATIO, MAX_PREVIEW_RATIO)
+                                }
                             }
                         }
                     },
@@ -1436,12 +1511,12 @@ private fun AddonCard(
  * installed, which means at least one language is. A failure shows only when
  * nothing is installed, since the page is where the per-language detail lives.
  */
-private fun cardStatus(
+internal fun cardStatus(
     states: Map<String, AddonDownloadManager.AddonStatus>,
     entry: AddonEntry,
     repoId: String,
 ): AddonDownloadManager.AddonStatus {
-    val all = entry.variants.map { states[it.key(repoId)] ?: AddonDownloadManager.AddonStatus.NotInstalled }
+    val all = entry.installables.map { states[it.key(repoId)] ?: AddonDownloadManager.AddonStatus.NotInstalled }
     return all.firstOrNull { it.isBusy }
         ?: all.firstOrNull { it is AddonDownloadManager.AddonStatus.UpdateAvailable }
         ?: all.firstOrNull { it is AddonDownloadManager.AddonStatus.Installed }
@@ -1449,7 +1524,7 @@ private fun cardStatus(
         ?: AddonDownloadManager.AddonStatus.NotInstalled
 }
 
-private val AddonDownloadManager.AddonStatus.isBusy: Boolean
+internal val AddonDownloadManager.AddonStatus.isBusy: Boolean
     get() = this is AddonDownloadManager.AddonStatus.Downloading ||
         this == AddonDownloadManager.AddonStatus.Verifying ||
         this == AddonDownloadManager.AddonStatus.Installing
@@ -1480,7 +1555,7 @@ private fun localeLabel(locale: String): String {
  * pale illustration is invisible.
  */
 @Composable
-private fun StatusBadge(
+internal fun StatusBadge(
     status: AddonDownloadManager.AddonStatus,
     hasPreview: Boolean,
     onInstall: () -> Unit,
@@ -1517,12 +1592,16 @@ private fun StatusBadge(
         AddonDownloadManager.AddonStatus.Verifying,
         AddonDownloadManager.AddonStatus.Installing,
         -> scrim { CircularProgressIndicator(modifier = Modifier.size(20.dp)) }
+        // A press tries again: on a settings page there is no page of the
+        // add-on's own to go and do that from.
         is AddonDownloadManager.AddonStatus.Failed -> scrim {
-            Icon(
-                Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.addon_status_failed_desc),
-                tint = MaterialTheme.colorScheme.error,
-            )
+            IconButton(onClick = onInstall, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Outlined.Refresh,
+                    contentDescription = stringResource(R.string.addon_status_failed_desc),
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
         }
         AddonDownloadManager.AddonStatus.NotInstalled -> scrim {
             IconButton(onClick = onInstall, modifier = Modifier.size(32.dp)) {
@@ -1557,11 +1636,13 @@ private val AddonType.settingsRoute: String
         AddonType.EmojiKeywords -> "emojikeywords"
         AddonType.Snippets, AddonType.Espanso -> "expander"
         AddonType.Stickers -> "sticker_packs"
+        AddonType.DynamicStickers -> "dynamic_stickers"
         AddonType.IconPack -> "icons"
         AddonType.Font -> "fonts"
         AddonType.EmojiFont -> "emoji"
-        AddonType.Sound -> "keypress"
-        AddonType.SoundPack -> "keypress"
+        // The page under Key press that has the list of sounds, not Key press
+        // itself, which is only a page of doors.
+        AddonType.Sound, AddonType.SoundPack -> "keypress/haptics"
         AddonType.Plugin -> "plugins"
         AddonType.Vocabulary -> "vocab/packs"
         AddonType.Unknown -> "home"
@@ -1589,11 +1670,14 @@ private val AddonType.settingsAnchor: Int
         AddonType.EmojiKeywords -> 0
         AddonType.Snippets, AddonType.Espanso -> 0
         AddonType.Stickers -> R.string.import_sticker_packs_section_title
+        // The screen's pack rows are keyed by pack id, which is the localRef,
+        // so the installed pack itself is what flashes.
+        AddonType.DynamicStickers -> 0
         AddonType.IconPack -> R.string.plugins_icons_pack_title
         AddonType.Font -> R.string.fonts_installed_header
         AddonType.EmojiFont -> R.string.langemoji_emoji_font_title
         AddonType.Sound -> R.string.hardware_sound_style_title
-        AddonType.SoundPack -> R.string.hardware_sound_pack_title
+        AddonType.SoundPack -> R.string.hardware_sound_style_title
         // The master switch, not the installed list: someone sent here has
         // almost always come from "plugins are off".
         AddonType.Plugin -> R.string.plugins_allow_title
@@ -1646,6 +1730,7 @@ private val AddonType.useLabelRes: Int
         AddonType.EmojiKeywords -> R.string.addon_use_target_emoji_keywords_label
         AddonType.Snippets, AddonType.Espanso -> ImeR.string.ime_tool_snippets
         AddonType.Stickers -> R.string.addon_use_target_stickers_label
+        AddonType.DynamicStickers -> R.string.addon_use_target_dynamic_stickers_label
         AddonType.IconPack -> R.string.addon_use_target_icons_label
         AddonType.Font -> R.string.addon_use_target_font_label
         AddonType.EmojiFont -> ImeR.string.ime_tool_emoji
@@ -1715,8 +1800,11 @@ internal fun AddonDetailScreen(
         AddonDownloadManager.refresh(store, loaded.repo.id, loaded)
     }
 
+    // An addon with variants shows every variant's screenshots, so the
+    // choice below can be made by looking.
     val previews = remember(entry, manifestUrl) {
-        entry.previews.mapNotNull { AddonRepoCodec.resolveAsset(manifestUrl, it) }
+        entry.installables.flatMap { it.previews }.distinct()
+            .mapNotNull { AddonRepoCodec.resolveAsset(manifestUrl, it) }
     }
     // The page is headed with the addon's type, in the type's own colour, so
     // the card's own type label is what grew into that heading — and the name
@@ -1838,7 +1926,17 @@ internal fun AddonDetailScreen(
         ) { AddonType.Plugin.openSettings(onNavigate) }
     }
 
-    if (entry.isLocalized) {
+    if (entry.hasStyles) {
+        StyledAddonActions(
+            entry = entry,
+            repo = loaded.repo,
+            manifestUrl = manifestUrl,
+            store = store,
+            allEntries = loaded.addons,
+            blocked = tooOld || pluginsOff,
+            onNavigate = onNavigate,
+        )
+    } else if (entry.isLocalized) {
         LocalizedAddonActions(
             entry = entry,
             repo = loaded.repo,
@@ -1951,10 +2049,19 @@ private fun PreviewGallery(previews: List<String>, heroKey: String? = null) {
         val ratios = remember(previews) { mutableStateMapOf<Int, Float>() }
         val known = ratios[0] ?: ratios.values.firstOrNull()
         val stripHeight = if (known != null && known < 1f) PORTRAIT_STRIP_HEIGHT else PREVIEW_STRIP_HEIGHT
+        // The first shot is the card's picture, and Back flies it home to the
+        // card. Only while it is mostly in view, though: scrolled along to a
+        // later shot, Back flew the first one in from off the screen, a
+        // picture that was not on the page (#1859). Then the page just leaves.
+        val scroll = rememberScrollState()
+        val heroWidth = with(LocalDensity.current) {
+            (stripHeight * (ratios[0] ?: known ?: DEFAULT_PREVIEW_RATIO)).toPx()
+        }
+        val heroInView by remember(heroWidth) { derivedStateOf { scroll.value < heroWidth / 3f } }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .horizontalScroll(scroll)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1966,7 +2073,7 @@ private fun PreviewGallery(previews: List<String>, heroKey: String? = null) {
                         .width(stripHeight * (ratios[index] ?: known ?: DEFAULT_PREVIEW_RATIO))
                         .height(stripHeight)
                         .then(
-                            if (index != 0 || heroKey == null) Modifier
+                            if (index != 0 || heroKey == null || !heroInView) Modifier
                             else Modifier.wmSharedBounds(heroKey),
                         )
                         .clickable { viewing = index },
@@ -2060,7 +2167,7 @@ private fun InstalledAddonDetail(
                 stringResource(R.string.addon_status_installed),
             )
         }
-        item(visible = record.repoName.isNotBlank()) {
+        item(visible = record.repoName.isNotBlank(), waitsOnSetting = false) {
             DetailRow(
                 stringResource(R.string.addon_detail_repository_label),
                 record.repoName,
@@ -2159,7 +2266,7 @@ private fun AddonActions(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                RequiresAwareInstall(store, manifestUrl, repo, allEntries) { request ->
+                RequiresAwareInstall(store, manifestUrl, repo, allEntries) { request, _ ->
                     Button(
                         onClick = { request(entry) },
                         enabled = !blocked && !installed,
@@ -2238,12 +2345,12 @@ private fun LocalizedAddonActions(
         SettingsRepository(context).settings.map { settings -> settings.enabledLanguages.map { it.id } }
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val variants = remember(entry, enabledLangIds) {
-        entry.variants.sortedBy { variant ->
+        entry.installables.sortedBy { variant ->
             enabledLangIds.indexOf(variant.langId).let { if (it < 0) Int.MAX_VALUE else it }
         }
     }
 
-    RequiresAwareInstall(store, manifestUrl, repo, allEntries) { request ->
+    RequiresAwareInstall(store, manifestUrl, repo, allEntries) { request, _ ->
         SettingsGroup(
             stringResource(R.string.addon_languages_section_title),
             info = stringResource(R.string.addon_languages_section_info),
@@ -2251,7 +2358,8 @@ private fun LocalizedAddonActions(
             for (variant in variants) {
                 item(key = variant.id) {
                     val status = states[variant.key(repo.id)] ?: AddonDownloadManager.AddonStatus.NotInstalled
-                    LanguageVariantRow(
+                    VariantRow(
+                        label = localeLabel(variant.locale),
                         variant = variant,
                         status = status,
                         blocked = blocked,
@@ -2287,17 +2395,121 @@ private fun LocalizedAddonActions(
     }
 }
 
-/** One language of a localized addon: its name, its state, and the one thing to do about it. */
+/**
+ * The actions of an addon with variants: one row per build, each with its own
+ * install, update or uninstall, then Install all, then Use once any is in.
+ *
+ * Every variant is its own install (see [AddonEntry.styled]), so the user can
+ * keep one, several or all of them, and for a single-slot type (an emoji font,
+ * a theme) switch between them where that type is chosen.
+ */
 @Composable
-private fun LanguageVariantRow(
+private fun StyledAddonActions(
+    entry: AddonEntry,
+    repo: AddonRepoInfo,
+    manifestUrl: String,
+    store: AddonStore,
+    allEntries: List<AddonEntry>,
+    blocked: Boolean,
+    onNavigate: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val states by AddonDownloadManager.states.collectAsStateWithLifecycle()
+    val revision by store.revision.collectAsStateWithLifecycle()
+    val variants = remember(entry) { entry.installables }
+    val standard = stringResource(R.string.addon_variant_standard_label)
+    fun tooOld(variant: AddonEntry) = (variant.minAppVersion ?: 0) > BuildConfig.VERSION_CODE
+
+    RequiresAwareInstall(store, manifestUrl, repo, allEntries) { request, requestAll ->
+        SettingsGroup(
+            stringResource(R.string.addon_variants_section_title),
+            info = stringResource(R.string.addon_variants_section_info),
+        ) {
+            for (variant in variants) {
+                item(key = variant.id) {
+                    val status = states[variant.key(repo.id)] ?: AddonDownloadManager.AddonStatus.NotInstalled
+                    val isBase = variant.id == entry.id
+                    VariantRow(
+                        label = variant.variantName?.takeIf { it.isNotBlank() } ?: standard,
+                        variant = variant,
+                        status = status,
+                        blocked = blocked || tooOld(variant),
+                        note = when {
+                            tooOld(variant) -> stringResource(R.string.addon_detail_needs_newer_app)
+                            isBase || variant.description == entry.description -> ""
+                            else -> variant.description
+                        },
+                        onInstall = { request(variant) },
+                        onUninstall = {
+                            scope.launch {
+                                AddonDownloadManager.uninstall(context, store, variant.key(repo.id), variant)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        val missing = remember(revision, states, variants) {
+            val installed = store.installed()
+            variants.filter { variant ->
+                !tooOld(variant) && installed[variant.key(repo.id)].let {
+                    it == null || Semver.isNewer(variant.version, it.version)
+                }
+            }
+        }
+        val busy = variants.any { states[it.key(repo.id)]?.isBusy == true }
+        if (missing.size > 1) {
+            Button(
+                onClick = { requestAll(missing) },
+                enabled = !blocked && !busy,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    stringResource(
+                        R.string.addon_variants_install_all_action,
+                        formatBytes(missing.sumOf { it.sizeBytes ?: 0L }),
+                    ),
+                )
+            }
+        }
+    }
+
+    val localRef = remember(revision, variants) {
+        variants.firstNotNullOfOrNull { store.installed(it.key(repo.id))?.localRef }
+    }
+    if (localRef != null) {
+        OutlinedButton(
+            onClick = { entry.type.openSettings(onNavigate, localRef) },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.OpenInNew,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.addon_use_open_action, stringResource(entry.type.useLabelRes)))
+        }
+    }
+}
+
+/**
+ * One language or variant of an addon: its name, its state, and the one thing
+ * to do about it. [label] is the language, or the variant's name.
+ */
+@Composable
+private fun VariantRow(
+    label: String,
     variant: AddonEntry,
     status: AddonDownloadManager.AddonStatus,
     blocked: Boolean,
     onInstall: () -> Unit,
     onUninstall: () -> Unit,
+    /** Under the size line of a variant not installed yet: what sets it apart. */
+    note: String = "",
 ) {
     val context = LocalContext.current
-    val label = localeLabel(variant.locale)
     val subtitle = when (status) {
         is AddonDownloadManager.AddonStatus.Installed ->
             stringResource(R.string.addon_language_installed_status, status.version)
@@ -2311,7 +2523,10 @@ private fun LanguageVariantRow(
         AddonDownloadManager.AddonStatus.Verifying -> stringResource(R.string.addon_checking_progress)
         AddonDownloadManager.AddonStatus.Installing -> stringResource(CommonR.string.common_installing)
         is AddonDownloadManager.AddonStatus.Failed -> status.text.resolve(context)
-        AddonDownloadManager.AddonStatus.NotInstalled -> addonMetaLine(variant.version, variant.sizeBytes, "")
+        AddonDownloadManager.AddonStatus.NotInstalled -> listOf(
+            addonMetaLine(variant.version, variant.sizeBytes, ""),
+            note,
+        ).filter { it.isNotBlank() }.joinToString("\n")
     }
     val installed = status is AddonDownloadManager.AddonStatus.Installed ||
         status is AddonDownloadManager.AddonStatus.UpdateAvailable
@@ -2624,7 +2839,7 @@ private fun AddonPreviewSection(manifestUrl: String, entry: AddonEntry) {
                     )
                 }
             }
-            item(visible = shown.total > shown.entries.size) {
+            item(visible = shown.total > shown.entries.size, waitsOnSetting = false) {
                 val more = shown.total - shown.entries.size
                 CaptionText(pluralStringResource(R.plurals.addon_preview_more_count, more, more))
             }
@@ -2786,6 +3001,56 @@ private fun AddonPreviewSection(manifestUrl: String, entry: AddonEntry) {
             }
         }
 
+        is AddonPreviewContent.DynamicStickers -> SettingsGroup(previewTitle) {
+            item {
+                val count = pluralStringResource(R.plurals.addon_preview_dyn_template_count, shown.total, shown.total)
+                CaptionText(
+                    if (shown.fonts > 0) {
+                        count + " · " + pluralStringResource(R.plurals.addon_preview_dyn_font_count, shown.fonts, shown.fonts)
+                    } else {
+                        count
+                    },
+                )
+            }
+            for (template in shown.templates) {
+                item {
+                    // The phrases are the pack author's text; quoted so a
+                    // phrase reads as a message and not as part of the line.
+                    val phrases = template.phrases.joinToString(", ") { "“$it”" }
+                    val lines = listOfNotNull(
+                        phrases.takeIf { it.isNotEmpty() }
+                            ?.let { stringResource(R.string.addon_preview_dyn_phrases, it) },
+                        stringResource(R.string.addon_preview_dyn_any_text).takeIf { template.generic },
+                    )
+                    WmRow(
+                        title = template.name,
+                        supporting = lines.takeIf { it.isNotEmpty() }?.let {
+                            {
+                                Text(
+                                    it.joinToString("\n"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        },
+                        trailing = template.takeIf { it.meme }?.let {
+                            {
+                                Text(
+                                    stringResource(R.string.addon_preview_dyn_meme),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+            item(visible = shown.total > shown.templates.size, waitsOnSetting = false) {
+                val more = shown.total - shown.templates.size
+                CaptionText(pluralStringResource(R.plurals.addon_preview_more_count, more, more))
+            }
+        }
+
         is AddonPreviewContent.Plugin -> PluginPreview(shown)
 
         is AddonPreviewContent.Unreadable -> CaptionText(shown.text.resolve(context))
@@ -2905,11 +3170,12 @@ private fun DictionaryPreview(shown: AddonPreviewContent.Dictionary) {
             )
         }
         item {
-            Text(
-                shown.words.take(INLINE_WORDS).joinToString("  ·  "),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
+            SettingsBlock {
+                Text(
+                    shown.words.take(INLINE_WORDS).joinToString("  ·  "),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
         item {
             OutlinedButton(
@@ -3004,10 +3270,12 @@ private fun DictionaryPreview(shown: AddonPreviewContent.Dictionary) {
  */
 /** Shared with the file-import dialog, which previews a sound pack the same way. */
 internal object AddonSoundPreview {
-    fun play(file: java.io.File) {
+    /** [volume] is a share of the media volume, 1 being all of it. */
+    fun play(file: java.io.File, volume: Float = 1f) {
         runCatching {
             android.media.MediaPlayer().apply {
                 setDataSource(file.absolutePath)
+                volume.coerceIn(0f, 1f).let { setVolume(it, it) }
                 setOnCompletionListener { it.release() }
                 setOnErrorListener { player, _, _ -> player.release(); true }
                 prepare()

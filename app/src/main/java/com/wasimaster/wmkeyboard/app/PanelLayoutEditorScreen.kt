@@ -36,10 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wasimaster.wmkeyboard.R
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.common.R as CommonR
 import com.wasimaster.wmkeyboard.core.layout.Key
 import com.wasimaster.wmkeyboard.core.layout.KeyAction
@@ -179,6 +180,7 @@ internal fun textEditActionTitle(op: TextEditAction): Int = when (op) {
     TextEditAction.DOC_START -> R.string.textedit_action_doc_start
     TextEditAction.DOC_END -> R.string.textedit_action_doc_end
     TextEditAction.CUT -> R.string.textedit_action_cut
+    TextEditAction.SWAP_SELECTION_END -> R.string.textedit_action_swap_selection_end
     TextEditAction.RETYPE_WORD -> R.string.textedit_action_retype_word
     TextEditAction.NO_SPACE -> R.string.textedit_action_no_space
     TextEditAction.NO_SPACE_NEXT -> R.string.textedit_action_no_space_next
@@ -190,6 +192,8 @@ internal fun textEditActionTitle(op: TextEditAction): Int = when (op) {
     TextEditAction.DELETE_TO_START -> R.string.textedit_action_delete_to_start
     TextEditAction.DELETE_TO_END -> R.string.textedit_action_delete_to_end
     TextEditAction.TYPE_CLIPBOARD -> R.string.textedit_action_type_clipboard
+    TextEditAction.CASE_UP -> R.string.textedit_action_case_up
+    TextEditAction.CASE_DOWN -> R.string.textedit_action_case_down
 }
 
 /** The components a layout of [kind] may place; empty for the keys-only pad. */
@@ -537,6 +541,12 @@ internal fun PanelEditorBody(
     reset: ResetRow?,
     /** For the theme row: the picker lists this user's themes. */
     settings: LiveSettings,
+    /** The theme the preview is in: the panel's own, or the layout's that owns it. */
+    themeId: String? = grid.themeId,
+    /** The layout editor's Popups view is on: only what the key holds is edited. */
+    popups: Boolean = false,
+    /** Takes the focus to the field a new alternate is typed in. */
+    addAlternateFocus: FocusRequester = remember { FocusRequester() },
 ) {
     val context = LocalContext.current
     val rows = grid.rows
@@ -617,10 +627,14 @@ internal fun PanelEditorBody(
             // same way one on a typing grid does.
             secondaryLayouts = secondaryLayouts(settings.watch { it.customLayouts }),
             keyboardModes = settings.watch { it.keyboardModes },
+            settings = settings,
+            themeId = themeId,
+            popupOnly = popups,
+            addAlternateFocus = addAlternateFocus,
         )
     }
 
-    selection?.let { ref ->
+    selection?.takeUnless { popups }?.let { ref ->
         if (ref.row in rows.indices) {
             val spanWidth = spanRowWidths(rows)[ref.row]
             RowActionBar(
@@ -685,13 +699,14 @@ internal fun PanelEditorBody(
             }
         }
         selection?.let { ref ->
-            item(visible = ref.row in rows.indices && rows[ref.row].size > 1) {
+            item(visible = ref.row in rows.indices && rows[ref.row].size > 1, waitsOnSetting = false) {
                 ReorderSetting(
                     title = stringResource(R.string.layout_editor_reorder_keys_title, ref.row + 1),
                     icon = SettingsRowIcons[R.string.layout_editor_reorder_keys_title],
                     dialogTitle = stringResource(R.string.layout_editor_key_order_dialog_title),
                     items = rows[ref.row].indices.toList(),
                     label = { keyReorderLabel(context, rows[ref.row][it]) },
+                    content = { i -> rows.getOrNull(ref.row)?.getOrNull(i)?.let { KeyOrderRow(it, settings, themeId) } },
                 ) { order ->
                     editRows { r ->
                         r.mapIndexed { i, row ->
@@ -913,6 +928,7 @@ internal fun TextEditSequenceDialog(
                 }
                 WmRow(
                     title = stringResource(R.string.layout_editor_sequence_add),
+                    icon = SettingsRowIcons[R.string.layout_editor_sequence_add],
                     subtitle = stringResource(R.string.layout_editor_sequence_add_subtitle),
                     onClick = { adding = true },
                 )

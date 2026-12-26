@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +56,7 @@ import com.wasimaster.wmkeyboard.core.thesaurus.SynonymSource
 import com.wasimaster.wmkeyboard.core.ui.ScrollRail
 import com.wasimaster.wmkeyboard.core.ui.rememberScrollRailState
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.R
 import com.wasimaster.wmkeyboard.ime.SynonymAction
 import com.wasimaster.wmkeyboard.ime.SynonymsSheet
@@ -223,7 +223,7 @@ private fun ColumnScope.Found(
         }
     }
     Text(
-        text = stringResource(R.string.ime_synonyms_from, stringResource(status.source.labelRes)),
+        text = stringResource(R.string.ime_synonyms_from, status.name.ifEmpty { stringResource(status.source.labelRes) }),
         fontSize = 12.sp,
         color = color.copy(alpha = 0.6f),
         modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),

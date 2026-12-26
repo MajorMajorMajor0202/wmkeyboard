@@ -119,13 +119,94 @@ private const val FRESH_SEAT = -1
  * swap, already leaves the comma after the key, so the swap is not run on a
  * row it has placed; swapping again would undo it. The emoji keys come last, because they are found by what the keys were.
  *
- * A grid with [KeyboardLayout.bottomRowAsLaidOut] set comes back untouched.
+ * A grid with [KeyboardLayout.bottomRowAsLaidOut] set keeps every key where it
+ * is laid out, so the rules that move keys (the preset, the placement, the
+ * swap) leave it alone. The rules that only change what a key is still apply,
+ * each in the key's own seat: the 🌐 and comma keys turn into the emoji key,
+ * and a hidden 🌐 key becomes one (see [laidOutWithoutGlobe]). A row frozen in
+ * the layout editor used to ignore those too, so the emoji and 🌐 settings
+ * did nothing on any layout that had ever had a bottom-row key edited
+ * (Telegram, 2026-11-27).
+ *
+ * Before any rule, a key such an edit wrote down mid-rewrite is read back as
+ * the key it was: see [unbaked].
  */
 fun KeyboardLayout.arrangedBy(rules: BottomRowRules): ArrangedGrid {
     val untouched = ArrangedGrid(this, this, rows.map { it.indices.toList() }, emptySet())
-    if (bottomRowAsLaidOut || rows.isEmpty()) return untouched
+    if (rows.isEmpty()) return untouched
     val applied = mutableSetOf<BottomRowRule>()
-    var seats = rows.map { row -> row.mapIndexed { i, key -> Seat(key, i) } }
+    val lastRow = rows.lastIndex
+    // Only a grid with an emoji key can hold one written down mid-rewrite.
+    val unbakedRows = if (rows.none { row -> row.any { it.action == KeyAction.Emoji } }) {
+        rows
+    } else {
+        rows.mapIndexed { r, row -> row.map { it.unbaked(r, lastRow) } }
+    }
+    val repaired = unbakedRows != rows
+    var seats = unbakedRows.map { row -> row.mapIndexed { i, key -> Seat(key, i) } }
+    // A row that already has an emoji key of its own, from a preset or from a
+    // hidden 🌐 key on a laid-out row: the emoji rewrites stand down on it.
+    val ownEmoji: Boolean
+
+    if (bottomRowAsLaidOut) {
+        ownEmoji = if (rules.hideGlobe) {
+            laidOutWithoutGlobe(seats.last(), lastRow)?.let { (row, emoji) ->
+                seats = seats.dropLast(1) + listOf(row)
+                applied += BottomRowRule.HIDE_GLOBE
+                emoji
+            } ?: false
+        } else {
+            false
+        }
+    } else {
+        ownEmoji = seatsMovedBy(rules, seats, applied).let { (moved, presetEmoji) ->
+            seats = moved
+            presetEmoji
+        }
+    }
+
+    val commaAsEmoji = rules.commaAsEmoji && !ownEmoji
+    val globeAsEmoji = rules.globeAsEmoji && !ownEmoji
+    if (globeAsEmoji || commaAsEmoji) {
+        seats = seats.mapIndexed { r, row ->
+            row.map { seat ->
+                val key = seat.key
+                when {
+                    commaAsEmoji && key.roleIn(r, lastRow) == KeyRole.Comma -> {
+                        applied += BottomRowRule.COMMA_AS_EMOJI
+                        seat.copy(key = key.asEmojiKey())
+                    }
+                    globeAsEmoji && key.action == KeyAction.LanguageSwitch -> {
+                        applied += BottomRowRule.GLOBE_AS_EMOJI
+                        seat.copy(key = key.asGlobeReplacement(rules.globeTool))
+                    }
+                    else -> seat
+                }
+            }
+        }
+    }
+
+    if (applied.isEmpty() && !repaired) return untouched
+    return ArrangedGrid(
+        layout = copy(rows = seats.map { row -> row.map { it.key } }),
+        source = this,
+        columns = seats.map { row -> row.map { it.from } },
+        applied = applied,
+        ownEmojiKey = ownEmoji,
+    )
+}
+
+/**
+ * The rules that move keys, run on a grid that is not laid out by hand: the
+ * preset, the 🌐 key hidden, placed and swapped, in the order [arrangedBy]
+ * gives. Answers the rows and whether a preset drew an emoji key of its own.
+ */
+private fun seatsMovedBy(
+    rules: BottomRowRules,
+    start: List<List<Seat>>,
+    applied: MutableSet<BottomRowRule>,
+): Pair<List<List<Seat>>, Boolean> {
+    var seats = start
     val lastRow = seats.lastIndex
 
     if (rules.preset != BottomRowPreset.AS_LAID_OUT) {
@@ -137,8 +218,8 @@ fun KeyboardLayout.arrangedBy(rules: BottomRowRules): ArrangedGrid {
         }
     }
     val presetDrawn = BottomRowRule.PRESET in applied
-    // The emoji rewrites below would add a second emoji key to a row that
-    // already has one of its own.
+    // The emoji rewrites [arrangedBy] runs after this would add a second
+    // emoji key to a row that already has one of its own.
     val presetEmoji = presetDrawn && seats.last().any { it.key.action == KeyAction.Emoji }
 
     if (rules.hideGlobe) {
@@ -178,36 +259,69 @@ fun KeyboardLayout.arrangedBy(rules: BottomRowRules): ArrangedGrid {
         }
     }
 
-    val commaAsEmoji = rules.commaAsEmoji && !presetEmoji
-    val globeAsEmoji = rules.globeAsEmoji && !presetEmoji
-    if (globeAsEmoji || commaAsEmoji) {
-        seats = seats.mapIndexed { r, row ->
-            row.map { seat ->
-                val key = seat.key
-                when {
-                    commaAsEmoji && key.roleIn(r, lastRow) == KeyRole.Comma -> {
-                        applied += BottomRowRule.COMMA_AS_EMOJI
-                        seat.copy(key = key.asEmojiKey())
-                    }
-                    globeAsEmoji && key.action == KeyAction.LanguageSwitch -> {
-                        applied += BottomRowRule.GLOBE_AS_EMOJI
-                        seat.copy(key = key.asGlobeReplacement(rules.globeTool))
-                    }
-                    else -> seat
-                }
-            }
+    return seats to presetEmoji
+}
+
+/**
+ * The bottom row of a laid-out grid ([KeyboardLayout.bottomRowAsLaidOut]) with
+ * "Show the 🌐 language key" off: the 🌐 key turns into the emoji key in its
+ * own seat, at its own width, the way Gboard and iOS fill that seat when there
+ * is no language to switch to. Taking it out instead would slide the keys
+ * after it out of their columns, and on a 12-key pad (the Japanese flick pad,
+ * Telegram 11205) the columns are the layout. Every other key stays as laid
+ * out.
+ *
+ * A row with an emoji key of its own gets a comma there instead, and one with
+ * both keeps the emoji key twice rather than move anything.
+ *
+ * Null for a row with no 🌐 key; otherwise the row, and whether the key
+ * became an emoji key (so the emoji rewrites after it stand down).
+ */
+private fun laidOutWithoutGlobe(bottom: List<Seat>, lastRow: Int): Pair<List<Seat>, Boolean>? {
+    if (bottom.none { it.key.action == KeyAction.LanguageSwitch }) return null
+    val hasEmoji = bottom.any { it.key.action == KeyAction.Emoji }
+    val hasComma = bottom.any { it.key.roleIn(lastRow, lastRow) == KeyRole.Comma }
+    val asComma = hasEmoji && !hasComma
+    val row = bottom.map { seat ->
+        val key = seat.key
+        when {
+            key.action != KeyAction.LanguageSwitch -> seat
+            asComma -> seat.copy(key = PresetComma.copy(width = key.width, rowSpan = key.rowSpan))
+            else -> seat.copy(key = key.asEmojiKey())
         }
     }
-
-    if (applied.isEmpty()) return untouched
-    return ArrangedGrid(
-        layout = copy(rows = seats.map { row -> row.map { it.key } }),
-        source = this,
-        columns = seats.map { row -> row.map { it.from } },
-        applied = applied,
-        ownEmojiKey = presetEmoji,
-    )
+    return row to !asComma
 }
+
+/**
+ * This key as it was before a layout editor edit wrote it down half-way
+ * through a rewrite, or itself.
+ *
+ * Until 2026-11-27 an edit to a bottom-row key wrote the row down exactly as
+ * it was drawn, the 🌐 key already turned into the emoji key by "Emoji key
+ * instead of 🌐" and the comma by "Comma key opens emoji", and froze it. The
+ * stored row then had no 🌐 key for "Show the 🌐 language key" to hide or
+ * show, and turning the emoji settings off left the emoji key where it was.
+ * [asEmojiKey] keeps the key's label and, on a comma, puts its character at
+ * the front of the hold, so both are still recognisable:
+ * - an emoji key labelled 🌐 was the 🌐 key;
+ * - an emoji key in the comma's slot whose hold starts with its own character
+ *   was the comma.
+ *
+ * Neither is a key anyone lays out on purpose: an emoji key that shows a 🌐,
+ * or a comma whose hold repeats the comma it types.
+ */
+internal fun Key.unbaked(row: Int, lastRow: Int): Key = when {
+    action != KeyAction.Emoji -> this
+    label == GLOBE_LABEL -> copy(action = KeyAction.LanguageSwitch)
+    longPress.firstOrNull() == (output ?: label) &&
+        copy(action = KeyAction.Text).roleIn(row, lastRow) == KeyRole.Comma ->
+        copy(action = KeyAction.Text, longPress = longPress.drop(1))
+    else -> this
+}
+
+/** What the 🌐 key shows; what [unbaked] reads a baked emoji key by. */
+private const val GLOBE_LABEL = "🌐"
 
 /**
  * The bottom row [preset] draws in place of the authored one, built from the
@@ -260,15 +374,19 @@ private fun seatsForPreset(rows: List<List<Seat>>, preset: BottomRowPreset): Lis
             symbols to 1.5f, (globe ?: Seat(PresetGlobe, FRESH_SEAT)) to 1.5f, space to 5f, enter to 2f,
         )
         BottomRowPreset.MINIMAL -> listOf(symbols to 1.5f, space to 6.5f, enter to 2f)
-        BottomRowPreset.WITH_EMOJI -> buildList {
-            add(symbols to 1.5f)
-            add((emoji ?: Seat(PresetEmoji, FRESH_SEAT)) to 1f)
-            add(commaSeat to 1f)
-            if (globe != null) add(globe to 1f)
-            add(space to if (globe != null) 3f else 4f)
-            add(periodSeat to 1f)
-            add(enter to 1.5f)
-        }
+        // The 🌐 key is seated whether or not the layout drew one, the way
+        // the iPhone row does: the row promises "?123 ☺ , 🌐 ␣ . ⏎", and a
+        // layout without one lost its only language key to it (Telegram
+        // 10139/10165). "Show the 🌐 language key" off still takes it away, after this.
+        BottomRowPreset.WITH_EMOJI -> listOf(
+            symbols to 1.5f,
+            (emoji ?: Seat(PresetEmoji, FRESH_SEAT)) to 1f,
+            commaSeat to 1f,
+            (globe ?: Seat(PresetGlobe, FRESH_SEAT)) to 1f,
+            space to 3f,
+            periodSeat to 1f,
+            enter to 1.5f,
+        )
     }
     val unit = bottom.sumOf { it.key.width.toDouble() }.toFloat() / PRESET_ROW_UNITS
     val row = plan.map { (seat, share) -> seat.withSnappedWidth(share * unit) }
@@ -295,7 +413,7 @@ private fun isWordChar(c: Char): Boolean = c.isLetterOrDigit() || when (Characte
 /** The keys a preset adds to a row that lacks them, as the built-in row has them. */
 private val PresetComma = Key(",", role = KeyRole.Comma, longPress = listOf("!", "?"))
 private val PresetPeriod = Key(".", role = KeyRole.Period, longPress = listOf("…", ",", "?", "!", ":", ";"))
-private val PresetGlobe = Key("🌐", action = KeyAction.LanguageSwitch)
+private val PresetGlobe = Key(GLOBE_LABEL, action = KeyAction.LanguageSwitch)
 private val PresetEmoji = Key("☺", action = KeyAction.Emoji)
 
 /** The units [seatsForPreset] shares a row out in; the built-in row is ten keys wide. */
@@ -310,12 +428,13 @@ fun Key.asGlobeReplacement(tool: ToolbarTool?): Key =
     if (tool == null || tool == ToolbarTool.EMOJI) {
         asEmojiKey()
     } else {
-        copy(action = KeyAction.Tool(tool), label = "", shiftLabel = null)
+        copy(action = KeyAction.Tool(tool), label = "", shiftLabel = null, shiftText = null)
     }
 
 /**
  * This key as the emoji key: the 🌐 key simply opens the panel instead, and a
- * comma keeps its character at the front of its hold.
+ * comma keeps its character at the front of its hold, once even when the
+ * layout lists it there too.
  *
  * A copy rather than a fresh key, so a width, a span or a label size the layout
  * gave the slot survives; building one from scratch made the bottom row jump
@@ -324,7 +443,8 @@ fun Key.asGlobeReplacement(tool: ToolbarTool?): Key =
 fun Key.asEmojiKey(): Key = if (action == KeyAction.LanguageSwitch) {
     copy(action = KeyAction.Emoji)
 } else {
-    copy(action = KeyAction.Emoji, longPress = listOf(output ?: label) + longPress)
+    val typed = output ?: label
+    copy(action = KeyAction.Emoji, longPress = listOf(typed) + longPress.filterNot { it == typed })
 }
 
 /**
@@ -410,6 +530,7 @@ private fun seatsWithGlobeInPlace(rows: List<List<Seat>>, outer: Boolean): List<
     val space = others.indexOfFirst { it.key.action == KeyAction.Space }
     if (space < 0) return null
     val lastRow = rows.lastIndex
+    inSlotBesideOtherKeys(bottom, lastRow, outer)?.let { return it }
     val before = others.subList(0, space)
     val after = others.subList(space + 1, others.size)
     // Under the swap the comma is the key that follows the globe, so it leaves
@@ -447,6 +568,34 @@ private fun seatsWithGlobeInPlace(rows: List<List<Seat>>, outer: Boolean): List<
     // Already there, give or take float rounding: hand back the row itself, so
     // an unchanged layout stays the same object and nothing downstream redraws.
     return if (sameSeats(row, bottom)) bottom else row
+}
+
+/**
+ * [bottom] when its 🌐 key is in the slot already and there are other keys
+ * between it and the spacebar, as in `?123 , 🌐 ; ␣ . ⏎`, Khipro with its `;`
+ * on the left (#1794): the same row, or, with [outer], the 🌐 key and the comma
+ * before it traded. Null for any other row.
+ *
+ * Fitting everything before the spacebar in front of the slot would squeeze
+ * those keys and carry them to the other side of a 🌐 key that has nowhere to
+ * go.
+ */
+private fun inSlotBesideOtherKeys(bottom: List<Seat>, lastRow: Int, outer: Boolean): List<Seat>? {
+    val globe = bottom.indexOfFirst { it.key.action == KeyAction.LanguageSwitch }
+    val space = bottom.indexOfFirst { it.key.action == KeyAction.Space }
+    if (space <= globe + 1) return null
+    val total = bottom.sumOf { it.key.width.toDouble() }.toFloat()
+    val start = bottom.take(globe).sumOf { it.key.width.toDouble() }.toFloat()
+    val slotWidth = total * GLOBE_SLOT_WIDTH
+    fun fillsSlot(seat: Seat) = abs(seat.key.width - slotWidth) < GLOBE_WIDTH_EPSILON
+    if (abs(start - total * GLOBE_SLOT_INNER) >= GLOBE_WIDTH_EPSILON || !fillsSlot(bottom[globe])) return null
+    if (!outer) return bottom
+    val comma = bottom.getOrNull(globe - 1)
+        ?.takeIf { it.key.roleIn(lastRow, lastRow) == KeyRole.Comma && fillsSlot(it) } ?: return null
+    return bottom.toMutableList().also {
+        it[globe - 1] = bottom[globe]
+        it[globe] = comma
+    }
 }
 
 /** Whether two rows hold the same keys in the same order, widths give or take float noise. */

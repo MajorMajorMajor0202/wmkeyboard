@@ -60,7 +60,9 @@ object NoteRelated {
     /** Characters of a text that are read; the opening of a long note says what it is about. */
     private const val MAX_TEXT_CHARS = 8_000
 
-    private val WORD = Regex("""[\p{L}\p{N}][\p{L}\p{N}\p{M}'’_-]*""")
+    // Built on first use: each compiled Regex holds native ICU sets for the
+    // life of the process, about 52 KB across this file's patterns.
+    private val WORD by lazy { Regex("""[\p{L}\p{N}][\p{L}\p{N}\p{M}'’_-]*""") }
 
     /**
      * The commonest English words, which every note shares with every other.
@@ -173,7 +175,10 @@ object NoteRelated {
     /** The distinctive words of [text] and how often each comes. */
     fun terms(text: String): Map<String, Int> {
         val out = HashMap<String, Int>()
-        val scanned = if (text.length > MAX_TEXT_CHARS) text.substring(0, MAX_TEXT_CHARS) else text
+        // Words only: the rich editor's tags (#1586) would make "span" and "color" every note's words.
+        val scanned = com.wasimaster.wmkeyboard.core.notes.rich.NoteMarkup.blank(
+            if (text.length > MAX_TEXT_CHARS) text.substring(0, MAX_TEXT_CHARS) else text,
+        )
         for (match in WORD.findAll(scanned)) {
             val word = fold(match.value) ?: continue
             out[word] = (out[word] ?: 0) + 1

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Machine translated by Google Play. Do not edit by hand:
-     regenerate with tools/i18n/pull-play-translations.py. -->
+<!-- Machine translated by Google Play, pulled with
+     tools/i18n/pull-play-translations.py. To correct a string, change it here
+     or put it in strings_by_hand.xml beside this file instead: the next pull keeps
+     either, and moves a change made here to that file. -->
 <resources>
+    <string name="core_content_clip_entity_custom_label">A sua deteção</string>
+    <string name="core_content_clip_entity_custom_tag">CORRESPONDÊNCIA</string>
     <string name="core_content_clip_entity_email_label">Endereço de e-mail</string>
     <string name="core_content_clip_entity_email_tag">E-MAIL</string>
     <string name="core_content_clip_entity_otp_label">Código de uso único</string>
@@ -131,6 +135,7 @@
     <string name="core_content_selection_macro_chat_mono">Monoespaçado</string>
     <string name="core_content_selection_macro_chat_strike">Tachado</string>
     <string name="core_content_selection_macro_colour">Cor</string>
+    <string name="core_content_selection_macro_convert_script">Converter script</string>
     <string name="core_content_selection_macro_copy">Copiar</string>
     <string name="core_content_selection_macro_deepl_write">DeepL Write</string>
     <string name="core_content_selection_macro_digits_latin">Dígitos</string>
@@ -161,6 +166,7 @@
     <string name="core_content_selection_macro_share">Compartilhar</string>
     <string name="core_content_selection_macro_sms">Mensagem</string>
     <string name="core_content_selection_macro_snippet">Trecho</string>
+    <string name="core_content_selection_macro_stats">Contagem</string>
     <string name="core_content_selection_macro_strip_trackers">Remover rastreadores</string>
     <string name="core_content_selection_macro_switch_script">Alternar script</string>
     <string name="core_content_selection_macro_time_zones">Fusos horários</string>
@@ -207,7 +213,7 @@
         <item quantity="one">A aplicação removeu %1$d gatilho que o teclado não consegue monitorizar. O seu snippet permanece na lista.</item>
         <item quantity="other">A aplicação removeu %1$d gatilhos que o teclado não consegue monitorizar. Os seus snippets permanecem na lista.</item>
     </plurals>
-    <string name="core_content_snippet_text_bad_header">Começa com === mas não é uma linha de gatilho === completa. Para iniciar uma linha de texto com ===, escreva \=== em vez disso</string>
+    <string name="core_content_snippet_text_bad_header">Começa com === mas não é uma linha de gatilho === completa. Para iniciar uma linha de texto com ===, escreva \\=== em vez disso</string>
     <string name="core_content_snippet_text_bad_pattern">O padrão não pode ser usado: %1$s</string>
     <string name="core_content_snippet_text_bad_value">%1$s não pode ser %2$s</string>
     <string name="core_content_snippet_text_before_header">Texto antes da primeira linha de acionamento 222 222. Inicie um bloco com um ou comece a linha com #</string>
@@ -220,7 +226,7 @@
     <string name="core_content_snippet_text_skipped_line">Trecho pulado na linha %1$d, que contém um erro</string>
     <string name="core_content_snippet_text_unknown_link">O @link chama-se %1$s, e nenhum trecho aqui tem esse gatilho</string>
     <string name="core_content_snippet_text_unknown_picture">O @picture se chama %1$s, o que nenhum trecho usa. Adicione imagens no próprio editor do trecho</string>
-    <string name="core_content_snippet_text_unknown_setting">O teclado não conhece a configuração %1$s. Para iniciar o texto de um trecho com @, escreva \@ em vez disso</string>
+    <string name="core_content_snippet_text_unknown_setting">O teclado não conhece a configuração %1$s. Para iniciar o texto de um trecho com @, escreva \\@ em vez disso</string>
     <string name="core_content_snippet_var_app_info">O nome do aplicativo em que você digita</string>
     <string name="core_content_snippet_var_battery_info">A carga da bateria, por exemplo 85%</string>
     <string name="core_content_snippet_var_clip_info">A entrada mais recente da área de transferência</string>
@@ -256,6 +262,7 @@
     </plurals>
     <string name="core_content_sticker_repair_no_image_named">O aplicativo descartou uma figurinha. O nome da figurinha não aponta para nenhum arquivo de imagem.</string>
     <string name="core_content_sticker_repair_none_listed">O arquivo do pacote não lista nenhuma figurinha.</string>
+    <string name="core_content_sticker_repair_not_downloaded">O aplicativo descartou \"%1$s\". Não foi possível fazer o download.</string>
     <string name="core_content_sticker_repair_not_saved">A aplicação descartou \"%1$s\". A aplicação não consegue guardá-lo.</string>
     <string name="core_content_todo_reminder_done">Concluído</string>
     <string name="core_content_todo_reminder_title">Afazeres</string>

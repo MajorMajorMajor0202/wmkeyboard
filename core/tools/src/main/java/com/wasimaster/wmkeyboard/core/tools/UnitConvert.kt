@@ -34,6 +34,9 @@ object UnitConvert {
         val units: List<ConvUnit>,
     )
 
+    /** The [Category.id] of the one category whose amounts go below zero. */
+    const val TEMPERATURE = "Temperature"
+
     fun convert(value: Double, from: ConvUnit, to: ConvUnit): Double {
         val base = if (from.reciprocal) {
             if (value == 0.0) return Double.NaN else from.factor / value
@@ -80,7 +83,7 @@ object UnitConvert {
             ),
         ),
         Category(
-            "Temperature", R.string.core_tools_unit_category_temperature_label,
+            TEMPERATURE, R.string.core_tools_unit_category_temperature_label,
             listOf(
                 ConvUnit(R.string.core_tools_unit_celsius_label, "°C", 1.0, 273.15),
                 ConvUnit(
@@ -114,6 +117,8 @@ object UnitConvert {
             listOf(
                 ConvUnit(R.string.core_tools_unit_millilitre_label, "mL", 0.001),
                 ConvUnit(R.string.core_tools_unit_litre_label, "L", 1.0),
+                // After the litre, so a converter opened on Volume for the first time still reads mL to L (#1536).
+                ConvUnit(R.string.core_tools_unit_centilitre_label, "cL", 0.01),
                 ConvUnit(R.string.core_tools_unit_cubic_metre_label, "m³", 1000.0),
                 ConvUnit(R.string.core_tools_unit_teaspoon_us_label, "tsp", 0.00492892159375),
                 ConvUnit(R.string.core_tools_unit_tablespoon_us_label, "tbsp", 0.01478676478125),

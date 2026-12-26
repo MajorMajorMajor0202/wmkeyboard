@@ -79,6 +79,12 @@ data class DictionaryEntry(
      * were shifted up by 2 so they survive the noise cut).
      */
     val unseenCount: Int? = null,
+    /**
+     * The region whose spelling this list writes, as a BCP-47 region ("AU"),
+     * for an entry that stands beside others of its language ([variantRes]).
+     * Null where the language has one list for every region.
+     */
+    val region: String? = null,
 ) {
     /** The list's file name in the data repo, and in a language pack. */
     val fileName: String get() = "${fileStem ?: "${repoCode}_$suffix"}.txt.gz"
@@ -155,9 +161,10 @@ object DictionaryCatalog {
         fileStem: String? = null,
         legacyFileNames: List<String> = emptyList(),
         unseenCount: Int? = null,
+        region: String? = null,
     ) = DictionaryEntry(
         id, languageId, repoCode, totalWordCount, approxGzBytes, variantRes, suffix, fileStem,
-        legacyFileNames = legacyFileNames, unseenCount = unseenCount,
+        legacyFileNames = legacyFileNames, unseenCount = unseenCount, region = region,
     )
 
     /**
@@ -186,10 +193,11 @@ object DictionaryCatalog {
         @StringRes variantRes: Int? = null,
         fileStem: String? = null,
         legacyFileNames: List<String> = emptyList(),
+        region: String? = null,
     ) = DictionaryEntry(
         id, languageId, repoCode, totalWordCount, approxGzBytes, variantRes,
         suffix = "aosp", fileStem = fileStem, source = WordlistSource.AOSP,
-        legacyFileNames = legacyFileNames,
+        legacyFileNames = legacyFileNames, region = region,
     )
 
     val entries: List<DictionaryEntry> = listOf(
@@ -323,11 +331,11 @@ object DictionaryCatalog {
         entry("ps", "ps", "ps", 161_407, 806_118L, fileStem = "ps_full_v2", legacyFileNames = listOf("ps_full.txt.gz")),
         entry(
             "pt", "pt", "pt", 763_183, 3_138_081L,
-            variantRes = R.string.core_pred_wordlist_variant_europe_label,
+            variantRes = R.string.core_pred_wordlist_variant_europe_label, region = "PT",
         ),
         entry(
             "pt_br", "pt", "pt_br", 847_162, 3_384_245L,
-            variantRes = R.string.core_pred_wordlist_variant_brazil_label,
+            variantRes = R.string.core_pred_wordlist_variant_brazil_label, region = "BR",
         ),
         entry("qu", "qu", "qu", 265_657, 1_195_633L, fileStem = "qu_full_v2", legacyFileNames = listOf("qu_full.txt.gz")),
         entry("rm", "rm", "rm", 83_269, 415_308L, fileStem = "rm_full_v2", legacyFileNames = listOf("rm_full.txt.gz")),
@@ -689,6 +697,9 @@ object DictionaryCatalog {
         entry("kmb", "kmb", "kmb", 6_496, 28_352L),
         entry("kri", "kri", "kri", 4_680, 21_469L),
         entry("ks", "ks", "ks_arab", 15_266, 65_766L),
+        // Kashmiri in the Latin letters people type it in, from the Kaeshir
+        // Dictionary (MIT), #1903.
+        entry("ks_latn", "ks-Latn", "ks", 6_352, 21_225L, suffix = "latn"),
         entry("ksw", "ksw", "ksw", 6_968, 30_620L),
         entry("ktu", "ktu", "ktu", 2_879, 11_738L),
         entry("kum", "kum", "kum", 32_987, 166_391L),
@@ -744,11 +755,11 @@ object DictionaryCatalog {
         aosp("el_aosp", "el", "el", 184_303, 981_672L),
         aosp(
             "en_aosp", "en", "en", 160_668, 748_505L,
-            variantRes = R.string.core_pred_wordlist_variant_us_label,
+            variantRes = R.string.core_pred_wordlist_variant_us_label, region = "US",
         ),
         aosp(
             "en_gb_aosp", "en", "en", 157_423, 734_107L,
-            variantRes = R.string.core_pred_wordlist_variant_uk_label, fileStem = "en_gb_aosp",
+            variantRes = R.string.core_pred_wordlist_variant_uk_label, fileStem = "en_gb_aosp", region = "GB",
         ),
         // AOSP has no Canadian or Australian list. These are its en_US and
         // LineageOS's en_GB-based en_AU, respelled with the English Speller
@@ -756,11 +767,12 @@ object DictionaryCatalog {
         // (wmkeyboard-data scripts/import_aosp_regional_en.py).
         aosp(
             "en_ca_aosp", "en", "en", 160_541, 748_592L,
-            variantRes = R.string.core_pred_wordlist_variant_canada_label, fileStem = "en_ca_aosp",
+            variantRes = R.string.core_pred_wordlist_variant_canada_label, fileStem = "en_ca_aosp", region = "CA",
         ),
         aosp(
             "en_au_aosp", "en", "en", 157_418, 732_940L,
             variantRes = R.string.core_pred_wordlist_variant_australia_label, fileStem = "en_au_aosp",
+            region = "AU",
         ),
         aosp("es_aosp", "es", "es", 236_193, 977_769L),
         aosp("fi_aosp", "fi", "fi", 223_363, 1_093_376L),
@@ -775,14 +787,20 @@ object DictionaryCatalog {
         aosp("pl_aosp", "pl", "pl", 195_099, 934_477L),
         aosp(
             "pt_aosp", "pt", "pt", 218_456, 952_642L,
-            variantRes = R.string.core_pred_wordlist_variant_europe_label,
+            variantRes = R.string.core_pred_wordlist_variant_europe_label, region = "PT",
         ),
         aosp(
             "pt_br_aosp", "pt", "pt_br", 170_043, 756_696L,
-            variantRes = R.string.core_pred_wordlist_variant_brazil_label,
+            variantRes = R.string.core_pred_wordlist_variant_brazil_label, region = "BR",
         ),
         aosp("ro_aosp", "ro", "ro", 1_125_199, 3_229_694L),
-        aosp("ru_aosp", "ru", "ru", 220_485, 1_195_780L),
+        // Spoken Russian lifted out of the counted list, as German's was: AOSP
+        // rated `привет` 81, rank 72,065, and a clean stroke for it glided as
+        // `пример` (128). See the data repo's build_ru_aosp_v2.py.
+        aosp(
+            "ru_aosp", "ru", "ru", 220_507, 1_196_143L,
+            fileStem = "ru_aosp_v2", legacyFileNames = listOf("ru_aosp.txt.gz"),
+        ),
         aosp("sl_aosp", "sl", "sl", 59_998, 260_336L),
         aosp("sr_aosp", "sr", "sr", 191_608, 895_311L),
         aosp("sv_aosp", "sv", "sv", 196_739, 969_689L),
@@ -794,6 +812,10 @@ object DictionaryCatalog {
     }
 
     fun byId(id: String): DictionaryEntry? = entries.firstOrNull { it.id == id }
+
+    /** The languages with a list per region, English and Portuguese today. */
+    val regionalLanguageIds: Set<String> =
+        entries.filter { it.region != null }.mapTo(LinkedHashSet()) { it.languageId }
 
     /**
      * The entry whose list is called [name], gzip or not (`de_full.txt.gz`,
@@ -823,6 +845,43 @@ object DictionaryCatalog {
      * where it has one, else its counted list, and of either the first region
      * listed (Europe for Portuguese, the US for English).
      */
-    fun preferred(langId: String): DictionaryEntry? =
-        forLanguage(langId).minByOrNull { it.source.ordinal }
+    fun preferred(langId: String): DictionaryEntry? {
+        val lists = forLanguage(langId)
+        if (langId in COUNTED_FIRST) lists.firstOrNull { it.source == WordlistSource.FREQUENCY }?.let { return it }
+        return lists.minByOrNull { it.source.ordinal }
+    }
+
+    /**
+     * The list [langId] downloads by itself on a metered connection: the
+     * [preferred] one when it is small enough to fetch without asking
+     * ([METERED_LIST_BYTES], which every AOSP list is), else the language's
+     * smallest list under that size, else none. A language with no word list
+     * has no suggestions and no glide typing at all, which is a worse thing
+     * to wait for Wi-Fi with than a megabyte is to spend.
+     */
+    fun preferredOnMetered(langId: String): DictionaryEntry? {
+        preferred(langId)?.takeIf { it.approxGzBytes <= METERED_LIST_BYTES }?.let { return it }
+        return forLanguage(langId).filter { it.approxGzBytes <= METERED_LIST_BYTES }.minByOrNull { it.approxGzBytes }
+    }
+
+    /** The largest download a metered connection is spent on unasked: 2 MB. */
+    const val METERED_LIST_BYTES = 2_000_000L
+
+    /**
+     * Languages whose counted list is the better default. AOSP's Turkish
+     * list was counted from encyclopedia stubs: `köy` (village) and
+     * `muhtarlık` are among its ten commonest words, and `m` completes to
+     * *muhtarlık, müzik, merkezi*. On everyday Turkish sentences it knew 89%
+     * of the words typed and saved 25% of the keystrokes; the counted list
+     * knew 97% and saved 32%.
+     */
+    private val COUNTED_FIRST = setOf("tr")
+
+    /**
+     * Whether the list downloaded as [entryId] is a curated one (AOSP's):
+     * every entry a word, none of a counted list's typos. Null, an id this
+     * catalog no longer has, and a counted list are not.
+     */
+    fun isCurated(entryId: String?): Boolean =
+        entryId != null && entries.firstOrNull { it.id == entryId }?.source == WordlistSource.AOSP
 }

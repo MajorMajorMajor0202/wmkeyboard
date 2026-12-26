@@ -9,10 +9,13 @@ import android.content.Intent
 import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.SystemClock
 import android.os.Vibrator
 import android.provider.Settings
 import android.telephony.TelephonyManager
-import android.widget.Toast
+import android.view.KeyEvent
+import com.wasimaster.wmkeyboard.core.util.safeString
+import com.wasimaster.wmkeyboard.core.util.AppToast as Toast
 import com.wasimaster.wmkeyboard.app.SpecialAccess
 import com.wasimaster.wmkeyboard.app.SpecialAccessActivity
 import com.wasimaster.wmkeyboard.core.settings.DeviceControl
@@ -30,8 +33,9 @@ import com.wasimaster.wmkeyboard.ime.R
  *
  *  1. the app's own API, where Android still lets an app flip it: Wi-Fi up to
  *     Android 9, Bluetooth up to Android 11;
- *  2. a shell command through Shizuku or root ([ShellAccess]), when the user
- *     turned on "Use Shizuku or root for keyboard features" ([ShellFeatures]);
+ *  2. a shell command through Shizuku or root ([ShellAccess]): once the
+ *     keyboard is allowed in Shizuku, or **Use root** is on, wherever that
+ *     switch was turned on ([shell]);
  *  3. Android's own panel or page for the switch, for the user to flip.
  *
  * No route starts the hotspot: Android has no public call for it, and its
@@ -42,7 +46,7 @@ object DeviceControls {
 
     /** Whether [control] is flipped by the keyboard itself on this phone now, rather than opening a page. */
     fun switchesItself(context: Context, control: DeviceControl): Boolean = when (control) {
-        DeviceControl.RINGER -> true
+        DeviceControl.RINGER, DeviceControl.PLAY_PAUSE, DeviceControl.PREVIOUS_TRACK, DeviceControl.NEXT_TRACK -> true
         DeviceControl.VOLUME_PANEL, DeviceControl.HOTSPOT -> false
         DeviceControl.WIFI -> Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || shell(context)
         DeviceControl.BLUETOOTH -> Build.VERSION.SDK_INT < Build.VERSION_CODES.S || shell(context)
@@ -63,12 +67,15 @@ object DeviceControls {
                 DeviceControl.BLUETOOTH ->
                     if (itself) R.string.ime_floating_device_bluetooth_desc else R.string.ime_floating_device_bluetooth_page_desc
                 DeviceControl.HOTSPOT -> R.string.ime_floating_device_hotspot_desc
+                DeviceControl.PLAY_PAUSE -> R.string.ime_floating_device_play_pause_desc
+                DeviceControl.PREVIOUS_TRACK -> R.string.ime_floating_device_previous_track_desc
+                DeviceControl.NEXT_TRACK -> R.string.ime_floating_device_next_track_desc
             },
         )
         // A switch that opens a page here, in a build that can reach Shizuku or root.
         val shellWouldSwitch = !itself && ShellFeatures.offered &&
             control in setOf(DeviceControl.WIFI, DeviceControl.MOBILE_DATA, DeviceControl.BLUETOOTH)
-        return if (shellWouldSwitch) context.getString(R.string.ime_floating_device_shell_hint, text) else text
+        return if (shellWouldSwitch) context.safeString(R.string.ime_floating_device_shell_hint, text) else text
     }
 
     /** The name of [control], on the button, in its menu and on the settings page. */
@@ -79,6 +86,9 @@ object DeviceControls {
         DeviceControl.MOBILE_DATA -> R.string.ime_floating_device_data
         DeviceControl.BLUETOOTH -> R.string.ime_floating_device_bluetooth
         DeviceControl.HOTSPOT -> R.string.ime_floating_device_hotspot
+        DeviceControl.PLAY_PAUSE -> R.string.ime_floating_device_play_pause
+        DeviceControl.PREVIOUS_TRACK -> R.string.ime_floating_device_previous_track
+        DeviceControl.NEXT_TRACK -> R.string.ime_floating_device_next_track
     }
 
     /**
@@ -93,10 +103,74 @@ object DeviceControls {
             DeviceControl.MOBILE_DATA -> toggleMobileData(context)
             DeviceControl.BLUETOOTH -> toggleBluetooth(context)
             DeviceControl.HOTSPOT -> openHotspotPage(context)
+            DeviceControl.PLAY_PAUSE -> mediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            DeviceControl.PREVIOUS_TRACK -> mediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            DeviceControl.NEXT_TRACK -> mediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT)
         }
     }
 
-    private fun shell(context: Context): Boolean = ShellFeatures.isEnabled(context) && ShellAccess.available
+    /**
+     * Presses a media key (#1171), down and up, the way a headset's button
+     * does: Android hands it to the app whose media session is playing, or
+     * last played. Needs no permission.
+     */
+    private fun mediaKey(context: Context, code: Int) {
+        val audio = context.getSystemService(AudioManager::class.java) ?: return
+        val now = SystemClock.uptimeMillis()
+        runCatching {
+            audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0))
+            audio.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0))
+        }
+    }
+
+    /**
+     * Whether a switch can go through Shizuku or root now (#1364): in a build
+     * that offers them at all, with the keyboard allowed in Shizuku or with
+     * **Use root** on. Either is the user's own yes to the shell, given where
+     * the switch is, so neither waits on the master switch of Privacy ›
+     * Shizuku or root as well. Before, a phone with root allowed and **Use
+     * root** on under the app launcher still opened the panels, because that
+     * other switch was off, and nothing on the floating button's page said so.
+     */
+    private fun shell(context: Context): Boolean {
+        if (!ShellFeatures.offered) return false
+        ShellAccess.init(context)
+        return ShellAccess.available
+    }
+
+    /**
+     * Whether [control] is on now, for its slot in the floating button's rings
+     * to show (#1364); null for the controls with no on and off (the ringer,
+     * the volume panel) and for a state this phone will not tell. Cheap: each
+     * is one read of a system service or a setting.
+     */
+    fun isOn(context: Context, control: DeviceControl): Boolean? = when (control) {
+        DeviceControl.RINGER, DeviceControl.VOLUME_PANEL,
+        DeviceControl.PLAY_PAUSE, DeviceControl.PREVIOUS_TRACK, DeviceControl.NEXT_TRACK,
+        -> null
+        DeviceControl.WIFI -> runCatching {
+            context.applicationContext.getSystemService(WifiManager::class.java)?.isWifiEnabled
+        }.getOrNull()
+        DeviceControl.MOBILE_DATA -> mobileDataOn(context)
+        DeviceControl.BLUETOOTH -> bluetoothOn(context)
+        DeviceControl.HOTSPOT -> hotspotOn(context)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun bluetoothOn(context: Context): Boolean? =
+        runCatching { context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled }.getOrNull()
+            ?: runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BLUETOOTH_ON) == 1 }
+                .getOrNull()
+
+    /**
+     * The hotspot's state, read through the call Android keeps for itself
+     * and lets apps with the Wi-Fi state permission make; null where a phone
+     * refuses it.
+     */
+    private fun hotspotOn(context: Context): Boolean? = runCatching {
+        val wifi = context.applicationContext.getSystemService(WifiManager::class.java) ?: return null
+        wifi.javaClass.getMethod("isWifiApEnabled").invoke(wifi) as? Boolean
+    }.getOrNull()
 
     // ---- the ringer ----
 
@@ -266,7 +340,7 @@ object DeviceControls {
 
     private fun switched(context: Context, control: DeviceControl, on: Boolean) {
         val name = context.getString(labelRes(control))
-        toast(context, context.getString(if (on) R.string.ime_floating_device_on else R.string.ime_floating_device_off, name))
+        toast(context, context.safeString(if (on) R.string.ime_floating_device_on else R.string.ime_floating_device_off, name))
     }
 
     private fun start(context: Context, intent: Intent): Boolean =

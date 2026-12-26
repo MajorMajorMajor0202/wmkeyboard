@@ -28,7 +28,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -50,8 +49,11 @@ import com.wasimaster.wmkeyboard.core.settings.providerChoices
 import com.wasimaster.wmkeyboard.core.theme.FrostSurface
 import com.wasimaster.wmkeyboard.core.ui.ScrollRail
 import com.wasimaster.wmkeyboard.core.ui.rememberScrollRailState
+import com.wasimaster.wmkeyboard.core.ui.stringResource
 import com.wasimaster.wmkeyboard.ime.ProviderPicks
 import com.wasimaster.wmkeyboard.ime.R
+import com.wasimaster.wmkeyboard.ime.ui.kit.PanelMetrics
+import com.wasimaster.wmkeyboard.ime.ui.kit.panelTabHeight
 
 /**
  * The chooser a panel shows when its tool's provider list is in pick mode
@@ -113,7 +115,8 @@ internal fun ProviderChooser(
                 )
                 .focusRing(focused, shape)
                 .clickable { open = true }
-                .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                .heightIn(min = panelTabHeight())
+                .padding(start = PanelMetrics.RowInset, end = 4.dp),
         ) {
             ProviderGlyph(chosen.type, if (overPhoto) Color.White else kb.toolbarIcon, 14.dp)
             Spacer(Modifier.width(5.dp))

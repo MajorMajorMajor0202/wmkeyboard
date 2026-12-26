@@ -67,6 +67,27 @@ object DeepLClient {
     }
 
     /**
+     * [translate] for several texts at once, DeepL's own list of them: one
+     * request, each text's language detected on its own, the translations in
+     * the same order. Throws as [translate] does, and also when the answer is
+     * short of one, as a proxy that reads only the first text's is.
+     */
+    fun translateAll(
+        texts: List<String>,
+        target: String,
+        apiKey: String,
+        endpoint: String = "",
+        source: String = TranslateClient.AUTO,
+    ): List<String> {
+        val payload = buildJsonObject {
+            putJsonArray("text") { texts.forEach { add(it) } }
+            put("target_lang", targetCode(target))
+            sourceCode(source)?.let { put("source_lang", it) }
+        }
+        return parseTranslations(post(apiKey, endpoint, "/v2/translate", payload.toString(), NetSource.TRANSLATE), texts.size)
+    }
+
+    /**
      * DeepL Write: the same text in the same language, corrected and smoothed.
      * [writingStyle] and [tone] are DeepL's own values (`prefer_business`,
      * `prefer_friendly`); at most one is sent, since DeepL refuses both at once.
@@ -112,12 +133,18 @@ object DeepLClient {
                 headers = headers,
                 source = source,
                 route = path,
-            )
+            ).also { if (apiKey.isNotBlank()) ServiceUsage.record(USAGE_KEY) }
         } catch (e: ToolHttpException) {
             if (e.status == QUOTA_EXCEEDED) throw ToolHttpException(R.string.core_tools_error_deepl_quota, e.status)
             throw e
         }
     }
+
+    /** Where DeepL says how much of the billing period's characters are used (#1382). */
+    fun usageUrl(apiKey: String, endpoint: String): String = baseUrl(apiKey, endpoint) + "/v2/usage"
+
+    /** The [ServiceUsage] key DeepL's requests count under. */
+    const val USAGE_KEY = "deepl"
 
     /**
      * The root every path hangs off, without a trailing slash: the user's
@@ -187,6 +214,14 @@ object DeepLClient {
             detectedSource = first["detected_source_language"]?.jsonPrimitive?.content.orEmpty().lowercase(),
             viaDeepL = true,
         )
+    }
+
+    /** [parseTranslation]'s list, for the [count] texts it answers. */
+    internal fun parseTranslations(body: String, count: Int): List<String> {
+        val list = Json.parseToJsonElement(body).jsonObject["translations"]?.jsonArray
+            ?.map { it.jsonObject["text"]?.jsonPrimitive?.content.orEmpty() }.orEmpty()
+        if (list.size != count) throw TextCountException(count, list.size)
+        return list
     }
 
     /** `{"improvements":[{"text":"…","detected_source_language":"en","target_language":"en-US"}]}` */
