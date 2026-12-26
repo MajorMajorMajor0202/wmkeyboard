@@ -268,7 +268,7 @@ class RimeKeysTest {
             val buffer = CompactPinyin.encode(reading)
             val spelling = List(5) { "re" }.joinToString("'")
             val paths = RimeKeys.compactDoublePinyin(buffer, "rime_ice")
-            assertEquals(16, paths.count { it.exact })
+            assertEquals(24, paths.count { it.exact })
             assertTrue(paths.none { it.keys.input == spelling })
             history.learn("pinyin", reading, "\u70ed\u70ed\u70ed\u70ed\u70ed")
             assertEquals(spelling, RimeKeys.compactDoublePinyin(buffer, "rime_ice").first().keys.input)

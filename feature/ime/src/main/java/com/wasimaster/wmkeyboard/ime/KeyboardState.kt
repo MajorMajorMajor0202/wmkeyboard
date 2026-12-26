@@ -4709,6 +4709,19 @@ data class KeyboardUiState(
     val caretExtendsSelection: Boolean
         get() = selectingText || shiftSelectsText
 
+    /** The panel and a held button belong to the view. Only the toolbar toggle survives a re-show. */
+    internal fun endSelectionSession(newField: Boolean): KeyboardUiState = copy(
+        textEditSelecting = false,
+        selectionHold = false,
+        selectionMode = selectionMode && !newField,
+        shiftState = if (newField && shiftPressedByUser) ShiftState.OFF else shiftState,
+        shiftPressedByUser = shiftPressedByUser && !newField,
+    )
+
+    /** Clipboard commands finish the panel's selection without changing an explicit toggle or hold. */
+    internal fun finishClipboardSelection(): KeyboardUiState =
+        if (textEditSelecting) copy(textEditSelecting = false) else this
+
     /**
      * The action the Enter key should draw and fire, folding in the
      * Shift+Enter override so the key never promises a Send it will not do.

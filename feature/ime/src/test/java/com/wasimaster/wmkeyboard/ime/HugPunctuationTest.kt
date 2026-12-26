@@ -8,6 +8,25 @@ import org.junit.Test
 
 class HugPunctuationTest {
 
+    @Test
+    fun `Chinese punctuation follows the corresponding ASCII preference`() {
+        for ((mark, ascii) in "，、。；：！？".zip(",,.;:!?")) {
+            assertEquals(1, straySpacesBefore("hello ", mark, ascii.toString(), chinese = true))
+            assertEquals(2, straySpacesBefore("中文  ", mark, marks, chinese = true))
+            assertEquals(0, straySpacesBefore("hello ", mark, marks.replace(ascii.toString(), ""), chinese = true))
+            assertEquals(0, straySpacesBefore("hello ", mark, marks))
+        }
+    }
+
+    @Test
+    fun `Chinese punctuation preserves indentation and non-word spaces`() {
+        for (before in listOf("中文", "中文\n  ", "中文。 ", "word\t", "   ")) {
+            assertEquals(0, straySpacesBefore(before, '，', marks, chinese = true))
+        }
+        assertEquals(1, straySpacesBefore("你好 ", '，', "，", chinese = true))
+        assertEquals(1, straySpacesBefore("word ", '.', marks, chinese = true))
+    }
+
     private val marks = ".,?!;:\u0964\u060C\u061B\u061F\u06D4"
 
     @Test

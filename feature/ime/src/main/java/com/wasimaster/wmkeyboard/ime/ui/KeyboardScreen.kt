@@ -7559,24 +7559,37 @@ private fun CandidateGridPanel(
         Row(Modifier.fillMaxWidth().height(keyRowsHeight(state))) {
             @Composable fun ReadingColumn() {
                 Column(Modifier.width(if (oneHanded) 64.dp else 80.dp).fillMaxHeight()) {
-                    LazyColumn(state = readingListState, modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        itemsIndexed(readings, key = { _, reading -> readingKey(reading) }) { index, reading ->
-                            val correction = corrections[reading]
-                            val label = correction?.reading ?: reading
-                            Text(
-                                text = label,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 16.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontWeight = if (index == 0 || hints[reading]?.selected == true) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier.fillMaxWidth().clickable(
-                                    enabled = correction == null || live.pinyinCorrectionBuffer.isNotEmpty(),
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        // Divide the viewport after the footer, rounding down so row four fits.
+                        val rowHeight = with(LocalDensity.current) {
+                            (constraints.maxHeight / 4).toDp().coerceAtMost(48.dp)
+                        }
+                        LazyColumn(state = readingListState, modifier = Modifier.fillMaxSize()) {
+                            itemsIndexed(readings, key = { _, reading -> readingKey(reading) }) { index, reading ->
+                                val correction = corrections[reading]
+                                val label = correction?.reading ?: reading
+                                Box(
+                                    Modifier.fillMaxWidth().height(rowHeight).clickable(
+                                        enabled = correction == null || live.pinyinCorrectionBuffer.isNotEmpty(),
+                                    ) {
+                                        readingFeedback(KeySoundTarget.DEFAULT)
+                                        onKey(Key(label = label, output = reading, action = KeyAction.ReadingColumn))
+                                    }.padding(horizontal = if (oneHanded) 6.dp else 8.dp),
+                                    contentAlignment = Alignment.CenterStart,
                                 ) {
-                                    readingFeedback(KeySoundTarget.DEFAULT)
-                                    onKey(Key(label = label, output = reading, action = KeyAction.ReadingColumn))
-                                }.padding(horizontal = if (oneHanded) 6.dp else 8.dp, vertical = 12.dp),
-                            )
+                                    BasicText(
+                                        text = label,
+                                        style = TextStyle(
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = if (index == 0 || hints[reading]?.selected == true) FontWeight.SemiBold else FontWeight.Normal,
+                                            lineHeight = 1.15.em,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 16.sp, stepSize = 0.5.sp),
+                                    )
+                                }
+                            }
                         }
                     }
                     HorizontalDivider()
@@ -7623,11 +7636,17 @@ private fun CandidateGridBody(
     val adjustable = state.composer.isConversion && state.composer.adjustsChoices
     val chipTextHorizontalPadding = if (state.composer.isConversion) 4.dp else if (oneHanded) 6.dp else 10.dp
     val chipMinWidth = if (oneHanded) 40.dp else CandidateChipMinWidth
+    val pinyin = state.composer.glidesPinyinReadings
+    val gridScroll = rememberScrollState()
+    if (pinyin) {
+        // A partial commit leaves the panel open with a new set of opening characters.
+        LaunchedEffect(state.composingPreview) { gridScroll.scrollTo(0) }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .height(keyRowsHeight(state))
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(gridScroll)
             .padding(horizontal = if (oneHanded) 4.dp else 8.dp, vertical = 4.dp),
     ) {
         // Pages of word suggestions (#385) have no chevron on the strip to
@@ -7718,14 +7737,17 @@ private fun CandidateGridBody(
                 val chipPad = if (state.composer.isConversion) 6.dp else if (oneHanded) 8.dp else CandidateGridChipPadding
                 val chipPaddingPx = with(density) { (chipPad * 2).roundToPx() }
                 val candidates = state.expandedCandidates
-                val rows = remember(candidates, cellPx, columns, textScale, baseStyle, state.composer.isConversion) {
+                val doublePinyin = pinyin && state.settings.cjk.pinyinDoublePinyin !=
+                    com.wasimaster.wmkeyboard.core.input.composer.DoublePinyinScheme.OFF
+                val rows = remember(candidates, cellPx, columns, textScale, baseStyle, state.composer.isConversion, pinyin, doublePinyin) {
                     val style = baseStyle.merge(
                         TextStyle(fontSize = CandidateFontSize * textScale, fontWeight = FontWeight.SemiBold),
                     )
                     val widths = candidates.map { word ->
                         measurer.measure(word, style, maxLines = 1).size.width + chipPaddingPx
                     }
-                    packAdaptiveGridRows(
+                    if (pinyin) packPinyinGridRows(candidates, widths, cellPx, columns, doublePinyin)
+                    else packAdaptiveGridRows(
                         widthsPx = widths,
                         cellPx = cellPx,
                         columns = columns,
@@ -7835,6 +7857,9 @@ private val CandidateGridChipPadding = 12.dp
 /** Target width of one grid cell in dp when choosing adaptive column count for conversion candidates. */
 private const val CandidateGridTargetCellDp = 52f
 
+internal fun candidateGridSpan(widthPx: Int, cellPx: Int, columns: Int): Int =
+    ((widthPx + cellPx - 1) / cellPx).coerceIn(1, columns)
+
 /**
  * Packs candidate indices into rows of [columns] cells based on each candidate's
  * measured width in [widthsPx] relative to [cellPx]. When [fillWrappedRows] is
@@ -7851,7 +7876,7 @@ internal fun packAdaptiveGridRows(
     val out = mutableListOf<MutableList<Pair<Int, Int>>>()
     var used = columns
     widthsPx.forEachIndexed { index, width ->
-        val span = ((width + cellPx - 1) / cellPx).coerceIn(1, columns)
+        val span = candidateGridSpan(width, cellPx, columns)
         if (used + span > columns) {
             out += mutableListOf<Pair<Int, Int>>()
             used = 0
@@ -29432,10 +29457,11 @@ private fun AlternatesPopup(
     // popup is up: the one-sided popup is the one that keeps its first entry
     // over the key there.
     val centredFits = remember { mutableStateOf(true) }
-    val centred = popup.alternatesCentred && !classic && centredFits.value
+    val orderedStrip = entriesOverride != null
+    val centred = !orderedStrip && popup.alternatesCentred && !classic && centredFits.value
     // Classic: placed where the key is, as before #532.
-    val firstAt = firstEntry.value.takeIf { !classic }
-    val provider = remember(popupPosition, hold, marginPx, firstAt) {
+    val firstAt = firstEntry.value.takeIf { !classic || orderedStrip }
+    val provider = remember(popupPosition, hold, marginPx, firstAt, orderedStrip) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -29448,6 +29474,9 @@ private fun AlternatesPopup(
                 val key = anchorBounds.center
                 val wanted = if (firstAt == null) {
                     at.x
+                } else if (orderedStrip) {
+                    // A left-to-right symbol strip cannot use a mirrored origin.
+                    key.x - firstAt.x.roundToInt()
                 } else if (firstAt.centred) {
                     val x = key.x - firstAt.x.roundToInt()
                     if (x < marginPx || x + popupContentSize.width > windowSize.width - marginPx) {
@@ -29473,7 +29502,7 @@ private fun AlternatesPopup(
     // The grid's place in the popup window and its first entry's centre inside
     // the grid, each reported from its own layout callback.
     val firstProbe = remember { FloatArray(2) }
-    val mirror = mirrored.value && !centred
+    val mirror = !orderedStrip && mirrored.value && !centred
     val publishFirst = {
         firstEntry.value = FirstAlternate(firstProbe[0] + firstProbe[1], mirror, centred)
     }
@@ -29594,6 +29623,7 @@ private fun AlternatesPopup(
                 nearestFirst = popup.alternatesNearestFirst,
                 centred = centred,
                 mirrored = mirror,
+                singleRow = orderedStrip,
                 onRects = { rects ->
                     hold?.rects = rects
                     entryRects.value = rects
@@ -29861,6 +29891,7 @@ private fun AlternatesGrid(
      * columns stay columns and a part-full row hugs the right instead.
      */
     mirrored: Boolean,
+    singleRow: Boolean,
     /**
      * Called with every entry's rect inside the grid, in content order, each
      * time the grid is placed. This is the only place those rects exist: the
@@ -29884,16 +29915,19 @@ private fun AlternatesGrid(
         // glyph drops to one that can. The entries' side padding has already
         // given way by then ([alternatePadding]), which is why the width asked
         // of them here is the glyph's alone.
-        val fitted = if (columns > 0) {
+        val fitted = if (singleRow) 0 else if (columns > 0) {
             val floor = measurables.maxOfOrNull { it.minIntrinsicWidth(Constraints.Infinity) } ?: 0
             fittedAlternateColumns(columns, floor, limit)
         } else {
             columns
         }
+        // The key position only affects popup placement, never cell spacing.
         val cell = if (fitted > 0) (limit / fitted).coerceAtLeast(1) else limit
         val placeables = measurables.map { it.measure(Constraints(maxWidth = cell)) }
         var taken = 0
-        val rows = alternateRowSizes(placeables.map { it.width }, fitted, limit, balanced).map { count ->
+        val widths = placeables.map { it.width }
+        val sizes = if (singleRow) listOf(widths.size) else alternateRowSizes(widths, fitted, limit, balanced)
+        val rows = sizes.map { count ->
             placeables.subList(taken, taken + count).also { taken += count }
         }
         val heights = rows.map { row -> row.maxOfOrNull { it.height } ?: 0 }

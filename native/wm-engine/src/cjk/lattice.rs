@@ -141,6 +141,8 @@ pub struct Opts<'a> {
     /// The pair's share when interpolating the word pairs, 0 for stupid backoff.
     pub bigram_weight: f64,
     pub pronunciation_weight: f64,
+    /// Cost per split after the first. Keep two-word alternatives eligible against dictionary entries.
+    pub word_split_penalty: f64,
 }
 
 impl Default for Opts<'_> {
@@ -164,6 +166,7 @@ impl Default for Opts<'_> {
             stretch_cap: 4,
             bigram_weight: 0.0,
             pronunciation_weight: 0.0,
+            word_split_penalty: 0.0,
         }
     }
 }
@@ -679,6 +682,7 @@ fn viterbi(
                 let edge = &arena.edges[e];
                 let score = arena.paths[path].score
                     + sc.lm(arena.paths[path].word.as_deref(), edge)
+                    - if arena.paths[path].words >= 2 { opts.word_split_penalty } else { 0.0 }
                     + edge.emission;
                 let to = edge.to;
                 let words = arena.paths[path].words + 1;
@@ -768,6 +772,7 @@ fn stitched_paths(
                 let edge = &arena.edges[e];
                 let score = arena.paths[path].score
                     + sc.lm(arena.paths[path].word.as_deref(), edge)
+                    - if arena.paths[path].words >= 2 { opts.word_split_penalty } else { 0.0 }
                     + edge.emission
                     + opts.stitch_bonus;
                 let to = edge.to;
@@ -914,16 +919,6 @@ fn by_first_word(
     out
 }
 
-fn path_lm(path: &[&Edge], sc: &Scorer, context: Option<&str>) -> f64 {
-    let mut prev: Option<&str> = context;
-    let mut sum = 0.0;
-    for e in path {
-        sum += sc.lm(prev, e);
-        prev = Some(&e.text);
-    }
-    sum
-}
-
 struct Coverage<'a, 'b> {
     graph: &'a Graph,
     live: &'a [Vec<usize>],
@@ -972,8 +967,8 @@ impl Coverage<'_, '_> {
             if path.iter().any(|e| e.fallback) {
                 continue;
             }
-            let score =
-                path.iter().map(|e| e.emission).sum::<f64>() + path_lm(&path, sc, self.context);
+            // Reuse the Viterbi score, including all internal word boundaries.
+            let score = arena.paths[p].score;
             let candidate = path_cand(&path, consumed, score);
             if !paths.iter().any(|other| other.text == candidate.text) {
                 paths.push(candidate);

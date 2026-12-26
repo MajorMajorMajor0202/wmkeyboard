@@ -211,6 +211,11 @@ object CompactPinyinComposer : Composer {
         return DoublePinyin.removeSyllable(buffer, syllable)
     }
 
+    /** A preferred fuzzy reading must not displace a literal key pair from the first four rows. */
+    fun exactDoubleReadings(buffer: String, start: Int): Set<String> =
+        graph(buffer).getOrNull(start).orEmpty().filter { !it.abbreviated && it.cost == 0.0 }
+            .mapTo(linkedSetOf()) { it.reading }
+
     override fun readings(buffer: String): List<String> = readings(buffer, null)
 
     internal fun readings(buffer: String, preferred: Map<Int, String>?): List<String> {
@@ -232,7 +237,11 @@ object CompactPinyinComposer : Composer {
         val leading = preferred?.get(start) ?: rankWithoutModel(buffer).firstOrNull()?.let {
             candidateSyllables(buffer, it)[start]
         }
-        return if (leading == null || leading !in choices) choices else listOf(leading) + (choices - leading)
+        if (leading == null || leading !in choices) return choices
+        val ordered = listOf(leading) + (choices - leading)
+        if (CjkConfig.doublePinyin == DoublePinyinScheme.OFF) return ordered
+        val exact = exactDoubleReadings(buffer, start)
+        return ordered.sortedByDescending { it in exact }
     }
 
     override fun pickReading(buffer: String, reading: String): String? {
@@ -292,8 +301,11 @@ object CompactPinyinComposer : Composer {
         CjkLearning.learn(NAMESPACE, selectedReading, source)
         (previous?.parts?.lastOrNull() ?: contextWord())?.let { CjkLearning.learnPair(NAMESPACE, it, source) }
         val rest = rawTaps(remainderAfterCommit(buffer.substring(consumed.coerceIn(0, buffer.length))))
-        val parts=previous?.parts.orEmpty()+source
-        val reading=previous?.reading.orEmpty()+selectedReading
+        // A partial pick starts a phrase of its own. Keep the preceding word
+        // for pair learning above, but don't absorb it into this new buffer.
+        val phrase = previous?.takeUnless { it.rest.isEmpty() && rest.isNotEmpty() }
+        val parts = phrase?.parts.orEmpty() + source
+        val reading = phrase?.reading.orEmpty() + selectedReading
         val text=parts.joinToString("")
         val length=text.codePointCount(0,text.length)
         learningRun=if(length<=16)
@@ -384,7 +396,8 @@ object CompactPinyinComposer : Composer {
             val doublePinyin = CjkConfig.doublePinyin != DoublePinyinScheme.OFF
             val fullyLocked = parts.all { it.reading != null || it.raw.all { c -> c == '\'' } }
             val stretchLimit = when {
-                !doublePinyin -> 4
+                fullyLocked -> 16
+                !doublePinyin -> 8
                 parts.any { it.reading != null } -> 16
                 else -> 12
             }
@@ -409,11 +422,11 @@ object CompactPinyinComposer : Composer {
                     // Competing readings share every physical pair. Keep lower-frequency
                     // opening words until later syllables can supply their word-pair evidence.
                     beam = when {
-                        !doublePinyin -> 8
                         fullyLocked -> 24
+                        !doublePinyin -> 12
                         else -> 16
                     },
-                    pathsPerStretch = stretchLimit,
+                    wordSplitPenalty = 2.0,
                     stretchCap = stretchLimit,
                 ),
                 CjkLearning.userData(NAMESPACE),
@@ -421,10 +434,11 @@ object CompactPinyinComposer : Composer {
                 contextWord(),
                 usePinyinContext = true,
             )
-            preferLiteralOpeningWord(buffer, edges, decoded)
+            val ranked = preferLiteralOpeningWord(buffer, edges, decoded)
                 .flatMap { c -> HanVariant.traditionalForms(c.text).map { Candidate(it, c.consumed, c.reading, c.text, c.score) } }
                 .distinctBy { it.text }
                 .let { CjkLearning.rank(NAMESPACE, it, { c -> c.source }, { c -> c.reading }, { c -> c.text }, { c -> c.consumed }) }
+            if (doublePinyin) DoublePinyin.limitCandidates(buffer, ranked, { it.text }, { it.consumed }) else ranked
         }
     }
 

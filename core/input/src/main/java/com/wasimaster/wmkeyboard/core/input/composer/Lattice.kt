@@ -305,6 +305,8 @@ object Lattice {
         val stretchCap: Int = 4,
         /** Use corpus evidence for the different readings of a free-standing Hanzi. */
         val pronunciationWeight: Double = 0.0,
+        /** Cost in nats per additional boundary after the first in this buffer. */
+        val wordSplitPenalty: Double = 0.0,
     )
 
     /** A decoded candidate: what to commit, how much of the buffer it eats. */
@@ -471,6 +473,7 @@ object Lattice {
                 opts.pathMargin,
                 CjkNgrams.bigramWeight,
                 opts.pronunciationWeight,
+                opts.wordSplitPenalty,
             ),
             context,
             if (usePinyinContext) CjkContext.biasHandle() else 0L,

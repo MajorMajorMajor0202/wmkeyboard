@@ -39,8 +39,8 @@ object CjkConfig {
     /**
      * Jianpin (简拼): a bare initial stands for any syllable that starts with
      * it, so `wm` finds 我们 and `haod` finds 好的. See [Jianpin]. On by default,
-     * as it is in every shipping Chinese IME; ignored under Double Pinyin, where
-     * a syllable is always exactly two keys.
+     * as it is in every shipping Chinese IME. In Double Pinyin this allows
+     * extra-syllable suggestions after the ordinary two-key readings.
      */
     @Volatile
     var jianpin: Boolean = true

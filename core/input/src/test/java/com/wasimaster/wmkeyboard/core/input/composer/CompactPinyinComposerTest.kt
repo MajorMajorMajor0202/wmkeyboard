@@ -57,6 +57,51 @@ class CompactPinyinComposerTest {
 
     private fun taps(reading: String): String = CompactPinyin.encode(reading)
 
+    @Test fun doublePinyinLimitsDictionaryExpansions() {
+        CjkConfig.doublePinyin = DoublePinyinScheme.XIAOHE
+        PinyinSyllables.valid = setOf("que", "qie", "ni")
+        CjkDictionaries.pinyin = ConversionDictionary.parse(sequenceOf(
+            "que\t去恶\t9000", "que\t却\t10", "qie\t企鹅\t9000", "qie\t切\t10", "ni\t你\t500",
+        ))
+        for (engine in listOf(PinyinComposer, CompactPinyinComposer)) {
+            for ((keys, word) in listOf("qt" to "却", "qp" to "切")) {
+                val buffer = if (engine === PinyinComposer) keys else taps(keys)
+                for (enabled in listOf(true, false)) {
+                    CjkConfig.jianpin = enabled
+                    val words = engine.candidates(buffer, 100)
+                    assertEquals("$keys $words", word, words.first())
+                    if (!enabled) assertTrue(words.all { it.codePointCount(0, it.length) == 1 })
+                }
+            }
+        }
+        val locked = CompactReadingBuffer.selected(taps("qp"), "qie")
+        val raw = locked + "'ni'q"
+        val counts = DoublePinyin.syllableCounts(raw)
+        assertEquals(1, counts[locked.length])
+        assertEquals(2, counts[locked.length + 3])
+        assertEquals(3, counts.last())
+    }
+
+    @Test fun lockedReadingsPreferTwoWordsOverFrequentSingleCharacterPairs() {
+        val syllables = listOf("she", "hui", "li", "shi")
+        PinyinSyllables.valid = syllables.toSet()
+        CjkDictionaries.pinyin = ConversionDictionary.parse(sequenceOf(
+            "shehui\t社会\t1000", "lishi\t历史\t100", "li\t里\t1000", "shi\t是\t1000",
+        ))
+        CjkDictionaries.pinyinNgrams = CjkNgrams.parse(sequenceOf(
+            "社会\t1000", "历史\t100", "里\t1000", "是\t1000",
+            "社会\t里\t200", "里\t是\t200",
+        ))
+        for (scheme in listOf(DoublePinyinScheme.OFF, DoublePinyinScheme.XIAOHE)) {
+            CjkConfig.doublePinyin = scheme
+            val raw = taps(if (scheme == DoublePinyinScheme.OFF) "shehuilishi" else "uehvliui")
+            val locked = syllables.fold(raw) { buffer, reading -> checkNotNull(composer.pickReading(buffer, reading)) }
+            val words = composer.candidates(locked)
+            assertEquals("$scheme $words", "社会历史", words.first())
+            assertTrue("社会里是" in words)
+        }
+    }
+
     @Test fun lockedDoublePinyinKeepsSentenceAndTwoSyllableCandidatesInTheStrip() {
         CjkConfig.doublePinyin = DoublePinyinScheme.XIAOHE
         val opening = (0x4E00..0x4E0B).map { it.toChar().toString() }
@@ -79,10 +124,10 @@ class CompactPinyinComposerTest {
             assertTrue(strip.size > 12)
             assertEquals(strip, composer.candidates(buffer, 100).take(32))
             assertEquals(buffer.length, spans.first())
-            assertTrue("${layout.id}: $sentences full sentences", sentences > 4)
-            assertTrue("${layout.id}: $phrases two-syllable prefixes", phrases > 4)
+            assertEquals("${layout.id}: full sentences", 4, sentences)
+            assertEquals("${layout.id}: two-syllable prefixes", 4, phrases)
             val fullyLocked = checkNotNull(composer.pickReading(checkNotNull(composer.pickReading(buffer, "hao")), "shi"))
-            assertTrue(composer.fullCandidatesForRime(fullyLocked).size > 4)
+            assertEquals(4, composer.fullCandidatesForRime(fullyLocked).size)
         }
     }
 
@@ -377,11 +422,11 @@ class CompactPinyinComposerTest {
             }
         }
         assertEquals(normalize(originalRows), normalize(changedRows))
-        assertEquals(listOf(10f, 9f, 10f, 10f), changedRows.map { row -> row.sumOf { it.width.toDouble() }.toFloat() })
+        assertEquals(listOf(10f, 9.4f, 10f, 10f), changedRows.map { row -> row.sumOf { it.width.toDouble() }.toFloat() })
         assertEquals("12", changedRows[0][0].hint)
         assertEquals("@#", changedRows[1][0].hint)
-        assertEquals(1f, changedRows[1].last().width)
-        assertEquals(1.5f, changedRows[2].first().width)
+        assertEquals(1.4f, changedRows[1].last().width)
+        assertEquals(1.3f, changedRows[2].first().width)
         assertEquals(BuiltInLayouts.COMPACT.tabletExpand, layout.tabletExpand)
         assertEquals("zh", layout.langId)
         assertTrue(layout.id in LanguageRegistry.byId("zh").layoutIds)

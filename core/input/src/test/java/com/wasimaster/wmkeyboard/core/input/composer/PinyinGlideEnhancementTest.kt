@@ -13,12 +13,11 @@ class PinyinGlideEnhancementTest {
         assertEquals(BuiltInLayouts.COMPACT_PINYIN.layers.getValue("letters").rows.last(),rows.last())
         assertSame(CompactPinyinComposer,BuiltInLayouts.PINYIN_13.resolvedComposer())
     }
-    @Test fun `fourteen key style determines the LM proportions`() {
-        val normal=BuiltInLayouts.compactPinyinVariant(BuiltInLayouts.COMPACT_PINYIN,false).layers.getValue("letters")
-        val compact=BuiltInLayouts.compactPinyinVariant(BuiltInLayouts.COMPACT_PINYIN,true).layers.getValue("letters")
-        fun ratio(layer: LayerSpec)=layer.rows.flatten().first { it.output=="l" }.width / layer.rows.flatten().first { it.letters=="qw" }.width
-        assertEquals(0.5f,ratio(normal),0.001f)
-        assertEquals(1f,ratio(compact),0.001f)
+    @Test fun `fourteen key layout keeps equal LM widths and symmetric tools`() {
+        val rows = BuiltInLayouts.COMPACT_PINYIN.layers.getValue("letters").rows
+        assertEquals(1.4f, rows[1].last().width, 0.001f)
+        assertEquals(rows[1].last().width, rows[2].first { it.output == "m" }.width, 0.001f)
+        assertEquals(rows[2].first().width, rows[2].last().width, 0.001f)
     }
     @Test fun `same LM key produces Xiaohe mian and its reading can be unlocked without deleting taps`() {
         val saved=PinyinSyllables.valid
@@ -59,7 +58,7 @@ class PinyinGlideEnhancementTest {
 
     @Test fun `Chinese compact variants have Chinese punctuation while English stays unchanged`() {
         for(spec in listOf(BuiltInLayouts.PINYIN_13,BuiltInLayouts.COMPACT_PINYIN,
-            BuiltInLayouts.compactPinyinVariant(BuiltInLayouts.COMPACT_PINYIN,true))) {
+            BuiltInLayouts.compactPinyinVariant(BuiltInLayouts.COMPACT_PINYIN))) {
             val keys=spec.layers.getValue("letters").rows.flatten()
             assertEquals("，",keys.first { it.role==KeyRole.Comma }.label)
             assertEquals("。",keys.first { it.role==KeyRole.Period }.label)
@@ -73,7 +72,7 @@ class PinyinGlideEnhancementTest {
             .first { it.role == KeyRole.Period }.longPress.first())
         val oldLayer=BuiltInLayouts.COMPACT.layers.getValue("letters").copy(fontScale=1.2f,rowHeights=listOf(1.1f))
         val oldOverride=BuiltInLayouts.COMPACT_PINYIN.copy(layers=mapOf("letters" to oldLayer))
-        val healed=BuiltInLayouts.compactPinyinVariant(oldOverride,false).layers.getValue("letters")
+        val healed=BuiltInLayouts.compactPinyinVariant(oldOverride).layers.getValue("letters")
         assertEquals(1.2f,healed.fontScale!!,0.001f)
         assertEquals(oldLayer.rowHeights,healed.rowHeights)
         assertTrue(healed.rows.flatten().first { it.output=="m" }.longPress.contains("？"))

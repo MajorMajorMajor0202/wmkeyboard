@@ -296,8 +296,10 @@ object PinyinComposer : Composer {
         val previous = current?.parts?.lastOrNull() ?: contextWord()
         if (previous != null) CjkLearning.learnPair(NAMESPACE, previous, cand.source)
         val rest = remainderAfterCommit(b.substring(cand.consumed.coerceIn(0, b.length)))
-        val parts = current?.parts.orEmpty() + cand.source
-        val reading = (current?.reading ?: "") + cand.reading
+        // A new buffer with more picks to come owns its phrase, as in Compact.
+        val phrase = current?.takeUnless { it.rest.isEmpty() && rest.isNotEmpty() }
+        val parts = phrase?.parts.orEmpty() + cand.source
+        val reading = phrase?.reading.orEmpty() + cand.reading
         learnPhrase(parts, reading)
         run = if (parts.sumOf { it.codePointCount(0,it.length) } <= PHRASE_SYLLABLES)
             Run(rest, parts, reading, CjkContext.hanTail(CjkContext.before+cand.source), CjkLearning.store) else null
@@ -479,7 +481,11 @@ object PinyinComposer : Composer {
         val slips = rowSlipsRead(buffer)
         if (slips != buffer) return rankWithoutModel(slips)
         val context = contextWord()
-        val base = cache.get(CjkContext.rankKey(buffer, context.orEmpty())) { rank(buffer, context) }
+        val base = cache.get(CjkContext.rankKey(buffer, context.orEmpty())) {
+            val ranked = rank(buffer, context)
+            if (doublePinyinTable() == null) ranked
+            else DoublePinyin.limitCandidates(buffer, ranked, { it.text }, { it.consumed })
+        }
         val extra = if (CjkConfig.pinyinShortcuts) PinyinShortcuts.expand(buffer) else emptyList()
         if (extra.isEmpty()) return base
         // Behind the reading's own best candidate: `sj` is also 时间 and 世界.
@@ -580,7 +586,12 @@ object PinyinComposer : Composer {
                 .flatMap { word -> HanVariant.traditionalForms(word).map { Cand(it, buffer.length, buffer, word) } }
                 .distinctBy { it.text }
         }
-        val opts = Lattice.Opts(maxWordUnits = PHRASE_SYLLABLES, limit = LOOKUP_LIMIT, stitch = stitch, coverageOrder = true, hanLevels = true, maxAmbiguousSpan=if(table!=null) Int.MAX_VALUE else 2)
+        val opts = Lattice.Opts(
+            maxWordUnits = PHRASE_SYLLABLES, limit = LOOKUP_LIMIT, stitch = stitch,
+            coverageOrder = true, hanLevels = true, maxAmbiguousSpan = if (table != null) Int.MAX_VALUE else 2,
+            beam = 16, stretchCap = 12,
+            wordSplitPenalty = 2.0, pronunciationWeight = Lattice.PINYIN_PRONUNCIATION_WEIGHT,
+        )
         val decoded = Lattice.decode(
             graph,
             dict,

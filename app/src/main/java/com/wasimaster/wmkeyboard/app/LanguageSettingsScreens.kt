@@ -950,12 +950,6 @@ private fun LayoutsGroup(
     var borrowing by remember { mutableStateOf(false) }
     val context = LocalContext.current
     SettingsGroup {
-        item(visible = lang.id=="zh", level = SettingLevel.STANDARD) {
-                ChoiceSetting(R.string.pinyin_compact_style_title,
-                    options=listOf(false to stringResource(R.string.pinyin_compact_style_normal),true to stringResource(R.string.pinyin_compact_style_english)),
-                    selected=settings.watch { it.cjk.pinyinCompactStyle },default=false
-                ) { value -> scope.launch { repository.setPinyinCompactStyle(value) } }
-            }
         // A converted Keyman layout can only type what its author wrote once
         // its rules are on the device, so each one on the cards gets the row
         // that fetches them, naming it.
@@ -2260,8 +2254,7 @@ private fun CjkDictPackManager(
             }
             // Jianpin (简拼): the first letter of each syllable is enough, so
             // `wm` finds 我们. Every shipping Chinese IME does this by default
-            // (#405). Under a Double Pinyin scheme a syllable is always two
-            // keys, so the switch has nothing to abbreviate there.
+            // (#405). Double Pinyin uses this to allow longer suggestions.
             item(level = SettingLevel.STANDARD) {
                 ToggleSetting(
                     R.string.languages_cjk_jianpin_title,

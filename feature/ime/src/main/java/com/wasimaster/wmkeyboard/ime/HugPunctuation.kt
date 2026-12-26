@@ -1,5 +1,18 @@
 package com.wasimaster.wmkeyboard.ime
 
+internal const val CHINESE_PUNCTUATION = ",.;:!?、，。；：！？"
+
+// Match the user's punctuation preferences without changing the character committed.
+private fun chineseMarkEquivalent(mark: Char): Char = when (mark) {
+    '，', '、' -> ','
+    '。' -> '.'
+    '；' -> ';'
+    '：' -> ':'
+    '！' -> '!'
+    '？' -> '?'
+    else -> mark
+}
+
 /**
  * How many spaces to take out from in front of the caret when [mark] is about
  * to land, under the "remove a space before punctuation" rule
@@ -13,8 +26,8 @@ package com.wasimaster.wmkeyboard.ime
  * past it, and a mark at the start of a line, or after another mark, is not a
  * spacing slip but whatever the user meant.
  */
-fun straySpacesBefore(before: CharSequence, mark: Char, marks: String): Int {
-    if (mark !in marks) return 0
+fun straySpacesBefore(before: CharSequence, mark: Char, marks: String, chinese: Boolean = false): Int {
+    if (mark !in marks && !(chinese && chineseMarkEquivalent(mark) in marks)) return 0
     var spaces = 0
     var i = before.length
     while (i > 0 && before[i - 1] == ' ') {

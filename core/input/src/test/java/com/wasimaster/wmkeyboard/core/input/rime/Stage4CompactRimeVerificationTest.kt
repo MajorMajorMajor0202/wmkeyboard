@@ -12,6 +12,7 @@ import com.wasimaster.wmkeyboard.core.input.composer.CompactReadingBuffer
 import com.wasimaster.wmkeyboard.core.input.composer.ConversionDictionary
 import com.wasimaster.wmkeyboard.core.input.composer.DoublePinyin
 import com.wasimaster.wmkeyboard.core.input.composer.DoublePinyinScheme
+import com.wasimaster.wmkeyboard.core.input.composer.PinyinComposer
 import com.wasimaster.wmkeyboard.core.input.composer.PinyinCorrection
 import com.wasimaster.wmkeyboard.core.input.composer.PinyinReranker
 import com.wasimaster.wmkeyboard.core.input.composer.PinyinSyllables
@@ -22,6 +23,103 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Stage4CompactRimeVerificationTest {
+    @Test fun doublePinyinLimitsExpansionsByConsumedSyllables() =
+        withFreshCompactPinyin(setOf("que", "qie", "ni")) {
+            val oldJianpin = CjkConfig.jianpin
+            CjkDictionaries.pinyin = ConversionDictionary.EMPTY
+            CjkDictionaries.pinyinNgrams = CjkNgrams.EMPTY
+            val menus = mapOf("que" to listOf("去恶", "却"), "qie" to listOf("企鹅", "切"),
+                "qie'ni" to listOf("企鹅你", "切你"))
+            val composer = RimeComposer(
+                CompactPinyinComposer, "rime_ice", RimeMethod.PINYIN, { RimeOptions(emptyMap()) },
+                compactMenus = { _, _, inputs, _ -> inputs.mapNotNull { input ->
+                    val words = menus[input] ?: return@mapNotNull null
+                    input to RimeRuntime.Menu(words, IntArray(words.size) { input.length }, List(words.size) { "" })
+                } },
+            )
+            try {
+                for ((keys, reading) in listOf("qt" to "que", "qp" to "qie", "qpni" to "qie'ni")) {
+                    val buffer = encode14Key(keys)
+                    val (extra, exact) = menus.getValue(reading)
+                    CjkConfig.jianpin = true
+                    val enabled = composer.candidates(buffer, 100)
+                    assertEquals(enabled.toString(), exact, enabled.first())
+                    assertTrue(enabled.toString(), enabled.indexOf(extra) > 0)
+                    CjkConfig.jianpin = false
+                    val strict = composer.candidates(buffer, 100)
+                    assertEquals(strict.toString(), exact, strict.first())
+                    assertTrue(strict.toString(), extra !in strict)
+                    assertEquals(buffer.length, composer.consumedForIndex(buffer, 0))
+                }
+            } finally {
+                CjkConfig.jianpin = oldJianpin
+            }
+        }
+
+    @Test fun compactRimePrefersLongWholeWordOverFrequentSplit() =
+        withFreshCompactPinyin(setOf("xin", "zhi", "sheng", "chan", "li")) {
+            CjkDictionaries.pinyin = ConversionDictionary.EMPTY
+            CjkDictionaries.pinyinNgrams = CjkNgrams.parse(sequenceOf(
+                "新质生产力\t30", "心智\t900", "生产力\t900", "心智\t生产力\t900",
+            ))
+            val words = listOf("心智生产力", "新质生产力")
+            val composer = RimeComposer(
+                CompactPinyinComposer, "rime_ice", RimeMethod.PINYIN, { RimeOptions(emptyMap()) },
+                compactMenus = { _, _, inputs, _ ->
+                    inputs.filter { it == "xin'zhi'sheng'chan'li" }.map { input ->
+                        input to RimeRuntime.Menu(words, IntArray(words.size) { input.length }, List(words.size) { "" })
+                    }
+                },
+            )
+            assertEquals(words.reversed(), composer.candidates(encode14Key("xbviugijli")).take(2))
+        }
+
+    @Test fun compactLongMenuHeadsAndTailFrequencies() =
+        withFreshCompactPinyin(setOf("xin", "zhi", "sheng", "chan", "li", "gong", "zhu", "yi", "de", "duan")) {
+            CjkDictionaries.pinyin = ConversionDictionary.parse(sequenceOf(
+                "xinzhi\t心智\t400", "shengchanli\t生产力\t325", "de\t的\t990", "duan\t端\t619",
+            ))
+            val menus = mapOf("xin'zhi'sheng'chan'li" to "新质生产力",
+                "gong'chan'zhu'yi'de" to "共产主义的", "gong'chan'zhu'yi'duan" to "共产主义端")
+            val composer = RimeComposer(CompactPinyinComposer, "rime_ice", RimeMethod.PINYIN, { RimeOptions(emptyMap()) },
+                compactMenus = { _, _, inputs, _ -> inputs.mapNotNull { input ->
+                    menus[input]?.let { input to RimeRuntime.Menu(listOf(it), intArrayOf(input.length), listOf("")) }
+                } })
+            CjkDictionaries.pinyinNgrams = CjkNgrams.parse(sequenceOf(
+                "心智\t500", "生产力\t1077", "新\t4000", "质\t800",
+            ))
+            for (layout in listOf(BuiltInLayouts.COMPACT_PINYIN, BuiltInLayouts.PINYIN_13)) {
+                val groups = layout.layers.getValue("letters").rows.flatten().mapNotNull { it.letters }
+                assertEquals("新质生产力", composer.candidates(CompactPinyin.encode("xbviugijli", groups)).first())
+            }
+            CjkDictionaries.pinyinNgrams = CjkNgrams.EMPTY
+            val words = composer.candidates(encode14Key("gsijvuyide"), 100)
+            assertTrue(words.toString(), "共产主义端" in words)
+            assertEquals("共产主义的", words.first())
+        }
+
+    @Test fun fullKeyboardRanksWholeWordsAndTwoWordPhrasesBeforeRareCharacterSplits() =
+        withFreshCompactPinyin(setOf("da", "dai", "can", "shi", "wai", "jian", "mo", "mei", "zheng", "ge", "shu", "ru")) {
+            CjkDictionaries.pinyin = ConversionDictionary.parse(sequenceOf(
+                "jia\t家\t800", "dajia\t大家\t800",
+                "da\t大\t852", "dai\t大\t573", "dai\t代\t725", "can\t餐\t695",
+                "daican\t代餐\t61", "dacan\t大餐\t465", "shi\t是\t967", "shi\t室\t721",
+                "wai\t外\t762", "shiwai\t室外\t394", "jianmo\t建模\t266", "jianmo\t缄默\t390",
+                "zheng\t整\t723", "zheng\t政\t696", "ge\t个\t903", "zhengge\t整个\t661", "shuru\t输入\t500",
+            ))
+            CjkDictionaries.pinyinNgrams = CjkNgrams.parse(sequenceOf(
+                // Keep the corpus denominator and evidence that 大 usually reads da.
+                "大家\t60221", "其他词汇\t113000000",
+                "大\t310399", "代\t38704", "餐\t6488", "代餐\t3", "大餐\t590",
+                "是\t2174985", "室\t17527", "外\t54258", "室外\t531", "建模\t69", "缄默\t173",
+                "整\t39086", "政\t54928", "个\t306760", "整个\t15983", "输入\t1425",
+            ))
+            assertEquals("代餐", PinyinComposer.candidates("ddcj").first())
+            assertEquals("整个输入", PinyinComposer.candidates("vggeuuru").first())
+            val words = PinyinComposer.candidates("uiwdjmmo", 12)
+            assertTrue(words.toString(), words.indexOf("室外建模") in 0..1)
+        }
+
     @Test
     fun fourSyllablesKeepAllExactReadingsAndProbeTheBuiltInLeaderFirst() =
         withFreshCompactPinyin(setOf("ka", "kong", "jiong", "pian", "xiu", "zei", "gai", "gen", "hai", "hen")) {
@@ -151,6 +249,10 @@ class Stage4CompactRimeVerificationTest {
             CjkDictionaries.pinyinNgrams = CjkNgrams.EMPTY
             val buffer = checkNotNull(CompactPinyinComposer.pickReading(encode14Key("buui"), "bu"))
             assertEquals(listOf("shi", "chu", "chi", "shu", "si"), CompactPinyinComposer.readings(buffer))
+            val start = buffer.length - 2
+            val exact = CompactPinyinComposer.exactDoubleReadings(buffer, start)
+            assertEquals(setOf("shi", "chu", "chi", "shu"), exact)
+            assertEquals(exact, CompactPinyinComposer.readings(buffer, mapOf(start to "si")).take(4).toSet())
             val slots = PinyinCorrection.slots(buffer, DoublePinyin.tableFor(DoublePinyinScheme.XIAOHE), compact = true) { _, group, key ->
                 if (key in group) 0.0 else 6.0
             }
@@ -205,7 +307,7 @@ class Stage4CompactRimeVerificationTest {
             assertTrue(deepCandidate in candidates)
             assertEquals(buffer.length, composer.consumedForIndex(buffer, 0))
             val prefix = candidates.indexOf("更")
-            assertTrue(prefix in 1..5)
+            assertTrue(candidates.toString(), prefix > candidates.indexOfLast { it.codePointCount(0, it.length) > 1 })
             val consumed = composer.consumedForIndex(buffer, prefix)
             assertEquals(parts.first().end, consumed)
             val tail = composer.remainderAfterCommit(buffer.drop(consumed))

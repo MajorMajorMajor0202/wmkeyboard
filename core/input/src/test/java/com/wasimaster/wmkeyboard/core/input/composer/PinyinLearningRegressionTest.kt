@@ -67,6 +67,29 @@ class PinyinLearningRegressionTest {
         assertEquals(0,history.countFor("pinyin","mengmeng","猛猛"))
     }
 
+    @Test fun partialPicksStartANewPhraseAfterCommittedText() {
+        val name = "伊利延科夫"
+        val syllables = listOf("yi", "li", "yan", "ke", "fu")
+        PinyinSyllables.valid = syllables.toSet() + "du"
+        CjkDictionaries.pinyin = ConversionDictionary.parse(sequenceOf("du\t读\t100") +
+            syllables.asSequence().mapIndexed { i, s -> "$s\t${name[i]}\t100" })
+        for (composer in listOf(CompactPinyinComposer, PinyinComposer)) {
+            val history = CjkUserHistory(null)
+            CjkLearning.store = history
+            CjkContext.clear()
+            fun keys(s: String) = if (composer === CompactPinyinComposer) CompactPinyin.encode(s) else s
+            pick(composer, keys("du"), "读")
+            val full = keys("yiliyjkefu")
+            var rest = full
+            for (ch in name) rest = pick(composer, rest, ch.toString())
+            assertEquals("", rest)
+            assertEquals(1, history.countFor("pinyin", "yiliyankefu", name))
+            assertEquals(0, history.countFor("pinyin", "duyiliyankefu", "读$name"))
+            CjkContext.clear()
+            assertEquals(name, composer.candidates(full, 100).first())
+        }
+    }
+
     private fun compoundDictionary() {
         PinyinSyllables.valid=setOf("qing","xiao","shuo","ji","fan","dan","qi","ren")
         CjkDictionaries.pinyin=ConversionDictionary.parse(sequenceOf(

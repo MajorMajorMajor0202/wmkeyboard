@@ -27,6 +27,8 @@ object PinyinCorrection {
 
     /** Distances from the tap to the pressed and candidate key centers, in keyboard key widths. */
     fun touchSubstitutionCost(pressedDistance: Double, targetDistance: Double): Double {
+        // Keep distant keys available to the manual picker, outside the automatic budget.
+        if (targetDistance > 1.45) return MAX_WORD_COST + targetDistance
         // Absolute distance limits reach. Extra distance beyond the pressed key lowers confidence.
         val extraDistance = (targetDistance - pressedDistance).coerceAtLeast(0.0)
         return 0.4 + targetDistance * targetDistance + 1.25 * extraDistance * extraDistance
@@ -159,6 +161,14 @@ object PinyinCorrection {
             }
         }
         return result
+    }
+
+    fun exactDoubleWord(buffer: String, table: DoublePinyin.Table, leader: String?, dictionary: ConversionDictionary): Boolean {
+        if (leader == null || dictionary.isEmpty) return false
+        val count = leader.codePointCount(0, leader.length)
+        if (count < 2 || buffer.count { it != '\'' } != 2 * count) return false
+        val reading = DoublePinyin.translate(buffer, table, PinyinSyllables.valid)
+        return dictionary.exact(reading).any { it == leader || HanVariant.localize(it) == leader }
     }
 
     fun coversBuffer(buffer: String, slots: List<Slot>): Boolean {

@@ -5809,7 +5809,6 @@ open class WMKeyboardService : InputMethodService() {
                             modeSettings.numberRow,
                             modeSettings.layoutBehavior.symbolsPage,
                             modeSettings.customLayouts,
-                            modeSettings.cjk,
                         ),
                         activeModeId = mode?.id,
                         noModePicked = manualModeId == NoKeyboardModeId,
@@ -8458,7 +8457,7 @@ open class WMKeyboardService : InputMethodService() {
             ic.endBatchEdit()
         }
         if (_uiState.value.panel == PanelMode.CANDIDATES) {
-            _uiState.update { it.copy(panel = PanelMode.NONE, expandedCandidates = emptyList()) }
+            _uiState.update { it.copy(textEditSelecting = false, panel = PanelMode.NONE, expandedCandidates = emptyList()) }
         }
         _uiState.update { it.copy(suggestions = emptyList()) }
         return true
@@ -9466,6 +9465,12 @@ open class WMKeyboardService : InputMethodService() {
         if (!restarting) pinyinReadingSelections.clear()
         super.onStartInput(attribute, restarting)
         inputStarts++
+        if (!restarting) {
+            selectionAnchor = -1
+            selectionTaps.reset()
+            selectKeyTaps.reset()
+            _uiState.update { it.endSelectionSession(newField = true) }
+        }
         // Runs for every field even while the soft view stays hidden
         // (hardware-keyboard typing), where onStartInputView never fires:
         // the previous field's cached selection and half-typed word must not
@@ -9524,12 +9529,12 @@ open class WMKeyboardService : InputMethodService() {
             // And the words Learn from text read: they were this field's.
             if (_uiState.value.panel == PanelMode.LEARN_FROM_TEXT) {
                 learnJob?.cancel()
-                _uiState.update { it.copy(panel = PanelMode.NONE, learnFromText = null, panelFocus = null) }
+                _uiState.update { it.copy(textEditSelecting = false, panel = PanelMode.NONE, learnFromText = null, panelFocus = null) }
             }
             // And so were the find panel's matches.
             if (_uiState.value.panel == PanelMode.FIND_REPLACE) {
                 findJob?.cancel()
-                _uiState.update { it.copy(panel = PanelMode.NONE, findReplace = null, panelFocus = null) }
+                _uiState.update { it.copy(textEditSelecting = false, panel = PanelMode.NONE, findReplace = null, panelFocus = null) }
             }
         }
         if (restarting) {
@@ -11514,9 +11519,7 @@ open class WMKeyboardService : InputMethodService() {
         // So does a held Selection mode: the button went with the window, so no
         // release is coming to end it. The sticky mode survives, the same as
         // every other switched-on tool.
-        if (_uiState.value.selectionHold) {
-            _uiState.update { it.copy(selectionHold = false) }
-        }
+        _uiState.update { it.endSelectionSession(newField = false) }
         selectionTaps.reset()
         selectKeyTaps.reset()
         // The typing speed was the closing field's (#796).
@@ -12789,7 +12792,7 @@ open class WMKeyboardService : InputMethodService() {
      */
     fun onText(text: String) {
         vibrate()
-        onKey(Key(label = text))
+        onKey(Key(label = text, explicitDigit = text.length == 1 && text[0] in '0'..'9'))
     }
 
     /**
@@ -12907,7 +12910,7 @@ open class WMKeyboardService : InputMethodService() {
         // where its rules can match them. Running ours as well would apply an
         // accent twice.
         try {
-            processTypedText(output, applyDeadKeys = keymanSession == null)
+            processTypedText(output, applyDeadKeys = keymanSession == null, explicitDigit = key.explicitDigit)
         } finally {
             unspacedKey = false
         }
@@ -14335,6 +14338,9 @@ open class WMKeyboardService : InputMethodService() {
         if (target == CaptureTarget.WORD_SPELL || !target.movableCaret) return
         val before = state.captureCaretText() ?: return
         vibrate()
+        if (action != CaptureSelectionAction.UNDO && action != CaptureSelectionAction.REDO) {
+            _uiState.update { it.finishClipboardSelection() }
+        }
         when (action) {
             CaptureSelectionAction.SELECT_ALL -> captureCaretTo(before.selectedAll())
             CaptureSelectionAction.COPY, CaptureSelectionAction.CUT -> {
@@ -15137,7 +15143,26 @@ open class WMKeyboardService : InputMethodService() {
      * keys are composed by the framework before the IME sees them, so running
      * our dead-key state machine over it as well would double-apply accents.
      */
-    private fun processTypedText(input: String, applyDeadKeys: Boolean) {
+    private fun usesPinyin(state: KeyboardUiState): Boolean {
+        val base = pinyinBase(state.composer)
+        return base === PinyinComposer || base === CompactPinyinComposer ||
+            base === com.wasimaster.wmkeyboard.core.input.composer.T9PinyinComposer
+    }
+
+    private fun processTypedText(input: String, applyDeadKeys: Boolean, explicitDigit: Boolean = false) {
+        // Keep the editor from reporting a temporary caret between conversion and punctuation.
+        val batch = if (composing.isNotEmpty() && input.length == 1 &&
+            input[0] in CHINESE_PUNCTUATION && usesPinyin(_uiState.value)
+        ) currentInputConnection else null
+        batch?.beginBatchEdit()
+        try {
+            processTypedTextInEditor(input, applyDeadKeys, explicitDigit)
+        } finally {
+            batch?.endBatchEdit()
+        }
+    }
+
+    private fun processTypedTextInEditor(input: String, applyDeadKeys: Boolean, explicitDigit: Boolean) {
         val loose = looseDigit
         looseDigit = null
         commitSteppedCandidateBeforeTyping()
@@ -15411,7 +15436,7 @@ open class WMKeyboardService : InputMethodService() {
                     // still commit literally ("3pm"), and without the number
                     // row on screen a digit was a long-press or symbols-layer
                     // choice — deliberate, never buffered.
-                    text[0].isDigit() && composing.isNotEmpty() &&
+                    !explicitDigit && text[0].isDigit() && composing.isNotEmpty() &&
                         digitSlipsOn(state.settings) &&
                         state.allowsTypingIntelligence
                     ) ||
@@ -15681,7 +15706,7 @@ open class WMKeyboardService : InputMethodService() {
             val spacedOver = if (spacedRun == null) null else insertSpaceBeforeMark(ic, text, state)
             if (spacedOver == null) insertMixedScriptSpace(ic, state, text)
             commitTypedCharacter(ic, text)
-            if (text.length == 1 && text[0] in '0'..'9' && !committedWord) {
+            if (!explicitDigit && text.length == 1 && text[0] in '0'..'9' && !committedWord) {
                 looseDigit = LooseDigit(text[0], SystemClock.uptimeMillis())
             }
             if (hugged != null) {
@@ -16209,12 +16234,13 @@ open class WMKeyboardService : InputMethodService() {
      */
     private fun takeBackStraySpace(ic: InputConnection, text: String, state: KeyboardUiState): String? {
         val autoText = state.settings.autoText
-        if (!autoText.hugPunctuation || !state.allowsTypingIntelligence || state.composer.isConversion) {
-            return null
-        }
+        if (!autoText.hugPunctuation || !state.allowsTypingIntelligence) return null
         val mark = text.singleOrNull() ?: return null
+        val chinese = state.language.id == "zh"
+        // Chinese punctuation reaches this point after the reading has been committed.
+        if (state.composer.isConversion && !(chinese && mark in CHINESE_PUNCTUATION)) return null
         val before = ic.getTextBeforeCursor(HUG_LOOKBACK, 0) ?: return null
-        val spaces = straySpacesBefore(before, mark, autoText.hugPunctuationMarks)
+        val spaces = straySpacesBefore(before, mark, autoText.hugPunctuationMarks, chinese)
         if (spaces == 0) return null
         ic.deleteSurroundingText(spaces, 0)
         invalidateExpectedSelection()
@@ -20603,6 +20629,19 @@ open class WMKeyboardService : InputMethodService() {
         ) {
             val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
             if (before.endsWith(" ") && before.length == 2 && !before[0].isWhitespace()) {
+                if (usesPinyin(state)) {
+                    ic.beginBatchEdit()
+                    try {
+                        ic.deleteSurroundingText(1, 0)
+                        ic.commitText("。", 1)
+                    } finally {
+                        ic.endBatchEdit()
+                    }
+                    lastSpaceTime = 0
+                    periodSlipWord = null
+                    pendingAutoSpace = false
+                    return
+                }
                 // The word the stop lands after, in case the two spaces were
                 // two missed letters (#1107): the next word may join it.
                 periodSlipWord = ic.getTextBeforeCursor(PERIOD_SLIP_LOOKBACK, 0)?.toString()
@@ -21006,6 +21045,7 @@ open class WMKeyboardService : InputMethodService() {
                 fnReturn = null,
                 // The picker's job is done the moment it has picked.
                 panel = if (it.panel == PanelMode.CUSTOM_LAYOUTS) PanelMode.NONE else it.panel,
+                textEditSelecting = it.textEditSelecting && it.panel != PanelMode.CUSTOM_LAYOUTS,
             )
         }
     }
@@ -21262,7 +21302,7 @@ open class WMKeyboardService : InputMethodService() {
                 }
                 ?.takeIf { currentLayout(it).persistent }
             val restored = layered ?: state
-            if (panel != null) restored.copy(panel = panel) else restored
+            if (panel != null) restored.copy(panel = panel, textEditSelecting = restored.textEditSelecting && restored.panel == panel) else restored
         }
     }
 
@@ -21535,10 +21575,9 @@ open class WMKeyboardService : InputMethodService() {
         numberRowShown: Boolean,
         symbolsPage: SymbolsPage,
         customs: List<LayoutSpec>,
-        cjk: com.wasimaster.wmkeyboard.core.settings.CjkSettings = _uiState.value.settings.cjk,
     ): LayoutSet {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val effective = BuiltInLayouts.compactPinyinVariant(spec,cjk.pinyinCompactStyle)
+        val effective = BuiltInLayouts.compactPinyinVariant(spec)
         val key = LayoutSetKey(spec.id, fieldKind, form, numberRowShown, symbolsPage, landscape)
         // The secondary grids ride along by reference, so an edit to one of
         // them — which re-decodes the custom list — misses the cache too.
@@ -23562,6 +23601,7 @@ open class WMKeyboardService : InputMethodService() {
                 // The row is the strip's now; a panel left open would hold
                 // the keys' room and hide the row the keys type into.
                 panel = PanelMode.NONE,
+                textEditSelecting = false,
                 snippetPicker = null,
                 toolText = it.toolText.copy(snippetAsk = entry),
                 captureCaret = CaptureCaret(CaptureTarget.SNIPPET_ASK.name, entry.text.length, entry.text, anchor = 0),
@@ -25406,6 +25446,7 @@ open class WMKeyboardService : InputMethodService() {
                     // choose. Leaving the grid up would strand the user staring at
                     // an empty panel with the keyboard hidden behind it.
                     panel = if (it.panel == PanelMode.CANDIDATES) PanelMode.NONE else it.panel,
+                    textEditSelecting = it.textEditSelecting && it.panel != PanelMode.CANDIDATES,
                     expandedCandidates = emptyList(),
                     candidateCursor = -1,
                     nextLetterBias = emptyMap(),
@@ -30761,6 +30802,12 @@ open class WMKeyboardService : InputMethodService() {
         }
         return cost@{ index, group, c ->
             if (c in group) return@cost 0.0
+            // A touch near one edge must not turn a two-column jump into a neighbour.
+            val target = positions[c]
+            if (!compact && target != null && group.isNotEmpty() && group.all { letter ->
+                    positions[letter]?.let { kotlin.math.abs(it.x - target.x) >= 1.9 ||
+                        kotlin.math.abs(it.y - target.y) > 1.0 } == true
+                }) return@cost PinyinCorrection.MAX_WORD_COST + 2.0
             val tap = taps?.getOrNull(index)
             val center = touchCenters[c.code]
             if (tap != null && center != null) {
@@ -30884,7 +30931,10 @@ open class WMKeyboardService : InputMethodService() {
             composer, buffer, DoublePinyin.tableFor(CjkConfig.doublePinyin), compact, context,
             pinyinKeyCosts(state, compact, composingTouchFrame()),
         )?.automatic ?: return null
-        return automaticPinyinRepair(composer, buffer, composer.candidates(buffer, 1).firstOrNull(), repair, context)
+        val leader = composer.candidates(buffer, 1).firstOrNull()
+        val table = DoublePinyin.tableFor(CjkConfig.doublePinyin)
+        if (!compact && table != null && PinyinCorrection.exactDoubleWord(buffer, table, leader, CjkDictionaries.pinyin)) return null
+        return automaticPinyinRepair(composer, buffer, leader, repair, context)
     }
 
     private var conversionContextReading = false
@@ -31050,11 +31100,13 @@ open class WMKeyboardService : InputMethodService() {
                     settledPinyin = composer.candidatePreview(typed, 0)
                         ?: if (tap != null) composer.composeBuffer(typed) else null
                 }
+                val exactLeader = keyCosts != null && !compact && table != null &&
+                    PinyinCorrection.exactDoubleWord(typed, table, cands.firstOrNull(), CjkDictionaries.pinyin)
                 if (keyCosts != null) {
                     val tapRepairs = if (checkTapRepair) findPinyinTapRepairs(
                         composer, typed, table, compact, correctionContext, keyCosts,
                     ) else null
-                    val modelRepairs = tapRepairs?.choices.orEmpty().filter {
+                    val modelRepairs = if (exactLeader) emptyList() else tapRepairs?.choices.orEmpty().filter {
                         it.complete && it.wholeWord && it.hasStrongEvidence
                     }
                     val request = if (model != null && readingCaret < 0 && state.candidateCursor < 0 &&
@@ -31064,7 +31116,7 @@ open class WMKeyboardService : InputMethodService() {
                         PinyinReranker.prepare(composer, typed, modelOptions, modelRepairs.filterNot { it.text in known })
                     } else null
                     val contextualRepair = request?.let { PinyinReranker.promotedRepair(it) }
-                    automaticRepair = contextualRepair ?: automaticPinyinRepair(
+                    automaticRepair = if (exactLeader) null else contextualRepair ?: automaticPinyinRepair(
                         composer, typed, cands.firstOrNull(), tapRepairs?.automatic, correctionContext,
                     )
                     if (considerModel) neuralRequest = request
@@ -31109,7 +31161,12 @@ open class WMKeyboardService : InputMethodService() {
                                 preferExact = compact && table != null,
                             ).map { it.option }
                             val original = slot.options.firstOrNull { it.reading == slot.reading && slot.complete }
-                            readingCorrections = (listOfNotNull(original) + alternatives).associate { option ->
+                            val options = listOfNotNull(original) + alternatives
+                            val ordered = if (compactTap && table != null && slot.complete && !slot.locked) {
+                                val exact = CompactPinyinComposer.exactDoubleReadings(typed, slot.start)
+                                options.sortedByDescending { it.reading in exact }
+                            } else options
+                            readingCorrections = ordered.associate { option ->
                                 val replacement = if (option == original && !compact) typed else slot.replaceIn(typed, option)
                                 "$PinyinCorrectionPrefix$index:${option.reading}:$typed" to PinyinReadingCorrection(
                                     option.reading, index, replacement, slot.start, slot.end,
@@ -31193,7 +31250,11 @@ open class WMKeyboardService : InputMethodService() {
                 }
                 if (repairs.isNotEmpty()) {
                     val baseCandidates = composer.candidates(typed, CANDIDATE_GRID_LIMIT)
-                    if (compactTap && automaticRepair == null) {
+                    if (exactLeader) {
+                        repairs = repairs.entries.firstOrNull { it.key !in baseCandidates }
+                            ?.let { mapOf(it.key to it.value) }.orEmpty()
+                        repairAt = minOf(3, cands.size)
+                    } else if (compactTap && automaticRepair == null) {
                         // Retain the original reading and position for words the composer already offers.
                         repairs = repairs - baseCandidates.toSet()
                         if (repairs.isNotEmpty()) {
@@ -32547,7 +32608,7 @@ open class WMKeyboardService : InputMethodService() {
         if (state.composer.isConversion) return
         if (!open || state.panel == PanelMode.CANDIDATES) {
             if (state.panel == PanelMode.CANDIDATES) {
-                _uiState.update { it.copy(panel = PanelMode.NONE, expandedCandidates = emptyList()) }
+                _uiState.update { it.copy(textEditSelecting = false, panel = PanelMode.NONE, expandedCandidates = emptyList()) }
             }
             return
         }
@@ -32631,7 +32692,7 @@ open class WMKeyboardService : InputMethodService() {
         pagesEmoji = emoji.toHashSet()
         pagesFancy = fancy.toHashSet()
         vibrate()
-        _uiState.update { it.copy(panel = PanelMode.CANDIDATES, expandedCandidates = (words + emoji + fancy).distinct()) }
+        _uiState.update { it.copy(textEditSelecting = false, panel = PanelMode.CANDIDATES, expandedCandidates = (words + emoji + fancy).distinct()) }
     }
 
     /**
@@ -32754,7 +32815,7 @@ open class WMKeyboardService : InputMethodService() {
             // A word picked from the pages grid (#385): the grid goes, and the
             // pick is an ordinary strip pick.
             if (_uiState.value.panel == PanelMode.CANDIDATES) {
-                _uiState.update { it.copy(panel = PanelMode.NONE, expandedCandidates = emptyList()) }
+                _uiState.update { it.copy(textEditSelecting = false, panel = PanelMode.NONE, expandedCandidates = emptyList()) }
             }
             when (candidate) {
                 in pagesEmoji -> onEmojiSuggestionTapped(candidate)
@@ -32828,7 +32889,7 @@ open class WMKeyboardService : InputMethodService() {
             } else {
                 candidate.substring(candidate.offsetByCodePoints(candidate.length, -1))
             }
-            if (gridOpen) _uiState.update { it.copy(panel = PanelMode.NONE, expandedCandidates = emptyList()) }
+            if (gridOpen) _uiState.update { it.copy(textEditSelecting = false, panel = PanelMode.NONE, expandedCandidates = emptyList()) }
             commitConversionPrefix(ic, candidate, at, piece)
             return
         }
@@ -32851,7 +32912,7 @@ open class WMKeyboardService : InputMethodService() {
     fun onCandidatesExpand() {
         val state = _uiState.value
         if (state.panel == PanelMode.CANDIDATES) {
-            _uiState.update { it.copy(panel = PanelMode.NONE, expandedCandidates = emptyList()) }
+            _uiState.update { it.copy(textEditSelecting = false, panel = PanelMode.NONE, expandedCandidates = emptyList()) }
             return
         }
         if (!state.composer.isConversion) {
@@ -32864,6 +32925,7 @@ open class WMKeyboardService : InputMethodService() {
         _uiState.update {
             it.copy(
                 panel = PanelMode.CANDIDATES,
+                textEditSelecting = false,
                 pinyinCorrectionBuffer = "",
                 pinyinReadingCorrections = emptyMap(),
                 // The same positions as the strip, English words and all, so a
@@ -42022,6 +42084,7 @@ open class WMKeyboardService : InputMethodService() {
             _uiState.update {
                 it.copy(
                     panel = PanelMode.NONE,
+                    textEditSelecting = false,
                     panelFocus = null,
                     voice = it.voice.copy(strip = false, bar = true, barInline = true),
                 )
@@ -45396,7 +45459,7 @@ open class WMKeyboardService : InputMethodService() {
         )
         val elapsed = test.startedAtMs?.let { test.elapsedMs.coerceAtLeast(1) } ?: 0L
         if (words.isEmpty() || elapsed <= 0) {
-            _uiState.update { it.copy(panel = PanelMode.NONE, typingTest = TypingTestUi()) }
+            _uiState.update { it.copy(textEditSelecting = false, panel = PanelMode.NONE, typingTest = TypingTestUi()) }
             return
         }
 
@@ -49063,7 +49126,7 @@ open class WMKeyboardService : InputMethodService() {
         commitImageFile(file, MediaMime.JPEG)
         // The photo is on its way (or on the clipboard) — the tool's job is
         // done, give the keys back.
-        _uiState.update { it.copy(panel = PanelMode.NONE) }
+        _uiState.update { it.copy(textEditSelecting = false, panel = PanelMode.NONE) }
     }
 
     /**
@@ -49114,7 +49177,7 @@ open class WMKeyboardService : InputMethodService() {
     private fun photoSearchStarted(file: File) {
         photoSearchAsked = null
         saveCaptureToGallery(file)
-        _uiState.update { it.copy(panel = PanelMode.NONE) }
+        _uiState.update { it.copy(textEditSelecting = false, panel = PanelMode.NONE) }
     }
 
     /** An image share of [file], readable by whichever app takes it. */
@@ -49282,7 +49345,7 @@ open class WMKeyboardService : InputMethodService() {
             return
         }
         vibrate()
-        _uiState.update { it.copy(panel = PanelMode.NONE) }
+        _uiState.update { it.copy(textEditSelecting = false, panel = PanelMode.NONE) }
         startActivity(
             if (google) {
                 Intent(this, DocScanActivity::class.java).apply {
@@ -53187,7 +53250,7 @@ open class WMKeyboardService : InputMethodService() {
             return
         }
         vibrate()
-        if (_uiState.value.panel != PanelMode.NONE) _uiState.update { it.copy(panel = PanelMode.NONE) }
+        if (_uiState.value.panel != PanelMode.NONE) _uiState.update { it.copy(textEditSelecting = false, panel = PanelMode.NONE) }
         runCatching {
             startActivity(
                 com.wasimaster.wmkeyboard.app.GalleryPickActivity.intent(
@@ -56310,6 +56373,12 @@ open class WMKeyboardService : InputMethodService() {
      * armed it (see [KeyboardUiState.selectingText]).
      */
     fun onTextEdit(action: TextEditAction, extendSelection: Boolean = false, haptic: Boolean = true) {
+        when (action) {
+            TextEditAction.SELECT_ALL, TextEditAction.COPY, TextEditAction.CUT,
+            TextEditAction.PASTE, TextEditAction.TYPE_CLIPBOARD ->
+                _uiState.update { it.finishClipboardSelection() }
+            else -> Unit
+        }
         // An arrow or a backspace pressed while one of the keyboard's own
         // fields has the keys is about *that* field's caret (#161). Asked
         // first, and before the input-connection check, so it works in a
@@ -56463,7 +56532,6 @@ open class WMKeyboardService : InputMethodService() {
                 val whole = if (ic.getSelectedText(0).isNullOrEmpty()) selectWholeField(ic) else null
                 if (!privateCopy(ic, cut = false, whole)) ic.performContextMenuAction(android.R.id.copy)
                 maybeToastCopied()
-                _uiState.update { it.copy(textEditSelecting = false) }
             }
             TextEditAction.PASTE -> {
                 if (!isClipboardAccessible()) return
@@ -56502,7 +56570,6 @@ open class WMKeyboardService : InputMethodService() {
                 // on X do (#970).
                 val whole = if (ic.getSelectedText(0).isNullOrEmpty()) selectWholeField(ic) else null
                 if (!privateCopy(ic, cut = true, whole)) ic.performContextMenuAction(android.R.id.cut)
-                _uiState.update { it.copy(textEditSelecting = false) }
                 releaseUserShift()
             }
         }
@@ -56776,6 +56843,8 @@ open class WMKeyboardService : InputMethodService() {
             onUndoRedo(redo = action == ClipboardKeyAction.REDO)
             return
         }
+        // Disarm before dispatch: a keyboard-owned box or private paste can return early.
+        _uiState.update { it.finishClipboardSelection() }
         // A long-pressed V over one of the keyboard's own boxes pastes into
         // the box, as the Paste key does (#434).
         if (action == ClipboardKeyAction.PASTE && capturePaste()) return
@@ -56803,21 +56872,16 @@ open class WMKeyboardService : InputMethodService() {
         lastGestureWord = null
         val hasSelection = ic.getSelectedText(0)?.isNotEmpty() == true
         when (action) {
-            ClipboardKeyAction.SELECT_ALL -> {
-                selectAllInField(ic)
-                _uiState.update { it.copy(textEditSelecting = true) }
-            }
+            ClipboardKeyAction.SELECT_ALL -> selectAllInField(ic)
             ClipboardKeyAction.COPY -> {
                 if (refuseNullFieldCopy()) return
                 val whole = if (!hasSelection && selectAllIfEmpty) selectWholeField(ic) else null
                 if (!privateCopy(ic, cut = false, whole)) ic.performContextMenuAction(android.R.id.copy)
                 maybeToastCopied()
-                _uiState.update { it.copy(textEditSelecting = false) }
             }
             ClipboardKeyAction.CUT -> {
                 val whole = if (!hasSelection && selectAllIfEmpty) selectWholeField(ic) else null
                 if (!privateCopy(ic, cut = true, whole)) ic.performContextMenuAction(android.R.id.cut)
-                _uiState.update { it.copy(textEditSelecting = false) }
                 releaseUserShift()
             }
             ClipboardKeyAction.PASTE -> {
@@ -57295,7 +57359,7 @@ open class WMKeyboardService : InputMethodService() {
                 // fill-in row has already put the panel away.
                 val stays = _uiState.value.settings.suggestionStrip.snippetPanelStays &&
                     _uiState.value.toolText.snippetAsk == null
-                _uiState.update { it.copy(panel = if (stays) it.panel else PanelMode.NONE, snippetPicker = null) }
+                _uiState.update { it.copy(panel = if (stays) it.panel else PanelMode.NONE, textEditSelecting = stays && it.textEditSelecting, snippetPicker = null) }
                 return
             }
         }
@@ -57327,7 +57391,7 @@ open class WMKeyboardService : InputMethodService() {
             invalidateRecentWords()
         }
         val stays = _uiState.value.settings.suggestionStrip.snippetPanelStays
-        _uiState.update { it.copy(panel = if (stays) it.panel else PanelMode.NONE, snippetPicker = null) }
+        _uiState.update { it.copy(panel = if (stays) it.panel else PanelMode.NONE, textEditSelecting = stays && it.textEditSelecting, snippetPicker = null) }
     }
 
     /**
@@ -57520,6 +57584,7 @@ open class WMKeyboardService : InputMethodService() {
         _uiState.update {
             it.copy(
                 panel = if (closeAfter) PanelMode.NONE else it.panel,
+                textEditSelecting = !closeAfter && it.textEditSelecting,
                 emojiSearchActive = if (closeAfter) false else it.emojiSearchActive,
                 emojiQuery = if (closeAfter) "" else it.emojiQuery,
                 emojiResults = if (closeAfter) emptyList() else it.emojiResults,
@@ -57550,6 +57615,7 @@ open class WMKeyboardService : InputMethodService() {
             _uiState.update {
                 it.copy(
                     panel = PanelMode.NONE,
+                    textEditSelecting = false,
                     emojiSearchActive = false,
                     emojiQuery = "",
                     emojiResults = emptyList(),
@@ -59232,6 +59298,7 @@ open class WMKeyboardService : InputMethodService() {
             } else {
                 it.copy(
                     panel = PanelMode.NONE,
+                    textEditSelecting = false,
                     emojiSearchActive = false,
                     emojiQuery = "",
                     emojiResults = emptyList(),

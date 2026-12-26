@@ -23,6 +23,33 @@ import org.junit.Test
  * 40-wide entries sitting directly above it.
  */
 class AlternatesHoldTest {
+    @Test
+    fun `paired menus retain digit and quote order on both grids`() {
+        for (layout in listOf(BuiltInLayouts.PINYIN_13, BuiltInLayouts.COMPACT_PINYIN)) {
+            val keys = layout.layers.getValue("letters").rows.flatten()
+            fun symbols(group: String): List<String> {
+                val entries = keys.first { it.letters == group }.alternateEntries()
+                return pairedAlternateMenuIndices(entries, listOf(0, 1)).map {
+                    (entries[it] as AlternateEntry.Character).text
+                }
+            }
+            assertEquals("1234567890", listOf("qw", "er", "ty", "ui", "op").flatMap { symbols(it) }.joinToString(""))
+            assertEquals(listOf("\u201c", "\u201d"), symbols("zx").filter { it in listOf("\u201c", "\u201d") })
+            assertEquals(listOf("\u2018", "\u2019"), symbols("cv").filter { it in listOf("\u2018", "\u2019") })
+        }
+    }
+
+    @Test
+    fun `English top row defaults to digits even on keys with accents`() {
+        val keys = BuiltInLayouts.QWERTY.layers.getValue("letters").rows.first()
+        val hold = AlternatesHold()
+        val digits = keys.map { key ->
+            hold.open()
+            (key.alternateEntries()[hold.selected.intValue] as AlternateEntry.Character).text
+        }
+        assertEquals("1234567890", digits.joinToString(""))
+    }
+
 
     @Test
     fun `paired pinyin keeps symbols together and respects the action block position`() {
@@ -43,6 +70,33 @@ class AlternatesHoldTest {
 
             val actionsFirst = key.copy(actionAlternatesAt = 0).alternateEntries()
             assertEquals(actions + symbols, pairedAlternateMenuIndices(actionsFirst, listOf(2, 3)).map(actionsFirst::get))
+        }
+    }
+
+    @Test fun pairedStripMovesAsAUnitAtTheRightEdge() {
+        val centres = listOf(20, 60, 100, 140)
+        fun placed(keyX: Int): List<Int> {
+            val left = alternatesPopupX(keyX - centres.first(), 360 - 160, 8)
+            return centres.map { left + it }
+        }
+        assertEquals(listOf(120, 160, 200, 240), placed(120))
+        assertEquals(listOf(212, 252, 292, 332), placed(260))
+    }
+
+    @Test fun pairedDragStartsOnFirstSymbolAndFollowsOriginalOrder() {
+        val parent = hold()
+        val menu = hold().apply {
+            popupOffset = IntOffset(76, 330)
+            rects = List(4) { Rect(it * 32f, 0f, (it + 1) * 32f, 40f) }
+        }
+        parent.symbolMenu(menu, listOf(2, 3, 4, 5), listOf(0, 1))
+        parent.open()
+        parent.moveTo(Offset(20f, 25f), reach, 12f)
+        parent.moveTo(Offset(34f, 25f), reach, 12f)
+        assertEquals(2, parent.selected.intValue)
+        for (i in 1..3) {
+            parent.moveTo(Offset(20f + i * 32f, 25f), reach, 12f)
+            assertEquals(2 + i, parent.selected.intValue)
         }
     }
 

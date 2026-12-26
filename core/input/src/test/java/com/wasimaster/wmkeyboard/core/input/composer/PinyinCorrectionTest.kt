@@ -6,7 +6,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PinyinCorrectionTest {
+    @Test fun exactDoubleWordUsesTheOriginalReading() {
+        val table = checkNotNull(DoublePinyin.tableFor(DoublePinyinScheme.XIAOHE))
+        val dict = ConversionDictionary.parse(sequenceOf("daican\t代餐\t61", "dacan\t大餐\t465"))
+        val old = PinyinSyllables.valid
+        try {
+            PinyinSyllables.valid = setOf("dai", "da", "can")
+            assertTrue(PinyinCorrection.exactDoubleWord("ddcj", table, "代餐", dict))
+            assertTrue(!PinyinCorrection.exactDoubleWord("ddcj", table, "大餐", dict))
+            assertTrue(!PinyinCorrection.exactDoubleWord("ddc", table, "代餐", dict))
+        } finally {
+            PinyinSyllables.valid = old
+        }
+    }
+
     @Test fun substitutionCostFavorsNearbyCentersThatCompeteWithThePressedKey() {
+        assertTrue(PinyinCorrection.touchSubstitutionCost(0.4, 1.6) > PinyinCorrection.MAX_WORD_COST)
         val betweenKeys = PinyinCorrection.touchSubstitutionCost(0.75, 0.75)
         assertEquals(0.9625, betweenKeys, 0.0001)
         assertTrue(PinyinCorrection.touchSubstitutionCost(0.9, 0.6) < betweenKeys)

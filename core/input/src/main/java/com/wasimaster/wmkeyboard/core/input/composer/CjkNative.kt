@@ -94,7 +94,7 @@ internal object CjkNative {
      * [opts] is maxWordUnits, maxAmbiguousSpan, spanCandCap, beam, limit,
      * charPerUnit, stitch, coverageOrder, pathsPerStretch, stretchCap; [reals]
      * is overLengthPenalty, stitchBonus, correctionMargin, pathMargin,
-     * the word pairs' interpolation weight and pronunciationWeight.
+     * the word pairs' interpolation weight, pronunciationWeight and wordSplitPenalty.
      *
      * Returns each candidate's text and reading, joined. Its consumed length,
      * doubled with the low bit set if repaired, lands in [consumedOut], and its

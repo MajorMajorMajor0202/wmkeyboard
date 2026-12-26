@@ -291,6 +291,8 @@ class RimeComposer internal constructor(
         val ranked = nativeRanked(buffer)
         val consumed = ranked.consumed ?: return null
         val positions = ranked.menuIndex ?: return null
+        val syllableLimit = if (DoublePinyin.tableFor(CjkConfig.doublePinyin) != null)
+            DoublePinyin.syllableCounts(buffer).last() else Int.MAX_VALUE
         val leaderPath = ranked.compactInputs[0]
         val leaderComment = ranked.comments?.firstOrNull()?.takeIf { comment ->
             comment.isNotBlank() && comment.all { it in 'a'..'z' || it == ' ' || it == '\'' }
@@ -307,6 +309,7 @@ class RimeComposer internal constructor(
             if (i != 0 && personalPriority(ranked, i, buffer) != 0) return@request null
             val path = ranked.compactInputs[i]
             val text = ranked.texts[i]
+            if (text.codePointCount(0, text.length) > syllableLimit) return@request null
             val eligibleReading = if (leaderPath != null) {
                 leaderPath.exact && path != null && path.exact && if (path === leaderPath) {
                     positions[i] < 0 || positions[0] < 0 || ranked.comments?.get(i) == ranked.comments?.first()
@@ -367,6 +370,14 @@ class RimeComposer internal constructor(
             }
             return Ranked("", -1, base.candidates(buffer, DEPTH), null, null)
         }
+        fun finish(menu: Ranked): Ranked {
+            val ranked = if (pinyin) rankWithContext(buffer, menu) else menu
+            val spans = ranked.consumed
+            if (table == null || spans == null) return ranked
+            val order = DoublePinyin.limitCandidates(buffer, ranked.texts.indices.toList(), { ranked.texts[it] }, { spans[it] })
+            if (order.isEmpty()) return Ranked("", -1, base.candidates(buffer, DEPTH), null, null)
+            return ranked.withOrder(order)
+        }
         val input = RimeKeys.translate(method, buffer)
         val menu = if (input.input.isEmpty()) null else RimeRuntime.menu(schema, opts, input.input, DEPTH)
         if (menu != null && method == RimeMethod.PINYIN) {
@@ -384,7 +395,7 @@ class RimeComposer internal constructor(
                 }
                 val completions = builtIn.ifEmpty { nativeCompletions(opts, spellings) }
                 if (completions.isNotEmpty()) {
-                    return rankWithContext(buffer, rankCompletions(buffer, key, generation, input, menu, completions, hasFullHan))
+                    return finish(rankCompletions(buffer, key, generation, input, menu, completions, hasFullHan))
                         .also { last = it }
                 }
             }
@@ -407,7 +418,7 @@ class RimeComposer internal constructor(
             // Not cached under the RIME key: the next call may find RIME back.
             return Ranked("", -1, base.candidates(buffer, DEPTH), null, null)
         }
-        val result = if (pinyin) rankWithContext(buffer, ranked) else ranked
+        val result = finish(ranked)
         last = result
         return result
     }
@@ -597,6 +608,9 @@ class RimeComposer internal constructor(
             it.path.exact && it.consumed == buffer.length && it.path.syllableCount > 1 &&
                 (wholeWordFrequency(it) > 0 || ngrams.unigram(it.shown) > 0)
         }
+        // The menu does not distinguish dictionary hits from composed sentences.
+        // Only trust a leading exact long reading backed by a multi-character ending.
+        val leadingPhrases = builtIn.withIndex().distinctBy { it.value.reading }.associateBy { it.value.reading }
         fun scoreOf(choice: CompactChoice): Double {
             val complete = choice.consumed == buffer.length
             val fuzzy = choice.path.fuzzyCount > 0
@@ -612,12 +626,28 @@ class RimeComposer internal constructor(
                 else -> 0
             }
             val wholeWordBonus = if (dictFreq > 0) 2.5 + 0.2 * kotlin.math.ln(1.0 + dictFreq) else 0.0
+            val longHead = complete && choice.index == 0 && choice.path.exact && dictFreq == 0 &&
+                choice.path.syllableCount >= 4 && choice.shown.codePointCount(0, choice.shown.length) == choice.path.syllableCount &&
+                phrase?.endsWithSingle != true
+            val reference = if (longHead) leadingPhrases[choice.reading]?.takeIf {
+                it.value.text.endsWith(choice.shown.substring(choice.shown.offsetByCodePoints(choice.shown.length, -2)))
+            } else null
+            val tailScore = if (complete && ngrams.isEmpty && dictFreq == 0 && choice.path.exact &&
+                choice.path.syllableCount >= 2 && choice.text.codePointCount(0, choice.text.length) == choice.path.syllableCount
+            ) {
+                val last = choice.text.substring(choice.text.offsetByCodePoints(choice.text.length, -1))
+                val freq = dictFrequency(choice.path.syllables.values.last(), last)
+                0.5 * kotlin.math.ln((1.0 + freq) / 100.0).coerceIn(-3.0, 3.0)
+            } else 0.0
             val lmScore = phrase?.score?.let { if (choice.contextual) it.coerceAtLeast(-9.7) else it } ?: 0.0
             val builtInBonus = if (complete) builtInRanks[choice.reading to choice.shown]?.let { 2.0 / (1.0 + it) } ?: 0.0 else 0.0
             val readingRankScore = if (complete) readingRanks[choice.reading]?.let { -0.15 * kotlin.math.ln(1.0 + it) } ?: -0.6 else 0.0
             val unattestedWord = complete && dictFreq == 0 && (ngrams.isEmpty || ngrams.unigram(choice.shown) <= 0)
+            val intactBonus = if (complete && !unattestedWord &&
+                choice.shown.codePointCount(0, choice.shown.length) > 1
+            ) 1.5 else 0.0
             val unsupportedUnranked = unattestedWord && choice.reading !in readingRanks
-            val unattestedPenalty = if (unattestedWord && hasExactWord && choice.shown.codePointCount(0, choice.shown.length) >= 2) -4.0 else 0.0
+            val unattestedPenalty = if (unattestedWord && reference == null && hasExactWord && choice.shown.codePointCount(0, choice.shown.length) >= 2) -4.0 else 0.0
             val overlongPenalty = if (complete && !choice.path.abbreviated &&
                 choice.shown.codePointCount(0, choice.shown.length) > choice.path.syllableCount
             ) -6.0 else 0.0
@@ -626,7 +656,13 @@ class RimeComposer internal constructor(
                 choice.index >= 0 -> -0.30 * kotlin.math.ln(1.0 + choice.index)
                 else -> 0.0
             }
-            return readingPrior + lmScore + wholeWordBonus + builtInBonus + readingRankScore + menuScore +
+            // Share the decoder's evidence for this reading without stacking both bonuses.
+            val phraseScore = if (reference != null && phrase != null) {
+                val text = reference.value.text
+                maxOf(lmScore, lmCache.getOrPut(text) { scoreHanPhrase(text, ngrams, contextWord) }.score)
+            } else lmScore
+            val agreement = if (reference != null) 2.0 / (1.0 + reference.index) else builtInBonus
+            return readingPrior + phraseScore + tailScore + wholeWordBonus + intactBonus + agreement + readingRankScore + menuScore +
                 overlongPenalty + unattestedPenalty + subWordLearningBonus(choice)
         }
         val regularChoices = nativeChoices + prefixChoices + recalled + dictionaryChoices + exactWordChoices
@@ -692,11 +728,8 @@ class RimeComposer internal constructor(
         val promotedPrefixes = phraseSlots.filterNot { it in stripHead }
         val withPhrasePrefixes = if (promotedPrefixes.isEmpty()) rankedChoices else
             stripHead + promotedPrefixes + rankedChoices.drop(stripHead.size).filterNot { it in promotedPrefixes }
-        val firstPrefix = if (lockedOpening) prefixSlots.firstOrNull() else null
-        val orderedChoices = if (firstPrefix != null && withPhrasePrefixes.indexOf(firstPrefix) > COMPACT_LOCKED_PREFIX_SLOT) {
-            withPhrasePrefixes.take(COMPACT_LOCKED_PREFIX_SLOT) + firstPrefix +
-                withPhrasePrefixes.drop(COMPACT_LOCKED_PREFIX_SLOT).filterNot { it == firstPrefix }
-        } else withPhrasePrefixes
+        val phrasesFirst = withPhrasePrefixes.sortedBy { it.shown.codePointCount(0, it.shown.length) == 1 }
+        val orderedChoices = DoublePinyin.limitCandidates(buffer, phrasesFirst, { it.shown }, { it.consumed })
         val reserved = (prefixSlots + singleSlots + phraseSlots + sentenceFallbacks.filter { it in rankedChoices }).toSet()
         val choices = if (orderedChoices.size <= DEPTH || reserved.isEmpty()) orderedChoices.take(DEPTH) else {
             val remaining = orderedChoices.filterNot { it in reserved }.take(DEPTH - reserved.size).toSet()
@@ -729,6 +762,11 @@ class RimeComposer internal constructor(
         val lastWord = arrayOfNulls<String>(count + 1)
         best[0] = 0.0
         lastWord[0] = contextWord
+        // Also score known whole words longer than the four-character segment window.
+        if (count > 4 && ngrams.unigram(text) > 0) {
+            best[count] = ngrams.logProbability(contextWord, text, 1, 1_000_000L)
+            lastWord[count] = text
+        }
         for (i in 0 until count) {
             val base = best[i]
             if (base == Double.NEGATIVE_INFINITY) continue
@@ -916,9 +954,8 @@ class RimeComposer internal constructor(
         const val COMPACT_PHRASE_PREFIX_DEPTH = 16
         const val COMPACT_PHRASE_PREFIX_SLOTS = 8
         const val COMPACT_LOCKED_RECALL = 16
-        const val COMPACT_SENTENCE_SCAN = 6
-        const val COMPACT_SENTENCE_RECALL = 3
-        const val COMPACT_LOCKED_PREFIX_SLOT = 5
+        const val COMPACT_SENTENCE_SCAN = 12
+        const val COMPACT_SENTENCE_RECALL = 6
         const val COMPACT_PREFIX_READINGS = 4
     }
 }

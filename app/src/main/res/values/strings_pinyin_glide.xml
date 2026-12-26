@@ -1,7 +1,4 @@
 <resources>
-    <string name="pinyin_compact_style_title">14-key keyboard style</string>
-    <string name="pinyin_compact_style_normal">QWERTY (narrow L/M)</string>
-    <string name="pinyin_compact_style_english">Compact (equal-width L/M)</string>
     <string name="pinyin_glide_mode_title">Double Pinyin glide choices</string>
     <string name="pinyin_glide_mode_off">After lifting only</string>
     <string name="pinyin_glide_mode_dwell">Pause to choose, then continue</string>

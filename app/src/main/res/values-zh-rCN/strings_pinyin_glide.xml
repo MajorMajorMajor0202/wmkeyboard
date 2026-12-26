@@ -1,7 +1,4 @@
 <resources>
-    <string name="pinyin_compact_style_title">十四键键盘样式</string>
-    <string name="pinyin_compact_style_normal">全拼比例（窄 L/M）</string>
-    <string name="pinyin_compact_style_english">Compact 比例（等宽 L/M）</string>
     <string name="pinyin_glide_mode_title">双拼滑行拼音选择</string>
     <string name="pinyin_glide_mode_off">仅抬手后选择</string>
     <string name="pinyin_glide_mode_dwell">停留选择，继续滑行</string>

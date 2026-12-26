@@ -103,11 +103,7 @@ object RimeKeys {
         val graph = CompactPinyinComposer.graph(buffer)
         val parts = CompactReadingBuffer.parts(buffer)
         val tapCount = parts.sumOf { part -> part.raw.count { it != '\'' } }
-        val exactLimit = when {
-            tapCount in 4..8 -> 24
-            tapCount >= 9 -> 16
-            else -> COMPACT_EXACT_LIMIT
-        }
+        val exactLimit = if (tapCount >= 4) 24 else COMPACT_EXACT_LIMIT
         val locked = parts.filter { it.reading != null }.associateBy { it.start }
         val learnedReadings = CjkLearning.store?.pickedPinyinReadings().orEmpty()
         val dictionary = CjkDictionaries.pinyin

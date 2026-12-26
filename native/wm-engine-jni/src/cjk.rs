@@ -538,6 +538,7 @@ entry!(Java_com_wasimaster_wmkeyboard_core_input_composer_CjkNative_decode(dict:
         path_margin: reals[3],
         bigram_weight: reals[4],
         pronunciation_weight: reals.get(5).copied().unwrap_or(0.0),
+        word_split_penalty: reals.get(6).copied().unwrap_or(0.0),
         word_penalty: penalty.as_ref().map(|p| p as &dyn Fn(&str) -> f64),
     };
     let data = user.as_deref();

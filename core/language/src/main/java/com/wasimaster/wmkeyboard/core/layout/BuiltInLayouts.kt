@@ -528,18 +528,18 @@ object BuiltInLayouts {
         layers = mapOf(LayoutLayer.LETTERS.key to LayerSpec(pinyin13Rows)),
     )
 
-    /** Select a fourteen-key geometry without changing its layout identity. */
-    fun compactPinyinVariant(spec: LayoutSpec, compactStyle: Boolean): LayoutSpec {
+    /** Normalize legacy fourteen-key layouts without changing its layout identity. */
+    fun compactPinyinVariant(spec: LayoutSpec): LayoutSpec {
         if (spec.id != COMPACT_PINYIN_ID) return spec
-        val rows = if(compactStyle) compactRows.mapIndexed { index,row ->
-            if(index==3) chinesePinyinBottomRow(0.5f) else row.map(::chinesePinyinLetterKey)
-        } else spec.layers[LayoutLayer.LETTERS.key]?.rows ?: compactPinyinRows
+        val rows = spec.layers[LayoutLayer.LETTERS.key]?.rows ?: compactPinyinRows
         val chinese=rows.map { row -> row.map { key -> when {
             key.role==KeyRole.Comma && (key.output ?: key.label)=="," -> chinesePinyinBottomRow().first { it.role==KeyRole.Comma }.copy(width=key.width)
             key.role==KeyRole.Period && (key.output ?: key.label)=="." -> chinesePinyinBottomRow().first { it.role==KeyRole.Period }.copy(width=key.width)
             else -> chinesePinyinLetterKey(key)
         } } }
-        val sized = chinese
+        val sized = chinese.mapIndexed { index, row ->
+            if (index < 3) row.map(::sizeCompactPinyinKey) else row
+        }
         return spec.copy(layers=spec.layers + (LayoutLayer.LETTERS.key to (spec.layers[LayoutLayer.LETTERS.key]?.copy(rows=sized) ?: LayerSpec(sized))))
     }
 
@@ -1608,13 +1608,19 @@ private val compactRows = listOf(
     bottomRow(scale = 0.5f),
 )
 
-/** QWERTY geometry with neighbouring letter cells joined, including the singleton L/M cells. */
-private val compactPinyinRows = compactRows.mapIndexed { rowIndex,row ->
-    if(rowIndex==3) chinesePinyinBottomRow() else row.map { key -> chinesePinyinLetterKey(key).copy(width=when {
-        key.action==KeyAction.Shift || key.action==KeyAction.Delete -> 1.5f
-        key.letters!=null -> 2f
-        else -> 1f
-    }) }
+// Ten units per row leave 0.3 on either side of the centered home row.
+private const val PINYIN_SINGLE_WIDTH = 1.4f
+
+private fun sizeCompactPinyinKey(key: Key): Key = when {
+    key.action == KeyAction.Shift || key.action == KeyAction.Delete ->
+        key.copy(width = (4f - PINYIN_SINGLE_WIDTH) / 2f)
+    key.letters != null -> key.copy(width = 2f)
+    key.output == "l" || key.output == "m" -> key.copy(width = PINYIN_SINGLE_WIDTH)
+    else -> key
+}
+
+private val compactPinyinRows = compactRows.mapIndexed { index, row ->
+    if (index == 3) chinesePinyinBottomRow() else row.map { sizeCompactPinyinKey(chinesePinyinLetterKey(it)) }
 }
 
 private fun chinesePinyinBottomRow(scale: Float=1f) = bottomRow(scale=scale).map { key -> when(key.role) {

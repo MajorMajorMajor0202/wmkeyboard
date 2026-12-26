@@ -6667,9 +6667,6 @@ data class CjkSettings(
     val pinyinEnterDoubleTap: Boolean = true,
     val pinyinDoublePinyinRawLetters: Boolean = false,
     val pinyinDoublePinyinLiteralFinals: Boolean = false,
-    val pinyinCompactStyle: Boolean = false,
-    /** Legacy profile field, ignored: each compact style defines its own L/M geometry. */
-    val pinyinLargeLM: Boolean = false,
     /** 0: off, 1: dwell choices, 2: confirm each two-key syllable. */
     val pinyinGlideMode: Int = 1,
     val pinyinGlidePopupLimit: Int = 12,
@@ -13005,8 +13002,6 @@ class SettingsRepository(private val context: Context) {
         private val PINYIN_DOUBLE_PINYIN_RAW_LETTERS = booleanPreferencesKey("pinyin_double_pinyin_raw_letters")
         private val PINYIN_DOUBLE_PINYIN = stringPreferencesKey("pinyin_double_pinyin")
         private val PINYIN_DOUBLE_PINYIN_SYLLABLE_DELETE = booleanPreferencesKey("pinyin_double_pinyin_syllable_delete")
-        private val PINYIN_COMPACT_STYLE = booleanPreferencesKey("pinyin_compact_style")
-        private val PINYIN_LARGE_LM = booleanPreferencesKey("pinyin_large_lm")
         private val PINYIN_GLIDE_MODE = intPreferencesKey("pinyin_glide_mode")
         private val PINYIN_GLIDE_POPUP_LIMIT = intPreferencesKey("pinyin_glide_popup_limit")
         private val PINYIN_DOUBLE_PINYIN_CUSTOM = stringPreferencesKey("pinyin_double_pinyin_custom")
@@ -15265,7 +15260,6 @@ class SettingsRepository(private val context: Context) {
             pinyinDoublePinyinLiteralFinals = p[PINYIN_DOUBLE_PINYIN_LITERAL_FINALS] ?: defaults.cjk.pinyinDoublePinyinLiteralFinals,
             pinyinDoublePinyinRawLetters = p[PINYIN_DOUBLE_PINYIN_RAW_LETTERS] ?: defaults.cjk.pinyinDoublePinyinRawLetters,
             pinyinDoublePinyinSyllableDelete = p[PINYIN_DOUBLE_PINYIN_SYLLABLE_DELETE] ?: defaults.cjk.pinyinDoublePinyinSyllableDelete,
-            pinyinCompactStyle = p[PINYIN_COMPACT_STYLE] ?: false,
             pinyinGlideMode = (p[PINYIN_GLIDE_MODE] ?: 1).coerceIn(0,2),
             pinyinGlidePopupLimit = (p[PINYIN_GLIDE_POPUP_LIMIT] ?: 12).coerceIn(4,24),
             pinyinDoublePinyinCustom = p[PINYIN_DOUBLE_PINYIN_CUSTOM] ?: defaults.cjk.pinyinDoublePinyinCustom,
@@ -24841,8 +24835,6 @@ class SettingsRepository(private val context: Context) {
     suspend fun resetPinyinFuzzyPairs() =
         editPrefs { it.remove(PINYIN_FUZZY_PAIRS) }
 
-    suspend fun setPinyinCompactStyle(value: Boolean) = editPrefs { it[PINYIN_COMPACT_STYLE] = value }
-    suspend fun setPinyinLargeLM(value: Boolean) = editPrefs { it[PINYIN_LARGE_LM] = value }
     suspend fun setPinyinGlideMode(value: Int) = editPrefs { it[PINYIN_GLIDE_MODE] = value.coerceIn(0,2) }
     suspend fun setPinyinGlidePopupLimit(value: Int) = editPrefs { it[PINYIN_GLIDE_POPUP_LIMIT] = value.coerceIn(4,24) }
 

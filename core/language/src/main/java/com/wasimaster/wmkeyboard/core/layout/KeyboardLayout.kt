@@ -411,6 +411,8 @@ data class Key(
      * holds, so it does nothing on those; see [canHoldAction].
      */
     val holdAction: KeyAlternate? = null,
+    /** Runtime origin survives deferred dispatch without changing saved layouts. */
+    @kotlinx.serialization.Transient val explicitDigit: Boolean = false,
 )
 
 /** What a [Key.kanaVariantWhileComposing] key draws while it is the 小゛゜ key. */

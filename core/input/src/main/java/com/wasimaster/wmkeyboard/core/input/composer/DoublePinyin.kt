@@ -11,6 +11,42 @@ package com.wasimaster.wmkeyboard.core.input.composer
  * disambiguates and makes the scheme tables forgiving of small mistakes.
  */
 object DoublePinyin {
+    /** One slot per key pair, including a pending initial. Locked readings occupy one slot. */
+    internal fun syllableCounts(buffer: String): IntArray {
+        val counts = IntArray(buffer.length + 1)
+        var count = 0
+        for (part in CompactReadingBuffer.parts(buffer)) {
+            if (part.reading != null) {
+                counts[part.end] = ++count
+                continue
+            }
+            var pending = false
+            for (i in part.start until part.end) {
+                if (buffer[i] == '\'') {
+                    pending = false
+                } else {
+                    if (!pending) count++
+                    pending = !pending
+                }
+                counts[i + 1] = count
+            }
+        }
+        return counts
+    }
+
+    internal inline fun <T> limitCandidates(
+        buffer: String, candidates: List<T>, text: (T) -> String, consumed: (T) -> Int,
+    ): List<T> {
+        if (candidates.isEmpty()) return candidates
+        val counts = syllableCounts(buffer)
+        val (extra, matching) = candidates.partition {
+            val word = text(it)
+            word.codePointCount(0, word.length) > counts[consumed(it)] &&
+                word.codePoints().allMatch(Character::isIdeographic)
+        }
+        return if (CjkConfig.jianpin && extra.isNotEmpty()) matching + extra else matching
+    }
+
     internal fun fuzzyGraph(
         buffer: String, table: Table, inventory: Set<String>, completeTail: Boolean = false,
     ): Lattice.Graph {

@@ -4996,7 +4996,7 @@
     <string name="languages_cjk_hanja_info">点击一个以用其替换韩文。词尾保持韩文，因此 학교에 可以变成 學校에。需要上方的汉字词典。要查看一个词的所有选项，请开启滚动建议栏。</string>
     <string name="languages_cjk_hanja_subtitle">在候选栏中显示您正在输入的词语的汉字</string>
     <string name="languages_cjk_hanja_title">提供汉字 (漢字)</string>
-    <string name="languages_cjk_jianpin_info">非完整音节的字母代表所有以该字母开头的音节，例如输入 wm 可找到“我们”，输入 haod 可找到“好的”。每个字母代表一个音节：hd 意味着 h… 加 d…。完整输入的音节将精确匹配并排在首位。字母 z、c 和 s 也涵盖 zh、ch 和 sh。双拼方案不使用此功能，因为双拼中每个音节正好由两个键组成。</string>
+    <string name="languages_cjk_jianpin_info">非完整音节的字母代表所有以该字母开头的音节，例如输入 wm 可找到“我们”，输入 haod 可找到“好的”。每个字母代表一个音节：hd 意味着 h… 加 d…。完整输入的音节将精确匹配并排在首位。字母 z、c 和 s 也涵盖 zh、ch 和 sh。双拼每两键对应一个音节。开启简拼后，超出输入音节数的候选词排在后面。关闭后，这些词会隐藏。</string>
     <string name="languages_cjk_jianpin_subtitle">仅输入音节的首字母：wm 可找到“我们”，zg 可找到“中国”</string>
     <string name="languages_cjk_jianpin_title">简拼</string>
     <string name="languages_cjk_lazy_subtitle">匹配合并的读音：n↔l, ng↔∅, gw→g（在 -o 前）, -ng↔-n, -k↔-t 等</string>
